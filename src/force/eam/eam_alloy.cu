@@ -289,6 +289,7 @@ static __global__ void find_force_eam_step1(
   const int N,
   const int num_owned,
   const size_t candidate_stride,
+  Neighbor_Error* error,
   const Box box,
   const int* __restrict__ g_NN_global,
   const int* __restrict__ g_NL_global,
@@ -320,6 +321,7 @@ static __global__ void find_force_eam_step1(
     const int i_type = g_type[n1];
     float rho = 0.0f;
     float pe_local = 0.0f;
+    int count = 0;
 
     for (int i1 = 0; i1 < NN; ++i1) {
       int n2 = g_NL_global[n1 + candidate_stride * i1];
@@ -327,6 +329,7 @@ static __global__ void find_force_eam_step1(
       apply_mic_and_cast_to_float(box, g_x[n2] - x1, g_y[n2] - y1, g_z[n2] - z1, x12, y12, z12);
       float d12 = sqrt(x12 * x12 + y12 * y12 + z12 * z12);
       if (d12 <= rc) {
+        ++count;
         const int j_type = g_type[n2];
 
         int ii = static_cast<int>(d12 * dr_inv);
@@ -339,6 +342,9 @@ static __global__ void find_force_eam_step1(
         rho += spline_value(ii, dx, j_type, rho_r_coef, nr);
       }
     }
+
+    if (count > MAX_EAM_NEIGHBORS)
+      error->record(Neighbor_Error::Eam, n1, count, MAX_EAM_NEIGHBORS);
 
     // F(rho) lookup with LAMMPS-style p-clamping and linear extrapolation for rho > rhomax.
     // The cubic on each interval is only valid for dx ∈ [0, drho]; clamping prevents the
@@ -485,6 +491,7 @@ void EAMAlloy::compute_forces(
     domain.num_centers,
     domain.num_owned,
     candidates.stride,
+    candidates.max_neighbors > MAX_EAM_NEIGHBORS ? neighbor_error_buffer(domain) : nullptr,
     domain.box,
     candidates.NN,
     candidates.NL,

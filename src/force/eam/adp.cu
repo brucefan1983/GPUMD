@@ -183,6 +183,7 @@ static __global__ void find_force_adp_step1(
   const int N,
   const int owned,
   const size_t candidate_stride,
+  Neighbor_Error* error,
   const int nrho,
   const double drho,
   const double inv_drho,
@@ -253,7 +254,9 @@ static __global__ void find_force_adp_step1(
       continue;
     }
 
-    g_NL_local[count++ * stride + n1] = n2;
+    if (count < MAX_EAM_NEIGHBORS)
+      g_NL_local[count * stride + n1] = n2;
+    ++count;
     const double inv_r = rsqrt(d2);
     const double d12 = d2 * inv_r;
     const double pp = d12 * inv_dr + 1.0;
@@ -285,7 +288,7 @@ static __global__ void find_force_adp_step1(
     lambda_yz += w_val * dely * delz;
   }
 
-  g_NN_local[n1] = count;
+  g_NN_local[n1] = checked_neighbor_count(n1, count, MAX_EAM_NEIGHBORS, Neighbor_Error::Eam, error);
 
   const int F_base = type1 * nrho;
   const double pp = rho * inv_drho + 1.0;
@@ -549,7 +552,7 @@ void ADP::compute_forces(
   const Force_Domain& domain, const Candidate_List& candidates, const Force_Context&)
 {
   ensure_capacity(domain.num_centers);
-  const size_t slots = domain.num_centers * candidates.max_neighbors;
+  const size_t slots = local_neighbor_slots(domain.num_centers, candidates, MAX_EAM_NEIGHBORS);
   if (data_.NL.size() != slots) {
     data_.NL.resize_reuse(slots);
   }
@@ -562,6 +565,7 @@ void ADP::compute_forces(
     domain.num_centers,
     domain.num_owned,
     candidates.stride,
+    candidates.max_neighbors > MAX_EAM_NEIGHBORS ? neighbor_error_buffer(domain) : nullptr,
     nrho_,
     drho_,
     1.0 / drho_,

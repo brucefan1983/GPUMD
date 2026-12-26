@@ -806,7 +806,9 @@ __global__ void gpu_find_local_neighbor_from_global(
   const int* __restrict__ g_NN_global,
   const int* __restrict__ g_NL_global,
   int* g_NN_local,
-  int* g_NL_local)
+  int* g_NL_local,
+  int limit,
+  Neighbor_Error* error)
 {
   int n1 = blockIdx.x * blockDim.x + threadIdx.x;
   if (n1 >= num_centers) {
@@ -830,10 +832,12 @@ __global__ void gpu_find_local_neighbor_from_global(
     if (d12_square >= rc_square) {
       continue;
     }
-    g_NL_local[local_stride * count_local++ + n1] = n2;
+    if (count_local < limit)
+      g_NL_local[local_stride * count_local + n1] = n2;
+    ++count_local;
   }
 
-  g_NN_local[n1] = count_local;
+  g_NN_local[n1] = checked_neighbor_count(n1, count_local, limit, Neighbor_Error::ThreeBody, error);
 }
 
 } // namespace
@@ -1023,7 +1027,8 @@ void find_local_neighbor(
   const Candidate_List& candidates,
   double rc,
   GPU_Vector<int>& NN,
-  GPU_Vector<int>& NL)
+  GPU_Vector<int>& NL,
+  int limit)
 {
   const int num_centers = domain.num_centers;
   if (num_centers == 0) {
@@ -1037,7 +1042,7 @@ void find_local_neighbor(
     NN.size() < static_cast<size_t>(num_centers) || NL.size() % NN.size() != 0) {
     PRINT_INPUT_ERROR("Invalid local neighbor array sizes.");
   }
-  if (NL.size() / NN.size() < candidates.max_neighbors) {
+  if (limit <= 0 || NL.size() / NN.size() < std::min(candidates.max_neighbors, size_t(limit))) {
     report_neighbor_error("Local neighbor storage is smaller than the candidate list.");
   }
   gpu_find_local_neighbor_from_global<<<(num_centers - 1) / 128 + 1, 128, 0, domain.stream>>>(
@@ -1052,7 +1057,9 @@ void find_local_neighbor(
     candidates.NN,
     candidates.NL,
     NN.data(),
-    NL.data());
+    NL.data(),
+    limit,
+    candidates.max_neighbors > size_t(limit) ? neighbor_error_buffer(domain) : nullptr);
   GPU_CHECK_KERNEL
 }
 

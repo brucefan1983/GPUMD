@@ -18,11 +18,15 @@
 #include "model/group.cuh"
 #include "utilities/gpu_scan.cuh"
 #include "utilities/gpu_vector.cuh"
+#include <algorithm>
 #include <climits>
 #include <cmath>
 #include <limits>
 
 constexpr double NEIGHBOR_SKIN = 1.0;
+constexpr int MAX_PAIR_NEIGHBORS = 2048;
+constexpr int MAX_EAM_NEIGHBORS = 512;
+constexpr int MAX_THREE_BODY_NEIGHBORS = 64;
 constexpr int MAX_SHORT_SYSTEM_ATOMS = 256;
 
 inline double get_buffered_cell_size(double radius)
@@ -140,6 +144,23 @@ void check_neighbor_errors();
 inline Neighbor_Error* neighbor_error_buffer(const Force_Domain& domain)
 {
   return domain.pending_error ? domain.pending_error : neighbor_error_buffer();
+}
+
+inline size_t local_neighbor_slots(int rows, const Candidate_List& candidates, int limit)
+{
+  const size_t width = std::min(candidates.max_neighbors, static_cast<size_t>(limit));
+  if (rows < 0 || !width || size_t(rows) > std::numeric_limits<size_t>::max() / width)
+    report_neighbor_error("Invalid local neighbor storage size.");
+  return size_t(rows) * width;
+}
+
+static __device__ inline int checked_neighbor_count(
+  int atom, int count, int limit, Neighbor_Error::Kind kind, Neighbor_Error* error)
+{
+  if (count <= limit)
+    return count;
+  error->record(kind, atom, count, limit);
+  return 0;
 }
 
 void find_cell_list(
@@ -396,4 +417,5 @@ void find_local_neighbor(
   const Candidate_List& candidates,
   double rc,
   GPU_Vector<int>& NN,
-  GPU_Vector<int>& NL);
+  GPU_Vector<int>& NL,
+  int limit = INT_MAX);
