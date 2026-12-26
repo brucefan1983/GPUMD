@@ -42,6 +42,7 @@ void Neighbor_Error::check() const
   if (!kind) {
     return;
   }
+  CHECK(gpuDeviceSynchronize());
   char message[200];
   if (kind == Missing) {
     snprintf(message, sizeof(message), "Missing reverse angular neighbor for atom %d.", atom);
@@ -85,7 +86,7 @@ void Neighbor_Error::check() const
       count,
       capacity);
   }
-  report_neighbor_error(message);
+  PRINT_INPUT_ERROR(message);
 }
 
 static thread_local std::vector<GPU_Pinned_Vector<Neighbor_Error>> host_errors;
@@ -96,7 +97,6 @@ void check_neighbor_errors()
     auto& error = host_errors[device];
     if (error.size() && error[0].kind) {
       CHECK(gpuSetDevice(static_cast<int>(device)));
-      CHECK(gpuDeviceSynchronize());
       if (host_errors.size() > 1)
         fprintf(stderr, "GPU %zu, local index.\n", device);
       error[0].check();
@@ -250,6 +250,18 @@ static __global__ void find_cell_contents(
   }
 }
 
+static __device__ bool inside_neighbor_cutoff(
+  const Box& box, double dx, double dy, double dz, double cutoff_square, bool single_precision)
+{
+  if (single_precision) {
+    float x = dx, y = dy, z = dz;
+    apply_mic_for_neighbor(box, x, y, z);
+    return x * x + y * y + z * z < float(cutoff_square);
+  }
+  apply_mic(box, dx, dy, dz);
+  return dx * dx + dy * dy + dz * dz < cutoff_square;
+}
+
 static __global__ void gpu_find_neighbor_ON1(
   const Box box,
   const int num_centers,
@@ -267,7 +279,7 @@ static __global__ void gpu_find_neighbor_ON1(
   const int nz,
   const double rc_inv,
   const double cutoff_square,
-  const bool buffered,
+  const bool single_precision,
   const int capacity,
   int* required_capacity,
   Cell_Batch batch)
@@ -308,24 +320,13 @@ static __global__ void gpu_find_neighbor_ON1(
 
           for (int m = 0; m < num_atoms_neighbor_cell; ++m) {
             const int n2 = cell_contents[num_atoms_previous_cells + m];
-            if (n1 != n2) {
-
-              bool inside;
-              if (buffered) {
-                float dx = x[n2] - x1, dy = y[n2] - y1, dz = z[n2] - z1;
-                apply_mic_for_neighbor(box, dx, dy, dz);
-                inside = dx * dx + dy * dy + dz * dz < float(cutoff_square);
-              } else {
-                double dx = x[n2] - x1, dy = y[n2] - y1, dz = z[n2] - z1;
-                apply_mic(box, dx, dy, dz);
-                inside = dx * dx + dy * dy + dz * dz < cutoff_square;
-              }
-              if (inside) {
-                if (count < capacity) {
-                  NL[candidate_stride * count + n1] = n2;
-                }
-                ++count;
-              }
+            if (
+              n1 != n2 &&
+              inside_neighbor_cutoff(
+                box, x[n2] - x1, y[n2] - y1, z[n2] - z1, cutoff_square, single_precision)) {
+              if (count < capacity)
+                NL[candidate_stride * count + n1] = n2;
+              ++count;
             }
           }
         }
@@ -641,7 +642,7 @@ static void build_neighbor_list(
       num_bins[2],
       rc_inv_cell_list,
       exclusive_cutoff_square,
-      include_cutoff,
+      include_cutoff && neighbor_roundoff(box) < 0.25 * NEIGHBOR_SKIN,
       MN,
       required,
       {atoms_per_system, num_bins[0] * num_bins[1] * num_bins[2]});
@@ -724,6 +725,7 @@ static __global__ void gpu_update_short_lists(
   int* NN,
   int* NL,
   float cutoff_square,
+  bool single_precision,
   double displacement_square,
   bool rebuild,
   Neighbor_Error* error)
@@ -750,11 +752,13 @@ static __global__ void gpu_update_short_lists(
   for (int j = start; j < start + int(blockDim.x); ++j) {
     if (i == j)
       continue;
-    float dx = position[j] - x;
-    float dy = position[j + stride] - y;
-    float dz = position[j + 2 * stride] - z;
-    apply_mic_for_neighbor(box, dx, dy, dz);
-    if (dx * dx + dy * dy + dz * dz < cutoff_square)
+    if (inside_neighbor_cutoff(
+          box,
+          position[j] - x,
+          position[j + stride] - y,
+          position[j + 2 * stride] - z,
+          cutoff_square,
+          single_precision))
       NL[size_t(count++) * stride + i] = j;
   }
   NN[i] = count;
@@ -997,6 +1001,7 @@ void Neighbor::find_neighbor_global(
       NN.data(),
       NL.data(),
       get_buffered_cutoff_square(rc + NEIGHBOR_SKIN),
+      limit > 0.0,
       limit * limit,
       changed || !(limit > 0.0),
       pending_error);

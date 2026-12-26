@@ -40,12 +40,24 @@ inline float get_buffered_cutoff_square(double radius)
     static_cast<float>(radius * radius), std::numeric_limits<float>::infinity());
 }
 
+inline double neighbor_roundoff(const Box& box)
+{
+  const double eps = std::numeric_limits<float>::epsilon();
+  if (box.is_orthogonal)
+    return eps * (box.cpu_h[0] + box.cpu_h[4] + box.cpu_h[8]);
+  double length = 0.0, amplification = 0.0;
+  for (int d = 0; d < 3; ++d) {
+    const double edge = box.get_cell_vector_length(d);
+    const double* row = box.cpu_h + 9 + 3 * d;
+    length += edge;
+    amplification += edge * (std::abs(row[0]) + std::abs(row[1]) + std::abs(row[2]));
+  }
+  return 4.0 * eps * length * amplification;
+}
+
 inline double neighbor_displacement_limit(double limit, const Box& box, const Box& reference)
 {
-  for (int d = 0; d < 3; ++d)
-    limit -= std::numeric_limits<float>::epsilon() *
-             (box.get_cell_vector_length(d) + reference.get_cell_vector_length(d));
-  return limit;
+  return limit - neighbor_roundoff(box) - neighbor_roundoff(reference);
 }
 
 struct BoxDeformation {
