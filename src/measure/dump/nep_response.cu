@@ -498,6 +498,12 @@ static __global__ void find_properties_many_body_response(
     for (int i1 = 0; i1 < neighbor_number; ++i1) {
       size_t index = static_cast<size_t>(number_of_particles) * i1 + n1;
       int n2 = g_neighbor_list[index];
+      const int reverse =
+        find_reverse_neighbor(n1, n2, number_of_particles, g_neighbor_number, g_neighbor_list);
+      if (reverse < 0) {
+        error->record(Neighbor_Error::Missing, n1, n2, 0);
+        return;
+      }
 
       float x12, y12, z12;
       apply_mic_and_cast_to_float(box, g_x[n2] - x1, g_y[n2] - y1, g_z[n2] - z1, x12, y12, z12);
@@ -506,12 +512,6 @@ static __global__ void find_properties_many_body_response(
       float f12y = g_f12y[index];
       float f12z = g_f12z[index];
 
-      const int reverse =
-        find_reverse_neighbor(n1, n2, number_of_particles, g_neighbor_number, g_neighbor_list);
-      if (reverse < 0) {
-        error->record(Neighbor_Error::Missing, n1, n2, 0);
-        return;
-      }
       index = static_cast<size_t>(number_of_particles) * reverse + n2;
       float f21x = g_f12x[index];
       float f21y = g_f12y[index];

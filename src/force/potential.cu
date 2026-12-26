@@ -245,6 +245,12 @@ static __global__ void gpu_find_force_many_body(
     for (int i1 = 0; i1 < neighbor_number; ++i1) {
       size_t index = i1 * center_stride + n1;
       int n2 = g_neighbor_list[index];
+      const int reverse =
+        find_reverse_neighbor(n1, n2, center_stride, g_neighbor_number, g_neighbor_list);
+      if (reverse < 0) {
+        error->record(Neighbor_Error::Missing, n1, n2, 0);
+        return;
+      }
 
       double x12double = g_x[n2] - x1;
       double y12double = g_y[n2] - y1;
@@ -258,12 +264,6 @@ static __global__ void gpu_find_force_many_body(
       float f12y = g_f12y[index];
       float f12z = g_f12z[index];
 
-      const int reverse =
-        find_reverse_neighbor(n1, n2, center_stride, g_neighbor_number, g_neighbor_list);
-      if (reverse < 0) {
-        error->record(Neighbor_Error::Missing, n1, n2, 0);
-        return;
-      }
       index = reverse * center_stride + n2;
       float f21x = g_f12x[index];
       float f21y = g_f12y[index];

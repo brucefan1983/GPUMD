@@ -88,24 +88,40 @@ void Neighbor_Error::check() const
   report_neighbor_error(message);
 }
 
-static thread_local GPU_Pinned_Vector<Neighbor_Error> host_error;
+static thread_local std::vector<GPU_Pinned_Vector<Neighbor_Error>> host_errors;
 
 void check_neighbor_errors()
 {
-  if (host_error.size() && host_error[0].kind)
-    host_error[0].check();
+  for (size_t device = 0; device < host_errors.size(); ++device) {
+    auto& error = host_errors[device];
+    if (error.size() && error[0].kind) {
+      CHECK(gpuSetDevice(static_cast<int>(device)));
+      CHECK(gpuDeviceSynchronize());
+      if (host_errors.size() > 1)
+        fprintf(stderr, "GPU %zu, local index.\n", device);
+      error[0].check();
+    }
+  }
 }
 
 Neighbor_Error* neighbor_error_buffer()
 {
-  static thread_local Neighbor_Error* device_error = nullptr;
-  if (!device_error) {
-    host_error.resize(1, gpuHostAllocMapped);
-    host_error.fill({});
-    CHECK(gpuHostGetDevicePointer(reinterpret_cast<void**>(&device_error), host_error.data(), 0));
+  static thread_local std::vector<Neighbor_Error*> device_errors;
+  int device;
+  CHECK(gpuGetDevice(&device));
+  if (device_errors.size() <= size_t(device)) {
+    device_errors.resize(device + 1);
+    host_errors.resize(device + 1);
     gpu_error_check() = check_neighbor_errors;
   }
-  return device_error;
+  auto& buffer = device_errors[device];
+  if (!buffer) {
+    auto& error = host_errors[device];
+    error.resize(1, gpuHostAllocMapped);
+    error.fill({});
+    CHECK(gpuHostGetDevicePointer(reinterpret_cast<void**>(&buffer), error.data(), 0));
+  }
+  return buffer;
 }
 
 static void check_neighbor_array_sizes(

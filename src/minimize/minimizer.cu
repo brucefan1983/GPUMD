@@ -93,6 +93,7 @@ void Minimizer::combine(
     if (!local_atoms.atom.number_of_atoms)
       continue;
     CHECK(gpuStreamSynchronize(local_atoms.stream));
+    check_gpu_errors();
     const double* values = partial_.data() + local_atoms.index * totals_[local_atoms.index].size();
     for (int i = 0; i < width; ++i) {
       const bool maximum = std::find(maxima.begin(), maxima.end(), i) != maxima.end();
