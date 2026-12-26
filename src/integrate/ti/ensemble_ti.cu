@@ -137,7 +137,6 @@ Ensemble_TI::Ensemble_TI(const std::vector<std::string>& tokens)
     temperature_coupling);
   type = EnsembleType::NVT_LAN;
   c1_ = exp(-0.5 / temperature_coupling);
-  c2_ = sqrt((1 - c1_ * c1_) * K_B * temperature);
 }
 
 void Ensemble_TI::init(Atom& atom, const GPU_Vector<double>& thermo)
