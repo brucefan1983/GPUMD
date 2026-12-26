@@ -357,8 +357,8 @@ void Ensemble_LAN::initialize_run(const double, Atom& atom, Box&, const std::vec
 
 void Ensemble_LAN::initialize_heat_groups(Atom& atom, const Group& group)
 {
-  baths_.initialize_group(get_local_atoms(atom), group, source);
-  baths_.initialize_group(get_local_atoms(atom), group, sink);
+  local_states_.initialize_group(get_local_atoms(atom), group, source);
+  local_states_.initialize_group(get_local_atoms(atom), group, sink);
 }
 
 void Ensemble_LAN::integrate_nvt_lan_half(Atom& atom)
@@ -372,7 +372,7 @@ void Ensemble_LAN::integrate_heat_lan_half(const std::vector<Group>& group, Atom
   const int labels[2] = {source, sink};
   const double c1[2] = {c1_, c1_};
   const double c2[2] = {c2_source_, c2_sink_};
-  apply_langevin_groups(atom, group[0], 2, baths_, labels, c1, c2, energy_transferred);
+  apply_langevin_groups(atom, group[0], 2, local_states_, labels, c1, c2, energy_transferred);
 }
 
 void Ensemble_LAN::integrate_heat_lan_region_half(const Box& box, Atom& atom)
