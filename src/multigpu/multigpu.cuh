@@ -37,10 +37,14 @@ class MultiGPU
 {
 public:
   static constexpr int max_partitions = 8;
+  struct Transfer {
+    int start, offset, size;
+  };
   struct State_Route {
     bool active = false;
-    size_t count = 0;
-    int starts[max_partitions + 1] = {};
+    int kept = 0;
+    int count = 0;
+    Transfer incoming[max_partitions] = {};
     GPU_Vector<int> pack, unpack;
   };
 
@@ -295,7 +299,7 @@ private:
   void migrate(Box& box);
   void classify(const Box& box, bool ghosts);
   void build_neighbors(Box& box);
-  void update_metadata(const bool* changed);
+  void update_metadata();
 
   void partition_atoms(const Box& box, const Atom& atom);
 };

@@ -97,26 +97,21 @@ void MultiGPU::build_routes(State_Route* routes, const std::vector<std::vector<i
     }
   }
   for (int p = 0; p < count; ++p) {
-    int offsets[max_partitions] = {};
-    for (int id : target[p]) {
-      if (id < 0 || id >= number_of_atoms() || owner[id] < 0)
-        PRINT_INPUT_ERROR("Per-atom state lost an atom during migration.");
-      ++offsets[owner[id]];
-    }
-    int start = 0;
-    for (int q = 0; q < count; ++q) {
-      const int size = offsets[q];
-      offsets[q] = start;
-      start += size;
-    }
+    auto* incoming = routes[p].incoming;
+    for (int q = 0; q < count; ++q)
+      incoming[q] = {static_cast<int>(send[q].size()), 0, 0};
     for (size_t i = 0; i < target[p].size(); ++i) {
       const int id = target[p][i];
+      if (id < 0 || id >= number_of_atoms() || owner[id] < 0)
+        PRINT_INPUT_ERROR("Per-atom state lost an atom during migration.");
       const int q = owner[id];
+      receive[p][i] = incoming[q].size++;
       send[q].push_back(index[id]);
-      receive[p][i] = offsets[q]++;
     }
-    for (int q = 0; q < count; ++q)
-      routes[q].starts[p + 1] = send[q].size();
+    for (int q = 1; q < count; ++q)
+      incoming[q].offset = incoming[q - 1].offset + incoming[q - 1].size;
+    for (size_t i = 0; i < target[p].size(); ++i)
+      receive[p][i] += incoming[owner[target[p][i]]].offset;
   }
   for (int p = 0; p < count; ++p) {
     auto& route = routes[p];
@@ -298,20 +293,19 @@ void MultiGPU::transfer_state(const State_Route* route, size_t bytes)
     gpu_detail::Device_Guard guard(part.device_id);
     const size_t expected = route[p].count * bytes;
     auto* dst = state_buffer(state_receive_[p], expected);
-    const size_t sent = route[p].starts[count] * bytes;
-    size_t offset = state_send_[p].size() - sent;
-    if (offset)
-      receive(p, p, state_send_[p].data() + sent, dst, offset);
+    const size_t kept = route[p].kept * bytes;
+    if (kept)
+      receive(p, p, state_send_[p].data() + state_send_[p].size() - kept, dst, kept);
     for (int q = 0; q < count; ++q) {
-      const auto& src = route[q];
-      const size_t size = (src.starts[p + 1] - src.starts[p]) * bytes;
-      if (src.active && size) {
-        receive(q, p, state_send_[q].data() + src.starts[p] * bytes, dst + offset, size);
-        offset += size;
-      }
+      const auto& block = route[p].incoming[q];
+      if (block.size)
+        receive(
+          q,
+          p,
+          state_send_[q].data() + block.start * bytes,
+          dst + block.offset * bytes,
+          block.size * bytes);
     }
-    if (offset != expected)
-      PRINT_INPUT_ERROR("Invalid migration of per-atom state.");
   }
   order_partition_streams(route);
 }

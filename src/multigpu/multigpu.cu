@@ -550,7 +550,7 @@ static __global__ void pack_atoms(
 {
   const int i = blockIdx.x * blockDim.x + threadIdx.x;
   if (i < n) {
-    const int j = order[i];
+    const int j = order ? order[i] : i;
     auto& a = send[i];
     a.id = id[j];
     a.type = type[j];
@@ -628,7 +628,7 @@ static void resize_owned(MultiGPU::Partition& part, int n)
   }
 }
 
-void MultiGPU::update_metadata(const bool* changed)
+void MultiGPU::update_metadata()
 {
   for (int p = 0; p < number_of_partitions_; ++p) {
     auto& moved = exchanges_[p].moved;
@@ -643,15 +643,19 @@ void MultiGPU::update_metadata(const bool* changed)
     ids.erase(std::remove(ids.begin(), ids.end(), -1), ids.end());
   }
   for (int p = 0; p < number_of_partitions_; ++p) {
-    if (!changed[p])
+    const auto& route = migration_[p];
+    if (!route.active)
       continue;
     auto& part = partitions_[p];
     auto& ids = part.cpu_global_id;
+    if (ids.size() != size_t(route.kept))
+      PRINT_INPUT_ERROR("Invalid migration of global atom indices.");
+    ids.resize(route.count);
     for (int q = 0; q < number_of_partitions_; ++q) {
-      const auto& src = exchanges_[q];
-      if (src.size(p))
-        ids.insert(
-          ids.end(), src.moved.begin() + src.starts[p], src.moved.begin() + src.starts[p + 1]);
+      const auto& block = route.incoming[q];
+      if (block.size)
+        std::copy_n(
+          exchanges_[q].moved.data() + block.start, block.size, ids.data() + block.offset);
     }
     update_partition_groups(part, *group_);
     gpu_detail::Device_Guard guard(part.device_id);
@@ -670,40 +674,52 @@ void MultiGPU::migrate(Box& box)
 {
   const int count = number_of_partitions_;
   classify(box, false);
-  bool changed[max_partitions] = {};
-  int received[max_partitions] = {};
-  bool any = false;
+  int total_moved = 0;
+  for (int p = 0; p < count; ++p)
+    total_moved += exchanges_[p].starts[count];
+  if (!total_moved)
+    return;
+
   for (int p = 0; p < count; ++p) {
     auto& part = partitions_[p];
     auto& data = exchanges_[p];
+    auto& route = migration_[p];
     const auto& atom = part.atom;
     const int n = atom.number_of_atoms;
     const int outgoing = data.starts[count];
     data.moved.resize(outgoing);
+    route.kept = n - outgoing;
+    route.count = route.kept;
     for (int q = 0; q < count; ++q) {
-      received[p] += exchanges_[q].size(p);
+      const auto& src = exchanges_[q];
+      route.incoming[q] = {src.starts[p], route.count, src.size(p)};
+      route.count += src.size(p);
     }
-    if (outgoing == 0 && received[p] == 0) {
+    const int received = route.count - route.kept;
+    route.active = outgoing || received;
+    if (!route.active)
       continue;
-    }
-    if (n - outgoing + received[p] > INT_MAX / 9) {
+    if (route.count > INT_MAX / 9)
       PRINT_INPUT_ERROR("Too many atoms in one GPU partition.");
-    }
-    changed[p] = true;
-    any = true;
     gpu_detail::Device_Guard guard(part.device_id);
     const auto stream = part.stream.get();
-    ensure_capacity(data.receive, received[p]);
+    ensure_capacity(data.receive, received);
     if (atom.has_spin) {
       ensure_capacity(data.send_values, 6 * n);
-      ensure_capacity(data.receive_values, 6 * received[p]);
+      ensure_capacity(data.receive_values, 6 * received);
     }
     if (n) {
       ensure_capacity(data.send, n);
-      prepare_indices(data, n, count, true, stream);
+      if (outgoing) {
+        prepare_indices(data, n, count, true, stream);
+        std::swap(route.pack, data.order);
+        route.pack.copy_to_host_async(data.moved.data(), outgoing, stream);
+      } else {
+        route.pack.resize_reuse(0);
+      }
       pack_atoms<<<(n - 1) / 128 + 1, 128, 0, stream>>>(
         n,
-        data.order.data(),
+        route.pack.data(),
         part.global_id.data(),
         atom.type.data(),
         atom.mass.data(),
@@ -716,50 +732,41 @@ void MultiGPU::migrate(Box& box)
         data.send_values.data(),
         data.send.data());
       GPU_CHECK_KERNEL
-      data.order.copy_to_host_async(data.moved.data(), outgoing, stream);
     }
   }
-  if (!any) {
-    return;
-  }
   synchronize();
-  update_metadata(changed);
+  update_metadata();
   ++atom_generation_;
   for (int p = 0; p < count; ++p) {
-    auto& route = migration_[p];
-    route.active = changed[p];
-    if (!changed[p])
+    const auto& route = migration_[p];
+    if (!route.active)
       continue;
     auto& part = partitions_[p];
     auto& data = exchanges_[p];
     gpu_detail::Device_Guard guard(part.device_id);
-    int offset = 0;
+    const int kept = route.kept;
     for (int q = 0; q < count; ++q) {
-      auto& src = exchanges_[q];
-      const int size = src.size(p);
-      if (size) {
+      const auto& block = route.incoming[q];
+      if (!block.size)
+        continue;
+      const auto& src = exchanges_[q];
+      const int offset = block.offset - kept;
+      receive(
+        q,
+        p,
+        src.send.data() + block.start,
+        data.receive.data() + offset,
+        sizeof(MigratingAtom) * block.size);
+      if (part.atom.has_spin)
         receive(
           q,
           p,
-          src.send.data() + src.starts[p],
-          data.receive.data() + offset,
-          sizeof(MigratingAtom) * size);
-        if (part.atom.has_spin)
-          receive(
-            q,
-            p,
-            src.send_values.data() + 6 * src.starts[p],
-            data.receive_values.data() + 6 * offset,
-            6 * sizeof(double) * size);
-        offset += size;
-      }
+          src.send_values.data() + 6 * block.start,
+          data.receive_values.data() + 6 * offset,
+          6 * sizeof(double) * block.size);
     }
     const int outgoing = data.starts[count];
-    const int kept = part.atom.number_of_atoms - outgoing;
-    const int n = kept + received[p];
-    route.count = n;
-    std::copy_n(data.starts, count + 1, route.starts);
-    std::swap(route.pack, data.order);
+    const int n = route.count;
     resize_owned(part, n);
     if (n) {
       auto& atom = part.atom;
