@@ -41,9 +41,6 @@ Major contributors:
 void HNEMDEC::pre_run(
   const int, const double, Integrate& integrate, std::vector<Group>&, Atom& atom, Box&, Force&)
 {
-  if (compute == -1)
-    return;
-
   number_of_types = atom.type_symbols.size();
   if (compute > number_of_types) {
     PRINT_INPUT_ERROR("compute for HNEMDEC should be an integer between 0 and number_of_types.\n");
@@ -264,9 +261,6 @@ static __global__ void gpu_sum_heat_and_diffusion(
 void HNEMDEC::post_force(
   const int, const double, Integrate&, std::vector<Group>&, Atom& atom, Box&, Force&)
 {
-  if (compute == -1)
-    return;
-
   if (compute == 0) {
     for (const auto& local_atoms : get_local_atoms(atom)) {
       const int p = local_atoms.index;
@@ -358,8 +352,6 @@ void HNEMDEC::end_of_step(
   GPU_Vector<double>&,
   Force&)
 {
-  if (compute == -1)
-    return;
   const int sample_step = step % output_interval;
   const bool output_flag = sample_step + 1 == output_interval;
   sync_after_end_of_step_ = !output_flag;
@@ -392,14 +384,14 @@ void HNEMDEC::end_of_step(
 
     const double temperature = integrate.get_temperature2();
     const double volume = box.get_volume();
-    double factor1 = 0;
-    double factor2 = 0;
+    double factor1;
+    double factor2;
     if (compute == 0) {
       factor1 = KAPPA_UNIT_CONVERSION / output_interval;
       factor1 /= (volume * temperature * fe);
       factor2 = 1631.0961499964144; // from natural to 10e-6 kg/smK
       factor2 *= FACTOR / (output_interval * volume * temperature * fe);
-    } else if (compute > 0) {
+    } else {
       factor1 = 1631.0961499964144; // from natural to 10e-6 kg/smK
       factor1 *= FACTOR / (output_interval * volume * temperature * fe);
       factor2 = 16.905134572911963; // from natural to 10e-12 kgs/m^3k
@@ -408,11 +400,9 @@ void HNEMDEC::end_of_step(
 
     FILE* fid = fopen("onsager.out", "a");
     for (int n = 0; n < NUM_OF_HEAT_COMPONENTS; n++) {
-      // [Lqq/T^2](W/mK) for compute==1,  [Lq1/T^2](kg/smK) for compute==2
       fprintf(fid, "%25.15f", onsager_[n] * factor1);
     }
     for (int n = 0; n < NUM_OF_DIFFUSION_COMPONENTS; n++) {
-      // [L1q/T^2](kg/smK) for compute==1,  [L11/T^2](kgs/m^3k) for compute==2
       fprintf(fid, "%25.15f", onsager_[NUM_OF_HEAT_COMPONENTS + n] * factor2);
     }
     fprintf(fid, "\n");
@@ -420,8 +410,6 @@ void HNEMDEC::end_of_step(
     fclose(fid);
   }
 }
-
-void HNEMDEC::post_run(const int, const double, Integrate&, Atom&, Box&) { compute = -1; }
 
 HNEMDEC::HNEMDEC(const std::vector<std::string>& tokens)
 {
@@ -473,7 +461,7 @@ void HNEMDEC::parse(const std::vector<std::string>& tokens)
     printf("    fe_x = %g /A\n", fe_x);
     printf("    fe_y = %g /A\n", fe_y);
     printf("    fe_z = %g /A\n", fe_z);
-  } else if (compute > 0) {
+  } else {
     printf("Using the HNEMD EC color conductivity method.\n");
     printf("    output_interval = %d\n", output_interval);
     printf("    fe_x = %g /(eV/A)\n", fe_x);
