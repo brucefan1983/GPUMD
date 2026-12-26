@@ -30,6 +30,7 @@ Major contributors:
 #include "nep_spin_small_box.cuh"
 #include "utilities/error.cuh"
 #include "utilities/gpu_macro.cuh"
+#include "utilities/nep_io/nep_file.cuh"
 #include "utilities/nep_io/nep_spin_model_file.cuh"
 #include "utilities/nep_spin/spin_kernels.cuh"
 #include "utilities/nep_spin/spin_md_layouts.cuh"
@@ -57,14 +58,6 @@ __device__ __forceinline__ int virial_internal_component(const int row_major)
          : row_major == 7 ? 8
                           : 2;
 }
-
-constexpr const char* kElementSymbols[NUM_ELEMENTS] = {
-  "H",  "He", "Li", "Be", "B",  "C",  "N",  "O",  "F",  "Ne", "Na", "Mg", "Al", "Si", "P",  "S",
-  "Cl", "Ar", "K",  "Ca", "Sc", "Ti", "V",  "Cr", "Mn", "Fe", "Co", "Ni", "Cu", "Zn", "Ga", "Ge",
-  "As", "Se", "Br", "Kr", "Rb", "Sr", "Y",  "Zr", "Nb", "Mo", "Tc", "Ru", "Rh", "Pd", "Ag", "Cd",
-  "In", "Sn", "Sb", "Te", "I",  "Xe", "Cs", "Ba", "La", "Ce", "Pr", "Nd", "Pm", "Sm", "Eu", "Gd",
-  "Tb", "Dy", "Ho", "Er", "Tm", "Yb", "Lu", "Hf", "Ta", "W",  "Re", "Os", "Ir", "Pt", "Au", "Hg",
-  "Tl", "Pb", "Bi", "Po", "At", "Rn", "Fr", "Ra", "Ac", "Th", "Pa", "U",  "Np", "Pu"};
 
 __global__ void find_local_neighbors_spin(
   const int N,
@@ -1554,12 +1547,18 @@ void NEP_Spin::initialize_model(const NEP_Spin_Model_File& file)
   zbl_.rc_outer = file.zbl_rc_outer;
   paramb_.use_typewise_cutoff_zbl = file.use_typewise_cutoff_zbl;
   paramb_.typewise_cutoff_zbl_factor = file.typewise_cutoff_zbl_factor;
-  for (int type = 0; type < model_.num_types; ++type) {
-    for (int element = 0; element < NUM_ELEMENTS; ++element) {
-      if (model_.elements[type] == kElementSymbols[element]) {
-        zbl_.atomic_numbers[type] = element + 1;
-        break;
-      }
+  for (int type = 0; type < model_.num_types; ++type)
+    zbl_.atomic_numbers[type] = NEP_File::atomic_number(model_.elements[type]);
+  if (zbl_.enabled && zbl_.rc_outer > file.rc_radial) {
+    float radius[NUM_ELEMENTS];
+    if (file.use_typewise_cutoff_zbl)
+      CHECK(gpuMemcpyFromSymbol(radius, COVALENT_RADIUS, sizeof(radius)));
+    for (int type = 0; type < model_.num_types; ++type) {
+      if (
+        !file.use_typewise_cutoff_zbl ||
+        2.0f * radius[zbl_.atomic_numbers[type] - 1] * file.typewise_cutoff_zbl_factor >
+          file.rc_radial)
+        throw std::runtime_error("NEP-spin ZBL outer cutoff must not exceed the radial cutoff.");
     }
   }
 

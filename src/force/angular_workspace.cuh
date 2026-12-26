@@ -29,7 +29,8 @@ struct Angular_Workspace {
     if (NN.size() != centers) {
       NN.resize_reuse(centers);
     }
-    const size_t slots = centers * candidates.max_neighbors;
+    const size_t slots =
+      local_neighbor_slots(domain.num_centers, candidates, MAX_THREE_BODY_NEIGHBORS);
     if (NL.size() != slots) {
       NL.resize_reuse(slots);
       if (bond_order) {
@@ -40,7 +41,7 @@ struct Angular_Workspace {
       f12y.resize_reuse(slots);
       f12z.resize_reuse(slots);
     }
-    find_local_neighbor(domain, candidates, rc, NN, NL);
+    find_local_neighbor(domain, candidates, rc, NN, NL, MAX_THREE_BODY_NEIGHBORS);
   }
 
   void sum_forces(const Force_Domain& domain) const

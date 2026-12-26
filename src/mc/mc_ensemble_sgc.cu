@@ -46,59 +46,15 @@ MC_Ensemble_SGC::MC_Ensemble_SGC(
   const std::string& potential_file_name)
   : MC_Ensemble(tokens, potential_file_name)
 {
-  allocate_swap_workspace();
   num_steps_mc_ = num_steps_mc_input;
   is_vcsgc_ = is_vcsgc_input;
   types_ = types_input;
   num_atoms_species_ = num_atoms_species_input;
   mu_or_phi_ = mu_or_phi_input;
   kappa_ = kappa_input;
-  NN_ij_.resize(1);
-  NL_ij_.resize(1000);
 }
 
 MC_Ensemble_SGC::~MC_Ensemble_SGC(void) { mc_output_.close(); }
-
-static __global__ void
-get_types(const int N, const int i, const int type_j, const int* g_type, int* g_type_after)
-{
-  int n = blockIdx.x * blockDim.x + threadIdx.x;
-  if (n < N) {
-    g_type_after[n] = g_type[n];
-    if (n == i) {
-      g_type_after[i] = type_j;
-    }
-  }
-}
-
-static __global__ void get_neighbors_of_i(
-  const int N,
-  const Box box,
-  const int i,
-  const float rc_radial_square,
-  const double* __restrict__ g_x,
-  const double* __restrict__ g_y,
-  const double* __restrict__ g_z,
-  int* g_NN_i,
-  int* g_NL_i)
-{
-  int n = blockIdx.x * blockDim.x + threadIdx.x;
-  if (n < N) {
-    double x0 = g_x[n];
-    double y0 = g_y[n];
-    double z0 = g_z[n];
-    double x0i = g_x[i] - x0;
-    double y0i = g_y[i] - y0;
-    double z0i = g_z[i] - z0;
-
-    apply_mic(box, x0i, y0i, z0i);
-    float distance_square_i = float(x0i * x0i + y0i * y0i + z0i * z0i);
-
-    if (distance_square_i < rc_radial_square) {
-      g_NL_i[atomicAdd(g_NN_i, 1)] = n;
-    }
-  }
-}
 
 // a kernel with a single thread <<<1, 1>>>
 static __global__ void gpu_flip(
@@ -128,7 +84,10 @@ void MC_Ensemble_SGC::compute(
   int grouping_method,
   int group_id)
 {
-  prepare_swap(atom, box);
+  if (box.is_small_box(nep_energy_.paramb.rc_radial_max)) {
+    printf("Cannot use small box for MCMD.\n");
+    exit(1);
+  }
 
   int group_size =
     grouping_method >= 0 ? groups[grouping_method].cpu_size[group_id] : atom.number_of_atoms;
@@ -156,27 +115,7 @@ void MC_Ensemble_SGC::compute(
       type_j = types_[index_new_species];
     } while (type_j == type_i);
 
-    CHECK(gpuMemset(NN_ij_.data(), 0, sizeof(int)));
-    get_neighbors_of_i<<<(atom.number_of_atoms - 1) / 64 + 1, 64>>>(
-      atom.number_of_atoms,
-      box,
-      i,
-      nep_energy_.paramb.rc_radial_max * nep_energy_.paramb.rc_radial_max,
-      atom.position_per_atom.data(),
-      atom.position_per_atom.data() + atom.number_of_atoms,
-      atom.position_per_atom.data() + atom.number_of_atoms * 2,
-      NN_ij_.data(),
-      NL_ij_.data());
-    GPU_CHECK_KERNEL
-
-    int NN_ij_cpu;
-    NN_ij_.copy_to_host(&NN_ij_cpu);
-
-    get_types<<<(atom.number_of_atoms - 1) / 64 + 1, 64>>>(
-      atom.number_of_atoms, i, type_j, atom.type.data(), type_after_.data());
-    GPU_CHECK_KERNEL
-
-    double energy_difference = compute_energy_difference(atom, box, NN_ij_cpu, NL_ij_.data());
+    double energy_difference = trial_energy_change(atom, box, i, -1, type_j);
 
     if (!is_vcsgc_) {
       energy_difference += mu_or_phi_[index_new_species] - mu_or_phi_[index_old_species];

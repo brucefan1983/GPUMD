@@ -93,7 +93,7 @@ void ReaxFFEngine<real>::upload_parameters(const ForceFieldTyped<real>& ff)
 template <typename real>
 void ReaxFFEngine<real>::initialize_buffers(int num_atoms, gpuStream_t stream)
 {
-  neighbor_manager_.initialize(rc_, num_atoms, d_params_.ctrl.max_nbrs);
+  neighbor_manager_.initialize_auto(rc_, num_atoms);
   qeq_hist_count_ = 0;
   num_atoms_ = num_atoms;
   const size_t N = static_cast<size_t>(num_atoms);
@@ -175,7 +175,8 @@ void ReaxFFEngine<real>::compute(const Force_Input& input)
 
   neighbor_manager_.update(N, box, input.position, input.stream);
   const auto candidates = candidate_list(neighbor_manager_, N);
-  const auto domain = input.domain();
+  auto domain = input.domain();
+  domain.pending_error = neighbor_error_buffer(domain);
   clear_properties(domain.stream);
   if (d_params_.ctrl.qeq_flag)
     solve_qeq(domain, candidates);

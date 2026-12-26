@@ -28,8 +28,6 @@ Major contributors:
 #define BLOCK_SIZE_FORCE 64
 #include <cstring>
 #include <string>
-#include <thrust/execution_policy.h>
-#include <thrust/scan.h>
 
 Potential::Potential(const char* name, bool check_skin) : name_(name), check_skin_(check_skin) {}
 
@@ -43,6 +41,10 @@ void Potential::reset_state()
 
 Candidate_List Force_Input::neighbors(NeighborManager& manager) const
 {
+  if (
+    request && request->list.NN && request->coverage == manager.cutoff() &&
+    request->list.num_rows == number_of_atoms)
+    return request->list;
   const bool publish = request && !request->list.NN;
   manager.update(
     number_of_atoms,
@@ -110,7 +112,8 @@ static __global__ void gpu_find_force_many_body(
   double* g_fx,
   double* g_fy,
   double* g_fz,
-  double* g_virial)
+  double* g_virial,
+  Neighbor_Error* error)
 {
   int n1 = blockIdx.x * blockDim.x + threadIdx.x;
   double s_fx = 0.0;  // force_x
@@ -135,6 +138,10 @@ static __global__ void gpu_find_force_many_body(
     for (int i1 = 0; i1 < neighbor_number; ++i1) {
       size_t index = i1 * center_stride + n1;
       int n2 = g_neighbor_list[index];
+      if (static_cast<size_t>(n2) >= center_stride) {
+        error->record(Neighbor_Error::Missing, n1, n2, 0);
+        return;
+      }
       int neighbor_number_2 = g_neighbor_number[n2];
 
       double x12 = g_x[n2] - x1;
@@ -145,12 +152,16 @@ static __global__ void gpu_find_force_many_body(
       double f12x = g_f12x[index];
       double f12y = g_f12y[index];
       double f12z = g_f12z[index];
-      int offset = 0;
+      int offset = -1;
       for (int k = 0; k < neighbor_number_2; ++k) {
         if (n1 == g_neighbor_list[n2 + center_stride * k]) {
           offset = k;
           break;
         }
+      }
+      if (offset < 0) {
+        error->record(Neighbor_Error::Missing, n1, n2, 0);
+        return;
       }
       index = offset * center_stride + n2;
       double f21x = g_f12x[index];
@@ -208,7 +219,8 @@ static __global__ void gpu_find_force_many_body(
   double* g_fx,
   double* g_fy,
   double* g_fz,
-  double* g_virial)
+  double* g_virial,
+  Neighbor_Error* error)
 {
   int n1 = blockIdx.x * blockDim.x + threadIdx.x;
   float s_fx = 0.0f;  // force_x
@@ -233,6 +245,12 @@ static __global__ void gpu_find_force_many_body(
     for (int i1 = 0; i1 < neighbor_number; ++i1) {
       size_t index = i1 * center_stride + n1;
       int n2 = g_neighbor_list[index];
+      const int reverse =
+        find_reverse_neighbor(n1, n2, center_stride, g_neighbor_number, g_neighbor_list);
+      if (reverse < 0) {
+        error->record(Neighbor_Error::Missing, n1, n2, 0);
+        return;
+      }
 
       double x12double = g_x[n2] - x1;
       double y12double = g_y[n2] - y1;
@@ -246,22 +264,7 @@ static __global__ void gpu_find_force_many_body(
       float f12y = g_f12y[index];
       float f12z = g_f12z[index];
 
-      int l = 0;
-      int r = g_neighbor_number[n2];
-      int m = 0;
-      int tmp_value = 0;
-      while (l < r) {
-        m = (l + r) >> 1;
-        tmp_value = g_neighbor_list[n2 + center_stride * m];
-        if (tmp_value < n1) {
-          l = m + 1;
-        } else if (tmp_value > n1) {
-          r = m - 1;
-        } else {
-          break;
-        }
-      }
-      index = ((l + r) >> 1) * center_stride + n2;
+      index = reverse * center_stride + n2;
       float f21x = g_f12x[index];
       float f21y = g_f12y[index];
       float f21z = g_f12z[index];
@@ -328,7 +331,8 @@ void Potential::find_properties_many_body(
     domain.force,
     domain.force + stride,
     domain.force + 2 * stride,
-    domain.virial);
+    domain.virial,
+    neighbor_error_buffer(domain));
   GPU_CHECK_KERNEL
 }
 

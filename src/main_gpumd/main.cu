@@ -105,6 +105,7 @@ int main()
   }
 
   CHECK(gpuDeviceSynchronize());
+  check_gpu_errors();
   const auto time_finish = std::chrono::high_resolution_clock::now();
   const std::chrono::duration<double> time_used = time_finish - time_begin;
 

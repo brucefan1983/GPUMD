@@ -178,8 +178,13 @@ static __global__ void angular_force(
   }
 }
 
-static __global__ void
-gather_angular_force(int N, const int* count, const int* list, const float* partial, double* force)
+static __global__ void gather_angular_force(
+  int N,
+  const int* count,
+  const int* list,
+  const float* partial,
+  double* force,
+  Neighbor_Error* error)
 {
   const int i = blockIdx.x * blockDim.x + threadIdx.x;
   if (i >= N)
@@ -188,19 +193,12 @@ gather_angular_force(int N, const int* count, const int* list, const float* part
   for (int slot = 0; slot < count[i]; ++slot) {
     const size_t edge = size_t(slot) * N + i;
     const int j = list[edge];
-    int lo = 0, hi = count[j];
-    while (lo < hi) {
-      const int mid = lo + (hi - lo) / 2;
-      if (list[size_t(mid) * N + j] < i)
-        lo = mid + 1;
-      else
-        hi = mid;
-    }
-    const size_t reverse = size_t(lo) * N + j;
-    if (lo == count[j] || list[reverse] != i) {
-      printf("Analytic Hessian: missing reverse angular neighbor for atoms %d and %d.\n", i, j);
+    const int offset = find_reverse_neighbor(i, j, N, count, list);
+    if (offset < 0) {
+      error->record(Neighbor_Error::Missing, i, j, 0);
       return;
     }
+    const size_t reverse = size_t(offset) * N + j;
     for (int d = 0; d < 3; ++d)
       sum[d] += partial[3 * edge + d] - partial[3 * reverse + d];
   }
@@ -305,7 +303,7 @@ static void compute_forces(
   GPU_CHECK_KERNEL
   if (!angular.image) {
     gather_angular_force<<<grid, block>>>(
-      N, angular.count, angular.list, partial.data(), force.data());
+      N, angular.count, angular.list, partial.data(), force.data(), neighbor_error_buffer());
     GPU_CHECK_KERNEL
   }
   if (model.zbl.enabled) {

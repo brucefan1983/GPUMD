@@ -279,3 +279,38 @@ def test_xyz_output_write_failure(tmp_path, gpumd_command, background):
     result = _run_xyz(tmp_path, gpumd_command, commands, 4, background)
     assert result.returncode == 1, result.stdout + result.stderr
     assert 'Failed to write XYZ data' in result.stderr
+
+
+def _run_structure(tmp_path, gpumd_command, cutoff, positions, command):
+    (tmp_path / 'potential.txt').write_text(f'lj 1 Ar\n0 1 {cutoff}\n')
+    (tmp_path / 'model.xyz').write_text(
+        f'{len(positions)}\nLattice="36 0 0 0 36 0 0 0 36" '
+        'Properties=species:S:1:pos:R:3:vel:R:3\n' +
+        ''.join(f'Ar {x} {y} {z} 0 0 0\n' for x, y, z in positions))
+    (tmp_path / 'run.in').write_text(POTENTIAL + f'time_step 0\nensemble nve\n{command}\nrun 1\n')
+    result = subprocess.run(
+        [gpumd_command], cwd=tmp_path, capture_output=True, text=True, timeout=120,
+        env={**os.environ, **resolve_device_environment(None)},
+    )
+    assert result.returncode == 0, result.stdout + result.stderr
+
+
+@pytest.mark.fast
+@pytest.mark.parametrize('cutoff', [2.5, 7])
+@pytest.mark.parametrize('mode', ['nnn 2', 'cutoff 3'])
+def test_orientorder_ties_and_isolated_atom(tmp_path, gpumd_command, cutoff, mode):
+    positions = [(10, 10, 10), (12, 10, 10), (10, 12, 10), (9, 10, 10), (23, 23, 23)]
+    _run_structure(tmp_path, gpumd_command, cutoff, positions, f'compute_orientorder 1 {mode} 1 4')
+    q4 = np.loadtxt(tmp_path / 'orientorder.out', skiprows=2)
+    assert np.isfinite(q4).all() and q4[-1] == 0
+    if mode == 'nnn 2':
+        assert q4[0] == pytest.approx(1.0)
+
+
+@pytest.mark.fast
+@pytest.mark.parametrize('cutoff', [2.5, 4])
+def test_adf_cutoff_precision(tmp_path, gpumd_command, cutoff):
+    positions = [(10, 10, 10), (12.99999999, 10, 10), (10, 12, 10)]
+    _run_structure(tmp_path, gpumd_command, cutoff, positions, 'compute_adf 1 9 0 3')
+    adf = np.loadtxt(tmp_path / 'adf.out')
+    np.testing.assert_allclose(adf[:, 1], [0, 0, 0, 0, 0.05, 0, 0, 0, 0])

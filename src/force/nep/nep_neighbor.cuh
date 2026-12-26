@@ -47,7 +47,7 @@ using NEP_Neighbor_Error = Neighbor_Error;
 inline void check_nep_neighbors(GPU_Vector<NEP_Neighbor_Error>& error, gpuStream_t stream = nullptr)
 {
   if (!error.size())
-    return;
+    report_neighbor_error("Missing NEP neighbor error buffer.");
   NEP_Neighbor_Error result;
   if (stream) {
     error.copy_to_host_async(&result, stream);
@@ -170,10 +170,7 @@ static __global__ void gpu_find_nep_neighbors_large_box(
   }
 
   if (count_radial > paramb.MN_radial || count_angular > paramb.MN_angular) {
-    if (error)
-      error->check_counts(n1, count_radial, count_angular, paramb.MN_radial, paramb.MN_angular);
-    else
-      gpuTrap();
+    error->check_counts(n1, count_radial, count_angular, paramb.MN_radial, paramb.MN_angular);
     count_radial = count_angular = 0;
   }
   g_NN_radial[n1] = count_radial;
@@ -209,10 +206,7 @@ static __global__ void gpu_find_nep_neighbors_small_box(
     const double z1 = g_z[n1];
     const int t1 = g_type[n1];
     if (!isfinite(float(x1)) || !isfinite(float(y1)) || !isfinite(float(z1))) {
-      if (error)
-        error->record(NEP_Neighbor_Error::Position, n1, 0, 0);
-      else
-        gpuTrap();
+      error->record(NEP_Neighbor_Error::Position, n1, 0, 0);
       return;
     }
     int count_radial = 0;
@@ -257,11 +251,7 @@ static __global__ void gpu_find_nep_neighbors_small_box(
         }
       }
     }
-    if (error) {
-      error->check_counts(n1, count_radial, count_angular, paramb.MN_radial, paramb.MN_angular);
-    } else if (count_radial > paramb.MN_radial || count_angular > paramb.MN_angular) {
-      gpuTrap();
-    }
+    error->check_counts(n1, count_radial, count_angular, paramb.MN_radial, paramb.MN_angular);
     g_NN_radial[n1] = count_radial;
     g_NN_angular[n1] = count_angular;
   }
@@ -275,6 +265,8 @@ inline void find_nep_neighbors_large_box(
   Data& data,
   NEP_Neighbor_Error* error)
 {
+  if (!error)
+    report_neighbor_error("Missing NEP neighbor error buffer.");
   const int n = domain.num_centers;
   gpu_find_nep_neighbors_large_box<<<(n - 1) / 64 + 1, 64, 0, domain.stream>>>(
     paramb,
@@ -304,6 +296,8 @@ inline void find_nep_neighbors_small_box(
   Data& data,
   NEP_Neighbor_Error* error)
 {
+  if (!error)
+    report_neighbor_error("Missing NEP neighbor error buffer.");
   const int n = domain.num_owned;
   const size_t plane = data.r12.size() / 6;
   float* r12 = data.r12.data();
