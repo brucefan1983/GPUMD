@@ -255,9 +255,8 @@ private:
   void build_routes(State_Route* routes, const std::vector<std::vector<int>>& target);
   void pack_state(
     int p, const State_Route& route, size_t n, size_t bytes, size_t planes, const void* field);
-  void transfer_state(const State_Route* route, size_t bytes);
-  void
-  unpack_state(int p, const State_Route& route, size_t n, size_t bytes, size_t planes, void* field);
+  void transfer_state(
+    const State_Route* route, size_t bytes, void* const* target = nullptr, size_t planes = 1);
   void validate_order();
   bool same_periodicity(const Box& box) const;
   size_t validated_generation_ = size_t(-1);

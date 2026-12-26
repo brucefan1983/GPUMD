@@ -225,11 +225,12 @@ reorder_state(size_t n, size_t width, size_t planes, const int* order, const T* 
     return;
   const size_t atom = i / width;
   const size_t component = i % width;
-  const size_t other = order ? order[atom] : atom;
-  const size_t local = (pack ? other : atom);
-  const size_t field = planes == 1 ? local * width + component : component * n + local;
-  const size_t packet = (pack ? atom : other) * width + component;
-  dest[pack ? packet : field] = source[pack ? field : packet];
+  if (pack) {
+    const size_t local = order ? order[atom] : atom;
+    dest[i] = source[planes == 1 ? local * width + component : component * n + local];
+  } else {
+    dest[component * n + atom] = source[i];
+  }
 }
 
 template <bool pack>
@@ -276,13 +277,17 @@ static void reorder_state(
 void MultiGPU::pack_state(
   int p, const State_Route& route, size_t n, size_t bytes, size_t planes, const void* field)
 {
-  gpu_detail::Device_Guard guard(device_id(p));
   auto* send = state_buffer(state_send_[p], n * bytes);
-  if (n)
+  if (!n)
+    return;
+  if (!route.pack.size() && planes == 1)
+    state_send_[p].copy_from_device_async(static_cast<const unsigned char*>(field), stream(p));
+  else
     reorder_state<true>(n, bytes, planes, route.pack.data(), field, send, stream(p));
 }
 
-void MultiGPU::transfer_state(const State_Route* route, size_t bytes)
+void MultiGPU::transfer_state(
+  const State_Route* route, size_t bytes, void* const* target, size_t planes)
 {
   const int count = number_of_partitions_;
   order_partition_streams(route);
@@ -291,8 +296,9 @@ void MultiGPU::transfer_state(const State_Route* route, size_t bytes)
       continue;
     auto& part = partitions_[p];
     gpu_detail::Device_Guard guard(part.device_id);
-    const size_t expected = route[p].count * bytes;
-    auto* dst = state_buffer(state_receive_[p], expected);
+    const size_t n = route[p].count;
+    auto* dst = target && planes == 1 ? static_cast<unsigned char*>(target[p])
+                                      : state_buffer(state_receive_[p], n * bytes);
     const size_t kept = route[p].kept * bytes;
     if (kept)
       receive(p, p, state_send_[p].data() + state_send_[p].size() - kept, dst, kept);
@@ -306,14 +312,8 @@ void MultiGPU::transfer_state(const State_Route* route, size_t bytes)
           dst + block.offset * bytes,
           block.size * bytes);
     }
+    if (planes > 1 && n)
+      reorder_state<false>(n, bytes, planes, nullptr, dst, target[p], stream(p));
   }
   order_partition_streams(route);
-}
-
-void MultiGPU::unpack_state(
-  int p, const State_Route& route, size_t n, size_t bytes, size_t planes, void* field)
-{
-  if (n)
-    reorder_state<false>(
-      n, bytes, planes, route.unpack.data(), state_receive_[p].data(), field, stream(p));
 }
