@@ -24,6 +24,12 @@ void Force::initialize_partitions(const Box& box)
   multigpu_->initialize(box, cutoff, !has_non_nep_ && !spin_runtime_);
 }
 
+bool Force::can_stream_verlet() const
+{
+  return is_short_range_nep_ ||
+         (has_non_nep_ && !domain_potentials_.empty() && !domain_potentials_.front().empty());
+}
+
 void Force::compute_on_partition_streams(Box& box, bool stream_verlet)
 {
   auto& multigpu = *multigpu_;
@@ -97,9 +103,7 @@ void Force::compute_on_partition_streams(Box& box, bool stream_verlet)
           local_atoms.stream);
     }
   }
-  if (
-    stream_verlet && !rebuilt &&
-    (is_short_range_nep_ || (has_non_nep_ && !domain_potentials_.front().empty())))
+  if (stream_verlet && !rebuilt)
     multigpu.wait_for_ghost_reads();
   else
     multigpu.synchronize();

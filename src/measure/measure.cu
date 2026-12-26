@@ -590,5 +590,5 @@ void Measure::post_force(
   for (auto* action : after_force_)
     action->post_force(step, time_step, integrate, group, atom, box, force);
   if (!after_force_.empty())
-    integrate.wait_for_modifiers();
+    integrate.synchronize_mixed_streams();
 }

@@ -239,10 +239,10 @@ void Run::perform_a_run(const int number_of_steps)
   compute_force();
   atoms.update_unwrapped_position(box_);
   measure_.setup_force(time_step_, integrate_, group_, atom_, box_, force_);
-  multigpu_.synchronize();
+  check_gpu_errors();
 
-  const bool stream_verlet =
-    multi && type == EnsembleType::NVE && !atom_.has_spin && !measure_.has_updates();
+  const bool stream_verlet = multi && type == EnsembleType::NVE && !atom_.has_spin &&
+                             !measure_.has_updates() && force_.can_stream_verlet();
   const double initial_time_step = time_step_;
   const int progress_interval = std::max(1, number_of_steps / 10);
   if (adaptive_time_step && max_v2_.empty()) {

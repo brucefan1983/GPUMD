@@ -62,7 +62,7 @@ public:
   static bool supports_partitions(const std::string& name);
   bool has_ensemble() const;
   double neighbor_cutoff() const { return ensemble_->neighbor_cutoff(); }
-  void wait_for_modifiers();
+  void synchronize_mixed_streams();
   EnsembleType get_type() const;
   int get_fixed_group() const;
   int get_move_group() const;

@@ -248,11 +248,10 @@ void Integrate::compute1(
 
   ensemble.publish_thermo = !sample_on_host_;
   ensemble.compute1(time_step, step, number_of_steps, group, box, atom, thermo);
-  if (multigpu_ && !partition_streams_)
-    multigpu_->synchronize();
+  synchronize_mixed_streams();
 }
 
-void Integrate::wait_for_modifiers()
+void Integrate::synchronize_mixed_streams()
 {
   if (multigpu_ && !partition_streams_)
     multigpu_->synchronize();
@@ -283,8 +282,7 @@ void Integrate::compute2(
   }
   if (!multigpu_)
     return;
-  if (!partition_streams_)
-    multigpu_->synchronize();
+  synchronize_mixed_streams();
   if (multigpu_->unwrapped_enabled() && (unwrapped || atom.has_spin))
     multigpu_->update_unwrapped_position(box);
   else if (

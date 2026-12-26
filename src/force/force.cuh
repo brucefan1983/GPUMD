@@ -58,6 +58,7 @@ public:
   {
     return cutoff <= request_.coverage ? request_.list : Candidate_List{};
   }
+  bool can_stream_verlet() const;
   void compute_on_partition_streams(Box& box, bool stream_verlet = false);
   MultiGPU* multigpu() const { return multigpu_; }
   Candidate_List requested_neighbors() const { return request_.list; }
