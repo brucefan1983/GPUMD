@@ -114,14 +114,9 @@ void MultiGPU::partition_atoms(const Box& box, const Atom& atom)
   }
 }
 
-static void update_partition_metadata(
-  MultiGPU::Partition& part, const Atom& atom, const std::vector<Group>& group)
+static void update_partition_groups(MultiGPU::Partition& part, const std::vector<Group>& group)
 {
   const auto& ids = part.cpu_global_id;
-  part.atom.cpu_type.resize(ids.size());
-  for (size_t i = 0; i < ids.size(); ++i)
-    part.atom.cpu_type[i] = atom.cpu_type[ids[i]];
-  part.atom.update_type_size();
   part.group.resize(group.size());
   for (size_t m = 0; m < group.size(); ++m) {
     auto& local = part.group[m];
@@ -147,7 +142,8 @@ static void initialize_partition(
   Atom& local = part.atom;
   local.number_of_atoms = n;
   local.type_symbols = atom.type_symbols;
-  update_partition_metadata(part, atom, group);
+  update_partition_groups(part, group);
+  local.cpu_type.resize(n);
   local.cpu_mass.resize(n);
   local.cpu_charge.resize(n);
   local.cpu_position_per_atom.resize(3 * n);
@@ -160,6 +156,7 @@ static void initialize_partition(
   }
   for (int i = 0; i < n; ++i) {
     const int id = part.cpu_global_id[i];
+    local.cpu_type[i] = atom.cpu_type[id];
     local.cpu_mass[i] = atom.cpu_mass[id];
     local.cpu_charge[i] = atom.cpu_charge[id];
     for (int d = 0; d < 3; ++d) {
@@ -182,6 +179,7 @@ static void initialize_partition(
   part.global_id.copy_from_host(part.cpu_global_id.data());
   CHECK(gpuStreamSynchronize(nullptr));
 
+  std::vector<int>().swap(local.cpu_type);
   std::vector<double>().swap(local.cpu_mass);
   std::vector<float>().swap(local.cpu_charge);
   std::vector<double>().swap(local.cpu_position_per_atom);
@@ -655,7 +653,7 @@ void MultiGPU::update_metadata(const bool* changed)
         ids.insert(
           ids.end(), src.moved.begin() + src.starts[p], src.moved.begin() + src.starts[p + 1]);
     }
-    update_partition_metadata(part, *atom_, *group_);
+    update_partition_groups(part, *group_);
     gpu_detail::Device_Guard guard(part.device_id);
     for (auto& g : part.group) {
       g.label.resize_reuse(g.cpu_label.size());
