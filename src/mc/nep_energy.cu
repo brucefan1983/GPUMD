@@ -125,10 +125,8 @@ void NEP_Energy::initialize(const char* file_potential)
 
   printf("    MN_radial = %d.\n", model.max_radial);
   printf("    MN_angular = %d.\n", model.max_angular);
-  paramb.MN_radial = int(ceil(model.max_radial * 1.25));
-  paramb.MN_angular = int(ceil(model.max_angular * 1.25));
-  printf("    enlarged MN_radial = %d.\n", paramb.MN_radial);
-  printf("    enlarged MN_angular = %d.\n", paramb.MN_angular);
+  paramb.MN_radial = model.max_radial;
+  paramb.MN_angular = model.max_angular;
 
   paramb.n_max_radial = model.n_max_radial;
   paramb.smooth_cutoff = model.smooth_cutoff;
