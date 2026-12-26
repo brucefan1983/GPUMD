@@ -19,17 +19,19 @@ NNAP interface for GPUMD
 Major contributors:
   Qing'an Li: Initial implementation.
   Ke Xu: Corrected JNI method lookup and JVM initialization.
+  Benrui Tang: External MLIP layout and fixed-capacity neighbor bound.
 ------------------------------------------------------------------------------*/
 
-#ifdef USE_NNAP
 #include "nnap.cuh"
 #include "utilities/error.cuh"
 #include "utilities/gpu_macro.cuh"
 #include "utilities/nep_utilities.cuh"
+#include <cmath>
 #include <cstdint>
 #include <cstring>
 #include <fstream>
 #include <iostream>
+#include <memory>
 #include <string>
 
 #define BLOCK_SIZE_NNAP 256
@@ -186,8 +188,10 @@ static void computeGPUMD_(
   }
 }
 
-NNAP::NNAP(const char* setting_file, const char* nnap_file, int num_atoms)
+NNAP::NNAP(const MLIP_Config& config)
 {
+  const char* setting_file = config.settings.c_str();
+  const char* nnap_file = config.require_model();
   // init GPUMD settings, like zbl
   std::ifstream input(setting_file);
   if (!input.is_open()) {
@@ -217,7 +221,7 @@ NNAP::NNAP(const char* setting_file, const char* nnap_file, int num_atoms)
   }
   // zbl
   if (zbl_.enabled) {
-    if (tokens.size() != 2 + num_types_) {
+    if (num_types_ <= 0 || num_types_ > NUM_ELEMENTS || tokens.size() != 2u + num_types_) {
       std::cout << "The first line of nnap.txt should have " << num_types_ << " atom symbols."
                 << std::endl;
       exit(1);
@@ -229,6 +233,9 @@ NNAP::NNAP(const char* setting_file, const char* nnap_file, int num_atoms)
           atomic_number = m + 1;
           break;
         }
+      }
+      if (atomic_number == 0) {
+        PRINT_INPUT_ERROR("Unknown element for NNAP ZBL.");
       }
       zbl_.atomic_numbers[n] = atomic_number;
       printf("    type %d (%s with Z = %d).\n", n, tokens[2 + n].c_str(), zbl_.atomic_numbers[n]);
@@ -267,9 +274,8 @@ NNAP::NNAP(const char* setting_file, const char* nnap_file, int num_atoms)
     }
     int nn_max = get_int_from_token(tokens[1], __FILE__, __LINE__);
     printf("    nn_max = %d.\n", nn_max);
-    if (nn_max > 819) {
-      std::cout << "The maximum number of neighbors exceeds 819. Please reduce this value."
-                << std::endl;
+    if (nn_max < 1 || nn_max > 819) {
+      std::cout << "nn_max must be between 1 and 819." << std::endl;
       exit(1);
     }
     nn_max_ = int(ceil(nn_max * 1.25));
@@ -301,16 +307,10 @@ NNAP::NNAP(const char* setting_file, const char* nnap_file, int num_atoms)
   rc = rcutMax_(mEnv_, mCore_);
   if (exceptionCheck_(mEnv_))
     PRINT_INPUT_ERROR("Fail to get rcutMax");
-  neighbor_.initialize(rc, num_atoms, nn_max_);
   if (!(std::isfinite(rc) && rc > 0.0)) {
     PRINT_INPUT_ERROR("Invalid NNAP cutoff returned by rcutMax()");
   }
   printf("    max cutoff = %g A.\n", rc);
-
-  // init nl cache
-  nl_dx_.resize(num_atoms * nn_max_);
-  nl_dy_.resize(num_atoms * nn_max_);
-  nl_dz_.resize(num_atoms * nn_max_);
 }
 
 NNAP::~NNAP(void)
@@ -324,6 +324,12 @@ NNAP::~NNAP(void)
     mCore_ = NULL;
     uncacheJClass_(mEnv_);
   }
+}
+
+void NNAP::reset_state()
+{
+  Potential::reset_state();
+  neighbor_.invalidate();
 }
 
 static __global__ void valid_nl_(
@@ -444,25 +450,44 @@ static __global__ void find_force_ZBL(
 
 void NNAP::compute(const Force_Input& input)
 {
+  if (input.number_of_atoms <= 0) {
+    return;
+  }
+  check_mlip_single_system(input);
+
   const int number_of_atoms = input.number_of_atoms;
-  const double* position = input.position.data();
-  double* force = input.force.data();
-  if (input.box.is_small_box(rc + NEIGHBOR_SKIN)) {
-    printf("Cannot use small box for NNAP.\n");
-    exit(1);
+  Box& box = input.box;
+  const auto& position = input.position;
+  if (box.is_small_box(rc + NEIGHBOR_SKIN)) {
+    PRINT_INPUT_ERROR("Cannot use small box for NNAP.");
   }
 
-  // build neighbor list here
-  neighbor_.find_neighbor_global(number_of_atoms, rc, input.box, input.position);
+  const size_t N = static_cast<size_t>(number_of_atoms);
+  if (neighbor_.NN.size() != N) {
+    if (nn_max_ <= 0 || nn_max_ > get_neighbor_sort_limit()) {
+      PRINT_INPUT_ERROR("Invalid NNAP neighbor capacity.");
+    }
+    neighbor_.initialize(rc, number_of_atoms, 0);
+    // Keep candidate NL bound aligned with fixed-size nl_dx_/nl_dy_/nl_dz_ buffers.
+    neighbor_.NL.resize(N * static_cast<size_t>(nn_max_));
+  }
+  neighbor_.find_neighbor_global(number_of_atoms, rc, box, position, nullptr);
+
+  const size_t size = N * static_cast<size_t>(nn_max_);
+  if (nl_dx_.size() != size) {
+    nl_dx_.resize(size);
+    nl_dy_.resize(size);
+    nl_dz_.resize(size);
+  }
   int grid_size = (number_of_atoms - 1) / BLOCK_SIZE_NNAP + 1;
   valid_nl_<<<grid_size, BLOCK_SIZE_NNAP>>>(
     number_of_atoms,
-    input.box,
+    box,
     neighbor_.NN.data(),
     neighbor_.NL.data(),
-    position,
-    position + number_of_atoms,
-    position + number_of_atoms * 2,
+    position.data(),
+    position.data() + number_of_atoms,
+    position.data() + number_of_atoms * 2,
     nl_dx_.data(),
     nl_dy_.data(),
     nl_dz_.data());
@@ -480,9 +505,9 @@ void NNAP::compute(const Force_Input& input)
     nl_dy_.data(),
     nl_dz_.data(),
     input.type.data(),
-    force,
-    force + number_of_atoms,
-    force + 2 * number_of_atoms,
+    input.force.data(),
+    input.force.data() + number_of_atoms,
+    input.force.data() + 2 * number_of_atoms,
     input.virial.data(),
     input.potential.data());
   if (exceptionCheck_(mEnv_))
@@ -493,19 +518,23 @@ void NNAP::compute(const Force_Input& input)
     find_force_ZBL<<<grid_size, BLOCK_SIZE_NNAP>>>(
       number_of_atoms,
       zbl_,
-      input.box,
+      box,
       neighbor_.NN.data(),
       neighbor_.NL.data(),
       nl_dx_.data(),
       nl_dy_.data(),
       nl_dz_.data(),
       input.type.data(),
-      force,
-      force + number_of_atoms,
-      force + 2 * number_of_atoms,
+      input.force.data(),
+      input.force.data() + number_of_atoms,
+      input.force.data() + 2 * number_of_atoms,
       input.virial.data(),
       input.potential.data());
     GPU_CHECK_KERNEL
   }
 }
-#endif
+
+std::unique_ptr<Potential> create_nnap_potential(const MLIP_Config& config)
+{
+  return std::make_unique<NNAP>(config);
+}

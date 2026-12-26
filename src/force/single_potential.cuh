@@ -48,7 +48,8 @@ struct Potential_Model {
   };
   enum Layout { Single, Domain, Layers, AllRows, Collective, Topology };
   enum Replica { Disabled, Slot, Batch };
-  using Factory = std::unique_ptr<Potential> (*)(const std::vector<std::string>&, int);
+  using Factory = std::unique_ptr<Potential> (*)(
+    const std::string&, const std::vector<std::string>&, const Atom&);
 
   std::string name;
   bool is_nep = false;

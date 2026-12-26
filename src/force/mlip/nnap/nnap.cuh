@@ -17,8 +17,8 @@
  * NNAP interface for GPUMD
  */
 
-#ifdef USE_NNAP
 #pragma once
+#include "force/mlip/mlip.cuh"
 #include "force/neighbor.cuh"
 #include "force/potential.cuh"
 #include "utilities/common.cuh"
@@ -37,10 +37,11 @@ public:
     float typewise_cutoff_factor = 0.0f;
   };
 
-  NNAP(const char* setting_file, const char* nnap_file, int num_atoms);
-  virtual ~NNAP(void);
+  explicit NNAP(const MLIP_Config& config);
+  ~NNAP() override;
 
   void compute(const Force_Input& input) override;
+  void reset_state() override;
 
 private:
   ZBL zbl_;
@@ -55,4 +56,3 @@ private:
   GPU_Vector<float> nl_dy_;
   GPU_Vector<float> nl_dz_;
 };
-#endif
