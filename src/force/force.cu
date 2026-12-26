@@ -149,7 +149,7 @@ std::unique_ptr<Potential> create_single_potential(
   if (run_input.contains("dftd3"))
     PRINT_INPUT_ERROR("The dftd3 command requires a supported NEP potential.");
   if (model.create)
-    return model.create(tokens, atom.number_of_atoms);
+    return model.create(model.name, tokens, atom);
   FILE* file = my_fopen(tokens[1].c_str(), "r");
   char name[100];
   int num_types;
