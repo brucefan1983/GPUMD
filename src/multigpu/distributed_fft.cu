@@ -142,21 +142,27 @@ void Distributed_FFT::transform(bool inverse)
   const int rows = inverse ? layout(0).plane_size() : layout(0).nz;
   const int columns = inverse ? layout(0).nz : layout(0).plane_size();
   const size_t bytes = sizeof(gpufftComplex);
+  Range source[MultiGPU::max_partitions];
+  Range target[MultiGPU::max_partitions];
+  for (int p = 0; p < count; ++p) {
+    source[p] = inverse ? layout(p).lines : layout(p).planes;
+    target[p] = inverse ? layout(p).planes : layout(p).lines;
+  }
   for (int p = 0; p < count; ++p) {
     gpu_detail::Device_Guard guard(devices_.device_id(p));
     const auto& w = work_[p];
     auto* input = inverse ? spectrum(p) : grid(p);
     auto* send = inverse ? grid(p) : spectrum(p);
     transform_data(inverse ? w.inverse_lines : w.forward_planes, input, direction);
-    const int height = batch * split_range(rows, p, count).count;
+    const int height = batch * source[p].count;
     for (int q = 0; q < count; ++q) {
-      const auto cols = split_range(columns, q, count);
+      const auto to = target[q];
       CHECK(gpuMemcpy2DAsync(
-        send + cols.begin * height,
-        cols.count * bytes,
-        input + cols.begin,
+        send + to.begin * height,
+        to.count * bytes,
+        input + to.begin,
         columns * bytes,
-        cols.count * bytes,
+        to.count * bytes,
         height,
         gpuMemcpyDeviceToDevice,
         devices_.stream(p)));
@@ -165,10 +171,10 @@ void Distributed_FFT::transform(bool inverse)
   devices_.order_partition_streams();
   for (int q = 0; q < count; ++q) {
     gpu_detail::Device_Guard guard(devices_.device_id(q));
-    const auto to = split_range(columns, q, count);
+    const auto to = target[q];
     auto* receive = inverse ? spectrum(q) : grid(q);
     for (int p = 0; p < count; ++p) {
-      const auto from = split_range(rows, p, count);
+      const auto from = source[p];
       auto* send = inverse ? grid(p) : spectrum(p);
       devices_.receive(
         p,
@@ -183,10 +189,10 @@ void Distributed_FFT::transform(bool inverse)
     gpu_detail::Device_Guard guard(devices_.device_id(q));
     auto* receive = inverse ? spectrum(q) : grid(q);
     auto* output = inverse ? grid(q) : spectrum(q);
-    const auto to = split_range(columns, q, count);
+    const auto to = target[q];
+    const int tiles_x = (to.count + 31) / 32;
     for (int p = 0; p < count; ++p) {
-      const auto from = split_range(rows, p, count);
-      const int tiles_x = (to.count + 31) / 32;
+      const auto from = source[p];
       const int tiles_y = (from.count + 31) / 32;
       const int tiles = tiles_x * tiles_y * batch;
       unpack_transpose<<<std::min(tiles, 65535), dim3(32, 8), 0, devices_.stream(q)>>>(
