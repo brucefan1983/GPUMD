@@ -69,8 +69,7 @@ create_dp(const std::string& name, const std::vector<std::string>& tokens, const
   (void)name;
   (void)tokens;
   (void)atom;
-  PRINT_INPUT_ERROR(
-    "External potential 'dp' is not enabled in this build. Rebuild with MLIP=dp.");
+  PRINT_INPUT_ERROR("External potential 'dp' is not enabled in this build. Rebuild with MLIP=dp.");
   return nullptr;
 #endif
 }

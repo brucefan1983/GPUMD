@@ -375,8 +375,8 @@ void DP::compute_gpu_edges(const Force_Input& input)
   grow_gpu(dp_force_rowmajor_, static_cast<size_t>(N) * 3);
   grow_gpu(dp_atom_virial_gpu_, static_cast<size_t>(N) * 9);
 
-  const auto total =
-    thrust::reduce(thrust::device, nn_local_.data(), nn_local_.data() + N, 0LL, thrust::plus<long long>());
+  const auto total = thrust::reduce(
+    thrust::device, nn_local_.data(), nn_local_.data() + N, 0LL, thrust::plus<long long>());
   if (total > INT_MAX / 3) {
     PRINT_INPUT_ERROR("DP graph exceeds the 32-bit edge index limit.");
   }
@@ -591,11 +591,12 @@ void DP::compute(const Force_Input& input)
   grow_gpu(dp_position_gpu_trans_, static_cast<size_t>(number_of_atoms) * 3);
   dp_position_cpu_.resize(static_cast<size_t>(number_of_atoms) * 3);
   dp_pack_positions_aos(number_of_atoms, position_per_atom, dp_position_gpu_trans_.data());
-  dp_position_gpu_trans_.copy_to_host(dp_position_cpu_.data(), static_cast<size_t>(number_of_atoms) * 3);
+  dp_position_gpu_trans_.copy_to_host(
+    dp_position_cpu_.data(), static_cast<size_t>(number_of_atoms) * 3);
 
   type_cpu_.resize(number_of_atoms);
-  CHECK(gpuMemcpy(
-    type_cpu_.data(), type.data(), sizeof(int) * number_of_atoms, gpuMemcpyDeviceToHost));
+  CHECK(
+    gpuMemcpy(type_cpu_.data(), type.data(), sizeof(int) * number_of_atoms, gpuMemcpyDeviceToHost));
 
   double dp_h[9];
   for (int i = 0; i < 9; ++i) {
