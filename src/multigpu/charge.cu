@@ -54,7 +54,8 @@ template <class Model>
 class Charge_Partitions : public Potential
 {
 public:
-  Charge_Partitions(const char* filename, const RunInput& input) : model_(filename, input)
+  Charge_Partitions(const char* filename, const RunInput& input, bool needs_ghost_charge)
+    : model_(filename, input), needs_ghost_charge_(needs_ghost_charge)
   {
     rc = model_.cutoff();
     if (model_.has_charge())
@@ -69,14 +70,14 @@ public:
     auto& box = batch.box;
     const bool has_charge = model.has_charge();
     check_charge_boundaries(box, has_charge);
+    if (partitions_.empty())
+      initialize(model, devices);
     if (!box.pbc_z)
       prepare_slab(batch);
 
-    if (partitions_.empty())
-      initialize(model, devices);
-
     const int count = devices.number_of_partitions();
     Reciprocal_Atoms atoms[MultiGPU::max_partitions] = {};
+    float* field[MultiGPU::max_partitions] = {};
     const auto atoms_by_partition = make_atom_range(&devices);
     for (auto local_atoms : atoms_by_partition) {
       const int p = local_atoms.index;
@@ -97,9 +98,10 @@ public:
       model.find_neighbors(local, batch.candidates(p), data, part.neighbor_error.data());
       part.neighbor_error.copy_to_host_async(part.host_neighbor_error.data(), local.stream);
       model.compute_descriptors(local, work.ann, data);
+      field[p] = data.charge.data();
       atoms[p] = {
         n,
-        data.charge.data(),
+        field[p],
         data.C6.data(),
         data.D_real.data(),
         data.D_C6.data(),
@@ -108,8 +110,11 @@ public:
         local.virial};
     }
 
-    if (has_charge)
-      remove_mean(devices, &NEP_Charge_Data::charge);
+    if (has_charge) {
+      remove_mean(devices, field);
+      if (needs_ghost_charge_)
+        devices.exchange_inner(field);
+    }
 
     pppm_.compute(
       devices,
@@ -132,6 +137,7 @@ public:
         auto& work = partitions_[p];
         const auto local = batch.domain(p);
         model.compute_charge_terms(local, work.data);
+        field[p] = atoms[p].D_real;
         if (batch.publish) {
           local_atoms.atom.model_charge.copy_from_device_async(
             work.data.charge.data(), local.stream);
@@ -141,10 +147,10 @@ public:
       }
       if (!box.pbc_z)
         correct_slab(batch, atoms);
-      remove_mean(devices, &NEP_Charge_Data::D_real);
+      remove_mean(devices, field);
+      devices.exchange_inner(field);
     }
     if (dispersion) {
-      float* field[MultiGPU::max_partitions];
       for (int p = 0; p < count; ++p)
         field[p] = atoms[p].D_C6;
       devices.exchange_inner(field);
@@ -162,6 +168,7 @@ public:
 
 private:
   Model model_;
+  bool needs_ghost_charge_;
   NEP_Slab slab_;
   struct Partition {
     typename Model::ANN ann;
@@ -199,12 +206,11 @@ private:
         work.ann = model.make_ann(work.weights);
       }
       if (model.has_charge())
-        sums_[p].resize(1);
+        sums_[p].resize(3);
       CHECK(gpuStreamSynchronize(nullptr));
     }
   }
 
-  GPU_Vector<double> slab_sums_[MultiGPU::max_partitions];
   double slab_origin_ = 0.0;
 
   void prepare_slab(const Force_Batch& batch)
@@ -215,11 +221,9 @@ private:
       if (!local_atoms.atom.number_of_atoms)
         continue;
       const int p = local_atoms.index;
-      if (!slab_sums_[p].size())
-        slab_sums_[p].resize(3);
-      NEP_Slab::compute_bounds(batch.domain(p), 1, slab_sums_[p].data());
+      NEP_Slab::compute_bounds(batch.domain(p), 1, sums_[p].data());
     }
-    const auto* local = devices.read_partials(slab_sums_, 2);
+    const auto* local = devices.read_partials(sums_, 2);
     double bounds[] = {DBL_MAX, -DBL_MAX};
     for (int p = 0; p < devices.number_of_partitions(); ++p) {
       if (!devices.local_atom(p).number_of_atoms)
@@ -240,10 +244,10 @@ private:
         continue;
       const int p = local_atoms.index;
       NEP_Slab::compute_moments(
-        batch.domain(p), atoms[p].charge, 1, slab_sums_[p].data(), slab_origin_, false);
+        batch.domain(p), atoms[p].charge, 1, sums_[p].data(), slab_origin_, false);
     }
     double sums[3];
-    devices.reduce_sum(slab_sums_, sums, 3);
+    devices.reduce_sum(sums_, sums, 3);
     sums[1] /= devices.number_of_atoms();
     sums[2] -= sums[0] * sums[1];
     sums[0] /= devices.number_of_atoms();
@@ -256,16 +260,14 @@ private:
     }
   }
 
-  void remove_mean(MultiGPU& devices, GPU_Vector<float> NEP_Charge_Data::* member)
+  void remove_mean(MultiGPU& devices, float* const* field)
   {
     const auto atoms = make_atom_range(&devices);
-    float* field[MultiGPU::max_partitions] = {};
     for (auto local_atoms : atoms) {
       const int n = local_atoms.atom.number_of_atoms;
       if (!n)
         continue;
       const int p = local_atoms.index;
-      field[p] = (partitions_[p].data.*member).data();
       sum_charge_field<<<1, 256, 0, local_atoms.stream>>>(n, field[p], sums_[p].data());
       GPU_CHECK_KERNEL
     }
@@ -280,7 +282,6 @@ private:
       subtract_charge_mean<<<(n - 1) / 128 + 1, 128, 0, local_atoms.stream>>>(n, mean, field[p]);
       GPU_CHECK_KERNEL
     }
-    devices.exchange_inner(field);
   }
 };
 
@@ -288,6 +289,7 @@ std::unique_ptr<Potential> Force::create_charge_partitions(
   const Potential_Model& model, const char* filename, const RunInput& input)
 {
   if (model.type == Potential_Model::Charge)
-    return std::make_unique<Charge_Partitions<NEP_Charge_Model>>(filename, input);
-  return std::make_unique<Charge_Partitions<NEP_Charge_VDW_Model>>(filename, input);
+    return std::make_unique<Charge_Partitions<NEP_Charge_Model>>(
+      filename, input, model.name == "qnep1");
+  return std::make_unique<Charge_Partitions<NEP_Charge_VDW_Model>>(filename, input, false);
 }
