@@ -39,14 +39,6 @@ For standard NEP, temperature-dependent NEP, and ``nep_spin`` models, supply onl
 the filename. Remove any trailing ``x``, ``y``, or ``z`` partition direction from older inputs.
 See :ref:`Long-range models <nep_long_range_models>` for the boundary conditions and usage of charge and vdW NEP models.
 
-Neighbor limits
----------------
-
-GPUMD stops when the number of neighbors of any atom exceeds the implementation limit.
-The limits are 2048 for LJ and regular molecular nonbonded interactions, 512 for EAM and ADP, and 64 for SW and Tersoff.
-These counts exclude candidates in the skin outside the interaction range.
-SW and Tersoff count neighbors within the largest working cutoff of the potential.
-
 Output
 ------
 

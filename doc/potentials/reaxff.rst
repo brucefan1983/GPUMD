@@ -156,7 +156,7 @@ Full configuration showing all supported keywords and their default values::
      - Number of grid points for the 1D cubic Hermite lookup table of vdW, Coulomb, and QEq pair functions (``0`` disables tabulation and evaluates analytic expressions directly).
    * - ``max_nbrs``
      - ``600``
-     - Capacity per atom for the nonbonded neighbor list used by QEq.
+     - Pre-allocated nonbonded neighbor capacity per atom on the GPU.
    * - ``max_bonds``
      - ``32``
      - Pre-allocated covalent bond capacity per atom on the GPU.
@@ -184,7 +184,6 @@ Notes
 * **Precision:** ``precision single`` is the default and offers higher GPU throughput while using overflow-safe bond-order and valence-angle math. Use ``precision double`` when high-precision energy, force, or virial evaluation is required.
 * **Minimum box size:** Along every periodic direction, the box thickness must be at least :math:`2(r_c + 1\,\text{\AA})` (for example, :math:`22\,\text{\AA}` when ``nonb_cut`` is ``10.0`` Å); smaller periodic cells raise an input error and should be expanded with :ref:`replicate <kw_replicate>`.
 * **Buffer capacities:** ``max_nbrs``, ``max_bonds``, and ``max_hbonds`` set fixed pre-allocated per-atom capacities on the GPU (the defaults ``600``, ``32``, and ``128`` are conservative for typical ReaxFF systems; increase them in the wrapper file for unusually dense or high-pressure systems).
-  If a QEq, bond, or hydrogen-bond row exceeds its capacity, GPUMD stops and reports the count and the corresponding setting.
 * **Virial and heat current:** For both fixed charges and QEq, the sum of the per-atom virials gives the total virial used for pressure and NPT dynamics.
   Per-atom virial output is available with periodic and non-periodic boundaries.
   This decomposition does not give the exact microscopic heat current and should not be used for heat-transport calculations.

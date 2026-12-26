@@ -23,7 +23,6 @@ Parameters
 
   * ``cutoff``: ``mode_parameter`` is a positive cutoff distance in Å.
   * ``nnn``: ``mode_parameter`` is a positive number of nearest neighbors.
-    Equal distances are resolved in order of increasing atom index.
     If fewer than this number are found within 6 Å, the result for that atom is zero.
 
 * ``ndegrees`` is the positive number of spherical-harmonic degrees to calculate.
@@ -38,7 +37,6 @@ They are positional: supply earlier flags when setting a later one.
 Output
 ------
 
-An atom with no neighbors has zero order parameters.
 The results are written to the :ref:`orientorder.out <orientorder_out>` file.
 
 Examples
