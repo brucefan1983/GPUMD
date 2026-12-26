@@ -28,7 +28,6 @@ class ADF : public Action
 {
 
 public:
-  bool compute_ = false;
   bool global_ = true; // global ADF or local triple ADF
   int adf_bins_ = 30;
   int num_interval_ = 100;

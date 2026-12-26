@@ -23,7 +23,6 @@ class HAC : public Action
 public:
   HAC(const std::vector<std::string>& tokens);
 
-  int compute = 0;
   int sample_interval; // sample interval for heat current
   int Nc;              // number of correlation points
   int output_interval; // only output Nc/output_interval data

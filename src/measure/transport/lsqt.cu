@@ -689,10 +689,6 @@ void initialize_state(int N, GPU_Vector<double>& sr, GPU_Vector<double>& si)
 void LSQT::pre_run(
   const int, const double time_step, Integrate&, std::vector<Group>&, Atom& atom, Box&, Force&)
 {
-  if (!compute_) {
-    return;
-  }
-
   const int number_of_neighbors_per_atom = 10; // TODO
   const int number_of_neighbors_per_orbital =
     number_of_neighbors_per_atom * number_of_orbitals_per_atom;
@@ -735,10 +731,6 @@ void LSQT::end_of_step(
   GPU_Vector<double>&,
   Force&)
 {
-  if (!compute_) {
-    return;
-  }
-
   find_neighbor(
     number_of_atoms_,
     2.1,
@@ -938,8 +930,6 @@ void LSQT::find_sigma(Box& box, const int step)
   fclose(os_sigma);
 }
 
-void LSQT::post_run(const int, const double, Integrate&, Atom&, Box&) { compute_ = false; };
-
 LSQT::LSQT(const std::vector<std::string>& tokens)
 {
   parse(tokens);
@@ -950,7 +940,6 @@ void LSQT::parse(const std::vector<std::string>& tokens)
 {
   const int num_param = tokens.size();
   printf("Compute LSQT.\n");
-  compute_ = true;
 
   if (num_param < 7) {
     PRINT_INPUT_ERROR("compute_lsqt should have at least 6 parameters.\n");

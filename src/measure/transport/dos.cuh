@@ -24,7 +24,6 @@ class Group;
 class DOS : public Action
 {
 public:
-  bool compute_ = false;
   int sample_interval_ = 1;
   int num_correlation_steps_ = 100;
   double omega_max_ = 400.0;

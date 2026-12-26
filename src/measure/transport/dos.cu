@@ -45,7 +45,6 @@ DOS::DOS(const std::vector<std::string>& tokens, const std::vector<Group>& group
 void DOS::parse(const std::vector<std::string>& tokens, const std::vector<Group>& groups)
 {
   printf("Compute phonon DOS.\n");
-  compute_ = true;
   const int num_param = tokens.size();
 
   if (num_param < 4) {
@@ -104,8 +103,6 @@ void DOS::pre_run(
   Force&)
 {
   sample_history(sample_interval_);
-  if (!compute_)
-    return;
   if (num_correlation_steps_ > number_of_steps / sample_interval_) {
     PRINT_INPUT_ERROR(
       "The number of DOS correlation steps should not exceed the number of sampled frames.\n");
@@ -129,16 +126,11 @@ void DOS::end_of_step(
   GPU_Vector<double>&,
   Force&)
 {
-  if (!compute_)
-    return;
   history_.sample_velocity(atom, step / sample_interval_);
 }
 
 void DOS::post_run(const int, const double, Integrate&, Atom&, Box&)
 {
-  if (!compute_)
-    return;
-
   std::vector<double> cpu_vacx, cpu_vacy, cpu_vacz;
   history_.read({&cpu_vacx, &cpu_vacy, &cpu_vacz});
 
@@ -146,10 +138,6 @@ void DOS::post_run(const int, const double, Integrate&, Atom&, Box&)
   output_vac(cpu_vacx, cpu_vacy, cpu_vacz);
   find_dos(cpu_vacx, cpu_vacy, cpu_vacz);
   output_dos();
-
-  compute_ = false;
-  grouping_method_ = -1;
-  num_dos_points_ = -1;
 }
 
 void DOS::parse_num_dos_points(const std::vector<std::string>& tokens, int& k)

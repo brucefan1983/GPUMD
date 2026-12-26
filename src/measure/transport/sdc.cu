@@ -40,8 +40,6 @@ void SDC::pre_run(
   Force&)
 {
   sample_history(sample_interval_);
-  if (!compute_)
-    return;
 
   if (num_correlation_steps_ > number_of_steps / sample_interval_) {
     PRINT_INPUT_ERROR(
@@ -67,17 +65,12 @@ void SDC::end_of_step(
   GPU_Vector<double>&,
   Force&)
 {
-  if (!compute_)
-    return;
   const int sample_step = step / sample_interval_;
   history_.sample_velocity(atom, sample_step);
 }
 
 void SDC::post_run(const int, const double, Integrate&, Atom&, Box& box)
 {
-  if (!compute_)
-    return;
-
   std::vector<double> cpu_vacx, cpu_vacy, cpu_vacz;
   history_.read({&cpu_vacx, &cpu_vacy, &cpu_vacz});
 
@@ -137,9 +130,6 @@ void SDC::post_run(const int, const double, Integrate&, Atom&, Box& box)
   }
   fflush(fid);
   fclose(fid);
-
-  compute_ = false;
-  grouping_method_ = -1;
 }
 
 SDC::SDC(const std::vector<std::string>& tokens, const std::vector<Group>& groups)
@@ -151,7 +141,6 @@ SDC::SDC(const std::vector<std::string>& tokens, const std::vector<Group>& group
 void SDC::parse(const std::vector<std::string>& tokens, const std::vector<Group>& groups)
 {
   printf("Compute self diffusion coefficient (SDC).\n");
-  compute_ = true;
   const int num_param = tokens.size();
 
   if (num_param < 3) {

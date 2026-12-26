@@ -574,9 +574,6 @@ void OrientOrder::pre_run(
   const int, const double, Integrate&, std::vector<Group>&, Atom& atom, Box&, Force&)
 {
   sample_structure(num_interval_, average_ ? 2 * rc_ : rc_);
-  if (!compute_) {
-    return;
-  }
 
   num_atoms_ = atom.number_of_atoms;
   lmax_ = *std::max_element(llist_.begin(), llist_.end());
@@ -714,11 +711,6 @@ void OrientOrder::end_of_step(
   GPU_Vector<double>&,
   Force&)
 {
-
-  if (!compute_) {
-    return;
-  }
-
   if (box.is_small_box(rc_)) {
     PRINT_INPUT_ERROR("Cannot use small box for compute_orientorder.");
   }
@@ -759,14 +751,7 @@ void OrientOrder::end_of_step(
   fflush(fid_);
 };
 
-void OrientOrder::post_run(const int, const double, Integrate&, Atom&, Box&)
-{
-  if (!compute_)
-    return;
-
-  fclose(fid_);
-  compute_ = false;
-};
+void OrientOrder::post_run(const int, const double, Integrate&, Atom&, Box&) { fclose(fid_); }
 
 // compute_orientorder <interval> <mode_type> <mode_parameters> <ndegrees> <degree1> <degree2>
 // <average> <wl> <wlhat>
@@ -774,7 +759,6 @@ void OrientOrder::post_run(const int, const double, Integrate&, Atom&, Box&)
 void OrientOrder::parse(const std::vector<std::string>& tokens)
 {
   printf("Compute Steinhardt bond-orientational order parameters.\n");
-  compute_ = true;
   const int num_param = tokens.size();
 
   if (num_param < 6) {

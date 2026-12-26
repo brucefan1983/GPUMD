@@ -23,7 +23,6 @@ class SHC : public Action
 {
 public:
   int group_num;         // number of groups
-  int compute = 0;       // 0 = not computing shc; 1 = computing shc
   int group_method = -1; // -1 means not using a group method
   int group_id = 0;      // calculating SHC for atoms in group id
   int sample_interval;   // sample interval for heat current

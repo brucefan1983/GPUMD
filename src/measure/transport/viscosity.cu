@@ -39,14 +39,12 @@ void Viscosity::pre_run(
   Force&)
 {
   sample_every(sample_interval);
-  if (compute) {
-    int number_of_frames = number_of_steps / sample_interval;
-    if (Nc > number_of_frames) {
-      PRINT_INPUT_ERROR("The number of viscosity correlation steps should not exceed the number of "
-                        "sampled frames.\n");
-    }
-    stress_all_.initialize(get_local_atoms(atom), NUM_OF_COMPONENTS * number_of_frames);
+  int number_of_frames = number_of_steps / sample_interval;
+  if (Nc > number_of_frames) {
+    PRINT_INPUT_ERROR("The number of viscosity correlation steps should not exceed the number of "
+                      "sampled frames.\n");
   }
+  stress_all_.initialize(get_local_atoms(atom), NUM_OF_COMPONENTS * number_of_frames);
 }
 
 static __global__ void gpu_sum_stress(
@@ -102,8 +100,6 @@ void Viscosity::end_of_step(
   GPU_Vector<double>&,
   Force&)
 {
-  if (!compute)
-    return;
   int nd = (step + 1) / sample_interval - 1;
   int Nd = number_of_steps / sample_interval;
   for (const auto& local_atoms : get_local_atoms(atom)) {
@@ -208,8 +204,6 @@ find_viscosity(const int Nc, const double factor, const double* correlation, dou
 void Viscosity::post_run(
   const int number_of_steps, const double time_step, Integrate& integrate, Atom& atom, Box& box)
 {
-  if (!compute)
-    return;
   print_line_1();
   printf("Start to calculate viscosity.\n");
 
@@ -271,8 +265,6 @@ void Viscosity::post_run(
 
   printf("Viscosity is calculated.\n");
   print_line_2();
-
-  compute = 0;
 }
 
 Viscosity::Viscosity(const std::vector<std::string>& tokens)
@@ -284,7 +276,6 @@ Viscosity::Viscosity(const std::vector<std::string>& tokens)
 void Viscosity::parse(const std::vector<std::string>& tokens)
 {
   const int num_param = tokens.size();
-  compute = 1;
 
   printf("Compute Viscosity.\n");
 
