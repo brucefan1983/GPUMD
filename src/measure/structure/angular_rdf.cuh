@@ -26,8 +26,6 @@
 class AngularRDF : public Action
 {
 public:
-  bool compute_ = false;
-
   double r_cut_ = 8.0;
 
   int rdf_r_bins_ = 100;

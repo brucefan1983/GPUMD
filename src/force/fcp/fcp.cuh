@@ -29,8 +29,8 @@ struct FCP_Clusters {
 
 struct FCP_Data {
   FCP_Clusters clusters[7];
-  GPU_Vector<float> u, r0, pfv;
-  GPU_Vector<double> total_force;
+  GPU_Vector<float> u, pfv;
+  GPU_Vector<double> r0, total_force;
 };
 
 class FCP : public Potential
@@ -45,5 +45,5 @@ protected:
   std::string file_path_;
   FCP_Data fcp_data_;
   void compute_raw(FCP_Data& data, const Force_Domain& domain);
-  void read_r0(const int N, std::vector<float>& r0);
+  void read_r0(const int N, std::vector<double>& r0);
 };

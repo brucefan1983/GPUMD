@@ -21,8 +21,8 @@
 class HNEMDEC : public Action
 {
 public:
-  int compute = -1; // 0 for heat flow algorithm, i(0<i<number_of_types+1) means producing (i-1)th
-                    // element's mass flow as dissipation flux in color conductivity algorithm
+  int compute; // 0 for heat flow algorithm, i(0<i<number_of_types+1) means producing (i-1)th
+               // element's mass flow as dissipation flux in color conductivity algorithm
   int output_interval; // average the data every so many time steps
 
   // the driving force vector
@@ -65,13 +65,6 @@ public:
     Box& box,
     GPU_Vector<double>& thermo,
     Force& force) override;
-
-  void post_run(
-    const int number_of_steps,
-    const double time_step,
-    Integrate& integrate,
-    Atom& atom,
-    Box& box) override;
 
   HNEMDEC(const std::vector<std::string>& tokens);
   void parse(const std::vector<std::string>& tokens);

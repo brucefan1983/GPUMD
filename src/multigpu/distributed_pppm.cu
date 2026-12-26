@@ -43,7 +43,8 @@ static __global__ void locate_points(
   const double* position,
   const float* charge,
   Mesh_Point* points,
-  Mesh_Bounds* bounds)
+  Mesh_Bounds* bounds,
+  Neighbor_Error* error)
 {
   const int i = blockIdx.x * blockDim.x + threadIdx.x;
   if (i >= n)
@@ -53,8 +54,10 @@ static __global__ void locate_points(
   for (int d = 0; d < 3; ++d) {
     const double* h = box.cpu_h + 9 + 3 * d;
     double f = h[0] * position[i] + h[1] * position[n + i] + h[2] * position[2 * n + i];
-    if (!isfinite(f))
-      gpuTrap();
+    if (!isfinite(f)) {
+      error->record(Neighbor_Error::Position, i, 0, 0);
+      return;
+    }
     f -= floor(f);
     const int size =
       d == layout.axis ? layout.nz : (d == (layout.axis + 1) % 3 ? layout.nx : layout.ny);
@@ -271,7 +274,8 @@ void Distributed_PPPM::Mesh::locate(
         atom.position_per_atom.data(),
         label ? atoms[p].charge : nullptr,
         w.points.data(),
-        w.bounds.data());
+        w.bounds.data(),
+        neighbor_error_buffer());
       GPU_CHECK_KERNEL
     }
     w.bounds.copy_to_host_async(extent.data() + p, stream);

@@ -30,6 +30,7 @@ Major contributors:
 #include "nep_spin_small_box.cuh"
 #include "utilities/error.cuh"
 #include "utilities/gpu_macro.cuh"
+#include "utilities/nep_io/nep_file.cuh"
 #include "utilities/nep_io/nep_spin_model_file.cuh"
 #include "utilities/nep_spin/spin_kernels.cuh"
 #include "utilities/nep_spin/spin_md_layouts.cuh"
@@ -57,14 +58,6 @@ __device__ __forceinline__ int virial_internal_component(const int row_major)
          : row_major == 7 ? 8
                           : 2;
 }
-
-constexpr const char* kElementSymbols[NUM_ELEMENTS] = {
-  "H",  "He", "Li", "Be", "B",  "C",  "N",  "O",  "F",  "Ne", "Na", "Mg", "Al", "Si", "P",  "S",
-  "Cl", "Ar", "K",  "Ca", "Sc", "Ti", "V",  "Cr", "Mn", "Fe", "Co", "Ni", "Cu", "Zn", "Ga", "Ge",
-  "As", "Se", "Br", "Kr", "Rb", "Sr", "Y",  "Zr", "Nb", "Mo", "Tc", "Ru", "Rh", "Pd", "Ag", "Cd",
-  "In", "Sn", "Sb", "Te", "I",  "Xe", "Cs", "Ba", "La", "Ce", "Pr", "Nd", "Pm", "Sm", "Eu", "Gd",
-  "Tb", "Dy", "Ho", "Er", "Tm", "Yb", "Lu", "Hf", "Ta", "W",  "Re", "Os", "Ir", "Pt", "Au", "Hg",
-  "Tl", "Pb", "Bi", "Po", "At", "Rn", "Fr", "Ra", "Ac", "Th", "Pa", "U",  "Np", "Pu"};
 
 __global__ void find_local_neighbors_spin(
   const int N,
@@ -110,7 +103,7 @@ __global__ void find_local_neighbors_spin(
     float x12 = x[n2] - x1;
     float y12 = y[n2] - y1;
     float z12 = z[n2] - z1;
-    apply_mic(box, x12, y12, z12);
+    apply_mic_for_neighbor(box, x12, y12, z12);
     const float distance_square = x12 * x12 + y12 * y12 + z12 * z12;
 
     if (distance_square >= cutoff_radial_square) {
@@ -260,7 +253,7 @@ __global__ void find_neighbor_list_spin_small_box(
 template <bool DefaultAngular = false>
 __global__ void find_structural_descriptor(
   const NEP_Spin::ParaMB paramb,
-  const NEP_Spin::ANN ann,
+  const float* c_type_pair,
   const int N,
   const Box box,
   const int* NN_radial,
@@ -312,7 +305,7 @@ __global__ void find_structural_descriptor(
       float gn12 = 0.0f;
       for (int k = 0; k <= paramb.basis_size_radial; ++k) {
         const int basis = n * (paramb.basis_size_radial + 1) + k;
-        gn12 += fn12[k] * ann.c_type_pair[(t1 * paramb.num_types + t2) * basis_count + basis];
+        gn12 += fn12[k] * c_type_pair[(t1 * paramb.num_types + t2) * basis_count + basis];
       }
       q_radial += gn12;
     }
@@ -348,7 +341,7 @@ __global__ void find_structural_descriptor(
         int c_index = paramb.num_c_radial;
         c_index += (t1 * paramb.num_types + t2) * ((paramb.n_max_angular + 1) * (basis + 1));
         c_index += n * (basis + 1) + k;
-        gn12 += fn12[k] * ann.c_type_pair[c_index];
+        gn12 += fn12[k] * c_type_pair[c_index];
       }
       accumulate_s(lmax, d12, x12, y12, z12, gn12, s);
     }
@@ -512,7 +505,7 @@ __global__ void find_potential_warp(
 template <int atoms_per_warp, int edge_lanes, bool l4_q222_only>
 __global__ void find_force_angular_warp(
   const NEP_Spin::ParaMB paramb,
-  const NEP_Spin::ANN ann,
+  const float* c_type_pair,
   const int N,
   const int owned,
   const Box box,
@@ -593,8 +586,8 @@ __global__ void find_force_angular_warp(
         c_index += (t1 * paramb.num_types + t2) *
                    ((paramb.n_max_angular + 1) * (paramb.basis_size_angular + 1));
         c_index += n * (paramb.basis_size_angular + 1) + k;
-        gn12 += fn12[k] * ann.c_type_pair[c_index];
-        gnp12 += fnp12[k] * ann.c_type_pair[c_index];
+        gn12 += fn12[k] * c_type_pair[c_index];
+        gnp12 += fnp12[k] * c_type_pair[c_index];
       }
       // The pointer already selects radial row n, so the helper uses zero row stride.
       if (l4_q222_only) {
@@ -666,7 +659,7 @@ __global__ void find_force_angular_warp(
 
 static __global__ void find_force_radial(
   NEP_Spin::ParaMB paramb,
-  NEP_Spin::ANN annmb,
+  const float* c_type_pair,
   const int N,
   const int centers,
   const Box box,
@@ -727,8 +720,8 @@ static __global__ void find_force_radial(
             t1 * paramb.num_types + t2, n, k, paramb.n_max_radial, paramb.basis_size_radial);
           int c_index_21 = get_c_index(
             t2 * paramb.num_types + t1, n, k, paramb.n_max_radial, paramb.basis_size_radial);
-          gnp12 += fnp12[k] * annmb.c_type_pair[c_index_12];
-          gnp21 += fnp12[k] * annmb.c_type_pair[c_index_21];
+          gnp12 += fnp12[k] * c_type_pair[c_index_12];
+          gnp21 += fnp12[k] * c_type_pair[c_index_21];
         }
         float tmp12 = g_Fp[static_cast<size_t>(centers) * n + n1] * gnp12 * d12inv;
         float tmp21 = g_Fp[static_cast<size_t>(centers) * n + n2] * gnp21 * d12inv;
@@ -770,7 +763,7 @@ static __global__ void find_force_radial(
 
 static __global__ void find_partial_force_angular(
   NEP_Spin::ParaMB paramb,
-  NEP_Spin::ANN annmb,
+  const float* c_type_pair,
   const int N,
   const int owned,
   const Box box,
@@ -837,8 +830,8 @@ static __global__ void find_partial_force_angular(
             paramb.n_max_angular,
             paramb.basis_size_angular,
             paramb.num_c_radial);
-          gn12 += fn12[k] * annmb.c_type_pair[c_index];
-          gnp12 += fnp12[k] * annmb.c_type_pair[c_index];
+          gn12 += fn12[k] * c_type_pair[c_index];
+          gnp12 += fnp12[k] * c_type_pair[c_index];
         }
         accumulate_f12(
           paramb.L_max,
@@ -1009,7 +1002,7 @@ void NEP_Spin::launch_force_angular_warp(
   find_force_angular_warp<atoms_per_warp, edge_lanes, l4_q222_only>
     <<<grid_size, block_size, shared_size, domain.stream>>>(
       paramb_,
-      ann_,
+      c_type_pair_,
       domain.num_centers,
       domain.num_owned,
       domain.box,
@@ -1033,7 +1026,7 @@ void NEP_Spin::launch_structural_kernel(
   const dim3 grid((n + 63) / 64, paramb_.n_max_radial + paramb_.n_max_angular + 2);
   find_structural_descriptor<DefaultAngular><<<grid, 64, 0, domain.stream>>>(
     paramb_,
-    ann_,
+    c_type_pair_,
     n,
     domain.box,
     data_.NN_radial.data(),
@@ -1550,17 +1543,22 @@ void NEP_Spin::initialize_model(const NEP_Spin_Model_File& file)
     cache_rows);
   model_.spin_moment_count = data_.spin_layout.view.components * (model_.spin_n_max + 1);
   zbl_.enabled = file.enable_zbl;
-  zbl_.num_types = model_.num_types;
   zbl_.rc_inner = file.zbl_rc_inner;
   zbl_.rc_outer = file.zbl_rc_outer;
   paramb_.use_typewise_cutoff_zbl = file.use_typewise_cutoff_zbl;
   paramb_.typewise_cutoff_zbl_factor = file.typewise_cutoff_zbl_factor;
-  for (int type = 0; type < model_.num_types; ++type) {
-    for (int element = 0; element < NUM_ELEMENTS; ++element) {
-      if (model_.elements[type] == kElementSymbols[element]) {
-        zbl_.atomic_numbers[type] = element + 1;
-        break;
-      }
+  for (int type = 0; type < model_.num_types; ++type)
+    zbl_.atomic_numbers[type] = NEP_File::atomic_number(model_.elements[type]);
+  if (zbl_.enabled && zbl_.rc_outer > file.rc_radial) {
+    float radius[NUM_ELEMENTS];
+    if (file.use_typewise_cutoff_zbl)
+      CHECK(gpuMemcpyFromSymbol(radius, COVALENT_RADIUS, sizeof(radius)));
+    for (int type = 0; type < model_.num_types; ++type) {
+      if (
+        !file.use_typewise_cutoff_zbl ||
+        2.0f * radius[zbl_.atomic_numbers[type] - 1] * file.typewise_cutoff_zbl_factor >
+          file.rc_radial)
+        throw std::runtime_error("NEP-spin ZBL outer cutoff must not exceed the radial cutoff.");
     }
   }
 
@@ -1604,7 +1602,6 @@ void NEP_Spin::initialize_model(const NEP_Spin_Model_File& file)
   data_.spin_type_active.copy_from_host(model_.spin_type_active.data());
 
   paramb_.num_types = model_.num_types;
-  paramb_.num_types_sq = model_.num_types * model_.num_types;
   paramb_.n_max_radial = model_.n_max_radial;
   paramb_.n_max_angular = model_.n_max_angular;
   paramb_.basis_size_radial = model_.basis_size_radial;
@@ -1621,29 +1618,12 @@ void NEP_Spin::initialize_model(const NEP_Spin_Model_File& file)
   paramb_.num_c_radial = static_cast<int>(model_.radial_parameter_count);
   paramb_.MN_radial = file.max_radial;
   paramb_.MN_angular = file.max_angular;
-  paramb_.rc_radial_max = model_.cutoff_radial;
-  paramb_.rc_radial_max_inv = 1.0f / model_.cutoff_radial;
   for (int type = 0; type < model_.num_types; ++type) {
     paramb_.rc_radial[type] = model_.cutoff_radial;
     paramb_.rc_angular[type] = model_.cutoff_angular;
   }
 
-  ann_.dim = model_.descriptor_dim;
-  ann_.num_neurons1 = model_.hidden_neurons;
-  ann_.num_para_ann = static_cast<int>(model_.ann_parameter_count);
-  ann_.num_para = static_cast<int>(model_.model_parameter_count);
-  float* pointer = data_.parameters.data();
-  for (int type = 0; type < model_.num_types; ++type) {
-    ann_.w0[type] = pointer;
-    pointer += model_.hidden_neurons * model_.descriptor_dim;
-    ann_.b0[type] = pointer;
-    pointer += model_.hidden_neurons;
-    ann_.w1[type] = pointer;
-    pointer += model_.hidden_neurons;
-  }
-  ann_.b1 = pointer;
-  ann_.c_type_pair = data_.parameters.data() + model_.ann_parameter_count;
-  ann_.q_scaler = data_.parameters.data() + model_.model_parameter_count;
+  c_type_pair_ = data_.parameters.data() + model_.ann_parameter_count;
 }
 
 void NEP_Spin::compute(const Force_Input&) { PRINT_INPUT_ERROR("NEP_Spin requires spin inputs."); }
@@ -1802,7 +1782,7 @@ void NEP_Spin::compute_small_box(const Force_Domain& domain, const double* spin,
   GPU_CHECK_KERNEL
   spin_find_force_radial_small_box<<<grid_size, block_size, 0, domain.stream>>>(
     paramb_,
-    ann_,
+    c_type_pair_,
     N,
     data_.NN_radial.data(),
     data_.NL_radial.data(),
@@ -1818,7 +1798,7 @@ void NEP_Spin::compute_small_box(const Force_Domain& domain, const double* spin,
   GPU_CHECK_KERNEL
   spin_find_force_angular_small_box<<<grid_size, block_size, 0, domain.stream>>>(
     paramb_,
-    ann_,
+    c_type_pair_,
     N,
     data_.NN_angular.data(),
     data_.NL_angular.data(),
@@ -1939,7 +1919,7 @@ void NEP_Spin::compute_large_box(
 
   find_force_radial<<<owned_grid_size, block_size, 0, domain.stream>>>(
     paramb_,
-    ann_,
+    c_type_pair_,
     owned,
     N,
     box,
@@ -1983,7 +1963,7 @@ void NEP_Spin::compute_large_box(
   } else {
     find_partial_force_angular<<<(N + 63) / 64, 64, 0, domain.stream>>>(
       paramb_,
-      ann_,
+      c_type_pair_,
       N,
       owned,
       box,

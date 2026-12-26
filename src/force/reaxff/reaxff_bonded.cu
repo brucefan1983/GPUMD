@@ -676,10 +676,13 @@ __global__ void gpu_hydrogen_bonds(
       const HBondParamsT<real>& hbp = params.hbp[params.idx3(ti, tj, tk)];
       if (hbp.r0_hb <= real(0.0))
         continue;
-      real xjk = static_cast<real>(g_x[k] - xj);
-      real yjk = static_cast<real>(g_y[k] - yj);
-      real zjk = static_cast<real>(g_z[k] - zj);
-      apply_mic(box, xjk, yjk, zjk);
+      double dx = g_x[k] - xj;
+      double dy = g_y[k] - yj;
+      double dz = g_z[k] - zj;
+      apply_mic(box, dx, dy, dz);
+      const real xjk = static_cast<real>(dx);
+      const real yjk = static_cast<real>(dy);
+      const real zjk = static_cast<real>(dz);
       const real r2 = xjk * xjk + yjk * yjk + zjk * zjk;
       if (r2 >= hbond_cut2 || r2 < real(1.0e-12))
         continue;

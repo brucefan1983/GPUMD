@@ -25,6 +25,7 @@ Major contributors:
 #include "neighbor.cuh"
 #include "utilities/error.cuh"
 #include "utilities/gpu_macro.cuh"
+#include "utilities/gpu_pinned_vector.cuh"
 #include <algorithm>
 #include <cmath>
 #include <limits>
@@ -34,6 +35,93 @@ void report_neighbor_error(const char* message)
 {
   CHECK(gpuDeviceSynchronize());
   PRINT_INPUT_ERROR(message);
+}
+
+void Neighbor_Error::check() const
+{
+  if (!kind) {
+    return;
+  }
+  CHECK(gpuDeviceSynchronize());
+  char message[200];
+  if (kind == Missing) {
+    snprintf(message, sizeof(message), "Missing reverse angular neighbor for atom %d.", atom);
+  } else if (kind == Position) {
+    snprintf(message, sizeof(message), "Non-finite position for atom %d.", atom);
+  } else if (kind == MissingBond) {
+    snprintf(
+      message,
+      sizeof(message),
+      "Missing reverse ReaxFF bond between atoms %d and %d.",
+      atom,
+      count);
+  } else if (kind == Radial || kind == Angular || kind == TrialRadial || kind == TrialAngular) {
+    snprintf(
+      message,
+      sizeof(message),
+      "%sNEP %s neighbor count for atom %d is %d, exceeding the model limit of %d.",
+      kind == TrialRadial || kind == TrialAngular ? "MC trial " : "",
+      kind == Radial || kind == TrialRadial ? "radial" : "angular",
+      atom,
+      count,
+      capacity);
+  } else {
+    const char* name = "Pair";
+    if (kind == QEq)
+      name = "ReaxFF max_nbrs";
+    else if (kind == Bonds)
+      name = "ReaxFF max_bonds";
+    else if (kind == HBonds)
+      name = "ReaxFF max_hbonds";
+    else if (kind == Eam)
+      name = "EAM/ADP";
+    else if (kind == ThreeBody)
+      name = "SW/Tersoff";
+    snprintf(
+      message,
+      sizeof(message),
+      "%s neighbor count for atom %d is %d, exceeding the limit of %d.",
+      name,
+      atom,
+      count,
+      capacity);
+  }
+  PRINT_INPUT_ERROR(message);
+}
+
+static thread_local std::vector<GPU_Pinned_Vector<Neighbor_Error>> host_errors;
+
+void check_neighbor_errors()
+{
+  for (size_t device = 0; device < host_errors.size(); ++device) {
+    auto& error = host_errors[device];
+    if (error.size() && error[0].kind) {
+      CHECK(gpuSetDevice(static_cast<int>(device)));
+      if (host_errors.size() > 1)
+        fprintf(stderr, "GPU %zu, local index.\n", device);
+      error[0].check();
+    }
+  }
+}
+
+Neighbor_Error* neighbor_error_buffer()
+{
+  static thread_local std::vector<Neighbor_Error*> device_errors;
+  int device;
+  CHECK(gpuGetDevice(&device));
+  if (device_errors.size() <= size_t(device)) {
+    device_errors.resize(device + 1);
+    host_errors.resize(device + 1);
+    gpu_error_check() = check_neighbor_errors;
+  }
+  auto& buffer = device_errors[device];
+  if (!buffer) {
+    auto& error = host_errors[device];
+    error.resize(1, gpuHostAllocMapped);
+    error.fill({});
+    CHECK(gpuHostGetDevicePointer(reinterpret_cast<void**>(&buffer), error.data(), 0));
+  }
+  return buffer;
 }
 
 static void check_neighbor_array_sizes(
@@ -162,6 +250,18 @@ static __global__ void find_cell_contents(
   }
 }
 
+static __device__ bool inside_neighbor_cutoff(
+  const Box& box, double dx, double dy, double dz, double cutoff_square, bool single_precision)
+{
+  if (single_precision) {
+    float x = dx, y = dy, z = dz;
+    apply_mic_for_neighbor(box, x, y, z);
+    return x * x + y * y + z * z < float(cutoff_square);
+  }
+  apply_mic(box, dx, dy, dz);
+  return dx * dx + dy * dy + dz * dz < cutoff_square;
+}
+
 static __global__ void gpu_find_neighbor_ON1(
   const Box box,
   const int num_centers,
@@ -178,7 +278,8 @@ static __global__ void gpu_find_neighbor_ON1(
   const int ny,
   const int nz,
   const double rc_inv,
-  const float cutoff_square,
+  const double cutoff_square,
+  const bool single_precision,
   const int capacity,
   int* required_capacity,
   Cell_Batch batch)
@@ -219,20 +320,13 @@ static __global__ void gpu_find_neighbor_ON1(
 
           for (int m = 0; m < num_atoms_neighbor_cell; ++m) {
             const int n2 = cell_contents[num_atoms_previous_cells + m];
-            if (n1 != n2) {
-
-              float x12 = x[n2] - x1;
-              float y12 = y[n2] - y1;
-              float z12 = z[n2] - z1;
-              apply_mic(box, x12, y12, z12);
-              const float d2 = x12 * x12 + y12 * y12 + z12 * z12;
-
-              if (d2 < cutoff_square) {
-                if (count < capacity) {
-                  NL[candidate_stride * count + n1] = n2;
-                }
-                ++count;
-              }
+            if (
+              n1 != n2 &&
+              inside_neighbor_cutoff(
+                box, x[n2] - x1, y[n2] - y1, z[n2] - z1, cutoff_square, single_precision)) {
+              if (count < capacity)
+                NL[candidate_stride * count + n1] = n2;
+              ++count;
             }
           }
         }
@@ -296,6 +390,7 @@ static int read_neighbor_status(const int* status, gpuStream_t stream)
   } else {
     CHECK(gpuMemcpy(&value, status, sizeof(int), gpuMemcpyDeviceToHost));
   }
+  check_neighbor_errors();
   return value;
 }
 
@@ -440,8 +535,16 @@ static bool resize_neighbor_list(
     return false;
   if (required == INT_MAX)
     report_neighbor_error("Non-finite position in cell list.");
-  if (!allow_growth)
-    report_neighbor_error("The number of neighbors exceeds the list capacity.");
+  if (!allow_growth) {
+    char message[160];
+    snprintf(
+      message,
+      sizeof(message),
+      "The number of neighbors exceeds the list capacity. Required %d, capacity %d.",
+      required,
+      capacity);
+    report_neighbor_error(message);
+  }
   NL.resize(NN.size() * grow_neighbor_capacity(required, limit));
   return true;
 }
@@ -484,7 +587,7 @@ static void build_neighbor_list(
   int MN = get_sort_capacity(num_centers, NN, NL, max_slots);
   const int block_size = 256;
   const int grid_size = (num_centers - 1) / block_size + 1;
-  float exclusive_cutoff_square = rc * rc;
+  double exclusive_cutoff_square = rc * rc;
   double rc_cell_list = 0.5 * rc;
   if (include_cutoff) {
     rc_cell_list = get_buffered_cell_size(rc);
@@ -539,6 +642,7 @@ static void build_neighbor_list(
       num_bins[2],
       rc_inv_cell_list,
       exclusive_cutoff_square,
+      include_cutoff && neighbor_roundoff(box) < 0.25 * NEIGHBOR_SKIN,
       MN,
       required,
       {atoms_per_system, num_bins[0] * num_bins[1] * num_bins[2]});
@@ -607,7 +711,7 @@ void find_neighbor(
 namespace
 {
 
-static __device__ bool moved_beyond_skin(const Box& box, float dx, float dy, float dz, double d2)
+static __device__ bool moved_beyond_skin(const Box& box, double dx, double dy, double dz, double d2)
 {
   apply_mic(box, dx, dy, dz);
   return !(dx * dx + dy * dy + dz * dz < d2);
@@ -621,6 +725,8 @@ static __global__ void gpu_update_short_lists(
   int* NN,
   int* NL,
   float cutoff_square,
+  bool single_precision,
+  double displacement_square,
   bool rebuild,
   Neighbor_Error* error)
 {
@@ -636,7 +742,7 @@ static __global__ void gpu_update_short_lists(
                                   x - reference[i],
                                   y - reference[i + stride],
                                   z - reference[i + 2 * stride],
-                                  0.25 * NEIGHBOR_SKIN * NEIGHBOR_SKIN);
+                                  displacement_square);
   if (!__syncthreads_or(moved))
     return;
   reference[i] = x;
@@ -646,11 +752,13 @@ static __global__ void gpu_update_short_lists(
   for (int j = start; j < start + int(blockDim.x); ++j) {
     if (i == j)
       continue;
-    float dx = position[j] - x;
-    float dy = position[j + stride] - y;
-    float dz = position[j + 2 * stride] - z;
-    apply_mic(box, dx, dy, dz);
-    if (dx * dx + dy * dy + dz * dz < cutoff_square)
+    if (inside_neighbor_cutoff(
+          box,
+          position[j] - x,
+          position[j + stride] - y,
+          position[j + 2 * stride] - z,
+          cutoff_square,
+          single_precision))
       NL[size_t(count++) * stride + i] = j;
   }
   NN[i] = count;
@@ -674,21 +782,13 @@ __global__ void gpu_check_atom_distance(
   if (n >= N) {
     return;
   }
-  bool moved;
+  double dx = x_new[n] - x_old[n];
+  double dy = y_new[n] - y_old[n];
+  double dz = z_new[n] - z_old[n];
   if (deformed) {
-    double dx = x_new[n] - x_old[n];
-    double dy = y_new[n] - y_old[n];
-    double dz = z_new[n] - z_old[n];
     deformation.subtract(x_old[n], y_old[n], z_old[n], dx, dy, dz);
-    apply_mic(box, dx, dy, dz);
-    moved = !(dx * dx + dy * dy + dz * dz < d2);
-  } else {
-    float dx = x_new[n] - x_old[n];
-    float dy = y_new[n] - y_old[n];
-    float dz = z_new[n] - z_old[n];
-    moved = moved_beyond_skin(box, dx, dy, dz, d2);
   }
-  if (moved) {
+  if (moved_beyond_skin(box, dx, dy, dz, d2)) {
     atomicExch(changed, 1);
   }
 }
@@ -726,7 +826,9 @@ __global__ void gpu_find_local_neighbor_from_global(
   const int* __restrict__ g_NN_global,
   const int* __restrict__ g_NL_global,
   int* g_NN_local,
-  int* g_NL_local)
+  int* g_NL_local,
+  int limit,
+  Neighbor_Error* error)
 {
   int n1 = blockIdx.x * blockDim.x + threadIdx.x;
   if (n1 >= num_centers) {
@@ -744,16 +846,18 @@ __global__ void gpu_find_local_neighbor_from_global(
     float x12 = g_x[n2] - x1;
     float y12 = g_y[n2] - y1;
     float z12 = g_z[n2] - z1;
-    apply_mic(box, x12, y12, z12);
+    apply_mic_for_neighbor(box, x12, y12, z12);
     float d12_square = x12 * x12 + y12 * y12 + z12 * z12;
 
     if (d12_square >= rc_square) {
       continue;
     }
-    g_NL_local[local_stride * count_local++ + n1] = n2;
+    if (count_local < limit)
+      g_NL_local[local_stride * count_local + n1] = n2;
+    ++count_local;
   }
 
-  g_NN_local[n1] = count_local;
+  g_NN_local[n1] = checked_neighbor_count(n1, count_local, limit, Neighbor_Error::ThreeBody, error);
 }
 
 } // namespace
@@ -773,10 +877,10 @@ int Neighbor::check_atom_distance(
   if (deformed) {
     displacement =
       deformation.displacement_limit(box, box_at_build_, rc + NEIGHBOR_SKIN, NEIGHBOR_SKIN);
-    if (!(displacement > 0.0)) {
-      return 1;
-    }
   }
+  displacement = neighbor_displacement_limit(displacement, box, box_at_build_);
+  if (!(displacement > 0.0))
+    return 1;
   const double* x0 = position_at_build_.data();
   const double* y0 = x0 + N;
   const double* z0 = y0 + N;
@@ -888,6 +992,7 @@ void Neighbor::find_neighbor_global(
     if (NL.size() < slots)
       NL.resize_reuse(slots);
     const bool changed = rebuild || !std::equal(box.cpu_h, box.cpu_h + 9, box_at_build_.cpu_h);
+    const double limit = neighbor_displacement_limit(0.5 * NEIGHBOR_SKIN, box, box);
     gpu_update_short_lists<<<N / atoms_per_system, atoms_per_system, 0, stream>>>(
       box,
       N,
@@ -896,7 +1001,9 @@ void Neighbor::find_neighbor_global(
       NN.data(),
       NL.data(),
       get_buffered_cutoff_square(rc + NEIGHBOR_SKIN),
-      changed,
+      limit > 0.0,
+      limit * limit,
+      changed || !(limit > 0.0),
       pending_error);
     GPU_CHECK_KERNEL
   } else {
@@ -941,7 +1048,8 @@ void find_local_neighbor(
   const Candidate_List& candidates,
   double rc,
   GPU_Vector<int>& NN,
-  GPU_Vector<int>& NL)
+  GPU_Vector<int>& NL,
+  int limit)
 {
   const int num_centers = domain.num_centers;
   if (num_centers == 0) {
@@ -955,7 +1063,7 @@ void find_local_neighbor(
     NN.size() < static_cast<size_t>(num_centers) || NL.size() % NN.size() != 0) {
     PRINT_INPUT_ERROR("Invalid local neighbor array sizes.");
   }
-  if (NL.size() / NN.size() < candidates.max_neighbors) {
+  if (limit <= 0 || NL.size() / NN.size() < std::min(candidates.max_neighbors, size_t(limit))) {
     report_neighbor_error("Local neighbor storage is smaller than the candidate list.");
   }
   gpu_find_local_neighbor_from_global<<<(num_centers - 1) / 128 + 1, 128, 0, domain.stream>>>(
@@ -970,7 +1078,9 @@ void find_local_neighbor(
     candidates.NN,
     candidates.NL,
     NN.data(),
-    NL.data());
+    NL.data(),
+    limit,
+    candidates.max_neighbors > size_t(limit) ? neighbor_error_buffer(domain) : nullptr);
   GPU_CHECK_KERNEL
 }
 

@@ -84,6 +84,7 @@ static void get_f(
   CHECK(
     gpuMemcpy(f + 2, force_per_atom.data() + n1 + number_of_atoms * 2, M, gpuMemcpyDeviceToHost));
 
+  check_gpu_errors();
   shift_atom(number_of_atoms, -dx, n2, beta, position_per_atom);
 }
 

@@ -146,9 +146,6 @@ std::unique_ptr<Potential> Force::create_domain_partitions(
 
 std::unique_ptr<Potential> Force::create_spin_partitions(const NEP_Spin_Model_File& file)
 {
-  if (file.enable_zbl && file.zbl_rc_outer > file.rc_angular)
-    PRINT_INPUT_ERROR(
-      "Multi-GPU NEP-spin requires the ZBL outer cutoff to fit the angular cutoff.");
   auto potential = spin_runtime_->create_potential(file, 0);
   for (int p = 1; p < multigpu_->number_of_partitions(); ++p) {
     gpu_detail::Device_Guard guard(multigpu_->device_id(p));

@@ -286,12 +286,11 @@ void Ensemble_LAN::parse(const std::vector<std::string>& tokens, const std::vect
   if (num_param != 7 && num_param != 17) {
     PRINT_INPUT_ERROR("ensemble heat_lan should have 5 or 15 parameters.");
   }
-  use_region_ = num_param == 17;
-  run_mode_ = use_region_ ? RunMode::HEAT_REGION : RunMode::HEAT_GROUP;
+  run_mode_ = num_param == 17 ? RunMode::HEAT_REGION : RunMode::HEAT_GROUP;
 
   parse_heat_temperature(tokens);
 
-  if (use_region_) {
+  if (run_mode_ == RunMode::HEAT_REGION) {
     parse_heat_regions(tokens);
   } else {
     parse_heat_groups(tokens, group);
@@ -304,7 +303,7 @@ void Ensemble_LAN::parse(const std::vector<std::string>& tokens, const std::vect
   printf("    delta_T is %g K.\n", delta_temperature);
   printf("    T_hot is %g K.\n", temperature + delta_temperature);
   printf("    T_cold is %g K.\n", temperature - delta_temperature);
-  if (use_region_) {
+  if (run_mode_ == RunMode::HEAT_REGION) {
     printf(
       "    heat source fractional region is [%g, %g) [%g, %g) [%g, %g).\n",
       source_region_.bounds[0],
@@ -339,7 +338,6 @@ void Ensemble_LAN::initialize_run(const double, Atom& atom, Box&, const std::vec
 
   c1_ = exp(-0.5 / temperature_coupling);
   if (run_mode_ == RunMode::NVT) {
-    c2_ = sqrt((1 - c1_ * c1_) * K_B * temperature);
     local_states_.initialize(get_local_atoms(atom), rand());
     return;
   }
@@ -365,8 +363,8 @@ void Ensemble_LAN::initialize_heat_groups(Atom& atom, const Group& group)
 
 void Ensemble_LAN::integrate_nvt_lan_half(Atom& atom)
 {
-  c2_ = sqrt((1 - c1_ * c1_) * K_B * temperature);
-  local_states_.apply(atom, c1_, c2_);
+  const double c2 = sqrt((1 - c1_ * c1_) * K_B * temperature);
+  local_states_.apply(atom, c1_, c2);
 }
 
 void Ensemble_LAN::integrate_heat_lan_half(const std::vector<Group>& group, Atom& atom)
@@ -465,7 +463,7 @@ void Ensemble_LAN::compute1(
 {
   if (type == EnsembleType::NVT_LAN) {
     integrate_nvt_lan_half(atom);
-  } else if (use_region_) {
+  } else if (run_mode_ == RunMode::HEAT_REGION) {
     integrate_heat_lan_region_half(box, atom);
   } else {
     integrate_heat_lan_half(group, atom);
@@ -490,7 +488,7 @@ void Ensemble_LAN::compute2(
     integrate_nvt_lan_half(atom);
 
     find_thermo(box.get_volume(), group, atom, thermo);
-  } else if (use_region_) {
+  } else if (run_mode_ == RunMode::HEAT_REGION) {
     integrate_heat_lan_region_half(box, atom);
   } else {
     integrate_heat_lan_half(group, atom);

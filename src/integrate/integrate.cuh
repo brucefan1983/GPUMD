@@ -70,8 +70,6 @@ public:
   double get_temperature1() const;
   double get_temperature2() const;
   bool has_reference_temperature() const;
-  // The initial target temperature that parse_ensemble records from the ensemble.
-  double get_temperature() const;
   // The target temperature that the ensemble applies in the current step, ramped from
   // temperature1_ to temperature2_ over the run.
   double get_target_temperature_of_step() const;

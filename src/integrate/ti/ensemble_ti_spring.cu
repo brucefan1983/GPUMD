@@ -125,7 +125,6 @@ Ensemble_TI_Spring::Ensemble_TI_Spring(const std::vector<std::string>& tokens)
     temperature_coupling);
   type = EnsembleType::NVT_LAN;
   c1_ = exp(-0.5 / temperature_coupling);
-  c2_ = sqrt((1 - c1_ * c1_) * K_B * temperature);
 }
 
 void Ensemble_TI_Spring::init(
@@ -153,14 +152,6 @@ void Ensemble_TI_Spring::init(
   output_file_ = my_fopen("ti_spring.csv", "w");
   fprintf(output_file_, "lambda,dlambda,pe,espring\n");
   initialize_springs(atom, thermo, auto_k_);
-}
-
-void Ensemble_TI_Spring::find_thermo(
-  const Box& box, const std::vector<Group>& group, const Atom& atom, GPU_Vector<double>& thermo)
-{
-  Ensemble::find_thermo(box.get_volume(), group, atom, thermo, thermo_cpu_.data(), 5);
-  pe_ = thermo_cpu_[1];
-  pressure_ = (thermo_cpu_[2] + thermo_cpu_[3] + thermo_cpu_[4]) / 3;
 }
 
 Ensemble_TI_Spring::~Ensemble_TI_Spring(void) { close_output_file(false); }
@@ -228,39 +219,30 @@ void Ensemble_TI_Spring::initialize_before_first_step(
   init(number_of_steps, atom, thermo);
 }
 
-bool Ensemble_TI_Spring::find_lambda(
-  const int step,
-  const Box& box,
-  const std::vector<Group>& group,
-  Atom& atom,
-  GPU_Vector<double>& thermo)
+bool Ensemble_TI_Spring::find_lambda(const int step, const Box& box, Atom& atom)
 {
-  find_thermo(box, group, atom, thermo);
   int N = atom.number_of_atoms;
   bool need_output = false;
 
-  if (step < t_equil_) {
-    avg_pressure_ += pressure_ / t_equil_;
-    if (auto_k_) {
-      update_springs();
-      for (auto local_atoms : get_local_atoms(atom)) {
-        const int p = local_atoms.index;
-        const int n = local_atoms.atom.number_of_atoms;
-        if (!n)
-          continue;
-        const auto* x = local_atoms.atom.position_per_atom.data();
-        gpu_add_msd<<<(n - 1) / 128 + 1, 128, 0, local_atoms.stream>>>(
-          n,
-          box,
-          k_.data(p),
-          x,
-          x + n,
-          x + 2 * n,
-          position_0_.data(p),
-          position_0_.data(p) + n,
-          position_0_.data(p) + 2 * n);
-        GPU_CHECK_KERNEL
-      }
+  if (step < t_equil_ && auto_k_) {
+    update_springs();
+    for (auto local_atoms : get_local_atoms(atom)) {
+      const int p = local_atoms.index;
+      const int n = local_atoms.atom.number_of_atoms;
+      if (!n)
+        continue;
+      const auto* x = local_atoms.atom.position_per_atom.data();
+      gpu_add_msd<<<(n - 1) / 128 + 1, 128, 0, local_atoms.stream>>>(
+        n,
+        box,
+        k_.data(p),
+        x,
+        x + n,
+        x + 2 * n,
+        position_0_.data(p),
+        position_0_.data(p) + n,
+        position_0_.data(p) + 2 * n);
+      GPU_CHECK_KERNEL
     }
   }
 
@@ -315,18 +297,21 @@ void Ensemble_TI_Spring::compute2(
   GPU_Vector<double>& thermo,
   Force& force)
 {
-  const bool need_output = find_lambda(step, box, group, atoms, thermo);
+  const bool need_output = find_lambda(step, box, atoms);
   add_spring_force(box, atoms);
   if (need_output) {
-    espring_ = get_espring_sum(atoms);
+    Ensemble::find_thermo(box.get_volume(), group, atoms, thermo, thermo_cpu_.data(), 2);
+    const double potential_energy = thermo_cpu_[1];
+    const double spring_energy = get_espring_sum(atoms);
     fprintf(
       output_file_,
       "%e,%e,%e,%e\n",
       lambda_,
       dlambda_,
-      pe_ / atoms.number_of_atoms,
-      espring_ / atoms.number_of_atoms);
-    E_diff_ += 0.5 * (pe_ - espring_) * std::abs(dlambda_) / atoms.number_of_atoms;
+      potential_energy / atoms.number_of_atoms,
+      spring_energy / atoms.number_of_atoms);
+    E_diff_ +=
+      0.5 * (potential_energy - spring_energy) * std::abs(dlambda_) / atoms.number_of_atoms;
   }
 
   Ensemble_LAN::compute2(time_step, step, number_of_steps, group, box, atoms, thermo, force);

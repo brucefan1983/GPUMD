@@ -406,7 +406,7 @@ class ToolTests(unittest.TestCase):
             self.assertEqual(cells > 1048576, name == 'molecular_sparse')
             if name == 'molecular_migration':
                 self.assertGreater(min(frame['data']['vel'][::3]) * .025 * 3, .5)
-        self.assertIn('zbl 1 5', catalogue['spin_zbl'].files['nep.txt'])
+        self.assertIn('zbl 1 6', catalogue['spin_zbl'].files['nep.txt'])
 
     def test_partition_interfaces(self):
         for p in range(2, 9):

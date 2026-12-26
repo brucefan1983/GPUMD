@@ -30,6 +30,8 @@ Major contributors:
 #define gpuMalloc hipMalloc
 #define gpuHostAlloc hipHostMalloc
 #define gpuHostAllocDefault hipHostMallocDefault
+#define gpuHostAllocMapped hipHostMallocMapped
+#define gpuHostGetDevicePointer hipHostGetDevicePointer
 #define gpuFree hipFree
 #define gpuFreeHost hipHostFree
 #define gpuMemcpy hipMemcpy
@@ -54,7 +56,6 @@ Major contributors:
 #define gpuErrorPeerAccessAlreadyEnabled hipErrorPeerAccessAlreadyEnabled
 #define gpuGetErrorString hipGetErrorString
 #define gpuGetLastError hipGetLastError
-#define gpuTrap() __builtin_trap()
 
 inline bool gpu_peer_access_unavailable(gpuError_t status)
 {
@@ -169,6 +170,8 @@ static __device__ __inline__ double atomicAdd(double* address, double val)
 #define gpuMalloc cudaMalloc
 #define gpuHostAlloc cudaHostAlloc
 #define gpuHostAllocDefault cudaHostAllocDefault
+#define gpuHostAllocMapped cudaHostAllocMapped
+#define gpuHostGetDevicePointer cudaHostGetDevicePointer
 #define gpuFree cudaFree
 #define gpuFreeHost cudaFreeHost
 #define gpuMemcpy cudaMemcpy
@@ -193,7 +196,6 @@ static __device__ __inline__ double atomicAdd(double* address, double val)
 #define gpuErrorPeerAccessAlreadyEnabled cudaErrorPeerAccessAlreadyEnabled
 #define gpuGetErrorString cudaGetErrorString
 #define gpuGetLastError cudaGetLastError
-#define gpuTrap() __trap()
 
 inline bool gpu_peer_access_unavailable(gpuError_t status)
 {

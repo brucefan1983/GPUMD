@@ -188,54 +188,6 @@ __device__ void add_pair(
   sum.add_force(dx, dy, dz, f);
 }
 
-__device__ bool find_image(float a, float b, float c, float& image)
-{
-  const float s = a + b + c;
-  image = nearbyintf(s);
-  const float error = 8.0f * FLT_EPSILON * (fabsf(a) + fabsf(b) + fabsf(c));
-  return fabsf(s - image) + error < 0.5f;
-}
-
-__device__ bool subtract_image(float& d, float a, float b, float c)
-{
-  const float scale = fmaxf(fmaxf(fabsf(d), fabsf(a)), fmaxf(fabsf(b), fabsf(c)));
-  d -= a + b + c;
-  return scale <= 16.0f * fabsf(d);
-}
-
-__device__ bool wrap_orthogonal(float& d, float length, float inverse_length)
-{
-  const float s = d * inverse_length;
-  if (fabsf(s) < 0.5f - 4.0f * FLT_EPSILON) {
-    return true;
-  }
-  float image;
-  return find_image(s, 0.0f, 0.0f, image) && subtract_image(d, image * length, 0.0f, 0.0f);
-}
-
-__device__ bool apply_pair_mic(const Box& box, float& x, float& y, float& z)
-{
-  const float* h = box.float_h;
-  if (box.is_orthogonal) {
-    return wrap_orthogonal(x, h[0], h[9]) && wrap_orthogonal(y, h[4], h[13]) &&
-           wrap_orthogonal(z, h[8], h[17]);
-  }
-
-  float ix, iy, iz;
-  if (
-    !find_image(x * h[9], y * h[10], z * h[11], ix) ||
-    !find_image(x * h[12], y * h[13], z * h[14], iy) ||
-    !find_image(x * h[15], y * h[16], z * h[17], iz)) {
-    return false;
-  }
-  if (ix == 0.0f && iy == 0.0f && iz == 0.0f) {
-    return true;
-  }
-  return subtract_image(x, h[0] * ix, h[1] * iy, h[2] * iz) &&
-         subtract_image(y, h[3] * ix, h[4] * iy, h[5] * iz) &&
-         subtract_image(z, h[6] * ix, h[7] * iy, h[8] * iz);
-}
-
 __device__ void apply_pair_mic(const Box& box, double& dx, double& dy, double& dz)
 {
   if (box.is_orthogonal) {
@@ -247,25 +199,14 @@ __device__ void apply_pair_mic(const Box& box, double& dx, double& dy, double& d
   }
 }
 
+template <typename T>
 __device__ void
-get_pair_displacement(const Box& box, double dx, double dy, double dz, float& x, float& y, float& z)
+get_pair_displacement(const Box& box, double x, double y, double z, T& dx, T& dy, T& dz)
 {
-  x = dx;
-  y = dy;
-  z = dz;
-  if (!apply_pair_mic(box, x, y, z)) {
-    apply_pair_mic(box, dx, dy, dz);
-    x = dx;
-    y = dy;
-    z = dz;
-  }
-}
-
-__device__ bool
-inside_pair_cutoff(const Box& box, double dx, double dy, double dz, const double cutoff2)
-{
-  apply_pair_mic(box, dx, dy, dz);
-  return dx * dx + dy * dy + dz * dz < cutoff2;
+  apply_pair_mic(box, x, y, z);
+  dx = x;
+  dy = y;
+  dz = z;
 }
 
 __device__ int wrap_bin(int index, const int count)
@@ -331,25 +272,24 @@ struct RegularPair {
   const float* c6;
   const float* c12;
 
-  __device__ void add(const Box& box, int j, PairSum& sum) const
+  __device__ int add(const Box& box, int j, PairSum& sum) const
   {
-    const float cutoff2_float = cutoff2;
-    const float inner_cutoff2 = cutoff2_float * (1.0f - 64.0f * FLT_EPSILON);
-    const float outer_cutoff2 = cutoff2_float * (1.0f + 64.0f * FLT_EPSILON);
-    const double raw_x = position[j] - xi, raw_y = position[j + N] - yi,
-                 raw_z = position[j + 2 * N] - zi;
-    float dx, dy, dz;
-    get_pair_displacement(box, raw_x, raw_y, raw_z, dx, dy, dz);
-    const float r2 = dx * dx + dy * dy + dz * dz;
-    if (
-      r2 <= outer_cutoff2 && !is_special(j, partners, begin, end, ids) &&
-      (r2 < inner_cutoff2 || inside_pair_cutoff(box, raw_x, raw_y, raw_z, cutoff2))) {
+    double dx_double = position[j] - xi;
+    double dy_double = position[j + N] - yi;
+    double dz_double = position[j + 2 * N] - zi;
+    apply_pair_mic(box, dx_double, dy_double, dz_double);
+    const double r2_double = dx_double * dx_double + dy_double * dy_double + dz_double * dz_double;
+    if (r2_double < cutoff2 && !is_special(j, partners, begin, end, ids)) {
+      const float dx = dx_double, dy = dy_double, dz = dz_double;
+      const float r2 = dx * dx + dy * dy + dz * dz;
       if (charges) {
         add_coulomb(qi * charges[j], alpha, dx, dy, dz, r2, 1.0f, sum);
       }
       const size_t pair = row + types[j];
       add_pair(c6[pair], c12[pair], dx, dy, dz, r2, 1.0f, sum);
+      return 1;
     }
+    return 0;
   }
 };
 
@@ -365,6 +305,7 @@ __global__ void find_force(
   const int ny,
   const int nz,
   const int stencil_size,
+  Neighbor_Error* error,
   const double cutoff2,
   const int* cell_count,
   const int* cell_sum,
@@ -416,9 +357,10 @@ __global__ void find_force(
     types,
     c6,
     c12};
+  int count = 0;
   if (NN) {
     for (int k = 0; k < NN[i]; ++k)
-      pair.add(box, NL[k * stride + i], sum);
+      count += pair.add(box, NL[k * stride + i], sum);
   } else {
     int ix, iy, iz, cell;
     find_cell_id(box, xi, yi, zi, 1.0, nx, ny, nz, ix, iy, iz, cell);
@@ -439,11 +381,15 @@ __global__ void find_force(
             if (j == i) {
               continue;
             }
-            pair.add(box, j, sum);
+            count += pair.add(box, j, sum);
           }
         }
       }
     }
+  }
+  if (count > MAX_PAIR_NEIGHBORS) {
+    error->record(Neighbor_Error::Pair, i, count, MAX_PAIR_NEIGHBORS);
+    return;
   }
   for (int p = begin; p < end; ++p) {
     if (!charges && lj_weights[p] == 0.0f) {
@@ -514,15 +460,6 @@ __device__ T difference_of_products(T a, T b, T c, T d)
 {
   const T cd = c * d;
   return ::fma(a, b, -cd) + ::fma(-c, d, cd);
-}
-
-__device__ void get_pair_displacement(
-  const Box& box, double x, double y, double z, double& dx, double& dy, double& dz)
-{
-  apply_pair_mic(box, x, y, z);
-  dx = x;
-  dy = y;
-  dz = z;
 }
 
 template <typename T>
@@ -987,6 +924,7 @@ void Molecular::Workspace::compute_pairs(
     bins[1],
     bins[2],
     stencil,
+    neighbor_error_buffer(domain),
     rc * rc,
     cell_count_.data(),
     cell_sum_.data(),

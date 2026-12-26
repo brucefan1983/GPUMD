@@ -364,7 +364,7 @@ static __device__ __forceinline__ void accumulate_f12_small_box_in_double(
 }
 static __global__ void spin_find_force_radial_small_box(
   NEP_Spin::ParaMB paramb,
-  NEP_Spin::ANN annmb,
+  const float* c_type_pair,
   const int N,
   const int* g_NN,
   const int* g_NL,
@@ -403,7 +403,7 @@ static __global__ void spin_find_force_radial_small_box(
         for (int k = 0; k <= paramb.basis_size_radial; ++k) {
           int c_index = get_c_index(
             t1 * paramb.num_types + t2, n, k, paramb.n_max_radial, paramb.basis_size_radial);
-          gnp12_double += fnp12_double[k] * static_cast<double>(annmb.c_type_pair[c_index]);
+          gnp12_double += fnp12_double[k] * static_cast<double>(c_type_pair[c_index]);
         }
         const double tmp12_double =
           static_cast<double>(g_Fp[n1 + n * N]) * gnp12_double / d12_double;
@@ -452,7 +452,7 @@ static __global__ void spin_find_force_radial_small_box(
 }
 static __global__ void spin_find_force_angular_small_box(
   NEP_Spin::ParaMB paramb,
-  NEP_Spin::ANN annmb,
+  const float* c_type_pair,
   const int N,
   const int* g_NN_angular,
   const int* g_NL_angular,
@@ -509,8 +509,8 @@ static __global__ void spin_find_force_angular_small_box(
             paramb.n_max_angular,
             paramb.basis_size_angular,
             paramb.num_c_radial);
-          gn12_double += fn12_double[k] * static_cast<double>(annmb.c_type_pair[c_index]);
-          gnp12_double += fnp12_double[k] * static_cast<double>(annmb.c_type_pair[c_index]);
+          gn12_double += fn12_double[k] * static_cast<double>(c_type_pair[c_index]);
+          gnp12_double += fnp12_double[k] * static_cast<double>(c_type_pair[c_index]);
         }
         accumulate_f12_small_box_in_double(
           paramb.L_max,

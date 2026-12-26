@@ -27,7 +27,6 @@ Major contributors:
 #include <climits>
 #include <cmath>
 #include <cstdlib>
-#include <limits>
 
 MultiGPU::~MultiGPU() { synchronize(); }
 
@@ -41,6 +40,7 @@ void MultiGPU::synchronize()
       CHECK(gpuDeviceSynchronize());
     }
   }
+  check_gpu_errors();
   for (int p = 0; p < number_of_partitions_; ++p)
     partitions_[p].check_neighbor_error(p);
 }
@@ -405,14 +405,6 @@ static void ensure_capacity(GPU_Vector<T>& buffer, size_t n)
     buffer.resize_reuse(n);
 }
 
-static __device__ int atom_bin(const double* h, const double* r, int n, int bins)
-{
-  const double s = h[0] * r[0] + h[1] * r[n] + h[2] * r[2 * n];
-  if (!isfinite(s))
-    gpuTrap();
-  return get_bin(s, bins);
-}
-
 static __global__ void classify_atoms(
   int n,
   const double* position,
@@ -423,12 +415,18 @@ static __global__ void classify_atoms(
   int p,
   bool ghosts,
   int* bucket,
-  int* count)
+  int* count,
+  Neighbor_Error* error)
 {
   const int i = blockIdx.x * blockDim.x + threadIdx.x;
   if (i < n) {
     const double* h = box.cpu_h + 9 + 3 * direction;
-    const int bin = atom_bin(h, position + i, n, bins);
+    const double s = h[0] * position[i] + h[1] * position[n + i] + h[2] * position[2 * n + i];
+    if (!isfinite(s)) {
+      error->record(Neighbor_Error::Position, i, 0, 0);
+      return;
+    }
+    const int bin = get_bin(s, bins);
     int k = -1;
     if (ghosts) {
       const int left = bin - static_cast<long long>(p) * bins / partitions;
@@ -504,7 +502,8 @@ void MultiGPU::classify(const Box& box, bool ghosts)
       p,
       ghosts,
       data.bucket.data(),
-      data.count.data());
+      data.count.data(),
+      neighbor_error_buffer());
     GPU_CHECK_KERNEL
     data.count.copy_to_host_async(host_counts_.data() + p * max_partitions, buckets, stream);
   }
@@ -981,9 +980,7 @@ bool MultiGPU::needs_rebuild(const Box& box)
     deformed
       ? deformation.displacement_limit(box, box_at_build_, rc_ + NEIGHBOR_SKIN, NEIGHBOR_SKIN)
       : 0.5 * NEIGHBOR_SKIN;
-  for (int d = 0; d < 3; ++d)
-    limit -= std::numeric_limits<float>::epsilon() *
-             (box.get_cell_vector_length(d) + box_at_build_.get_cell_vector_length(d));
+  limit = neighbor_displacement_limit(limit, box, box_at_build_);
   if (!(limit > 0.0))
     return true;
 

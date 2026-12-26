@@ -215,6 +215,7 @@ Structure_Data Measure_Sample::structure_data(
   auto& local = gpu_->partition(p);
   part.partition = &local;
   part.cells.candidates = candidate_list(local.neighbor_manager, local.num_centers);
+  part.cells.global_id = local.local_id.data();
   return {
     local.local_type, local.local_position, part.cells, local.atom.number_of_atoms, nullptr, &part};
 }

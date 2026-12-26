@@ -416,18 +416,13 @@ static __global__ void find_neighbor_list_small_box(
               continue; // exclude self
             }
 
-            float delta[3];
-            delta[0] = box.cpu_h[0] * ia + box.cpu_h[1] * ib + box.cpu_h[2] * ic;
-            delta[1] = box.cpu_h[3] * ia + box.cpu_h[4] * ib + box.cpu_h[5] * ic;
-            delta[2] = box.cpu_h[6] * ia + box.cpu_h[7] * ib + box.cpu_h[8] * ic;
-
-            float x12 = g_x[n2] - x1 + delta[0];
-            float y12 = g_y[n2] - y1 + delta[1];
-            float z12 = g_z[n2] - z1 + delta[2];
-
-            apply_mic(box, ebox, x12, y12, z12);
-
-            float distance_square = x12 * x12 + y12 * y12 + z12 * z12;
+            const double dx = box.cpu_h[0] * ia + box.cpu_h[1] * ib + box.cpu_h[2] * ic;
+            const double dy = box.cpu_h[3] * ia + box.cpu_h[4] * ib + box.cpu_h[5] * ic;
+            const double dz = box.cpu_h[6] * ia + box.cpu_h[7] * ib + box.cpu_h[8] * ic;
+            float x12, y12, z12;
+            apply_mic_and_cast_to_float(
+              box, ebox, g_x[n2] - x1 + dx, g_y[n2] - y1 + dy, g_z[n2] - z1 + dz, x12, y12, z12);
+            const float distance_square = x12 * x12 + y12 * y12 + z12 * z12;
             if (
               overflow_atom && ((distance_square < rc_radial_sq && count_radial == MN) ||
                                 (distance_square < rc_angular_sq && count_angular == MN))) {
@@ -541,10 +536,8 @@ __global__ void find_dftd3_coordination_number_large_box(
           if (n1 == n2) {
             continue;
           }
-          float x12 = g_x[n2] - x1;
-          float y12 = g_y[n2] - y1;
-          float z12 = g_z[n2] - z1;
-          apply_mic(box, x12, y12, z12);
+          float x12, y12, z12;
+          apply_mic_and_cast_to_float(box, g_x[n2] - x1, g_y[n2] - y1, g_z[n2] - z1, x12, y12, z12);
           float r12[3] = {x12, y12, z12};
           float d12_2 = r12[0] * r12[0] + r12[1] * r12[1] + r12[2] * r12[2];
           if (d12_2 < rc * rc) {
@@ -644,10 +637,8 @@ __global__ void find_dftd3_force_large_box(
           if (n1 == n2) {
             continue;
           }
-          float x12 = g_x[n2] - x1;
-          float y12 = g_y[n2] - y1;
-          float z12 = g_z[n2] - z1;
-          apply_mic(box, x12, y12, z12);
+          float x12, y12, z12;
+          apply_mic_and_cast_to_float(box, g_x[n2] - x1, g_y[n2] - y1, g_z[n2] - z1, x12, y12, z12);
           float r12[3] = {x12, y12, z12};
           float d12_2 = r12[0] * r12[0] + r12[1] * r12[1] + r12[2] * r12[2];
           if (d12_2 < rc * rc) {
@@ -795,10 +786,8 @@ __global__ void find_dftd3_force_extra_large_box(
           if (n1 == n2) {
             continue;
           }
-          float x12 = g_x[n2] - x1;
-          float y12 = g_y[n2] - y1;
-          float z12 = g_z[n2] - z1;
-          apply_mic(box, x12, y12, z12);
+          float x12, y12, z12;
+          apply_mic_and_cast_to_float(box, g_x[n2] - x1, g_y[n2] - y1, g_z[n2] - z1, x12, y12, z12);
           float r12[3] = {x12, y12, z12};
           float d12_2 = r12[0] * r12[0] + r12[1] * r12[1] + r12[2] * r12[2];
           if (d12_2 < rc * rc) {

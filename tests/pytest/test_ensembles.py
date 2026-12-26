@@ -386,6 +386,26 @@ def test_npt_tspin_composes_mttk_pressure_and_spin_integrators(tmp_path):
     assert np.all(np.isfinite(final_lattice))
     assert np.max(np.abs(final_lattice - initial_lattice)) > 0.0
 
+def test_npt_tspin_long_elementwise_mass_factor(tmp_path):
+    directory = tmp_path / "long_npt"
+    result = _prepare_tspin_case(
+        directory,
+        "potential nep.txt\n"
+        "ensemble npt_tspin temp 300 320 x 0 0 y 0 0 z 0 0 xy 0 0 xz 0 0 yz 0 0 "
+        "tperiod 100 pperiod 1000 mass_factor Fe 1.5 Ge 0 seed 42\n"
+        "time_step 0.1\n"
+        "dump_xyz 1 state.xyz precision double mass spin mforce spin_velocity\n"
+        "run 1\n",
+        _base_model().replace("Fe ", "Ge ", 1))
+    assert result.returncode == 0, result.stdout + result.stderr
+    assert "Initialized TSPIN velocities with seed 42." in result.stdout
+
+    initial = np.loadtxt(directory / "model.xyz", skiprows=2, usecols=(7, 8, 9))
+    actual = _read_tspin_frame(directory / "state.xyz")
+    np.testing.assert_array_equal(actual["spin"][0], initial[0])
+    np.testing.assert_array_equal(actual["spin_velocity"][0], 0.0)
+    assert np.max(np.abs(actual["spin"][1:] - initial[1:])) > 1.0e-10
+
 def test_nvt_tspin_lattice_off_only_integrates_spins(tmp_path):
     lines = (FIXTURE / "model_large_box.xyz").read_text().splitlines()
     lines[1] = lines[1].replace(

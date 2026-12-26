@@ -39,8 +39,6 @@ Major contributors:
 void HNEMD::pre_run(
   const int, const double, Integrate&, std::vector<Group>&, Atom& atom, Box&, Force&)
 {
-  if (!compute)
-    return;
   heat_all.initialize_heat(get_local_atoms(atom), NUM_OF_HEAT_COMPONENTS * output_interval);
   force_sum_.initialize_feedback(get_local_atoms(atom), 3);
 }
@@ -48,9 +46,6 @@ void HNEMD::pre_run(
 void HNEMD::post_force(
   const int, const double, Integrate&, std::vector<Group>&, Atom& atom, Box&, Force&)
 {
-  if (!compute)
-    return;
-
   apply_hnemd_force(get_local_atoms(atom), fe_x, fe_y, fe_z, force_sum_);
 }
 
@@ -65,8 +60,6 @@ void HNEMD::end_of_step(
   GPU_Vector<double>&,
   Force&)
 {
-  if (!compute)
-    return;
   const int sample_step = step % output_interval;
   const bool output_flag = sample_step + 1 == output_interval;
   sync_after_end_of_step_ = !output_flag;
@@ -89,8 +82,6 @@ void HNEMD::end_of_step(
   }
 }
 
-void HNEMD::post_run(const int, const double, Integrate&, Atom&, Box&) { compute = 0; }
-
 HNEMD::HNEMD(const std::vector<std::string>& tokens)
 {
   apply_every_step(1);
@@ -101,7 +92,6 @@ HNEMD::HNEMD(const std::vector<std::string>& tokens)
 void HNEMD::parse(const std::vector<std::string>& tokens)
 {
   const int num_param = tokens.size();
-  compute = 1;
 
   printf("Compute thermal conductivity using the HNEMD method.\n");
 

@@ -289,6 +289,14 @@ def cases(repo, p):
                                    'compute_adf 1 36 .1 3'],
                ('cna.out', 'rdf.out', 'adf.out'), steps=2, dt='1e-10', partitions=(2, 3))
 
+    positions = [(1, 10, 10), (319, 10, 10), (1, 12, 10), (2, 10, 10), (178, 23, 23)]
+    model = ('5\nLattice="320 0 0 0 36 0 0 0 36" pbc="T T T" Properties=species:S:1:pos:R:3:vel:R:3\n' +
+             ''.join(f'Ar {x} {y} {z} 0 0 0\n' for x, y, z in positions))
+    commands = 'potential lj.txt\ntime_step 0\nensemble nve\ncompute_orientorder 1 nnn 2 1 4\nrun 1\n'
+    yield Case('orientorder_ties', 'measurements',
+               {'model.xyz': model, 'lj.txt': 'lj 1 Ar\n0 1 7\n', 'run.in': commands},
+               ('orientorder.out',), (2, 3))
+
     yield case('cluster', ['compute_cluster 1 3 histo 6'], ['cluster.out'],
                kind='fallback', reason='compute_cluster.', steps=2, dt='1e-10')
     yield case('cluster_group', ['compute_cluster 1 3 min_size 2 histo 6 group 0 1 types Si'],

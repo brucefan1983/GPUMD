@@ -106,7 +106,7 @@ void PLUMED::pre_run(
   temperature_ramp_ = uses_path_bias() && integrate.get_type() == EnsembleType::PIMD &&
                       integrate.get_temperature1() != integrate.get_temperature2();
   const double init_temperature =
-    uses_path_bias() ? integrate.get_temperature2() : integrate.get_temperature();
+    uses_path_bias() ? integrate.get_temperature2() : integrate.get_temperature1();
   init(time_step, init_temperature);
 }
 

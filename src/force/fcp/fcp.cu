@@ -89,7 +89,7 @@ static void read_clusters(
   int num_fcs,
   const Box& box,
   int N,
-  const float* r0,
+  const double* r0,
   double& rc,
   Host_Clusters& clusters)
 {
@@ -203,7 +203,7 @@ FCP::FCP(FILE* fid, const int num_types, const int N, const Box& box)
   fcp_data_.total_force.resize(3);
 
   // read in the equilibrium positions and force constants
-  std::vector<float> r0(static_cast<size_t>(N) * 3);
+  std::vector<double> r0(static_cast<size_t>(N) * 3);
   read_r0(N, r0);
   fcp_data_.r0.assign(r0);
   for (int n = 2; n <= std::min(6, std::max(2, order)); ++n) {
@@ -218,18 +218,18 @@ FCP::FCP(FILE* fid, const int num_types, const int N, const Box& box)
     read_clusters(file_path_, n, num_fcs, box, N, r0.data(), rc, clusters);
     upload_clusters(n, clusters, dst);
     if (n == 3)
-      std::vector<float>().swap(r0);
+      std::vector<double>().swap(r0);
   }
 }
 
 FCP::~FCP() = default;
 
-void FCP::read_r0(const int N, std::vector<float>& r0)
+void FCP::read_r0(const int N, std::vector<double>& r0)
 {
   FILE* fid = my_fopen((file_path_ + "/r0.in").c_str(), "r");
 
   for (int n = 0; n < N; n++) {
-    int count = fscanf(fid, "%f%f%f", &r0[n], &r0[n + N], &r0[n + N * 2]);
+    int count = fscanf(fid, "%lf%lf%lf", &r0[n], &r0[n + N], &r0[n + N * 2]);
     PRINT_SCANF_ERROR(count, 3, "Reading error for r0.in.");
   }
   fclose(fid);
@@ -507,8 +507,8 @@ static __global__ void gpu_find_force_fcp6(
 }
 
 // get the displacement (u=r-r0)
-static __global__ void
-gpu_get_u(const int N, const double* x, const double* y, const double* z, const float* r0, float* u)
+static __global__ void gpu_get_u(
+  const int N, const double* x, const double* y, const double* z, const double* r0, float* u)
 {
   int n = blockIdx.x * blockDim.x + threadIdx.x;
   if (n < N) {

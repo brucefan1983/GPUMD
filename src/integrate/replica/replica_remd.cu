@@ -211,11 +211,6 @@ double remd_log_ratio(
          (beta_a * pressure_a - beta_b * pressure_b) * (volume_i - volume_j);
 }
 
-bool is_finite_real(const char* text, double* value)
-{
-  return is_valid_real(text, value) && std::isfinite(*value);
-}
-
 void read_ladder_file(const std::string& name, std::vector<double>& values)
 {
   std::ifstream input(name);
@@ -225,7 +220,7 @@ void read_ladder_file(const std::string& name, std::vector<double>& values)
     const auto tokens = get_tokens(input);
     for (const auto& token : tokens) {
       double value = 0;
-      if (!is_finite_real(token.c_str(), &value))
+      if (!is_valid_real(token, &value))
         PRINT_INPUT_ERROR("REMD conditions must be finite numbers.");
       values.push_back(value);
     }
@@ -257,7 +252,7 @@ void REMD_Config::parse(
       option == "equilibration_steps") {
       int& value = option == "exchange" ? exchange_interval : equilibration_steps;
       if (
-        i >= command.size() || !is_valid_int(command[i++].c_str(), &value) ||
+        i >= command.size() || !is_valid_int(command[i++], &value) ||
         (option == "exchange" ? value <= 0 : value < 0))
         PRINT_INPUT_ERROR("Invalid REMD exchange or equilibration interval.");
     } else if (option == "temp" || option == "pressure") {
@@ -273,13 +268,11 @@ void REMD_Config::parse(
       double& maximum = temperature ? t_max : p_max;
       int& count = temperature ? nt : num_pressures;
       auto& values = temperature ? temperatures : pressures;
-      if (is_finite_real(command[i].c_str(), &minimum)) {
+      if (is_valid_real(command[i], &minimum)) {
         range = true;
-        if (++i >= command.size() || !is_finite_real(command[i++].c_str(), &maximum))
+        if (++i >= command.size() || !is_valid_real(command[i++], &maximum))
           PRINT_INPUT_ERROR("REMD range requires finite minimum and maximum values.");
-        if (
-          is_npt &&
-          (i >= command.size() || !is_valid_int(command[i++].c_str(), &count) || count < 1))
+        if (is_npt && (i >= command.size() || !is_valid_int(command[i++], &count) || count < 1))
           PRINT_INPUT_ERROR("NPT REMD ranges require a positive condition count.");
         if (
           is_npt &&
@@ -298,7 +291,7 @@ void REMD_Config::parse(
       pressure_grid = command[i++];
     } else if (option == "pcouple_interval") {
       if (
-        !is_npt || i >= command.size() || !is_valid_int(command[i++].c_str(), &pcouple_interval) ||
+        !is_npt || i >= command.size() || !is_valid_int(command[i++], &pcouple_interval) ||
         pcouple_interval <= 0)
         PRINT_INPUT_ERROR("pcouple_interval requires ensemble npt_scr and a positive integer.");
     } else if (option == "spacing") {
@@ -353,7 +346,7 @@ void REMD_Config::parse(
           PRINT_INPUT_ERROR("REMD pressure_grid rows must have the same length.");
         for (const auto& token : tokens) {
           double value = 0;
-          if (!is_finite_real(token.c_str(), &value))
+          if (!is_valid_real(token, &value))
             PRINT_INPUT_ERROR("REMD pressure_grid must contain finite pressures.");
           pressure_table.push_back(value);
         }
@@ -528,18 +521,17 @@ void REMD_Driver::parse_npt_ensemble()
                       "ensemble npt_scr <T_1> <T_2> <T_coup> <p_hydro> <C_hydro> <p_coup>.");
   auto& b = barostat_input_;
   if (
-    !is_finite_real(e[2].c_str(), &b.temperature_1) ||
-    !is_finite_real(e[3].c_str(), &b.temperature_2) ||
-    !is_finite_real(e[4].c_str(), &b.temperature_coupling) || b.temperature_coupling < 1.0)
+    !is_valid_real(e[2], &b.temperature_1) || !is_valid_real(e[3], &b.temperature_2) ||
+    !is_valid_real(e[4], &b.temperature_coupling) || b.temperature_coupling < 1.0)
     PRINT_INPUT_ERROR("Invalid npt_scr temperatures or T_coup (at least 1) for NPT REMD.");
-  if (!is_finite_real(e[5].c_str(), &b.pressure))
+  if (!is_valid_real(e[5], &b.pressure))
     PRINT_INPUT_ERROR("npt_scr p_hydro should be a finite number (GPa).");
-  if (!is_finite_real(e[6].c_str(), &b.bulk_modulus) || b.bulk_modulus <= 0.0)
+  if (!is_valid_real(e[6], &b.bulk_modulus) || b.bulk_modulus <= 0.0)
     PRINT_INPUT_ERROR("npt_scr C_hydro should be positive (GPa).");
   // npt_scr does not change the box for an elastic modulus above 2000 GPa.
   if (b.bulk_modulus > 2.0e3)
     PRINT_INPUT_ERROR("NPT REMD requires an active barostat: C_hydro should not exceed 2000 GPa.");
-  if (!is_finite_real(e[7].c_str(), &b.pressure_coupling) || b.pressure_coupling < 1.0)
+  if (!is_valid_real(e[7], &b.pressure_coupling) || b.pressure_coupling < 1.0)
     PRINT_INPUT_ERROR("npt_scr p_coup should be at least 1 step.");
 }
 

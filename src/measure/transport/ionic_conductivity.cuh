@@ -25,7 +25,6 @@ class Atom;
 class IC : public Action
 {
 public:
-  bool compute_ = false;
   int sample_interval_ = 1;
   int num_correlation_steps_ = 100;
 

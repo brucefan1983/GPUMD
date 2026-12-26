@@ -24,6 +24,7 @@ Major contributors:
   Zaixu Duan: Additional four-body NEP descriptors.
 ------------------------------------------------------------------------------*/
 
+#include "force/neighbor.cuh"
 #include "nep_energy.cuh"
 #include "utilities/common.cuh"
 #include "utilities/error.cuh"
@@ -124,10 +125,8 @@ void NEP_Energy::initialize(const char* file_potential)
 
   printf("    MN_radial = %d.\n", model.max_radial);
   printf("    MN_angular = %d.\n", model.max_angular);
-  paramb.MN_radial = int(ceil(model.max_radial * 1.25));
-  paramb.MN_angular = int(ceil(model.max_angular * 1.25));
-  printf("    enlarged MN_radial = %d.\n", paramb.MN_radial);
-  printf("    enlarged MN_angular = %d.\n", paramb.MN_angular);
+  paramb.MN_radial = model.max_radial;
+  paramb.MN_angular = model.max_angular;
 
   paramb.n_max_radial = model.n_max_radial;
   paramb.smooth_cutoff = model.smooth_cutoff;
@@ -225,16 +224,29 @@ static __global__ void find_energy_nep(
   const float* __restrict__ g_x12_angular,
   const float* __restrict__ g_y12_angular,
   const float* __restrict__ g_z12_angular,
-  float* g_pe)
+  float* g_pe,
+  const int* centers,
+  int num_centers,
+  Neighbor_Error* error)
 {
   int n1 = blockIdx.x * blockDim.x + threadIdx.x;
   if (n1 < N) {
+    if (g_NN_radial[n1] > paramb.MN_radial || g_NN_angular[n1] > paramb.MN_angular) {
+      const int atom = centers[n1 % num_centers];
+      if (g_NN_radial[n1] > paramb.MN_radial) {
+        error->record(Neighbor_Error::TrialRadial, atom, g_NN_radial[n1], paramb.MN_radial);
+      } else {
+        error->record(Neighbor_Error::TrialAngular, atom, g_NN_angular[n1], paramb.MN_angular);
+      }
+      g_pe[n1] = 0.0f;
+      return;
+    }
     int t1 = g_type[n1];
     float q[MAX_DIM] = {0.0f};
 
     // get radial descriptors
     for (int i1 = 0; i1 < g_NN_radial[n1]; ++i1) {
-      int index = i1 * N + n1;
+      const size_t index = size_t(i1) * N + n1;
       float r12[3] = {g_x12_radial[index], g_y12_radial[index], g_z12_radial[index]};
       float d12 = sqrt(r12[0] * r12[0] + r12[1] * r12[1] + r12[2] * r12[2]);
       float fc12;
@@ -260,7 +272,7 @@ static __global__ void find_energy_nep(
     for (int n = 0; n <= paramb.n_max_angular; ++n) {
       float s[NUM_OF_ABC] = {0.0f};
       for (int i1 = 0; i1 < g_NN_angular[n1]; ++i1) {
-        int index = i1 * N + n1;
+        const size_t index = size_t(i1) * N + n1;
         float r12[3] = {g_x12_angular[index], g_y12_angular[index], g_z12_angular[index]};
         float d12 = sqrt(r12[0] * r12[0] + r12[1] * r12[1] + r12[2] * r12[2]);
         float fc12;
@@ -324,13 +336,13 @@ static __global__ void find_energy_zbl(
   float* g_pe)
 {
   int n1 = blockIdx.x * blockDim.x + threadIdx.x;
-  if (n1 < N) {
+  if (n1 < N && g_NN[n1] <= paramb.MN_angular) {
     float s_pe = 0.0f;
     int type1 = g_type[n1];
     int zi = zbl.atomic_numbers[type1];
     float pow_zi = pow(float(zi), 0.23f);
     for (int i1 = 0; i1 < g_NN[n1]; ++i1) {
-      int index = i1 * N + n1;
+      const size_t index = size_t(i1) * N + n1;
       float r12[3] = {g_x12[index], g_y12[index], g_z12[index]};
       float d12 = sqrt(r12[0] * r12[0] + r12[1] * r12[1] + r12[2] * r12[2]);
       float d12inv = 1.0f / d12;
@@ -386,7 +398,9 @@ void NEP_Energy::find_energy(
   const float* g_x12_angular,
   const float* g_y12_angular,
   const float* g_z12_angular,
-  float* g_pe)
+  float* g_pe,
+  const int* centers,
+  int num_centers)
 {
   find_energy_nep<<<(N - 1) / 64 + 1, 64>>>(
     paramb,
@@ -403,7 +417,10 @@ void NEP_Energy::find_energy(
     g_x12_angular,
     g_y12_angular,
     g_z12_angular,
-    g_pe);
+    g_pe,
+    centers,
+    num_centers,
+    neighbor_error_buffer());
   GPU_CHECK_KERNEL
 
   if (zbl.enabled) {

@@ -135,7 +135,23 @@ inline __host__ __device__ void apply_mic(const Box& box, double& x12, double& y
   }
 }
 
-inline __host__ __device__ void apply_mic(const Box& box, float& x12, float& y12, float& z12)
+inline __device__ void apply_mic_and_cast_to_float(
+  const Box& box,
+  double dx,
+  double dy,
+  double dz,
+  float& dx_float,
+  float& dy_float,
+  float& dz_float)
+{
+  apply_mic(box, dx, dy, dz);
+  dx_float = static_cast<float>(dx);
+  dy_float = static_cast<float>(dy);
+  dz_float = static_cast<float>(dz);
+}
+
+inline __host__ __device__ void
+apply_mic_for_neighbor(const Box& box, float& x12, float& y12, float& z12)
 {
   if (box.is_orthogonal) {
     float Lx2 = box.float_h[0] * 0.5f;
@@ -183,25 +199,32 @@ inline __host__ __device__ void apply_mic(const Box& box, float& x12, float& y12
 
 struct Expanded_Box {
   int num_cells[3];
-  float h[18];
+  double h[18];
   int max_neighbors;
   enum Status { Valid, InvalidImages, InvalidBox, InvalidInverse };
   Status initialize(const Box& box, double rc, int atoms);
 };
 
-inline __device__ void
-apply_mic(const Box& box, const Expanded_Box& ebox, float& x12, float& y12, float& z12)
+inline __device__ void apply_mic_and_cast_to_float(
+  const Box& box,
+  const Expanded_Box& ebox,
+  double dx,
+  double dy,
+  double dz,
+  float& dx_float,
+  float& dy_float,
+  float& dz_float)
 {
-  float sx12 = ebox.h[9] * x12 + ebox.h[10] * y12 + ebox.h[11] * z12;
-  float sy12 = ebox.h[12] * x12 + ebox.h[13] * y12 + ebox.h[14] * z12;
-  float sz12 = ebox.h[15] * x12 + ebox.h[16] * y12 + ebox.h[17] * z12;
+  double sx = ebox.h[9] * dx + ebox.h[10] * dy + ebox.h[11] * dz;
+  double sy = ebox.h[12] * dx + ebox.h[13] * dy + ebox.h[14] * dz;
+  double sz = ebox.h[15] * dx + ebox.h[16] * dy + ebox.h[17] * dz;
   if (box.pbc_x == 1)
-    sx12 -= nearbyint(sx12);
+    sx -= nearbyint(sx);
   if (box.pbc_y == 1)
-    sy12 -= nearbyint(sy12);
+    sy -= nearbyint(sy);
   if (box.pbc_z == 1)
-    sz12 -= nearbyint(sz12);
-  x12 = ebox.h[0] * sx12 + ebox.h[1] * sy12 + ebox.h[2] * sz12;
-  y12 = ebox.h[3] * sx12 + ebox.h[4] * sy12 + ebox.h[5] * sz12;
-  z12 = ebox.h[6] * sx12 + ebox.h[7] * sy12 + ebox.h[8] * sz12;
+    sz -= nearbyint(sz);
+  dx_float = ebox.h[0] * sx + ebox.h[1] * sy + ebox.h[2] * sz;
+  dy_float = ebox.h[3] * sx + ebox.h[4] * sy + ebox.h[5] * sz;
+  dz_float = ebox.h[6] * sx + ebox.h[7] * sy + ebox.h[8] * sz;
 }

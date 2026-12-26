@@ -50,7 +50,7 @@ replica::Replica_Input parse_run_input(const RunInput& run_input)
       last_command = n;
   }
   for (int n = 0; n < static_cast<int>(lines.size()); ++n) {
-    std::vector<std::string> command = lines[n].tokens;
+    const auto& command = lines[n].tokens;
     if (command.empty())
       continue;
     const std::string& keyword = command[0];
@@ -65,7 +65,7 @@ replica::Replica_Input parse_run_input(const RunInput& run_input)
     } else if (keyword == "time_step") {
       double time_step_in_fs = 0.0;
       if (
-        command.size() != 2 || !is_valid_real(command[1].c_str(), &time_step_in_fs) ||
+        command.size() != 2 || !is_valid_real(command[1], &time_step_in_fs) ||
         time_step_in_fs <= 0.0)
         PRINT_INPUT_ERROR("time_step should have one positive real parameter.");
       printf("Time step for this run is %g fs.\n", time_step_in_fs);
@@ -94,7 +94,7 @@ replica::Replica_Input parse_run_input(const RunInput& run_input)
       input.kspace_method = command[1];
       if (command.size() == 3) {
         double spacing = 0.0;
-        if (!is_valid_real(command[2].c_str(), &spacing))
+        if (!is_valid_real(command[2], &spacing))
           PRINT_INPUT_ERROR("PPPM spacing should be a number.");
         char text[32];
         snprintf(text, sizeof(text), "%.17g", spacing);
@@ -103,7 +103,7 @@ replica::Replica_Input parse_run_input(const RunInput& run_input)
     } else if (keyword == "run") {
       if (
         input.number_of_steps >= 0 || command.size() != 2 ||
-        !is_valid_int(command[1].c_str(), &input.number_of_steps) || input.number_of_steps <= 0 ||
+        !is_valid_int(command[1], &input.number_of_steps) || input.number_of_steps <= 0 ||
         n != last_command)
         PRINT_INPUT_ERROR(
           "Replica dynamics requires one final run command with a positive number of steps.");

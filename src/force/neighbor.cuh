@@ -18,11 +18,15 @@
 #include "model/group.cuh"
 #include "utilities/gpu_scan.cuh"
 #include "utilities/gpu_vector.cuh"
+#include <algorithm>
 #include <climits>
 #include <cmath>
 #include <limits>
 
 constexpr double NEIGHBOR_SKIN = 1.0;
+constexpr int MAX_PAIR_NEIGHBORS = 2048;
+constexpr int MAX_EAM_NEIGHBORS = 512;
+constexpr int MAX_THREE_BODY_NEIGHBORS = 64;
 constexpr int MAX_SHORT_SYSTEM_ATOMS = 256;
 
 inline double get_buffered_cell_size(double radius)
@@ -34,6 +38,26 @@ inline float get_buffered_cutoff_square(double radius)
 {
   return std::nextafter(
     static_cast<float>(radius * radius), std::numeric_limits<float>::infinity());
+}
+
+inline double neighbor_roundoff(const Box& box)
+{
+  const double eps = std::numeric_limits<float>::epsilon();
+  if (box.is_orthogonal)
+    return eps * (box.cpu_h[0] + box.cpu_h[4] + box.cpu_h[8]);
+  double length = 0.0, amplification = 0.0;
+  for (int d = 0; d < 3; ++d) {
+    const double edge = box.get_cell_vector_length(d);
+    const double* row = box.cpu_h + 9 + 3 * d;
+    length += edge;
+    amplification += edge * (std::abs(row[0]) + std::abs(row[1]) + std::abs(row[2]));
+  }
+  return 4.0 * eps * length * amplification;
+}
+
+inline double neighbor_displacement_limit(double limit, const Box& box, const Box& reference)
+{
+  return limit - neighbor_roundoff(box) - neighbor_roundoff(reference);
 }
 
 struct BoxDeformation {
@@ -71,6 +95,8 @@ void report_neighbor_error(const char* message);
 static __device__ inline int
 find_reverse_neighbor(int i, int j, int n, const int* counts, const int* list)
 {
+  if (static_cast<unsigned int>(j) >= static_cast<unsigned int>(n))
+    return -1;
   int lo = 0, hi = counts[j] - 1;
   while (lo <= hi) {
     const int mid = (lo + hi) / 2;
@@ -86,7 +112,21 @@ find_reverse_neighbor(int i, int j, int n, const int* counts, const int* list)
 }
 
 struct Neighbor_Error {
-  enum Kind { Radial = 1, Angular, Position, Missing };
+  enum Kind {
+    Radial = 1,
+    Angular,
+    Position,
+    Missing,
+    QEq,
+    Bonds,
+    HBonds,
+    MissingBond,
+    TrialRadial,
+    TrialAngular,
+    Pair,
+    Eam,
+    ThreeBody
+  };
   int kind, atom, count, capacity;
 
   __device__ void record(Kind type, int n, int actual, int limit)
@@ -107,29 +147,33 @@ struct Neighbor_Error {
     }
   }
 
-  void check() const
-  {
-    if (!kind) {
-      return;
-    }
-    char message[200];
-    if (kind == Missing) {
-      snprintf(message, sizeof(message), "Missing reverse angular neighbor for atom %d.", atom);
-    } else if (kind == Position) {
-      snprintf(message, sizeof(message), "Non-finite position for atom %d.", atom);
-    } else {
-      snprintf(
-        message,
-        sizeof(message),
-        "NEP %s neighbor count for atom %d is %d, exceeding the model limit of %d.",
-        kind == Radial ? "radial" : "angular",
-        atom,
-        count,
-        capacity);
-    }
-    report_neighbor_error(message);
-  }
+  void check() const;
 };
+
+Neighbor_Error* neighbor_error_buffer();
+void check_neighbor_errors();
+
+inline Neighbor_Error* neighbor_error_buffer(const Force_Domain& domain)
+{
+  return domain.pending_error ? domain.pending_error : neighbor_error_buffer();
+}
+
+inline size_t local_neighbor_slots(int rows, const Candidate_List& candidates, int limit)
+{
+  const size_t width = std::min(candidates.max_neighbors, static_cast<size_t>(limit));
+  if (rows < 0 || !width || size_t(rows) > std::numeric_limits<size_t>::max() / width)
+    report_neighbor_error("Invalid local neighbor storage size.");
+  return size_t(rows) * width;
+}
+
+static __device__ inline int checked_neighbor_count(
+  int atom, int count, int limit, Neighbor_Error::Kind kind, Neighbor_Error* error)
+{
+  if (count <= limit)
+    return count;
+  error->record(kind, atom, count, limit);
+  return 0;
+}
 
 void find_cell_list(
   const int N,
@@ -385,4 +429,5 @@ void find_local_neighbor(
   const Candidate_List& candidates,
   double rc,
   GPU_Vector<int>& NN,
-  GPU_Vector<int>& NL);
+  GPU_Vector<int>& NL,
+  int limit = INT_MAX);

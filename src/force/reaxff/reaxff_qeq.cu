@@ -111,7 +111,8 @@ __global__ void gpu_qeq_build_H_and_init(
   real* g_H_diag_inv,
   real* g_s,
   real* g_t,
-  double* d_scalars)
+  double* d_scalars,
+  Neighbor_Error* error)
 {
   __shared__ double s_buf[QEQ_BLOCK_SIZE];
   const int i = blockIdx.x * blockDim.x + threadIdx.x;
@@ -140,10 +141,13 @@ __global__ void gpu_qeq_build_H_and_init(
     const int nn = g_NN[i];
     for (int m = 0; m < nn; ++m) {
       const int j = g_NL[m * neighbor_stride + i];
-      real xij = static_cast<real>(r_ldg(&g_x[j]) - xi);
-      real yij = static_cast<real>(r_ldg(&g_y[j]) - yi);
-      real zij = static_cast<real>(r_ldg(&g_z[j]) - zi);
-      apply_mic(box, xij, yij, zij);
+      double dx = r_ldg(&g_x[j]) - xi;
+      double dy = r_ldg(&g_y[j]) - yi;
+      double dz = r_ldg(&g_z[j]) - zi;
+      apply_mic(box, dx, dy, dz);
+      const real xij = static_cast<real>(dx);
+      const real yij = static_cast<real>(dy);
+      const real zij = static_cast<real>(dz);
       const real r2 = xij * xij + yij * yij + zij * zij;
       if (r2 < r_cut2 && r2 > real(1.0e-10)) {
         if (count < max_nbrs) {
@@ -151,11 +155,15 @@ __global__ void gpu_qeq_build_H_and_init(
           const int tj = params.map_type(gtj);
           g_H_nbr[row + count] = j;
           g_H_val[row + count] = eval_qeq_H_ij_table<real>(r_sqrt(r2), gti, gtj, ti, tj, params);
-          ++count;
         }
+        ++count;
       }
     }
 
+    if (count > max_nbrs) {
+      error->record(Neighbor_Error::QEq, i, count, max_nbrs);
+      count = 0;
+    }
     g_H_nn[i] = count;
     g_H_diag[i] = eta_eff;
     g_H_diag_inv[i] = (r_fabs(eta_eff) > real(1.0e-10)) ? (real(1.0) / eta_eff) : real(1.0);
@@ -488,7 +496,8 @@ void ReaxFFEngine<real>::solve_qeq(const Force_Domain& domain, const Candidate_L
     qeq_H_diag_inv_.data(),
     qeq_s_.data(),
     qeq_t_.data(),
-    qeq_scalars_.data());
+    qeq_scalars_.data(),
+    domain.pending_error);
   GPU_CHECK_KERNEL
 
   const int max_nbrs = d_params_.ctrl.max_nbrs;
@@ -573,6 +582,7 @@ void ReaxFFEngine<real>::solve_qeq(const Force_Domain& domain, const Candidate_L
     if ((iter + 1) % check_freq == 0 || iter + 1 == d_params_.ctrl.qeq_maxiter) {
       qeq_scalars_.copy_to_host_async(h_sc, 20, domain.stream);
       CHECK(gpuStreamSynchronize(domain.stream));
+      check_neighbor_errors();
       const double bns2 = h_sc[SC_BN_S2];
       const double bnt2 = h_sc[SC_BN_T2];
       const double rns2 = h_sc[sc_idx(next_p, SC_OFF_RN_S2)];

@@ -77,8 +77,6 @@ double Integrate::get_temperature2() const { return temperature2_; }
 
 bool Integrate::has_reference_temperature() const { return has_reference_temperature_; }
 
-double Integrate::get_temperature() const { return temperature1_; }
-
 double Integrate::get_target_temperature_of_step() const { return ensemble_->temperature; }
 
 int Integrate::get_number_of_atoms_for_temperature(

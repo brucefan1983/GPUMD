@@ -703,55 +703,31 @@ static __global__ void gpu_correct_momentum_beads(
   }
 }
 
-static __global__ void gpu_quantize_reference_position(const int number_of_atoms, double** position)
+static __global__ void gpu_apply_pbc(const Box box, const int number_of_atoms, double** position)
 {
-  int n = blockIdx.x * blockDim.x + threadIdx.x;
+  const int n = blockIdx.x * blockDim.x + threadIdx.x;
   if (n < number_of_atoms) {
-    for (int d = 0; d < 3; ++d) {
-      int index_dn = d * number_of_atoms + n;
-      float reference = position[0][index_dn];
-      position[0][index_dn] = reference;
-    }
-  }
-}
-
-static __global__ void gpu_apply_pbc(
-  const Box box, const int number_of_atoms, const int number_of_beads, double** position)
-{
-  int n = blockIdx.x * blockDim.x + threadIdx.x;
-  int k = blockIdx.y + 1;
-  if (n < number_of_atoms && k < number_of_beads) {
-    float reference[3];
-    float current[3];
-    for (int d = 0; d < 3; ++d) {
-      int index_dn = d * number_of_atoms + n;
-      reference[d] = position[0][index_dn];
-      current[d] = position[k][index_dn];
-    }
-    float dx_float = current[0] - reference[0];
-    float dy_float = current[1] - reference[1];
-    float dz_float = current[2] - reference[2];
-    double dx = dx_float;
-    double dy = dy_float;
-    double dz = dz_float;
+    const double* reference = position[0];
+    double* current = position[blockIdx.y + 1];
+    const double x0 = reference[n];
+    const double y0 = reference[n + number_of_atoms];
+    const double z0 = reference[n + 2 * number_of_atoms];
+    double dx = current[n] - x0;
+    double dy = current[n + number_of_atoms] - y0;
+    double dz = current[n + 2 * number_of_atoms] - z0;
     apply_mic(box, dx, dy, dz);
-    position[k][n] = static_cast<float>(reference[0] + dx);
-    position[k][number_of_atoms + n] = static_cast<float>(reference[1] + dy);
-    position[k][2 * number_of_atoms + n] = static_cast<float>(reference[2] + dz);
+    current[n] = x0 + dx;
+    current[n + number_of_atoms] = y0 + dy;
+    current[n + 2 * number_of_atoms] = z0 + dz;
   }
 }
 
 static void
 apply_pbc(const Box& box, const int number_of_atoms, const int number_of_beads, double** position)
 {
-  int grid_size = (number_of_atoms - 1) / 64 + 1;
-  gpu_quantize_reference_position<<<grid_size, 64>>>(number_of_atoms, position);
+  const dim3 grid((number_of_atoms - 1) / 64 + 1, number_of_beads - 1);
+  gpu_apply_pbc<<<grid, 64>>>(box, number_of_atoms, position);
   GPU_CHECK_KERNEL
-  if (number_of_beads > 1) {
-    const dim3 grid(grid_size, number_of_beads - 1);
-    gpu_apply_pbc<<<grid, 64>>>(box, number_of_atoms, number_of_beads, position);
-    GPU_CHECK_KERNEL
-  }
 }
 
 constexpr int PIMD_ATOM_TILE = 8;

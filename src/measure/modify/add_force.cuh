@@ -25,6 +25,8 @@ struct Force_Table {
   int group = 0;
   std::vector<std::array<double, 3>> values;
 
+  void parse_group(
+    const std::vector<std::string>& tokens, const std::vector<Group>& groups, bool allow_all);
   void parse(const std::vector<std::string>& tokens, const std::vector<Group>& groups);
   const std::array<double, 3>& at(int step) const { return values[step % values.size()]; }
 };
@@ -33,6 +35,17 @@ class Add_Force : public Action
 {
 public:
   Add_Force(const std::vector<std::string>& tokens, const std::vector<Group>& group);
+
+  bool uses_time_table() const { return !table_file_.empty(); }
+
+  void pre_run(
+    const int number_of_steps,
+    const double time_step,
+    Integrate& integrate,
+    std::vector<Group>& group,
+    Atom& atom,
+    Box& box,
+    Force& force) override;
 
   void setup_force(
     const double time_step,
@@ -53,5 +66,15 @@ public:
 
 private:
   Force_Table table_;
-  void apply_force(int step, const std::vector<Group>& groups, Atom& atom, gpuStream_t stream);
+  std::string table_file_;
+  std::vector<GPU_Vector<double>> time_tables_;
+  int table_length_ = 0;
+  int first_component_ = 0;
+  int num_components_ = 1;
+  size_t row_width_ = 0;
+  double offset_fs_ = 0.0;
+  double time_step_fs_ = 0.0;
+  double interval_fs_ = 0.0;
+
+  void apply_force(int step, const std::vector<Group>& group, const Local_Atoms& local_atoms);
 };

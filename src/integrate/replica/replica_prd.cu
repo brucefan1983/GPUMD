@@ -99,41 +99,38 @@ void PRD_Config::parse(
       parse_replicas_option(command, i, 1, "PRD", replicas, replicas_per_gpu);
     } else if (command[i] == "event" || command[i] == "event_interval") {
       if (
-        ++i >= command.size() || !is_valid_int(command[i].c_str(), &event_interval) ||
-        event_interval <= 0)
+        ++i >= command.size() || !is_valid_int(command[i], &event_interval) || event_interval <= 0)
         PRINT_INPUT_ERROR("PRD event interval should be a positive integer.");
       ++i;
     } else if (command[i] == "dephase") {
-      if (
-        ++i >= command.size() || !is_valid_int(command[i].c_str(), &dephase_steps) ||
-        dephase_steps < 0)
+      if (++i >= command.size() || !is_valid_int(command[i], &dephase_steps) || dephase_steps < 0)
         PRINT_INPUT_ERROR("PRD dephase requires one non-negative step count.");
       ++i;
       int extra_steps = 0;
-      if (i < command.size() && is_valid_int(command[i].c_str(), &extra_steps))
+      if (i < command.size() && is_valid_int(command[i], &extra_steps))
         PRINT_INPUT_ERROR("PRD dephase accepts exactly one step count.");
     } else if (command[i] == "correlate" || command[i] == "correlation") {
       if (
-        ++i >= command.size() || !is_valid_int(command[i].c_str(), &correlation_steps) ||
+        ++i >= command.size() || !is_valid_int(command[i], &correlation_steps) ||
         correlation_steps < 0)
         PRINT_INPUT_ERROR("PRD correlation steps should be a non-negative integer.");
       ++i;
     } else if (command[i] == "distance" || command[i] == "event_distance") {
       if (
-        ++i >= command.size() || !is_valid_real(command[i].c_str(), &event_distance) ||
+        ++i >= command.size() || !is_valid_real(command[i], &event_distance) ||
         event_distance <= 0.0)
         PRINT_INPUT_ERROR("PRD event distance should be a positive real number.");
       ++i;
     } else if (command[i] == "quench") {
       if (
-        ++i >= command.size() || !is_valid_real(command[i].c_str(), &quench_force_tolerance) ||
+        ++i >= command.size() || !is_valid_real(command[i], &quench_force_tolerance) ||
         quench_force_tolerance <= 0.0 || ++i >= command.size() ||
-        !is_valid_int(command[i].c_str(), &quench_steps) || quench_steps <= 0)
+        !is_valid_int(command[i], &quench_steps) || quench_steps <= 0)
         PRINT_INPUT_ERROR("PRD quench requires a positive force tolerance and step count.");
       ++i;
     } else if (command[i] == "max_dephase_retries") {
       if (
-        ++i >= command.size() || !is_valid_int(command[i].c_str(), &maximum_dephase_retries) ||
+        ++i >= command.size() || !is_valid_int(command[i], &maximum_dephase_retries) ||
         maximum_dephase_retries <= 0)
         PRINT_INPUT_ERROR("PRD max_dephase_retries should be a positive integer.");
       ++i;

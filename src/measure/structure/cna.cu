@@ -71,6 +71,7 @@ struct Positions {
 
 struct CellList {
   Pair_Search pairs;
+  const int* global_id;
   double cutoff_sq;
 };
 
@@ -234,10 +235,9 @@ __device__ __forceinline__ int find_neighbors(
       continue;
     }
 
-    // Strict lexicographic order makes the result independent of cell-list fill order.
     int rank = count;
-    while (rank > 0 && (d2 < distances_sq[rank - 1] ||
-                        (d2 == distances_sq[rank - 1] && neighbor < ids[rank - 1]))) {
+    while (rank > 0 &&
+           comes_before(d2, neighbor, distances_sq[rank - 1], ids[rank - 1], cells.global_id)) {
       --rank;
     }
     if (rank < Capacity) {
@@ -420,7 +420,7 @@ void CNA::find_cna(int total, const Box& box, const Structure_Data& data, Worksp
 
   const Positions pos{
     position.data(), position.data() + N, position.data() + 2 * static_cast<size_t>(N)};
-  const CellList cells{grid.pairs(rc_, cell_box, position), rc_ * rc_};
+  const CellList cells{grid.pairs(rc_, cell_box, position), grid.global_id, rc_ * rc_};
   const int blocks = (num_selected - 1) / 256 + 1;
   if (diamond_) {
     gpu_find_nn4<<<(N - 1) / 256 + 1, 256>>>(N, cell_box, pos, cells, work.nn4_idx.data());
@@ -544,7 +544,7 @@ void CNA::parse(const std::vector<std::string>& tokens, const std::vector<Group>
     PRINT_INPUT_ERROR("compute_cna should have at least 2 parameters.\n");
   }
 
-  if (!is_valid_int(tokens[1].c_str(), &sampling_interval_)) {
+  if (!is_valid_int(tokens[1], &sampling_interval_)) {
     PRINT_INPUT_ERROR("sampling interval for compute_cna should be an integer.\n");
   }
   if (sampling_interval_ <= 0) {
@@ -562,7 +562,7 @@ void CNA::parse(const std::vector<std::string>& tokens, const std::vector<Group>
     if (num_param < 4) {
       PRINT_INPUT_ERROR("cutoff mode in compute_cna requires a cutoff distance.\n");
     }
-    if (!is_valid_real(tokens[3].c_str(), &rc_)) {
+    if (!is_valid_real(tokens[3], &rc_)) {
       PRINT_INPUT_ERROR("radial cutoff for compute_cna should be a number.\n");
     }
     if (rc_ <= 0.0) {
@@ -586,7 +586,7 @@ void CNA::parse(const std::vector<std::string>& tokens, const std::vector<Group>
       if (rc_max_set) {
         PRINT_INPUT_ERROR("Option 'rc_max' is specified more than once in compute_cna.\n");
       }
-      if (k + 1 >= num_param || !is_valid_real(tokens[k + 1].c_str(), &rc_)) {
+      if (k + 1 >= num_param || !is_valid_real(tokens[k + 1], &rc_)) {
         PRINT_INPUT_ERROR("rc_max for compute_cna should be a number.\n");
       }
       if (rc_ <= 0.0) {

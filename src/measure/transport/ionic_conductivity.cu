@@ -40,8 +40,6 @@ void IC::pre_run(
   Force&)
 {
   sample_history(sample_interval_);
-  if (!compute_)
-    return;
 
   if (num_correlation_steps_ > number_of_steps / sample_interval_) {
     PRINT_INPUT_ERROR("Correlation times sampling interval should be <= number of MD steps.\n");
@@ -78,8 +76,6 @@ void IC::end_of_step(
   GPU_Vector<double>&,
   Force&)
 {
-  if (!compute_)
-    return;
   const int sample_step = step / sample_interval_;
   history_.sample_position(atom, sample_step);
 }
@@ -116,10 +112,7 @@ void IC::write(const char* filename, const double temperature)
 
 void IC::post_run(const int, const double, Integrate& integrate, Atom&, Box&)
 {
-  if (!compute_)
-    return;
   write("ic.out", integrate.get_temperature2());
-  compute_ = false;
 }
 
 IC::IC(const std::vector<std::string>& tokens, Atom& atom)
@@ -132,7 +125,6 @@ IC::IC(const std::vector<std::string>& tokens, Atom& atom)
 void IC::parse(const std::vector<std::string>& tokens)
 {
   printf("Compute ionic conductivity.\n");
-  compute_ = true;
   const int num_param = tokens.size();
 
   if (num_param != 5) {

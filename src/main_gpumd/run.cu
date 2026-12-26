@@ -90,8 +90,6 @@ static void
 parse_velocity(const std::vector<std::string>& tokens, double& initial_temperature, int& seed)
 {
   const int num_param = tokens.size();
-  if (num_param > 32)
-    PRINT_INPUT_ERROR("The number of parameters should be less than 32.\n");
   if (!(num_param == 2 || num_param == 4)) {
     PRINT_INPUT_ERROR("velocity should have 1 or 3 parameters.\n");
   }
@@ -331,11 +329,6 @@ void Run::parse_one_keyword(const std::vector<std::string>& tokens, const RunInp
     PRINT_INPUT_ERROR("replicate must be the first effective command.");
   }
 
-  const int num_param = tokens.size();
-  const int max_num_param = 32;
-  if (num_param > max_num_param)
-    PRINT_INPUT_ERROR("The number of parameters should be less than 32.\n");
-
 #ifdef GPUMD_WPE_ENABLED
   force_.wpe_process_command(tokens, atom_.number_of_atoms);
 #endif
@@ -435,8 +428,8 @@ void Run::parse_velocity_ramp(const std::vector<std::string>& tokens)
     PRINT_INPUT_ERROR("velocity_ramp endpoint velocities should be finite real numbers.");
   }
   if (
-    !is_valid_real(tokens[5], &clo) || !is_valid_real(tokens[6], &chi) || !std::isfinite(clo) ||
-    !std::isfinite(chi) || !std::isfinite(chi - clo) || chi <= clo) {
+    !is_valid_real(tokens[5], &clo) || !is_valid_real(tokens[6], &chi) ||
+    !std::isfinite(chi - clo) || chi <= clo) {
     PRINT_INPUT_ERROR("velocity_ramp requires finite coordinates with chi > clo and finite width.");
   }
 

@@ -72,6 +72,7 @@ static __device__ void find_p2_and_f2(float s6e4, float s12e4, float d12sq, floa
 // force evaluation kernel
 static __global__ void gpu_find_force(
   LJ_Para lj,
+  Neighbor_Error* error,
   const int number_of_particles,
   const size_t candidate_stride,
   const Box box,
@@ -104,6 +105,7 @@ static __global__ void gpu_find_force(
 
   if (n1 < number_of_particles) {
     int neighbor_number = g_neighbor_number[n1];
+    int count = 0;
     int type1 = g_type[n1];
     double x1 = g_x[n1];
     double y1 = g_y[n1];
@@ -113,16 +115,15 @@ static __global__ void gpu_find_force(
       int n2 = g_neighbor_list[n1 + candidate_stride * i1];
       int type2 = g_type[n2];
 
-      float x12 = g_x[n2] - x1;
-      float y12 = g_y[n2] - y1;
-      float z12 = g_z[n2] - z1;
-      apply_mic(box, x12, y12, z12);
+      float x12, y12, z12;
+      apply_mic_and_cast_to_float(box, g_x[n2] - x1, g_y[n2] - y1, g_z[n2] - z1, x12, y12, z12);
       float d12sq = x12 * x12 + y12 * y12 + z12 * z12;
 
       float p2, f2;
       if (d12sq >= lj.cutoff_square[type1][type2]) {
         continue;
       }
+      ++count;
       find_p2_and_f2(lj.s6e4[type1][type2], lj.s12e4[type1][type2], d12sq, p2, f2);
 
       // treat two-body potential in the same way as many-body potential
@@ -151,6 +152,10 @@ static __global__ void gpu_find_force(
       s_szz += z12 * f21z;
     }
 
+    if (count > MAX_PAIR_NEIGHBORS) {
+      error->record(Neighbor_Error::Pair, n1, count, MAX_PAIR_NEIGHBORS);
+      return;
+    }
     g_fx[n1] += s_fx;
     g_fy[n1] += s_fy;
     g_fz[n1] += s_fz;
@@ -181,6 +186,7 @@ void LJ::compute_forces(
   const size_t owned = domain.num_owned;
   gpu_find_force<<<grid_size, BLOCK_SIZE_FORCE, 0, domain.stream>>>(
     lj_para_,
+    candidates.max_neighbors > MAX_PAIR_NEIGHBORS ? neighbor_error_buffer(domain) : nullptr,
     domain.num_owned,
     candidates.stride,
     domain.box,

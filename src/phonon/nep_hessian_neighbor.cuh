@@ -56,9 +56,14 @@ struct NeighborList {
       for (int d = 0; d < 3; ++d)
         r[d] = image[edge + d * plane_size];
     } else {
-      for (int d = 0; d < 3; ++d)
-        r[d] = position[j + d * N] - position[i + d * N];
-      apply_mic(box, r[0], r[1], r[2]);
+      apply_mic_and_cast_to_float(
+        box,
+        position[j] - position[i],
+        position[j + N] - position[i + N],
+        position[j + 2 * N] - position[i + 2 * N],
+        r[0],
+        r[1],
+        r[2]);
     }
     return sqrtf(r[0] * r[0] + r[1] * r[1] + r[2] * r[2]);
   }

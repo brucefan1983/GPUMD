@@ -60,9 +60,32 @@ struct Charge_Weights {
 
 struct Charge_ZBL {
   bool enabled = false;
+  bool use_typewise_cutoff = false;
+  float typewise_cutoff_factor = 0.0f;
   float rc_inner = 1.0f;
   float rc_outer = 2.0f;
   int atomic_numbers[NUM_ELEMENTS];
+
+  void initialize(const NEP_Model_File& model, bool verbose)
+  {
+    enabled = model.enable_zbl;
+    use_typewise_cutoff = model.use_typewise_cutoff_zbl;
+    typewise_cutoff_factor = model.typewise_cutoff_zbl_factor;
+    rc_inner = model.zbl_rc_inner;
+    rc_outer = model.zbl_rc_outer;
+    if (!enabled || !verbose)
+      return;
+    if (use_typewise_cutoff) {
+      printf(
+        "    has the universal ZBL with typewise cutoff with a factor of %g.\n",
+        typewise_cutoff_factor);
+    } else {
+      printf(
+        "    has the universal ZBL with inner cutoff %g A and outer cutoff %g A.\n",
+        rc_inner,
+        rc_outer);
+    }
+  }
 };
 
 struct NEP_Charge_Data : NEP_Force_Data {

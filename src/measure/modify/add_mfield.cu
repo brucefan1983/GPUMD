@@ -27,19 +27,13 @@ Major contributors:
 #include "utilities/error.cuh"
 #include "utilities/gpu_macro.cuh"
 #include "utilities/read_file.cuh"
-#include <cmath>
-#include <cstring>
 
 Spin_Magnetic_Field::Spin_Magnetic_Field(
   const std::vector<std::string>& tokens, const std::vector<Group>& group)
 {
   apply_every_step();
   action_name = "add_mfield";
-  std::vector<const char*> fields;
-  for (const auto& token : tokens) {
-    fields.push_back(token.c_str());
-  }
-  parse(fields.data(), fields.size(), group);
+  parse(tokens, group);
 }
 
 void Spin_Magnetic_Field::pre_run(
@@ -102,9 +96,11 @@ static __device__ bool is_in_region(
 }
 
 // spin is in muB; this converts a tesla-valued B to magnetic force in eV/muB.
-void Spin_Magnetic_Field::parse(const char** param, int num_param, const std::vector<Group>& group)
+void Spin_Magnetic_Field::parse(
+  const std::vector<std::string>& tokens, const std::vector<Group>& group)
 {
-  mfield_use_region_ = num_param > 1 && strcmp(param[1], "region") == 0;
+  const int num_param = tokens.size();
+  mfield_use_region_ = num_param > 1 && tokens[1] == "region";
   if (num_param != (mfield_use_region_ ? 11 : 6)) {
     PRINT_INPUT_ERROR("add_mfield requires group_method group_id Bx By Bz or "
                       "region amin amax bmin bmax cmin cmax Bx By Bz.");
@@ -112,8 +108,8 @@ void Spin_Magnetic_Field::parse(const char** param, int num_param, const std::ve
   if (mfield_use_region_) {
     for (int k = 0; k < 6; ++k) {
       if (
-        !is_valid_real(param[k + 2], &mfield_region_[k]) || !std::isfinite(mfield_region_[k]) ||
-        mfield_region_[k] < 0.0 || mfield_region_[k] > 1.0) {
+        !is_valid_real(tokens[k + 2], &mfield_region_[k]) || mfield_region_[k] < 0.0 ||
+        mfield_region_[k] > 1.0) {
         PRINT_INPUT_ERROR("add_mfield region bounds must be finite numbers in [0, 1].");
       }
     }
@@ -124,12 +120,12 @@ void Spin_Magnetic_Field::parse(const char** param, int num_param, const std::ve
     }
   } else {
     if (
-      !is_valid_int(param[1], &mfield_group_method_) || mfield_group_method_ < 0 ||
+      !is_valid_int(tokens[1], &mfield_group_method_) || mfield_group_method_ < 0 ||
       static_cast<size_t>(mfield_group_method_) >= group.size()) {
       PRINT_INPUT_ERROR("add_mfield grouping method is invalid.");
     }
     if (
-      !is_valid_int(param[2], &mfield_group_id_) || mfield_group_id_ < 0 ||
+      !is_valid_int(tokens[2], &mfield_group_id_) || mfield_group_id_ < 0 ||
       mfield_group_id_ >= group[mfield_group_method_].number) {
       PRINT_INPUT_ERROR("add_mfield group id is invalid.");
     }
@@ -139,7 +135,7 @@ void Spin_Magnetic_Field::parse(const char** param, int num_param, const std::ve
   double field[3];
   mfield_enabled_ = false;
   for (int k = 0; k < 3; ++k) {
-    if (!is_valid_real(param[k + field_start], &field[k]) || !std::isfinite(field[k])) {
+    if (!is_valid_real(tokens[k + field_start], &field[k])) {
       PRINT_INPUT_ERROR("add_mfield components must be finite numbers in tesla.");
     }
     mfield_[k] = field[k] * muB_eV_per_T;

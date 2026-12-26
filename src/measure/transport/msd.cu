@@ -42,8 +42,6 @@ void MSD::pre_run(
   Force&)
 {
   sample_history(sample_interval_);
-  if (!compute_)
-    return;
 
   if (num_correlation_steps_ > number_of_steps / sample_interval_) {
     PRINT_INPUT_ERROR("MSD correlation times sampling interval should be <= number of MD steps.\n");
@@ -84,8 +82,6 @@ void MSD::end_of_step(
   GPU_Vector<double>&,
   Force&)
 {
-  if (!compute_)
-    return;
   const int sample_step = step / sample_interval_;
   history_.sample_position(atom, sample_step);
   if (history_.origins()) {
@@ -190,14 +186,7 @@ void MSD::write(const char* filename)
   fclose(fid);
 }
 
-void MSD::post_run(const int, const double, Integrate&, Atom&, Box&)
-{
-  if (!compute_)
-    return;
-  write("msd.out");
-  compute_ = false;
-  grouping_method_ = -1;
-}
+void MSD::post_run(const int, const double, Integrate&, Atom&, Box&) { write("msd.out"); }
 
 MSD::MSD(const std::vector<std::string>& tokens, const std::vector<Group>& groups, Atom& atom)
 {
@@ -209,7 +198,6 @@ MSD::MSD(const std::vector<std::string>& tokens, const std::vector<Group>& group
 void MSD::parse(const std::vector<std::string>& tokens, const std::vector<Group>& groups)
 {
   printf("Compute mean square displacement (MSD).\n");
-  compute_ = true;
   const int num_param = tokens.size();
 
   if (num_param < 3) {

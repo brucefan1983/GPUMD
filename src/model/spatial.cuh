@@ -66,8 +66,16 @@ struct Pair_Row {
   }
 };
 
+static __device__ bool comes_before(double d1, int i, double d2, int j, const int* global_id)
+{
+  if (d1 != d2)
+    return d1 < d2;
+  return global_id ? global_id[i] < global_id[j] : i < j;
+}
+
 struct Structure_Cells {
   Candidate_List candidates{};
+  const int* global_id = nullptr;
   Pair_Search pairs(double cutoff, Box& box, const GPU_Vector<double>& position);
   GPU_Exclusive_Scan scan;
   GPU_Vector<int> counts, offsets, contents, status;

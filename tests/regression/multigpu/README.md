@@ -81,7 +81,8 @@ The long check runs 1000 NVE steps with a silicon potential.
 MEAM, ILP, liquid TI, GKMA, HNEMA and native enhanced sampling check GPU 0 fallback.
 Molecular cases exercise the common neighbor list, topology remapping after migration,
 empty partitions, PPPM and fallback for very sparse grids or direct Ewald.
-The spin ZBL case sets the outer radius equal to the angular cutoff.
+The spin ZBL case sets the outer radius equal to the radial cutoff, beyond the angular cutoff.
+The orientational order test breaks distance ties across a partition boundary using global atom indices.
 
 Positive comparisons use the same generated input and checks on each target.
 The runner reuses the ordinary result within a case for identical input hashes.

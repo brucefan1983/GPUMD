@@ -373,9 +373,6 @@ void AngularRDF::pre_run(
   Force&)
 {
   sample_structure(num_interval_, r_cut_);
-  // if not compute RDF, return directly
-  if (!compute_)
-    return;
 
   // if PIMD, return directly, currently not support PIMD
   if (is_pimd(integrate.get_type())) {
@@ -431,10 +428,6 @@ void AngularRDF::end_of_step(
   if (is_pimd(integrate.get_type())) {
     return;
   }
-
-  // if not compute RDF, return directly
-  if (!compute_)
-    return;
 
   if (box.is_small_box(r_cut_)) {
     PRINT_INPUT_ERROR(
@@ -500,8 +493,6 @@ void AngularRDF::accumulate(
 
 void AngularRDF::post_run(const int, const double, Integrate& integrate, Atom&, Box&)
 {
-  if (!compute_)
-    return;
   if (is_pimd(integrate.get_type()))
     return;
 
@@ -556,20 +547,11 @@ void AngularRDF::post_run(const int, const double, Integrate& integrate, Atom&, 
   }
   fflush(fid);
   fclose(fid);
-
-  compute_ = false;
-  for (int s = 0; s < 6; s++) {
-    atom_id1_[s] = -1;
-    atom_id2_[s] = -1;
-  }
-  rdf_atom_count_ = 1;
-  num_repeat_ = 0;
 }
 
 void AngularRDF::parse(const std::vector<std::string>& tokens, Box& box, const int number_of_types)
 {
   printf("Compute Angular RDF.\n");
-  compute_ = true;
   const int num_param = tokens.size();
 
   if (num_param < 5) {

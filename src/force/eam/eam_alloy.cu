@@ -137,6 +137,7 @@ EAMAlloy::EAMAlloy(const char* filename, const int number_of_atoms) : Potential(
 
   rc = eam_data_.rc;
   eam_data_.d_F_rho_i_g.resize(number_of_atoms);
+  eam_data_.NN.resize(number_of_atoms);
 }
 
 static int read_count(const char* filename, const std::string& token, const char* field)
@@ -289,9 +290,12 @@ static __global__ void find_force_eam_step1(
   const int N,
   const int num_owned,
   const size_t candidate_stride,
+  Neighbor_Error* error,
   const Box box,
   const int* __restrict__ g_NN_global,
   const int* __restrict__ g_NL_global,
+  int* g_NN,
+  int* g_NL,
   const int* __restrict__ g_type,
   const int nr,
   const int nrho,
@@ -320,15 +324,17 @@ static __global__ void find_force_eam_step1(
     const int i_type = g_type[n1];
     float rho = 0.0f;
     float pe_local = 0.0f;
+    int count = 0;
 
     for (int i1 = 0; i1 < NN; ++i1) {
       int n2 = g_NL_global[n1 + candidate_stride * i1];
-      float x12 = g_x[n2] - x1;
-      float y12 = g_y[n2] - y1;
-      float z12 = g_z[n2] - z1;
-      apply_mic(box, x12, y12, z12);
+      float x12, y12, z12;
+      apply_mic_and_cast_to_float(box, g_x[n2] - x1, g_y[n2] - y1, g_z[n2] - z1, x12, y12, z12);
       float d12 = sqrt(x12 * x12 + y12 * y12 + z12 * z12);
       if (d12 <= rc) {
+        if (count < MAX_EAM_NEIGHBORS)
+          g_NL[size_t(count) * N + n1] = n2;
+        ++count;
         const int j_type = g_type[n2];
 
         int ii = static_cast<int>(d12 * dr_inv);
@@ -341,6 +347,8 @@ static __global__ void find_force_eam_step1(
         rho += spline_value(ii, dx, j_type, rho_r_coef, nr);
       }
     }
+
+    g_NN[n1] = checked_neighbor_count(n1, count, MAX_EAM_NEIGHBORS, Neighbor_Error::Eam, error);
 
     // F(rho) lookup with LAMMPS-style p-clamping and linear extrapolation for rho > rhomax.
     // The cubic on each interval is only valid for dx ∈ [0, drho]; clamping prevents the
@@ -370,14 +378,13 @@ static __global__ void find_force_eam_step1(
 
 static __global__ void find_force_eam_step2(
   const int N,
-  const size_t candidate_stride,
+  const size_t center_stride,
   const Box box,
   const int* __restrict__ g_NN,
   const int* __restrict__ g_NL,
   const int* __restrict__ g_type,
   const int nr,
   const int Nelements,
-  const float rc,
   const float dr,
   const float dr_inv,
   const float4* __restrict__ rho_r_coef,
@@ -406,52 +413,48 @@ static __global__ void find_force_eam_step2(
     float vxy = 0.0f, vxz = 0.0f, vyz = 0.0f;
 
     for (int i1 = 0; i1 < NN; ++i1) {
-      int n2 = g_NL[n1 + candidate_stride * i1];
-      float xij = g_x[n2] - x1;
-      float yij = g_y[n2] - y1;
-      float zij = g_z[n2] - z1;
-      apply_mic(box, xij, yij, zij);
+      int n2 = g_NL[n1 + center_stride * i1];
+      float xij, yij, zij;
+      apply_mic_and_cast_to_float(box, g_x[n2] - x1, g_y[n2] - y1, g_z[n2] - z1, xij, yij, zij);
       float r = sqrt(xij * xij + yij * yij + zij * zij);
-      if (r <= rc) {
-        const int j_type = __ldg(&g_type[n2]);
-        float Fp2 = __ldg(&d_F_rho_i[n2]);
+      const int j_type = __ldg(&g_type[n2]);
+      float Fp2 = __ldg(&d_F_rho_i[n2]);
 
-        int ii = static_cast<int>(r * dr_inv);
-        if (ii > nr - 2)
-          ii = nr - 2;
-        float dx = r - ii * dr;
+      int ii = static_cast<int>(r * dr_inv);
+      if (ii > nr - 2)
+        ii = nr - 2;
+      float dx = r - ii * dr;
 
-        float rinv = 1.0f / r;
-        float z2, dz2_dr;
-        pair_value_and_deriv(ii, dx, i_type, j_type, Nelements, phi_r_coef, nr, z2, dz2_dr);
-        float phi_ij = z2 * rinv;
-        float d_phi_r_i = (dz2_dr - phi_ij) * rinv;
+      float rinv = 1.0f / r;
+      float z2, dz2_dr;
+      pair_value_and_deriv(ii, dx, i_type, j_type, Nelements, phi_r_coef, nr, z2, dz2_dr);
+      float phi_ij = z2 * rinv;
+      float d_phi_r_i = (dz2_dr - phi_ij) * rinv;
 
-        float d_F_i = spline_deriv(ii, dx, j_type, rho_r_coef, nr) * Fp1;
-        float d_F_j = spline_deriv(ii, dx, i_type, rho_r_coef, nr) * Fp2;
+      float d_F_i = spline_deriv(ii, dx, j_type, rho_r_coef, nr) * Fp1;
+      float d_F_j = spline_deriv(ii, dx, i_type, rho_r_coef, nr) * Fp2;
 
-        float fij = d_phi_r_i + d_F_i + d_F_j;
-        float fx = fij * xij * rinv;
-        float fy = fij * yij * rinv;
-        float fz = fij * zij * rinv;
+      float fij = d_phi_r_i + d_F_i + d_F_j;
+      float fx = fij * xij * rinv;
+      float fy = fij * yij * rinv;
+      float fz = fij * zij * rinv;
 
-        fx_sum += fx;
-        fy_sum += fy;
-        fz_sum += fz;
+      fx_sum += fx;
+      fy_sum += fy;
+      fz_sum += fz;
 
-        // The per-atom virial uses the derivative of the neighboring site energy,
-        // not half of the total pair force. The force calculation above is unchanged.
-        const float incoming = (0.5f * d_phi_r_i + d_F_j) * rinv;
-        const float vfx = incoming * xij;
-        const float vfy = incoming * yij;
-        const float vfz = incoming * zij;
-        vxx -= vfx * xij;
-        vyy -= vfy * yij;
-        vzz -= vfz * zij;
-        vxy -= vfx * yij;
-        vxz -= vfx * zij;
-        vyz -= vfy * zij;
-      }
+      // The per-atom virial uses the derivative of the neighboring site energy,
+      // not half of the total pair force. The force calculation above is unchanged.
+      const float incoming = (0.5f * d_phi_r_i + d_F_j) * rinv;
+      const float vfx = incoming * xij;
+      const float vfy = incoming * yij;
+      const float vfz = incoming * zij;
+      vxx -= vfx * xij;
+      vyy -= vfy * yij;
+      vzz -= vfz * zij;
+      vxy -= vfx * yij;
+      vxz -= vfx * zij;
+      vyz -= vfy * zij;
     }
 
     g_fx[n1] += fx_sum;
@@ -479,7 +482,11 @@ void EAMAlloy::compute_forces(
   const int grid2 = (domain.num_owned - 1) / BLOCK_SIZE_FORCE + 1;
   if (eam_data_.d_F_rho_i_g.size() != static_cast<size_t>(domain.num_centers)) {
     eam_data_.d_F_rho_i_g.resize_reuse(domain.num_centers);
+    eam_data_.NN.resize_reuse(domain.num_centers);
   }
+  const size_t slots = local_neighbor_slots(domain.num_centers, candidates, MAX_EAM_NEIGHBORS);
+  if (eam_data_.NL.size() != slots)
+    eam_data_.NL.resize_reuse(slots);
 
   const float4* F_rho_coef = eam_data_.F_rho_g.data();
   const float4* rho_r_coef = eam_data_.rho_r_g.data();
@@ -489,9 +496,12 @@ void EAMAlloy::compute_forces(
     domain.num_centers,
     domain.num_owned,
     candidates.stride,
+    candidates.max_neighbors > MAX_EAM_NEIGHBORS ? neighbor_error_buffer(domain) : nullptr,
     domain.box,
     candidates.NN,
     candidates.NL,
+    eam_data_.NN.data(),
+    eam_data_.NL.data(),
     domain.type,
     eam_data_.nr,
     eam_data_.nrho,
@@ -513,14 +523,13 @@ void EAMAlloy::compute_forces(
 
   find_force_eam_step2<<<grid2, BLOCK_SIZE_FORCE, 0, domain.stream>>>(
     domain.num_owned,
-    candidates.stride,
+    domain.num_centers,
     domain.box,
-    candidates.NN,
-    candidates.NL,
+    eam_data_.NN.data(),
+    eam_data_.NL.data(),
     domain.type,
     eam_data_.nr,
     eam_data_.Nelements,
-    eam_data_.rc,
     eam_data_.dr,
     1.0f / eam_data_.dr,
     rho_r_coef,

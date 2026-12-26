@@ -242,8 +242,7 @@ Keywords
    Override the atom bond-perception radius of element ``E`` in Angstrom.
    May be repeated.
    Several overrides may also be given as a comma-separated value, for example
-   ``radius Sc:1.8,Ti:1.9,V:1.7``.  This keeps long configurations within
-   GPUMD's 32-token limit for each run command; do not put spaces around commas.
+   ``radius Sc:1.8,Ti:1.9,V:1.7``.  Do not put spaces around commas.
    ``E`` must occur in the configured type-to-element mapping.  A zero radius
    excludes that element from the analysis.  Elements without default values
    require an explicit radius.  A positive radius also requires a valence,

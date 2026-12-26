@@ -411,6 +411,7 @@ void Force::complete_neighbors(Box& box, int n, const GPU_Vector<double>& positi
   }
   fallback_->update(n, box, position);
   request_.list = candidate_list(*fallback_, n);
+  request_.coverage = fallback_->cutoff();
 }
 
 void Force::compute_potentials(Force_Input input)

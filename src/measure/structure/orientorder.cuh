@@ -28,7 +28,6 @@ class OrientOrder : public Action
 {
 
 public:
-  bool compute_ = false;
   int num_interval_ = 100;
 
   OrientOrder(const std::vector<std::string>& tokens);

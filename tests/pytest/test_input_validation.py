@@ -34,8 +34,13 @@ def _unknown_keyword_input(token_count):
         ),
         pytest.param(
             _unknown_keyword_input(33),
-            'The number of parameters should be less than 32.',
-            id='parser_33_tokens_rejected',
+            "'unknown_33' is an invalid keyword.",
+            id='parser_33_tokens_dispatches',
+        ),
+        pytest.param(
+            POTENTIAL + 'velocity 300' + ' 0' * 31 + '\n',
+            'velocity should have 1 or 3 parameters.',
+            id='parser_long_velocity_rejected',
         ),
     ],
 )
