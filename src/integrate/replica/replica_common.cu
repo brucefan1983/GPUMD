@@ -175,14 +175,12 @@ void parse_replicas_option(
   int& replicas,
   int& replicas_per_gpu)
 {
-  if (
-    ++i >= command.size() || !is_valid_int(command[i].c_str(), &replicas) ||
-    replicas < minimum_replicas)
+  if (++i >= command.size() || !is_valid_int(command[i], &replicas) || replicas < minimum_replicas)
     mode_error(
       mode, "replicas should be an integer of at least " + std::to_string(minimum_replicas) + ".");
   ++i;
   int value = 0;
-  if (i < command.size() && is_valid_int(command[i].c_str(), &value)) {
+  if (i < command.size() && is_valid_int(command[i], &value)) {
     if (value <= 0)
       mode_error(mode, "replicas_per_gpu should be positive.");
     replicas_per_gpu = value;
@@ -204,10 +202,10 @@ void parse_dump_xyz(
   int grouping_method = 0;
   int group_id = 0;
   if (
-    !is_valid_int(dump_command[1].c_str(), &grouping_method) || grouping_method != -1 ||
-    !is_valid_int(dump_command[2].c_str(), &group_id))
+    !is_valid_int(dump_command[1], &grouping_method) || grouping_method != -1 ||
+    !is_valid_int(dump_command[2], &group_id))
     mode_error(mode, "dump_xyz requires grouping_method -1.");
-  if (!is_valid_int(dump_command[3].c_str(), &dump_interval) || dump_interval <= 0)
+  if (!is_valid_int(dump_command[3], &dump_interval) || dump_interval <= 0)
     mode_error(mode, "dump_xyz interval should be positive.");
   dump_prefix = dump_command[4];
   if (dump_prefix.empty() || dump_prefix.back() == '*')
@@ -247,10 +245,9 @@ void parse_nvt_bdp(
 {
   if (
     ensemble_command.size() != 5 || ensemble_command[0] != "ensemble" ||
-    ensemble_command[1] != "nvt_bdp" ||
-    !is_valid_real(ensemble_command[2].c_str(), &temperature_1) ||
-    !is_valid_real(ensemble_command[3].c_str(), &temperature_2) || temperature_1 <= 0.0 ||
-    temperature_2 <= 0.0 || !is_valid_real(ensemble_command[4].c_str(), &temperature_coupling) ||
+    ensemble_command[1] != "nvt_bdp" || !is_valid_real(ensemble_command[2], &temperature_1) ||
+    !is_valid_real(ensemble_command[3], &temperature_2) || temperature_1 <= 0.0 ||
+    temperature_2 <= 0.0 || !is_valid_real(ensemble_command[4], &temperature_coupling) ||
     temperature_coupling < 1.0)
     mode_error(mode, "requires ensemble nvt_bdp T1 T2 tau_T with T1, T2 > 0 and tau_T >= 1.");
 }

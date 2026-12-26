@@ -553,7 +553,7 @@ void Cluster::parse(
     PRINT_INPUT_ERROR("compute_cluster should have at least 2 parameters.\n");
   }
 
-  if (!is_valid_int(tokens[1].c_str(), &sampling_interval_)) {
+  if (!is_valid_int(tokens[1], &sampling_interval_)) {
     PRINT_INPUT_ERROR("sampling interval for compute_cluster should be an integer.\n");
   }
   if (sampling_interval_ <= 0) {
@@ -561,10 +561,10 @@ void Cluster::parse(
   }
   printf("    cluster sample interval is %d steps.\n", sampling_interval_);
 
-  if (!is_valid_real(tokens[2].c_str(), &rc_)) {
+  if (!is_valid_real(tokens[2], &rc_)) {
     PRINT_INPUT_ERROR("radial cutoff for compute_cluster should be a number.\n");
   }
-  if (!std::isfinite(rc_) || rc_ <= 0.0) {
+  if (rc_ <= 0.0) {
     PRINT_INPUT_ERROR("radial cutoff for compute_cluster should be positive.\n");
   }
   printf("    cluster cutoff is %g A.\n", rc_);
@@ -583,7 +583,7 @@ void Cluster::parse(
       if (min_size_set) {
         PRINT_INPUT_ERROR("Option 'min_size' is specified more than once in compute_cluster.\n");
       }
-      if (k + 1 >= num_param || !is_valid_int(tokens[k + 1].c_str(), &min_size_)) {
+      if (k + 1 >= num_param || !is_valid_int(tokens[k + 1], &min_size_)) {
         PRINT_INPUT_ERROR("min_size for compute_cluster should be an integer.\n");
       }
       if (min_size_ < 1) {
@@ -596,7 +596,7 @@ void Cluster::parse(
       if (histo_set) {
         PRINT_INPUT_ERROR("Option 'histo' is specified more than once in compute_cluster.\n");
       }
-      if (k + 1 >= num_param || !is_valid_int(tokens[k + 1].c_str(), &histo_bins_)) {
+      if (k + 1 >= num_param || !is_valid_int(tokens[k + 1], &histo_bins_)) {
         PRINT_INPUT_ERROR("histo bin count for compute_cluster should be an integer.\n");
       }
       if (histo_bins_ < 1 || histo_bins_ > MAX_HISTO_BINS) {

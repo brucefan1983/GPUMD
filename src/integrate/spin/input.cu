@@ -29,7 +29,6 @@ Major contributors:
 #include "utilities/read_file.cuh"
 #include <algorithm>
 #include <cmath>
-#include <cstring>
 #include <utility>
 
 class Spin_Ensemble::Lattice_MTTK final : public Ensemble_MTTK
@@ -59,18 +58,16 @@ private:
 
 namespace
 {
-bool is_tspin_option(const char* value)
+bool is_tspin_option(const std::string& value)
 {
-  return strcmp(value, "lattice") == 0 || strcmp(value, "mass_factor") == 0 ||
-         strcmp(value, "seed") == 0;
+  return value == "lattice" || value == "mass_factor" || value == "seed";
 }
 
-bool is_langevin_spin_option(const char* value)
+bool is_langevin_spin_option(const std::string& value)
 {
-  return strcmp(value, "lattice") == 0 || strcmp(value, "alpha") == 0 ||
-         strcmp(value, "damping") == 0 || strcmp(value, "mobility") == 0 ||
-         strcmp(value, "gamma") == 0 || strcmp(value, "stemp") == 0 || strcmp(value, "seed") == 0 ||
-         strcmp(value, "midpoint_tol") == 0 || strcmp(value, "midpoint_max_iter") == 0;
+  return value == "lattice" || value == "alpha" || value == "damping" || value == "mobility" ||
+         value == "gamma" || value == "stemp" || value == "seed" || value == "midpoint_tol" ||
+         value == "midpoint_max_iter";
 }
 
 void print_spin_mass_factors(const Atom& atom, const std::vector<double>& mass_factor_by_type)
@@ -123,10 +120,6 @@ Spin_Ensemble::Spin_Ensemble(
   use_spin_sib_ = method == "sib";
   use_spin_glsd_ = method == "glsd";
   const int num_param = tokens.size();
-  std::vector<const char*> args;
-  for (const auto& token : tokens)
-    args.push_back(token.c_str());
-  const char** param = args.data();
   spin_lattice_enabled_ = !nve || use_spin_tspin_;
   spin_mass_factor_by_type_.assign(atom.type_symbols.size(), 1.0);
   spin_seed_ = 12345;
@@ -135,12 +128,12 @@ Spin_Ensemble::Spin_Ensemble(
   spin_dynamics_temperature_ = nve ? -1.0 : 0.0;
   spin_dynamics_seed_ = 12345;
   spin_glsd_damping_ = spin_glsd_mobility_ = 0.0;
-  const bool npt = tokens[1] == "npt_tspin" || tokens[1] == "npt_sib" || tokens[1] == "npt_glsd";
+  const bool npt = name == "npt_tspin" || name == "npt_sib" || name == "npt_glsd";
   int spin_option_start = nve ? 2 : 5;
   if (npt) {
     spin_option_start = num_param;
     for (int i = 2; i < num_param; ++i) {
-      if (use_spin_tspin_ ? is_tspin_option(param[i]) : is_langevin_spin_option(param[i])) {
+      if (use_spin_tspin_ ? is_tspin_option(tokens[i]) : is_langevin_spin_option(tokens[i])) {
         spin_option_start = i;
         break;
       }
@@ -154,26 +147,26 @@ Spin_Ensemble::Spin_Ensemble(
     bool has_seed = false;
     int index = spin_option_start;
     while (index < num_param) {
-      if (strcmp(param[index], "lattice") == 0) {
+      if (tokens[index] == "lattice") {
         if (index + 1 >= num_param) {
           PRINT_INPUT_ERROR("TSPIN lattice requires on or off.");
         }
-        if (strcmp(param[1], "nvt_tspin") != 0) {
+        if (name != "nvt_tspin") {
           PRINT_INPUT_ERROR("TSPIN lattice is only valid for nvt_tspin.");
         }
         if (has_lattice) {
           PRINT_INPUT_ERROR("TSPIN lattice cannot be repeated.");
         }
         has_lattice = true;
-        if (strcmp(param[index + 1], "on") == 0) {
+        if (tokens[index + 1] == "on") {
           spin_lattice_enabled_ = true;
-        } else if (strcmp(param[index + 1], "off") == 0) {
+        } else if (tokens[index + 1] == "off") {
           spin_lattice_enabled_ = false;
         } else {
           PRINT_INPUT_ERROR("TSPIN lattice should be on or off.");
         }
         index += 2;
-      } else if (strcmp(param[index], "mass_factor") == 0) {
+      } else if (tokens[index] == "mass_factor") {
         if (has_mass_factor) {
           PRINT_INPUT_ERROR("TSPIN mass_factor cannot be repeated.");
         }
@@ -182,8 +175,8 @@ Spin_Ensemble::Spin_Ensemble(
           PRINT_INPUT_ERROR("TSPIN mass_factor requires a value or element-value pairs.");
         }
         double common_factor = 0.0;
-        if (is_valid_real(param[index + 1], &common_factor)) {
-          if (!std::isfinite(common_factor) || common_factor <= 0.0) {
+        if (is_valid_real(tokens[index + 1], &common_factor)) {
+          if (common_factor <= 0.0) {
             PRINT_INPUT_ERROR("Scalar TSPIN mass_factor should be finite and > 0.");
           }
           std::fill(
@@ -192,11 +185,11 @@ Spin_Ensemble::Spin_Ensemble(
         } else {
           std::vector<int> configured(atom.type_symbols.size(), 0);
           ++index;
-          while (index < num_param && !is_tspin_option(param[index])) {
-            if (index + 1 >= num_param || is_tspin_option(param[index + 1])) {
+          while (index < num_param && !is_tspin_option(tokens[index])) {
+            if (index + 1 >= num_param || is_tspin_option(tokens[index + 1])) {
               PRINT_INPUT_ERROR("Element-wise TSPIN mass_factor requires element-value pairs.");
             }
-            const int type = atom.get_type(param[index]);
+            const int type = atom.get_type(tokens[index]);
             if (type < 0 || atom.cpu_type_size[type] == 0) {
               PRINT_INPUT_ERROR("Unknown element in TSPIN mass_factor.");
             }
@@ -204,8 +197,7 @@ Spin_Ensemble::Spin_Ensemble(
               PRINT_INPUT_ERROR("Element in TSPIN mass_factor cannot be repeated.");
             }
             double factor = 0.0;
-            if (
-              !is_valid_real(param[index + 1], &factor) || !std::isfinite(factor) || factor < 0.0) {
+            if (!is_valid_real(tokens[index + 1], &factor) || factor < 0.0) {
               PRINT_INPUT_ERROR("Element-wise TSPIN mass_factor should be finite and >= 0.");
             }
             spin_mass_factor_by_type_[type] = factor;
@@ -219,7 +211,7 @@ Spin_Ensemble::Spin_Ensemble(
             }
           }
         }
-      } else if (strcmp(param[index], "seed") == 0) {
+      } else if (tokens[index] == "seed") {
         if (index + 1 >= num_param) {
           PRINT_INPUT_ERROR("TSPIN seed requires a value.");
         }
@@ -227,7 +219,7 @@ Spin_Ensemble::Spin_Ensemble(
           PRINT_INPUT_ERROR("TSPIN seed cannot be repeated.");
         }
         has_seed = true;
-        if (!is_valid_int(param[index + 1], &spin_seed_) || spin_seed_ <= 0) {
+        if (!is_valid_int(tokens[index + 1], &spin_seed_) || spin_seed_ <= 0) {
           PRINT_INPUT_ERROR("TSPIN seed should be a positive integer.");
         }
         index += 2;
@@ -250,8 +242,8 @@ Spin_Ensemble::Spin_Ensemble(
       if (index + 1 >= num_param) {
         PRINT_INPUT_ERROR("SIB/GLSD optional keywords require a value.");
       }
-      if (strcmp(param[index], "lattice") == 0) {
-        if (npt || langevin || (nve && strcmp(param[index + 1], "on") != 0)) {
+      if (tokens[index] == "lattice") {
+        if (npt || langevin || (nve && tokens[index + 1] != "on")) {
           PRINT_INPUT_ERROR(
             "Use lattice on for coupled NVE, or lattice on|off with nvt_sib/nvt_glsd.");
         }
@@ -259,78 +251,74 @@ Spin_Ensemble::Spin_Ensemble(
           PRINT_INPUT_ERROR("SIB/GLSD lattice cannot be repeated.");
         }
         has_lattice = true;
-        if (strcmp(param[index + 1], "on") == 0) {
+        if (tokens[index + 1] == "on") {
           spin_lattice_enabled_ = true;
-        } else if (strcmp(param[index + 1], "off") == 0) {
+        } else if (tokens[index + 1] == "off") {
           spin_lattice_enabled_ = false;
         } else {
           PRINT_INPUT_ERROR("SIB/GLSD lattice should be on or off.");
         }
-      } else if (strcmp(param[index], "damping") == 0) {
+      } else if (tokens[index] == "damping") {
         if (
-          !use_spin_glsd_ || has_damping || !is_valid_real(param[index + 1], &spin_glsd_damping_) ||
-          !std::isfinite(spin_glsd_damping_) || spin_glsd_damping_ < 0.0) {
+          !use_spin_glsd_ || has_damping ||
+          !is_valid_real(tokens[index + 1], &spin_glsd_damping_) || spin_glsd_damping_ < 0.0) {
           PRINT_INPUT_ERROR("GLSD requires finite dimensionless damping >= 0 exactly once; SIB "
                             "does not accept damping.");
         }
         has_damping = true;
-      } else if (strcmp(param[index], "mobility") == 0) {
+      } else if (tokens[index] == "mobility") {
         PRINT_INPUT_ERROR(
           "mobility is not supported; GLSD uses dimensionless damping = hbar * gamma_s_prime.");
-      } else if (strcmp(param[index], "midpoint_tol") == 0) {
+      } else if (tokens[index] == "midpoint_tol") {
         if (
           !use_spin_glsd_ || has_midpoint_tol ||
-          !is_valid_real(param[index + 1], &spin_glsd_midpoint_tol_) ||
-          !std::isfinite(spin_glsd_midpoint_tol_) || spin_glsd_midpoint_tol_ <= 0.0) {
+          !is_valid_real(tokens[index + 1], &spin_glsd_midpoint_tol_) ||
+          spin_glsd_midpoint_tol_ <= 0.0) {
           PRINT_INPUT_ERROR("GLSD midpoint_tol must be finite and > 0, and cannot be repeated.");
         }
         has_midpoint_tol = true;
-      } else if (strcmp(param[index], "midpoint_max_iter") == 0) {
+      } else if (tokens[index] == "midpoint_max_iter") {
         if (
           !use_spin_glsd_ || has_midpoint_max_iter ||
-          !is_valid_int(param[index + 1], &spin_glsd_midpoint_max_iter_) ||
+          !is_valid_int(tokens[index + 1], &spin_glsd_midpoint_max_iter_) ||
           spin_glsd_midpoint_max_iter_ <= 0) {
           PRINT_INPUT_ERROR(
             "GLSD midpoint_max_iter must be a positive integer and cannot be repeated.");
         }
         has_midpoint_max_iter = true;
-      } else if (strcmp(param[index], "alpha") == 0) {
+      } else if (tokens[index] == "alpha") {
         if (use_spin_glsd_ || has_alpha) {
           PRINT_INPUT_ERROR("alpha belongs only to SIB and cannot be repeated.");
         }
         has_alpha = true;
-        if (
-          !is_valid_real(param[index + 1], &spin_sib_alpha_) || !std::isfinite(spin_sib_alpha_) ||
-          spin_sib_alpha_ < 0.0) {
+        if (!is_valid_real(tokens[index + 1], &spin_sib_alpha_) || spin_sib_alpha_ < 0.0) {
           PRINT_INPUT_ERROR("SIB alpha should be finite and >= 0.");
         }
-      } else if (strcmp(param[index], "gamma") == 0) {
+      } else if (tokens[index] == "gamma") {
         if (has_gamma) {
           PRINT_INPUT_ERROR("SIB/GLSD gamma cannot be repeated.");
         }
         has_gamma = true;
         if (
-          !is_valid_real(param[index + 1], &spin_dynamics_gamma_) ||
-          !std::isfinite(spin_dynamics_gamma_) || spin_dynamics_gamma_ <= 0.0) {
+          !is_valid_real(tokens[index + 1], &spin_dynamics_gamma_) || spin_dynamics_gamma_ <= 0.0) {
           PRINT_INPUT_ERROR("SIB/GLSD gamma should be finite and > 0.");
         }
-      } else if (strcmp(param[index], "stemp") == 0) {
+      } else if (tokens[index] == "stemp") {
         if (has_spin_temperature) {
           PRINT_INPUT_ERROR("SIB/GLSD stemp cannot be repeated.");
         }
         has_spin_temperature = true;
         if (
-          !is_valid_real(param[index + 1], &spin_dynamics_temperature_) ||
-          !std::isfinite(spin_dynamics_temperature_) ||
+          !is_valid_real(tokens[index + 1], &spin_dynamics_temperature_) ||
           (spin_dynamics_temperature_ < 0.0 && spin_dynamics_temperature_ != -1.0)) {
           PRINT_INPUT_ERROR("SIB/GLSD stemp should be -1, 0, or a positive temperature.");
         }
-      } else if (strcmp(param[index], "seed") == 0) {
+      } else if (tokens[index] == "seed") {
         if (has_seed) {
           PRINT_INPUT_ERROR("SIB/GLSD seed cannot be repeated.");
         }
         has_seed = true;
-        if (!is_valid_int(param[index + 1], &spin_dynamics_seed_) || spin_dynamics_seed_ <= 0) {
+        if (!is_valid_int(tokens[index + 1], &spin_dynamics_seed_) || spin_dynamics_seed_ <= 0) {
           PRINT_INPUT_ERROR("SIB/GLSD seed should be a positive integer.");
         }
       } else {
@@ -376,9 +364,7 @@ Spin_Ensemble::Spin_Ensemble(
     temperature1_ = get_double_from_token(tokens[2], __FILE__, __LINE__);
     temperature2_ = get_double_from_token(tokens[3], __FILE__, __LINE__);
     temperature_coupling_ = get_double_from_token(tokens[4], __FILE__, __LINE__);
-    if (
-      !std::isfinite(temperature1_) || temperature1_ < 0.0 || !std::isfinite(temperature2_) ||
-      temperature2_ < 0.0 || !std::isfinite(temperature_coupling_) || temperature_coupling_ < 1.0)
+    if (temperature1_ < 0.0 || temperature2_ < 0.0 || temperature_coupling_ < 1.0)
       PRINT_INPUT_ERROR("Spin Langevin requires finite temperatures >= 0 and coupling >= 1 step.");
     temperature = temperature1_;
     printf(

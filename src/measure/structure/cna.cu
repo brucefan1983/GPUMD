@@ -591,7 +591,7 @@ void CNA::parse(const std::vector<std::string>& tokens, const std::vector<Group>
     PRINT_INPUT_ERROR("compute_cna should have at least 2 parameters.\n");
   }
 
-  if (!is_valid_int(tokens[1].c_str(), &sampling_interval_)) {
+  if (!is_valid_int(tokens[1], &sampling_interval_)) {
     PRINT_INPUT_ERROR("sampling interval for compute_cna should be an integer.\n");
   }
   if (sampling_interval_ <= 0) {
@@ -609,7 +609,7 @@ void CNA::parse(const std::vector<std::string>& tokens, const std::vector<Group>
     if (num_param < 4) {
       PRINT_INPUT_ERROR("cutoff mode in compute_cna requires a cutoff distance.\n");
     }
-    if (!is_valid_real(tokens[3].c_str(), &rc_)) {
+    if (!is_valid_real(tokens[3], &rc_)) {
       PRINT_INPUT_ERROR("radial cutoff for compute_cna should be a number.\n");
     }
     if (rc_ <= 0.0) {
@@ -633,7 +633,7 @@ void CNA::parse(const std::vector<std::string>& tokens, const std::vector<Group>
       if (rc_max_set) {
         PRINT_INPUT_ERROR("Option 'rc_max' is specified more than once in compute_cna.\n");
       }
-      if (k + 1 >= num_param || !is_valid_real(tokens[k + 1].c_str(), &rc_)) {
+      if (k + 1 >= num_param || !is_valid_real(tokens[k + 1], &rc_)) {
         PRINT_INPUT_ERROR("rc_max for compute_cna should be a number.\n");
       }
       if (rc_ <= 0.0) {

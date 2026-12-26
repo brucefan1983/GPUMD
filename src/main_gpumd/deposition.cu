@@ -54,7 +54,7 @@ static int
 get_deposit_atom_type(const std::string& token, const std::vector<std::string>& atom_symbols)
 {
   int atom_type = 0;
-  if (is_valid_int(token.c_str(), &atom_type)) {
+  if (is_valid_int(token, &atom_type)) {
     PRINT_INPUT_ERROR("deposit atom species should be specified using an element symbol.\n");
   }
 
@@ -305,18 +305,18 @@ void Deposition::read_file_atoms()
     fa.type = get_deposit_atom_type(tokens[0], atom_symbols);
     register_compact_nep_required_species(atom_symbols[fa.type]);
     for (int d = 0; d < 3; ++d) {
-      if (!is_valid_real(tokens[1 + d].c_str(), &fa.pos[d])) {
+      if (!is_valid_real(tokens[1 + d], &fa.pos[d])) {
         PRINT_INPUT_ERROR("deposit file position should be a real number.\n");
       }
     }
     for (int d = 0; d < 3; ++d) {
-      if (!is_valid_real(tokens[4 + d].c_str(), &fa.vel[d])) {
+      if (!is_valid_real(tokens[4 + d], &fa.vel[d])) {
         PRINT_INPUT_ERROR("deposit file velocity should be a real number.\n");
       }
     }
     fa.mass = 0.0;
     if (tokens.size() == 8) {
-      if (!is_valid_real(tokens[7].c_str(), &fa.mass)) {
+      if (!is_valid_real(tokens[7], &fa.mass)) {
         PRINT_INPUT_ERROR("deposit file mass should be a real number.\n");
       }
       if (fa.mass <= 0) {

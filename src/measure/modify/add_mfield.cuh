@@ -52,7 +52,7 @@ public:
     Force& force) override;
 
 private:
-  void parse(const char** param, int num_param, const std::vector<Group>& group);
+  void parse(const std::vector<std::string>& tokens, const std::vector<Group>& group);
   void compute(Box& box, const std::vector<Group>& group, Atom& atom) const;
   void compute(
     Box& box,
