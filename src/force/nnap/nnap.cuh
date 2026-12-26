@@ -48,7 +48,7 @@ private:
   JNIEnv* mEnv_ = NULL;
   jobject mCore_ = NULL;
   Neighbor neighbor_;
-  int nn_max_ = 200;
+  int nn_max_ = 256;
   int num_types_ = 0;
 
   GPU_Vector<float> nl_dx_;

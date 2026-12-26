@@ -111,20 +111,21 @@ def test_nnap_neighbor_limits(tmp_path, gpumd_command):
     (tmp_path / 'model.xyz').write_text(
         '4\nLattice="3.4 0 0 0 3.4 0 0 0 3.4" Properties=species:S:1:pos:R:3 pbc="T T T"\n'
         'Cu 0 0 0\nCu 0 1.7 1.7\nCu 1.7 0 1.7\nCu 1.7 1.7 0\n')
-    for setting in ('nn_max 0', '', 'nn_max 200'):
+    for setting in ('nn_max 0', 'nn_max 160', '', 'nn_max 200'):
         (tmp_path / 'nnap.txt').write_text(f'nnap 1 Cu\n{setting}\n')
         result = _run_neighbors(tmp_path, gpumd_command,
                                 'replicate 8 8 8\npotential nnap.txt Cu.json\n')
         if 'illegal potential model.' in result.stderr:
             pytest.skip('NNAP support is disabled')
-        if setting == 'nn_max 200':
+        if setting in ('', 'nn_max 200'):
             assert result.returncode == 0, result.stderr
             values = np.loadtxt(tmp_path / 'state.xyz', skiprows=2, usecols=range(4, 17))
             assert values.shape == (2048, 13) and np.isfinite(values).all()
+            (tmp_path / 'state.xyz').unlink()
         else:
             assert result.returncode == 1 and 'Input Error:' in result.stderr, result.stderr
-            expected = ('nn_max',) if setting else ('224', '200')
-            assert all(item in result.stderr for item in expected), result.stderr
+            expected = 'nn_max' if setting == 'nn_max 0' else 'Required 224, capacity 200'
+            assert expected in result.stderr, result.stderr
 
 
 @pytest.mark.parametrize('qeq, limit', [

@@ -47,11 +47,6 @@ The limits are 2048 for LJ and regular molecular nonbonded interactions, 512 for
 These counts exclude candidates in the skin outside the interaction range.
 SW and Tersoff count neighbors within the largest working cutoff of the potential.
 
-The NNAP backend receives all candidates, including the skin.
-Its default capacity is 200 per atom.
-An explicit ``nn_max`` from 1 through 819 sets the capacity to 1.25 times that value, rounded up.
-For example, ``nn_max 200`` provides 250 slots per atom.
-
 Output
 ------
 
