@@ -147,6 +147,8 @@ private:
   const std::vector<double>& stage(Atom& atom, Sample_Field& field, int components);
   const std::vector<float>& stage_charge(Atom& atom, Force& force, bool bec);
   template <typename T>
+  const std::vector<T>& stage(const std::vector<T>& values, int components, std::vector<T>& host);
+  template <typename T>
   void
   stage(GPU_Vector<T>& source, const int components, GPU_Vector<T>& scratch, std::vector<T>& host);
   void write(const double global_time, const Box& box, Atom& atom, Force& force);

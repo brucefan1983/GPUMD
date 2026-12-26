@@ -339,30 +339,19 @@ void Dump_XYZ::end_of_step(
     number_of_atoms_to_dump = groups[grouping_method_].cpu_size[group_id_];
   }
 
-  const bool selected = sample_->packed(grouping_method_);
   const auto& mass = distributed() ? atom.cpu_mass : sample_->mass.get(atom, quantities_.has_mass_);
-  const auto& charge = sample_->charge(
-    atom, force, quantities_.has_charge_, is_nep_charge_, grouping_method_, group_id_);
-  const auto& bec = sample_->bec(force, quantities_.has_bec_, grouping_method_, group_id_);
-  const auto& position =
-    sample_->position.get(atom, !use_unwrapped_position_, grouping_method_, group_id_);
-  const auto& velocity =
-    sample_->velocity.get(atom, quantities_.has_velocity_, grouping_method_, group_id_);
-  const auto& forces =
-    sample_->force.get(atom, quantities_.has_force_, grouping_method_, group_id_);
-  const auto& spin = sample_->spin.get(atom, has_spin_, grouping_method_, group_id_);
-  const auto& mforce = sample_->mforce.get(atom, has_mforce_, grouping_method_, group_id_);
-  const auto& spin_velocity =
-    sample_->spin_velocity.get(atom, has_spin_velocity_, grouping_method_, group_id_);
-  const auto& potential =
-    sample_->potential.get(atom, quantities_.has_potential_, grouping_method_, group_id_);
-  const auto& unwrapped = sample_->unwrapped.get(
-    atom,
-    use_unwrapped_position_ || quantities_.has_unwrapped_position_,
-    grouping_method_,
-    group_id_);
-  const auto& virial =
-    sample_->atom_virial.get(atom, quantities_.has_virial_, grouping_method_, group_id_);
+  const auto& charge = sample_->charge(atom, force, quantities_.has_charge_, is_nep_charge_);
+  const auto& bec = sample_->bec(force, quantities_.has_bec_);
+  const auto& position = sample_->position.get(atom, !use_unwrapped_position_);
+  const auto& velocity = sample_->velocity.get(atom, quantities_.has_velocity_);
+  const auto& forces = sample_->force.get(atom, quantities_.has_force_);
+  const auto& spin = sample_->spin.get(atom, has_spin_);
+  const auto& mforce = sample_->mforce.get(atom, has_mforce_);
+  const auto& spin_velocity = sample_->spin_velocity.get(atom, has_spin_velocity_);
+  const auto& potential = sample_->potential.get(atom, quantities_.has_potential_);
+  const auto& unwrapped =
+    sample_->unwrapped.get(atom, use_unwrapped_position_ || quantities_.has_unwrapped_position_);
+  const auto& virial = sample_->atom_virial.get(atom, quantities_.has_virial_);
 
   const int* ids = nullptr;
   if (grouping_method_ >= 0 && number_of_atoms_to_dump > 0) {
@@ -371,12 +360,7 @@ void Dump_XYZ::end_of_step(
   }
   auto& xyz = sample_->xyz();
   xyz.begin(
-    number_of_atoms_to_dump,
-    atom.type_symbols,
-    atom.cpu_type,
-    precision_ == 1 ? 9 : 17,
-    ids,
-    selected);
+    number_of_atoms_to_dump, atom.type_symbols, atom.cpu_type, precision_ == 1 ? 9 : 17, ids);
 
   if (separated_) {
     std::string filename = filename_ + std::to_string(step + 1);

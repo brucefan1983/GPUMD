@@ -50,10 +50,6 @@ void Measure_Sample::begin()
     field->begin();
   if (structure_cutoff > 0 || search_.cells)
     search_.begin();
-  for (auto& field : double_fields_)
-    field.valid = false;
-  for (auto& field : float_fields_)
-    field.valid = false;
 }
 
 void Measure_Sample::invalidate_forces()
@@ -61,9 +57,11 @@ void Measure_Sample::invalidate_forces()
   virial_ready_ = 0;
   force.begin();
   atom_virial.begin();
-  for (auto& field : double_fields_)
-    if (field.source == &Atom::force_per_atom || field.source == &Atom::virial_per_atom)
-      field.valid = false;
+}
+
+void Measure_Sample::gather(GPU_Vector<double> Atom::* source, std::vector<double>& values)
+{
+  gpu_->gather<double>(source, values, nullptr, &host_double_, true);
 }
 
 void Measure_Sample::copy_types(Atom& atom, std::vector<int>& values)
@@ -86,26 +84,32 @@ GPU_Vector<float>& Measure_Sample::bec_source(Force& force) const
   return force.get_potential(0).get_bec_reference();
 }
 
-const std::vector<float>& Measure_Sample::charge(
-  Atom& atom, Force& force, bool enabled, bool predicted, int method, int group)
+const std::vector<float>&
+Measure_Sample::charge(Atom& atom, Force& force, bool enabled, bool predicted)
 {
-  if (enabled && gpu_)
-    return get(predicted ? &Atom::model_charge : &Atom::charge, method, group);
-  if (enabled && !charge_ready_) {
-    charge_source(atom, force).copy_to_host(atom.cpu_charge.data());
+  if (enabled && (!charge_ready_ || predicted_charge_ != predicted)) {
+    if (gpu_) {
+      const auto source = predicted ? &Atom::model_charge : &Atom::charge;
+      gpu_->gather<float>(source, charge_, nullptr, &host_float_, true);
+    } else {
+      charge_source(atom, force).copy_to_host(atom.cpu_charge.data());
+    }
+    predicted_charge_ = predicted;
     charge_ready_ = true;
   }
-  return atom.cpu_charge;
+  return gpu_ ? charge_ : atom.cpu_charge;
 }
 
-const std::vector<float>& Measure_Sample::bec(Force& force, bool enabled, int method, int group)
+const std::vector<float>& Measure_Sample::bec(Force& force, bool enabled)
 {
-  if (enabled && gpu_)
-    return get(&Atom::model_bec, method, group);
   if (enabled && !bec_ready_) {
-    auto& field = bec_source(force);
-    bec_.resize(field.size());
-    field.copy_to_host(bec_.data());
+    if (gpu_) {
+      gpu_->gather<float>(&Atom::model_bec, bec_, nullptr, &host_float_, true);
+    } else {
+      auto& field = bec_source(force);
+      bec_.resize(field.size());
+      field.copy_to_host(bec_.data());
+    }
     bec_ready_ = true;
   }
   return bec_;
@@ -149,59 +153,6 @@ const std::vector<double>& Measure_Sample::virial(GPU_Vector<double>& data, size
   return total_;
 }
 
-template <typename T>
-const std::vector<T>& Measure_Sample::read_field(
-  GPU_Vector<T> Atom::* key,
-  int method,
-  int group,
-  std::deque<Field<T>>& fields,
-  std::vector<T>& host)
-{
-  if (method < 0)
-    group = -1;
-  Field<T>* match = nullptr;
-  for (auto& field : fields)
-    if (field.source == key && field.method == method && field.group == group) {
-      match = &field;
-      break;
-    }
-  if (!match) {
-    fields.push_back({key, method, group, false, {}});
-    match = &fields.back();
-  }
-  auto& values = match->values;
-  if (match->valid)
-    return values;
-  if (method < 0) {
-    gpu_->gather<T>(key, values, nullptr, &host, true);
-  } else {
-    const auto& full = read_field(key, -1, -1, fields, host);
-    const auto& g = gpu_->groups()[method];
-    const int count = g.cpu_size[group];
-    const size_t n = gpu_->number_of_atoms();
-    const size_t width = full.size() / n;
-    values.resize(width * count);
-    for (int i = 0; i < count; ++i) {
-      const int id = g.cpu_contents[g.cpu_size_sum[group] + i];
-      for (size_t d = 0; d < width; ++d)
-        values[i + d * count] = full[id + d * n];
-    }
-  }
-  match->valid = true;
-  return values;
-}
-
-const std::vector<double>&
-Measure_Sample::get(GPU_Vector<double> Atom::* key, int method, int group)
-{
-  return read_field(key, method, group, double_fields_, host_double_);
-}
-
-const std::vector<float>& Measure_Sample::get(GPU_Vector<float> Atom::* key, int method, int group)
-{
-  return read_field(key, method, group, float_fields_, host_float_);
-}
-
 Structure_Data Measure_Sample::structure_data(
   const Atom& atom, const Box&, int p, Structure_Data::Layout, bool bead)
 {
@@ -220,15 +171,17 @@ Structure_Data Measure_Sample::structure_data(
     local.local_type, local.local_position, part.cells, local.atom.number_of_atoms, nullptr, &part};
 }
 
-const std::vector<double>& Sample_Field::get(Atom& atom, bool enabled, int method, int group)
+const std::vector<double>& Sample_Field::get(Atom& atom, bool enabled)
 {
-  if (enabled && sample_)
-    return sample_->get(source_, method, group);
-  auto& host = host_ ? atom.*host_ : data_;
+  auto& host = host_ && !sample_ ? atom.*host_ : data_;
   if (enabled && !valid_) {
-    auto& field = source(atom);
-    host.resize(field.size());
-    field.copy_to_host(host.data());
+    if (sample_) {
+      sample_->gather(source_, host);
+    } else {
+      auto& field = source(atom);
+      host.resize(field.size());
+      field.copy_to_host(host.data());
+    }
     valid_ = true;
   }
   return host;

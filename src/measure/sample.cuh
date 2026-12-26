@@ -17,7 +17,6 @@
 #include "dump/xyz_output.cuh"
 #include "model/spatial.cuh"
 #include <array>
-#include <deque>
 #include <memory>
 #include <vector>
 
@@ -35,7 +34,7 @@ public:
   void begin() { valid_ = false; }
   GPU_Vector<double>& source(Atom& atom) const { return atom.*source_; }
   const std::vector<double>& read(Atom& atom, std::vector<double>& scratch);
-  const std::vector<double>& get(Atom& atom, bool enabled = true, int method = -1, int group = -1);
+  const std::vector<double>& get(Atom& atom, bool enabled = true);
 
 private:
   using Source = GPU_Vector<double> Atom::*;
@@ -70,11 +69,10 @@ public:
   }
   void begin();
   void invalidate_forces();
-  bool packed(int method) const { return gpu_ && method >= 0; }
+  void gather(GPU_Vector<double> Atom::* source, std::vector<double>& values);
   void copy_types(Atom& atom, std::vector<int>& values);
-  const std::vector<float>&
-  charge(Atom& atom, Force& force, bool enabled, bool predicted, int method, int group);
-  const std::vector<float>& bec(Force& force, bool enabled, int method, int group);
+  const std::vector<float>& charge(Atom& atom, Force& force, bool enabled, bool predicted);
+  const std::vector<float>& bec(Force& force, bool enabled);
   GPU_Vector<float>& charge_source(Atom& atom, Force& force) const;
   GPU_Vector<float>& bec_source(Force& force) const;
 
@@ -103,8 +101,6 @@ public:
   Sample_Field atom_virial{&Atom::virial_per_atom};
   Sample_Field mass{&Atom::mass, &Atom::cpu_mass};
 
-  const std::vector<double>& get(GPU_Vector<double> Atom::* field, int method = -1, int group = -1);
-  const std::vector<float>& get(GPU_Vector<float> Atom::* field, int method, int group);
   double structure_cutoff = 0.0;
   Structure_Data structure_data(
     const Atom& atom, const Box& box, int p, Structure_Data::Layout layout, bool bead = false);
@@ -126,29 +122,14 @@ private:
   }
   std::unique_ptr<XYZ_Output> xyz_;
   MultiGPU* gpu_ = nullptr;
-  template <typename T>
-  struct Field {
-    using Source = GPU_Vector<T> Atom::*;
-    Source source;
-    int method, group;
-    bool valid = false;
-    std::vector<T> values;
-  };
-  template <typename T>
-  const std::vector<T>& read_field(
-    GPU_Vector<T> Atom::* key,
-    int method,
-    int group,
-    std::deque<Field<T>>& fields,
-    std::vector<T>& host);
-  std::deque<Field<double>> double_fields_;
-  std::deque<Field<float>> float_fields_;
   std::vector<double> host_double_;
   std::vector<float> host_float_;
   Spatial_Search search_;
   size_t virial_ready_ = 0;
   bool charge_ready_ = false;
+  bool predicted_charge_ = false;
   bool bec_ready_ = false;
+  std::vector<float> charge_;
   std::vector<float> bec_;
   std::vector<double> total_;
   std::vector<GPU_Vector<double>> partial_;

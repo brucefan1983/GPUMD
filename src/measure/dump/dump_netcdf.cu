@@ -463,7 +463,7 @@ void DUMP_NETCDF::pre_run(
   // across the bus is the size of the group rather than of the system.
   const size_t staged_doubles = size_t(number_of_atoms_to_dump_) * double_components;
   const size_t staged_floats = size_t(number_of_atoms_to_dump_) * float_components;
-  if (!distributed()) {
+  if (!distributed() || grouping_method_ >= 0) {
     host_double_.resize(staged_doubles);
     host_float_.resize(staged_floats);
   }
@@ -705,14 +705,26 @@ void DUMP_NETCDF::stage(
   scratch.copy_to_host(host.data(), values);
 }
 
+template <typename T>
+const std::vector<T>&
+DUMP_NETCDF::stage(const std::vector<T>& values, int components, std::vector<T>& host)
+{
+  const size_t n = number_of_atoms_;
+  if (values.size() != n * components)
+    PRINT_INPUT_ERROR("Invalid NetCDF field size.");
+  if (grouping_method_ < 0)
+    return values;
+  const size_t count = dump_indices_.size();
+  for (int d = 0; d < components; ++d)
+    for (size_t i = 0; i < count; ++i)
+      host[i + d * count] = values[dump_indices_[i] + d * n];
+  return host;
+}
+
 const std::vector<double>& DUMP_NETCDF::stage(Atom& atom, Sample_Field& field, int components)
 {
-  if (distributed()) {
-    const auto& values = field.get(atom, true, grouping_method_, group_id_);
-    if (values.size() != size_t(components) * number_of_atoms_to_dump_)
-      PRINT_INPUT_ERROR("Invalid NetCDF field size.");
-    return values;
-  }
+  if (distributed())
+    return stage(field.get(atom), components, host_double_);
   if (grouping_method_ < 0)
     return field.read(atom, host_double_);
   stage(field.source(atom), components, gather_double_, host_double_);
@@ -724,11 +736,8 @@ const std::vector<float>& DUMP_NETCDF::stage_charge(Atom& atom, Force& force, bo
   const int components = bec ? 9 : 1;
   if (distributed()) {
     const auto& values =
-      bec ? sample_->bec(force, true, grouping_method_, group_id_)
-          : sample_->charge(atom, force, true, is_nep_charge_, grouping_method_, group_id_);
-    if (values.size() != size_t(components) * number_of_atoms_to_dump_)
-      PRINT_INPUT_ERROR("Invalid NetCDF field size.");
-    return values;
+      bec ? sample_->bec(force, true) : sample_->charge(atom, force, true, is_nep_charge_);
+    return stage(values, components, host_float_);
   }
   auto& source = bec ? sample_->bec_source(force) : sample_->charge_source(atom, force);
   stage(source, components, gather_float_, host_float_);
