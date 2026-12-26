@@ -472,7 +472,8 @@ static __global__ void find_properties_many_body_response(
   double* g_fx,
   double* g_fy,
   double* g_fz,
-  double* g_virial)
+  double* g_virial,
+  Neighbor_Error* error)
 {
   int n1 = blockIdx.x * blockDim.x + threadIdx.x + N1;
   float s_fx = 0.0f;  // force_x
@@ -505,22 +506,13 @@ static __global__ void find_properties_many_body_response(
       float f12y = g_f12y[index];
       float f12z = g_f12z[index];
 
-      int l = 0;
-      int r = g_neighbor_number[n2];
-      int m = 0;
-      int tmp_value = 0;
-      while (l < r) {
-        m = (l + r) >> 1;
-        tmp_value = g_neighbor_list[static_cast<size_t>(number_of_particles) * m + n2];
-        if (tmp_value < n1) {
-          l = m + 1;
-        } else if (tmp_value > n1) {
-          r = m - 1;
-        } else {
-          break;
-        }
+      const int reverse =
+        find_reverse_neighbor(n1, n2, number_of_particles, g_neighbor_number, g_neighbor_list);
+      if (reverse < 0) {
+        error->record(Neighbor_Error::Missing, n1, n2, 0);
+        return;
       }
-      index = static_cast<size_t>(number_of_particles) * ((l + r) >> 1) + n2;
+      index = static_cast<size_t>(number_of_particles) * reverse + n2;
       float f21x = g_f12x[index];
       float f21y = g_f12y[index];
       float f21z = g_f12z[index];
@@ -663,7 +655,8 @@ void NEP_Response::compute_large_box(Box& box, const GPU_Vector<double>& positio
     force_per_atom_.data(),
     force_per_atom_.data() + N,
     force_per_atom_.data() + N * 2,
-    virial_per_atom_.data());
+    virial_per_atom_.data(),
+    neighbor_error_buffer());
   GPU_CHECK_KERNEL
 }
 

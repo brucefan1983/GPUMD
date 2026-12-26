@@ -36,6 +36,14 @@ inline float get_buffered_cutoff_square(double radius)
     static_cast<float>(radius * radius), std::numeric_limits<float>::infinity());
 }
 
+inline double neighbor_displacement_limit(double limit, const Box& box, const Box& reference)
+{
+  for (int d = 0; d < 3; ++d)
+    limit -= std::numeric_limits<float>::epsilon() *
+             (box.get_cell_vector_length(d) + reference.get_cell_vector_length(d));
+  return limit;
+}
+
 struct BoxDeformation {
   double matrix[9];
 
@@ -71,6 +79,8 @@ void report_neighbor_error(const char* message);
 static __device__ inline int
 find_reverse_neighbor(int i, int j, int n, const int* counts, const int* list)
 {
+  if (static_cast<unsigned int>(j) >= static_cast<unsigned int>(n))
+    return -1;
   int lo = 0, hi = counts[j] - 1;
   while (lo <= hi) {
     const int mid = (lo + hi) / 2;
@@ -95,6 +105,8 @@ struct Neighbor_Error {
     Bonds,
     HBonds,
     MissingBond,
+    TrialRadial,
+    TrialAngular,
     Pair,
     Eam,
     ThreeBody

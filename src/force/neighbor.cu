@@ -54,12 +54,13 @@ void Neighbor_Error::check() const
       "Missing reverse ReaxFF bond between atoms %d and %d.",
       atom,
       count);
-  } else if (kind == Radial || kind == Angular) {
+  } else if (kind == Radial || kind == Angular || kind == TrialRadial || kind == TrialAngular) {
     snprintf(
       message,
       sizeof(message),
-      "NEP %s neighbor count for atom %d is %d, exceeding the model limit of %d.",
-      kind == Radial ? "radial" : "angular",
+      "%sNEP %s neighbor count for atom %d is %d, exceeding the model limit of %d.",
+      kind == TrialRadial || kind == TrialAngular ? "MC trial " : "",
+      kind == Radial || kind == TrialRadial ? "radial" : "angular",
       atom,
       count,
       capacity);
@@ -249,7 +250,8 @@ static __global__ void gpu_find_neighbor_ON1(
   const int ny,
   const int nz,
   const double rc_inv,
-  const float cutoff_square,
+  const double cutoff_square,
+  const bool buffered,
   const int capacity,
   int* required_capacity,
   Cell_Batch batch)
@@ -292,13 +294,17 @@ static __global__ void gpu_find_neighbor_ON1(
             const int n2 = cell_contents[num_atoms_previous_cells + m];
             if (n1 != n2) {
 
-              float x12 = x[n2] - x1;
-              float y12 = y[n2] - y1;
-              float z12 = z[n2] - z1;
-              apply_mic_for_neighbor(box, x12, y12, z12);
-              const float d2 = x12 * x12 + y12 * y12 + z12 * z12;
-
-              if (d2 < cutoff_square) {
+              bool inside;
+              if (buffered) {
+                float dx = x[n2] - x1, dy = y[n2] - y1, dz = z[n2] - z1;
+                apply_mic_for_neighbor(box, dx, dy, dz);
+                inside = dx * dx + dy * dy + dz * dz < float(cutoff_square);
+              } else {
+                double dx = x[n2] - x1, dy = y[n2] - y1, dz = z[n2] - z1;
+                apply_mic(box, dx, dy, dz);
+                inside = dx * dx + dy * dy + dz * dz < cutoff_square;
+              }
+              if (inside) {
                 if (count < capacity) {
                   NL[candidate_stride * count + n1] = n2;
                 }
@@ -564,7 +570,7 @@ static void build_neighbor_list(
   int MN = get_sort_capacity(num_centers, NN, NL, max_slots);
   const int block_size = 256;
   const int grid_size = (num_centers - 1) / block_size + 1;
-  float exclusive_cutoff_square = rc * rc;
+  double exclusive_cutoff_square = rc * rc;
   double rc_cell_list = 0.5 * rc;
   if (include_cutoff) {
     rc_cell_list = get_buffered_cell_size(rc);
@@ -619,6 +625,7 @@ static void build_neighbor_list(
       num_bins[2],
       rc_inv_cell_list,
       exclusive_cutoff_square,
+      include_cutoff,
       MN,
       required,
       {atoms_per_system, num_bins[0] * num_bins[1] * num_bins[2]});
@@ -701,6 +708,7 @@ static __global__ void gpu_update_short_lists(
   int* NN,
   int* NL,
   float cutoff_square,
+  double displacement_square,
   bool rebuild,
   Neighbor_Error* error)
 {
@@ -716,7 +724,7 @@ static __global__ void gpu_update_short_lists(
                                   x - reference[i],
                                   y - reference[i + stride],
                                   z - reference[i + 2 * stride],
-                                  0.25 * NEIGHBOR_SKIN * NEIGHBOR_SKIN);
+                                  displacement_square);
   if (!__syncthreads_or(moved))
     return;
   reference[i] = x;
@@ -845,10 +853,10 @@ int Neighbor::check_atom_distance(
   if (deformed) {
     displacement =
       deformation.displacement_limit(box, box_at_build_, rc + NEIGHBOR_SKIN, NEIGHBOR_SKIN);
-    if (!(displacement > 0.0)) {
-      return 1;
-    }
   }
+  displacement = neighbor_displacement_limit(displacement, box, box_at_build_);
+  if (!(displacement > 0.0))
+    return 1;
   const double* x0 = position_at_build_.data();
   const double* y0 = x0 + N;
   const double* z0 = y0 + N;
@@ -960,6 +968,7 @@ void Neighbor::find_neighbor_global(
     if (NL.size() < slots)
       NL.resize_reuse(slots);
     const bool changed = rebuild || !std::equal(box.cpu_h, box.cpu_h + 9, box_at_build_.cpu_h);
+    const double limit = neighbor_displacement_limit(0.5 * NEIGHBOR_SKIN, box, box);
     gpu_update_short_lists<<<N / atoms_per_system, atoms_per_system, 0, stream>>>(
       box,
       N,
@@ -968,7 +977,8 @@ void Neighbor::find_neighbor_global(
       NN.data(),
       NL.data(),
       get_buffered_cutoff_square(rc + NEIGHBOR_SKIN),
-      changed,
+      limit * limit,
+      changed || !(limit > 0.0),
       pending_error);
     GPU_CHECK_KERNEL
   } else {
