@@ -21,7 +21,6 @@
 class Viscosity : public Action
 {
 public:
-  int compute = 0;
   int sample_interval; // sample interval for stress
   int Nc;              // number of correlation points
 

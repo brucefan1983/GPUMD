@@ -65,12 +65,6 @@ public:
     GPU_Vector<double>& thermo,
     Force& force) override;
 
-  void post_run(
-    const int number_of_steps,
-    const double time_step,
-    Integrate& integrate,
-    Atom& atom,
-    Box& box) override;
   void find_dos_and_velocity();
   void find_sigma(Box& box, const int step);
 
@@ -78,7 +72,6 @@ private:
 #ifndef USE_GRAPHENE_TB
   TB tb_;
 #endif
-  bool compute_ = false;
   int number_of_atoms_;
   int number_of_orbitals_;
   int transport_direction_;

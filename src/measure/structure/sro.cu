@@ -287,7 +287,7 @@ void SRO::parse(const std::vector<std::string>& tokens, const Atom& atom)
     PRINT_INPUT_ERROR("compute_sro should have at least 2 parameters.\n");
   }
 
-  if (!is_valid_int(tokens[1].c_str(), &sampling_interval_)) {
+  if (!is_valid_int(tokens[1], &sampling_interval_)) {
     PRINT_INPUT_ERROR("sampling interval for compute_sro should be an integer.\n");
   }
   if (sampling_interval_ <= 0) {
@@ -303,7 +303,7 @@ void SRO::parse(const std::vector<std::string>& tokens, const Atom& atom)
   cutoffs_.resize(para_.num_shells);
   for (int s = 0; s < para_.num_shells; ++s) {
     double rc = 0.0;
-    if (!is_valid_real(tokens[2 + s].c_str(), &rc)) {
+    if (!is_valid_real(tokens[2 + s], &rc)) {
       PRINT_INPUT_ERROR("radial cutoff for compute_sro should be a number.\n");
     }
     if (rc <= 0.0) {

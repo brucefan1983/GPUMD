@@ -57,11 +57,6 @@ void Measure_Sample::copy_types(Atom& atom, std::vector<int>& values)
   atom.type.copy_to_host(values.data());
 }
 
-void Measure_Sample::copy_local(int, GPU_Vector<double>& source, std::vector<double>& values)
-{
-  source.copy_to_host(values.data());
-}
-
 GPU_Vector<float>& Measure_Sample::charge_source(Atom& atom, Force& force) const
 {
   auto& model = force.get_potential(0).get_charge_reference();

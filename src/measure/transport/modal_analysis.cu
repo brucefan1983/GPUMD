@@ -477,8 +477,6 @@ void MODAL_ANALYSIS::pre_run(
     apply_every_step(sample_interval);
   else
     sample_every(sample_interval);
-  if (!compute)
-    return;
   num_modes = last_mode - first_mode + 1;
   set_participating_atoms(atom);
 
@@ -581,7 +579,7 @@ void MODAL_ANALYSIS::pre_run(
 void MODAL_ANALYSIS::post_force(
   const int, const double, Integrate&, std::vector<Group>&, Atom& atom, Box&, Force&)
 {
-  if (!compute || method != HNEMA_METHOD)
+  if (method != HNEMA_METHOD)
     return;
 
   apply_hnemd_force(get_local_atoms(atom), fe_x_, fe_y_, fe_z_, force_sum_);
@@ -598,9 +596,6 @@ void MODAL_ANALYSIS::end_of_step(
   GPU_Vector<double>&,
   Force&)
 {
-  if (!compute)
-    return;
-
   compute_heat(atom.velocity_per_atom, atom.virial_per_atom);
 
   if (method == HNEMA_METHOD && !((step + 1) % output_interval == 0))
@@ -651,11 +646,7 @@ void MODAL_ANALYSIS::end_of_step(
 
 void MODAL_ANALYSIS::post_run(const int, const double, Integrate&, Atom&, Box&)
 {
-  if (!compute)
-    return;
   CHECK_BLAS(gpublasDestroy(projection_.handle));
-  compute = 0;
-  method = NO_METHOD;
 }
 
 MODAL_ANALYSIS::MODAL_ANALYSIS(
@@ -674,7 +665,6 @@ void MODAL_ANALYSIS::parse_compute_gkma(
   const std::vector<std::string>& tokens, const int number_of_types)
 {
   const int num_param = tokens.size();
-  compute = 1;
   method = GKMA_METHOD;
 
   printf("Compute modal heat current using GKMA method.\n");
@@ -775,7 +765,6 @@ void MODAL_ANALYSIS::parse_compute_hnema(
   const std::vector<std::string>& tokens, const int number_of_types)
 {
   const int num_param = tokens.size();
-  compute = 1;
   method = HNEMA_METHOD;
 
   printf("Compute modal thermal conductivity using HNEMA method.\n");

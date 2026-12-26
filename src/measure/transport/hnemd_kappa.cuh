@@ -21,7 +21,6 @@
 class HNEMD : public Action
 {
 public:
-  int compute = 0;
   int output_interval; // average the data every so many time steps
 
   // the driving "force" vector (in units of 1/A)
@@ -60,13 +59,6 @@ public:
     Box& box,
     GPU_Vector<double>& thermo,
     Force& force) override;
-
-  void post_run(
-    const int number_of_steps,
-    const double time_step,
-    Integrate& integrate,
-    Atom& atom,
-    Box& box) override;
 
   void parse(const std::vector<std::string>& tokens);
   HNEMD(const std::vector<std::string>& tokens);

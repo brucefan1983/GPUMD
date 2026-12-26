@@ -50,10 +50,9 @@ public:
     Force& force) override;
 
 protected:
-  bool use_region_ = false;
   Langevin_Region source_region_;
   Langevin_Region sink_region_;
-  double c1_, c2_, c2_source_, c2_sink_;
+  double c1_, c2_source_, c2_sink_;
   Langevin_State local_states_, baths_[2];
 
   void integrate_nvt_lan_half(Atom& atom);

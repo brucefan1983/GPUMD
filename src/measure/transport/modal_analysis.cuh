@@ -37,7 +37,6 @@ class MODAL_ANALYSIS : public Action
 {
 public:
   // Bookkeeping variables
-  int compute = 0;
   int method = NO_METHOD; // Method to compute
   int output_interval;    // number of times steps to output average heat current
   int sample_interval;    // steps per heat current computation

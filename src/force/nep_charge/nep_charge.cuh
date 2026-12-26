@@ -32,8 +32,6 @@ public:
   struct ParaMB {
     int charge_mode = 0;
     int smooth_cutoff = 1;
-    bool use_typewise_cutoff_zbl = false;
-    float typewise_cutoff_zbl_factor = 0.0f;
     float rc_radial = 0.0f;  // radial cutoff
     float rc_angular = 0.0f; // angular cutoff
     int MN_radial = 200;

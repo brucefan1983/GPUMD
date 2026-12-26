@@ -28,7 +28,6 @@ Major contributors:
 #include "utilities/error.cuh"
 #include "utilities/read_file.cuh"
 #include <cctype>
-#include <cmath>
 #include <cstring>
 #include <fstream>
 #include <memory>
@@ -145,7 +144,7 @@ void EnhancedSamplingAction::parse_output(const std::vector<std::string>& tokens
     enhanced_sampling_input_error(
       input_filename_, input_line_, "Output syntax is: output <filename> <interval>.");
   }
-  if (!is_valid_int(tokens[2].c_str(), &output_interval_) || output_interval_ <= 0) {
+  if (!is_valid_int(tokens[2], &output_interval_) || output_interval_ <= 0) {
     enhanced_sampling_input_error(
       input_filename_, input_line_, "The output interval must be a positive integer.");
   }
@@ -197,7 +196,7 @@ void EnhancedSamplingAction::parse_cv(const std::vector<std::string>& tokens)
 
   int atom_i = -1;
   int atom_j = -1;
-  if (!is_valid_int(tokens[4].c_str(), &atom_i) || !is_valid_int(tokens[5].c_str(), &atom_j)) {
+  if (!is_valid_int(tokens[4], &atom_i) || !is_valid_int(tokens[5], &atom_j)) {
     enhanced_sampling_input_error(
       input_filename_, input_line_, "Distance-CV atom indices must be integers.");
   }
@@ -261,11 +260,11 @@ void EnhancedSamplingAction::parse_bias(const std::vector<std::string>& tokens)
 
   double center = 0.0;
   double kappa = 0.0;
-  if (!is_valid_real(tokens[6].c_str(), &center) || !std::isfinite(center)) {
+  if (!is_valid_real(tokens[6], &center)) {
     enhanced_sampling_input_error(
       input_filename_, input_line_, "The harmonic center must be a finite number.");
   }
-  if (!is_valid_real(tokens[8].c_str(), &kappa) || !std::isfinite(kappa) || kappa < 0.0) {
+  if (!is_valid_real(tokens[8], &kappa) || kappa < 0.0) {
     enhanced_sampling_input_error(
       input_filename_, input_line_, "The harmonic kappa must be a finite, non-negative number.");
   }

@@ -46,9 +46,6 @@ void SHC::pre_run(
   Force&)
 {
   sample_history(sample_interval);
-  if (!compute) {
-    return;
-  }
 
   if (Nc > number_of_steps / sample_interval) {
     PRINT_INPUT_ERROR(
@@ -154,9 +151,6 @@ void SHC::end_of_step(
   GPU_Vector<double>&,
   Force&)
 {
-  if (!compute) {
-    return;
-  }
   const int sample_step = step / sample_interval;
   history_.sample_velocity(atom, sample_step);
 }
@@ -243,10 +237,6 @@ void SHC::find_shc(const double dt_in_ps, const double d_omega)
 
 void SHC::post_run(const int, const double time_step, Integrate&, Atom& atom, Box& box)
 {
-  if (!compute) {
-    return;
-  }
-
   const double dt_in_ps = time_step * sample_interval * TIME_UNIT_CONVERSION / 1000.0;
   const double d_omega = max_omega / num_omega;
 
@@ -307,16 +297,12 @@ void SHC::post_run(const int, const double time_step, Integrate&, Atom& atom, Bo
 
   fflush(fid);
   fclose(fid);
-
-  compute = 0;
-  group_method = -1;
 }
 
 void SHC::parse(const std::vector<std::string>& tokens, const std::vector<Group>& groups)
 {
   const int num_param = tokens.size();
   printf("Compute SHC.\n");
-  compute = 1;
 
   if ((num_param != 6) && (num_param != 9)) {
     PRINT_INPUT_ERROR("compute_shc should have 5 or 8 parameters.");

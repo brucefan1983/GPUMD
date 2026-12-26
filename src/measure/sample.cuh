@@ -62,7 +62,6 @@ public:
   void invalidate_forces();
   bool packed(int) const { return false; }
   void copy_types(Atom& atom, std::vector<int>& values);
-  void copy_local(int p, GPU_Vector<double>& source, std::vector<double>& values);
   const std::vector<float>&
   charge(Atom& atom, Force& force, bool enabled, bool predicted, int method, int group);
   const std::vector<float>& bec(Force& force, bool enabled, int method, int group);

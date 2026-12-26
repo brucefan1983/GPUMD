@@ -42,15 +42,8 @@ public:
     GPU_Vector<double>& thermo,
     Force& force) override;
 
-  void find_thermo(
-    const Box& box, const std::vector<Group>& group, const Atom& atom, GPU_Vector<double>& thermo);
   void init(const int number_of_steps, Atom& atom, const GPU_Vector<double>& thermo);
-  bool find_lambda(
-    const int step,
-    const Box& box,
-    const std::vector<Group>& group,
-    Atom& atom,
-    GPU_Vector<double>& thermo);
+  bool find_lambda(const int step, const Box& box, Atom& atom);
   double switch_func(double t);
   double dswitch_func(double t);
 
@@ -58,10 +51,7 @@ protected:
   FILE* output_file_ = nullptr;
   double dlambda_ = 0;
   int t_equil_ = -1, t_switch_ = -1;
-  double pe_, espring_;
-  // this is the actual pressure, which may cause problems due to its fluctuation
-  double pressure_, avg_pressure_ = 0, V_;
-  // so I use the input pressure.
+  double V_;
   double target_pressure_ = 0;
   double E_diff_ = 0, E_Ein_ = 0;
   bool auto_k_ = true;

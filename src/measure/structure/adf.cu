@@ -202,9 +202,6 @@ void ADF::pre_run(
   const int, const double, Integrate&, std::vector<Group>&, Atom& atom, Box&, Force&)
 {
   sample_structure(num_interval_, rc_max_);
-  if (!compute_) {
-    return;
-  }
   num_atoms_ = atom.number_of_atoms;
   normalization_.resize(global_ ? 1 : num_triples_);
   adf_.assign(normalization_.size() * adf_bins_, 0);
@@ -321,11 +318,6 @@ void ADF::end_of_step(
   GPU_Vector<double>&,
   Force&)
 {
-
-  if (!compute_) {
-    return;
-  }
-
   if (box.is_small_box(rc_max_)) {
     PRINT_INPUT_ERROR("The box has a thickness <= 2 ADF radial cutoffs in a periodic direction.\n"
                       "Please increase the box size or reduce the ADF cutoff.");
@@ -369,14 +361,7 @@ void ADF::end_of_step(
   fflush(fid_);
 };
 
-void ADF::post_run(const int, const double, Integrate&, Atom&, Box&)
-{
-  if (!compute_)
-    return;
-
-  fclose(fid_);
-  compute_ = false;
-};
+void ADF::post_run(const int, const double, Integrate&, Atom&, Box&) { fclose(fid_); }
 
 // compute_adf <interval> <num_bins> <rc_min> <rc_max>
 // compute_adf <interval> <num_bins> <itype1> <jtype1> <ktype1> <rc_min_j1> <rc_max_j1> <rc_min_k1>
@@ -384,7 +369,6 @@ void ADF::post_run(const int, const double, Integrate&, Atom&, Box&)
 void ADF::parse(const std::vector<std::string>& tokens, Box& box, const int number_of_types)
 {
   printf("Compute angular distribution functions (ADF).\n");
-  compute_ = true;
   const int num_param = tokens.size();
 
   if (num_param < 5) {

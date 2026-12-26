@@ -414,8 +414,8 @@ void Run::parse_velocity_ramp(const std::vector<std::string>& tokens)
     PRINT_INPUT_ERROR("velocity_ramp endpoint velocities should be finite real numbers.");
   }
   if (
-    !is_valid_real(tokens[5], &clo) || !is_valid_real(tokens[6], &chi) || !std::isfinite(clo) ||
-    !std::isfinite(chi) || !std::isfinite(chi - clo) || chi <= clo) {
+    !is_valid_real(tokens[5], &clo) || !is_valid_real(tokens[6], &chi) ||
+    !std::isfinite(chi - clo) || chi <= clo) {
     PRINT_INPUT_ERROR("velocity_ramp requires finite coordinates with chi > clo and finite width.");
   }
 

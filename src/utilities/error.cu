@@ -152,21 +152,14 @@ std::vector<std::string> get_tokens_without_unwanted_spaces(std::ifstream& input
 
 std::vector<std::string> get_tokens_without_unwanted_spaces(const std::string& line)
 {
-  auto line_without_unwanted_spaces = remove_spaces(line);
-  std::istringstream iss(line_without_unwanted_spaces);
-  std::vector<std::string> tokens{
-    std::istream_iterator<std::string>{iss}, std::istream_iterator<std::string>{}};
-  return tokens;
+  return get_tokens(remove_spaces(line));
 }
 
 std::vector<std::string> get_tokens(std::istream& input)
 {
   std::string line;
   std::getline(input, line);
-  std::istringstream iss(line);
-  std::vector<std::string> tokens{
-    std::istream_iterator<std::string>{iss}, std::istream_iterator<std::string>{}};
-  return tokens;
+  return get_tokens(line);
 }
 
 std::vector<std::string> get_tokens_without_comments(const std::string& line)

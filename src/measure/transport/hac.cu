@@ -43,14 +43,12 @@ void HAC::pre_run(
   Force&)
 {
   sample_every(sample_interval);
-  if (compute) {
-    int number_of_frames = number_of_steps / sample_interval;
-    if (Nc > number_of_frames) {
-      PRINT_INPUT_ERROR(
-        "The number of HAC correlation steps should not exceed the number of sampled frames.\n");
-    }
-    heat_all_.initialize_heat(get_local_atoms(atom), NUM_OF_HEAT_COMPONENTS * number_of_frames);
+  int number_of_frames = number_of_steps / sample_interval;
+  if (Nc > number_of_frames) {
+    PRINT_INPUT_ERROR(
+      "The number of HAC correlation steps should not exceed the number of sampled frames.\n");
   }
+  heat_all_.initialize_heat(get_local_atoms(atom), NUM_OF_HEAT_COMPONENTS * number_of_frames);
 }
 
 // sample heat current data for HAC calculations.
@@ -65,8 +63,6 @@ void HAC::end_of_step(
   GPU_Vector<double>&,
   Force&)
 {
-  if (!compute)
-    return;
   int nd = (step + 1) / sample_interval - 1;
   int Nd = number_of_steps / sample_interval;
   sample_heat(get_local_atoms(atom), heat_all_, nd, Nd);
@@ -146,8 +142,6 @@ static void find_rtc(const int Nc, const double factor, const double* hac, doubl
 void HAC::post_run(
   const int number_of_steps, const double time_step, Integrate& integrate, Atom&, Box& box)
 {
-  if (!compute)
-    return;
   print_line_1();
   printf("Start to calculate HAC and related quantities.\n");
 
@@ -204,14 +198,11 @@ void HAC::post_run(
 
   printf("HAC and related quantities are calculated.\n");
   print_line_2();
-
-  compute = 0;
 }
 
 void HAC::parse(const std::vector<std::string>& tokens)
 {
   const int num_param = tokens.size();
-  compute = 1;
 
   printf("Compute HAC.\n");
 
