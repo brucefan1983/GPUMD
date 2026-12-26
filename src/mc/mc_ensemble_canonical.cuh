@@ -33,8 +33,4 @@ public:
     std::vector<Group>& group,
     int grouping_method,
     int group_id);
-
-private:
-  GPU_Vector<int> NN_ij_;
-  GPU_Vector<int> NL_ij_;
 };
