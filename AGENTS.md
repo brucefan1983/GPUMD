@@ -113,6 +113,27 @@ register construction in `potential.cu`. Reuse common parsers for shared
 keywords. Parse model-specific keywords in the owning model and reject
 unsupported keywords.
 
+### Short-range MD potentials
+
+Start with `src/force/lj/lj.cu` for direct pair traversal, `eam/eam.cu` for
+a density pass that also builds local rows, or `sw/sw.cu` for angular terms.
+Register the model and its supported layouts in `src/force/single_potential.cu`
+and its constructor in `src/force/force.cu`. Set the maximum physical cutoff.
+Implement `compute_forces` with the supplied domain, candidates and stream.
+
+- Write results for `num_owned` atoms. Build intermediate rows for
+  `num_centers` atoms. Positions and types cover `num_local` atoms.
+- Index candidate slot k of atom i with `i + k * candidates.stride`.
+  Use `domain.position_stride` for coordinates and the center stride for local
+  rows. Reacquire the view after each update.
+- Apply the physical cutoff inside the force or density pass. Count accepted
+  neighbors, guard each write, and use `checked_neighbor_count` before publishing
+  a bounded row. Allocate matching edge arrays with `local_neighbor_slots`
+  when each candidate supplies at most one edge. Check reverse lookups.
+- Use `neighbor_error_buffer(domain)` for failures. Reuse an existing readback
+  or stream completion. Test a reference configuration, a skin-only candidate,
+  and counts below, at and above each limit.
+
 ## Code style and GPU work
 
 - Do not use lambda expressions in C++ or CUDA code.
