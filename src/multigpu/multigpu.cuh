@@ -226,7 +226,14 @@ public:
     float charge;
   };
 
+  struct Ghost_Block {
+    int from, start, offset, size, inner;
+    bool staged, first;
+  };
+
   struct Exchange {
+    std::vector<Ghost_Block> ghosts;
+    bool stage[2] = {};
     GPU_Exclusive_Scan scan;
     GPU_Vector<double> reference;
     GPU_Vector<int> changed;
@@ -289,7 +296,7 @@ private:
   Staging_Buffer staging_[2];
   int next_staging_ = 0;
 
-  bool needs_staging(int from, int to) const;
+  void prepare_ghosts(size_t width);
   void stage_ghosts(size_t width);
   void transfer_to_current(
     int from, int to, const void* src, void* dst, size_t bytes, const GPU_Stream& stream);
