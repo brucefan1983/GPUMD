@@ -154,13 +154,6 @@ void Ensemble_TI_Spring::init(
   initialize_springs(atom, thermo, auto_k_);
 }
 
-void Ensemble_TI_Spring::find_thermo(
-  const Box& box, const std::vector<Group>& group, const Atom& atom, GPU_Vector<double>& thermo)
-{
-  Ensemble::find_thermo(box.get_volume(), group, atom, thermo, thermo_cpu_.data(), 2);
-  pe_ = thermo_cpu_[1];
-}
-
 Ensemble_TI_Spring::~Ensemble_TI_Spring(void) { close_output_file(false); }
 
 void Ensemble_TI_Spring::finalize_run(const Atom& atom, const Box& box)
@@ -226,14 +219,8 @@ void Ensemble_TI_Spring::initialize_before_first_step(
   init(number_of_steps, atom, thermo);
 }
 
-bool Ensemble_TI_Spring::find_lambda(
-  const int step,
-  const Box& box,
-  const std::vector<Group>& group,
-  Atom& atom,
-  GPU_Vector<double>& thermo)
+bool Ensemble_TI_Spring::find_lambda(const int step, const Box& box, Atom& atom)
 {
-  find_thermo(box, group, atom, thermo);
   int N = atom.number_of_atoms;
   bool need_output = false;
 
@@ -310,18 +297,21 @@ void Ensemble_TI_Spring::compute2(
   GPU_Vector<double>& thermo,
   Force& force)
 {
-  const bool need_output = find_lambda(step, box, group, atoms, thermo);
+  const bool need_output = find_lambda(step, box, atoms);
   add_spring_force(box, atoms);
   if (need_output) {
-    espring_ = get_espring_sum(atoms);
+    Ensemble::find_thermo(box.get_volume(), group, atoms, thermo, thermo_cpu_.data(), 2);
+    const double potential_energy = thermo_cpu_[1];
+    const double spring_energy = get_espring_sum(atoms);
     fprintf(
       output_file_,
       "%e,%e,%e,%e\n",
       lambda_,
       dlambda_,
-      pe_ / atoms.number_of_atoms,
-      espring_ / atoms.number_of_atoms);
-    E_diff_ += 0.5 * (pe_ - espring_) * std::abs(dlambda_) / atoms.number_of_atoms;
+      potential_energy / atoms.number_of_atoms,
+      spring_energy / atoms.number_of_atoms);
+    E_diff_ +=
+      0.5 * (potential_energy - spring_energy) * std::abs(dlambda_) / atoms.number_of_atoms;
   }
 
   Ensemble_LAN::compute2(time_step, step, number_of_steps, group, box, atoms, thermo, force);
