@@ -75,8 +75,8 @@ static __device__ __forceinline__ void try_record_bond(
     b.Cdbopi = real(0.0);
     b.Cdbopi2 = real(0.0);
     total_bo_p += BOp;
-    ++nb;
   }
+  ++nb;
 }
 
 template <typename real, bool use_row_major>
@@ -95,7 +95,8 @@ __global__ void gpu_build_bond_list_and_uncorrected_bo(
   BondDataT<real>* g_bond_list,
   AtomBondStateT<real>* g_state,
   int* g_hbond_num,
-  int* g_hbond_list)
+  int* g_hbond_list,
+  Neighbor_Error* error)
 {
   const int i = blockIdx.x * blockDim.x + threadIdx.x;
   if (i >= N)
@@ -126,7 +127,7 @@ __global__ void gpu_build_bond_list_and_uncorrected_bo(
     const real yij = static_cast<real>(dy);
     const real zij = static_cast<real>(dz);
     const real r2 = xij * xij + yij * yij + zij * zij;
-    if (r2 < real(1.0e-10))
+    if (r2 <= real(1.0e-10))
       continue;
 
     const int tj = params.map_type(g_type[j]);
@@ -134,8 +135,9 @@ __global__ void gpu_build_bond_list_and_uncorrected_bo(
       g_hbond_list != nullptr && sbp_i.p_hbond == 1 && params.sbp[tj].p_hbond == 2 &&
       r2 < hbond_cut2) {
       if (nhb < max_hbonds) {
-        g_hbond_list[static_cast<size_t>(i) * max_hbonds + nhb++] = j;
+        g_hbond_list[static_cast<size_t>(i) * max_hbonds + nhb] = j;
       }
+      ++nhb;
     }
     if (r2 <= bond_cut2) {
       try_record_bond<real>(
@@ -154,8 +156,17 @@ __global__ void gpu_build_bond_list_and_uncorrected_bo(
     }
   }
 
+  if (nb > max_bonds) {
+    error->record(Neighbor_Error::Bonds, i, nb, max_bonds);
+    nb = 0;
+    total_bo_p = real(0.0);
+  }
   g_bond_num[i] = nb;
   if (g_hbond_num != nullptr) {
+    if (nhb > max_hbonds) {
+      error->record(Neighbor_Error::HBonds, i, nhb, max_hbonds);
+      nhb = 0;
+    }
     g_hbond_num[i] = nhb;
   }
 
@@ -173,7 +184,8 @@ __global__ void gpu_compute_corrected_bo_and_lp(
   const int* __restrict__ g_type,
   const int* __restrict__ g_bond_num,
   BondDataT<real>* g_bond_list,
-  AtomBondStateT<real>* g_state)
+  AtomBondStateT<real>* g_state,
+  Neighbor_Error* error)
 {
   const int i = blockIdx.x * blockDim.x + threadIdx.x;
   if (i >= N)
@@ -204,6 +216,8 @@ __global__ void gpu_compute_corrected_bo_and_lp(
       }
     }
     b.sym_index = sym_idx;
+    if (sym_idx < 0)
+      error->record(Neighbor_Error::MissingBond, i, j, 0);
 
     real BO, BO_s, BO_pi, BO_pi2;
     eval_corrected_bo<real>(
@@ -354,7 +368,7 @@ void ReaxFFEngine<real>::compute_bond_orders(
   int* hb_num_ptr = has_hbonds_ ? hbond_num_.data() : nullptr;
   int* hb_list_ptr = has_hbonds_ ? hbond_list_.data() : nullptr;
   const bool use_qeq_nbr = (d_params_.ctrl.qeq_flag != 0) &&
-                           (d_params_.ctrl.nonb_cut >= d_params_.ctrl.bond_cut) &&
+                           (d_params_.ctrl.nonb_cut > d_params_.ctrl.bond_cut) &&
                            (!has_hbonds_ || d_params_.ctrl.nonb_cut >= d_params_.ctrl.hbond_cut);
   if (use_qeq_nbr) {
     gpu_build_bond_list_and_uncorrected_bo<real, true><<<grid, BO_BLOCK_SIZE, 0, domain.stream>>>(
@@ -372,7 +386,8 @@ void ReaxFFEngine<real>::compute_bond_orders(
       bond_list_.data(),
       atom_state_.data(),
       hb_num_ptr,
-      hb_list_ptr);
+      hb_list_ptr,
+      domain.pending_error);
   } else {
     gpu_build_bond_list_and_uncorrected_bo<real, false><<<grid, BO_BLOCK_SIZE, 0, domain.stream>>>(
       d_params_,
@@ -389,7 +404,8 @@ void ReaxFFEngine<real>::compute_bond_orders(
       bond_list_.data(),
       atom_state_.data(),
       hb_num_ptr,
-      hb_list_ptr);
+      hb_list_ptr,
+      domain.pending_error);
   }
   GPU_CHECK_KERNEL
 }
@@ -400,7 +416,13 @@ void ReaxFFEngine<real>::correct_bond_orders(const Force_Domain& domain)
   const int N = domain.num_centers;
   const int grid = (N + BO_BLOCK_SIZE - 1) / BO_BLOCK_SIZE;
   gpu_compute_corrected_bo_and_lp<real><<<grid, BO_BLOCK_SIZE, 0, domain.stream>>>(
-    d_params_, N, domain.type, bond_num_.data(), bond_list_.data(), atom_state_.data());
+    d_params_,
+    N,
+    domain.type,
+    bond_num_.data(),
+    bond_list_.data(),
+    atom_state_.data(),
+    domain.pending_error);
   GPU_CHECK_KERNEL
 }
 
