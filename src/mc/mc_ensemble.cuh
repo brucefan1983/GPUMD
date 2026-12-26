@@ -52,7 +52,6 @@ protected:
 
   GPU_Vector<int> NN_radial_;
   GPU_Vector<int> NN_angular_;
-  GPU_Vector<int> type_before_;
   GPU_Vector<int> type_after_;
   GPU_Vector<int> local_type_before_;
   GPU_Vector<int> local_type_after_;
@@ -72,5 +71,8 @@ protected:
   NEP_Energy nep_energy_;
 
   void allocate_swap_workspace();
+  void prepare_swap(const Atom& atom, const Box& box);
+  float compute_energy_difference(
+    const Atom& atom, const Box& box, int num_local_atoms, const int* local_atoms);
   bool check_if_small_box(const double rc, const Box& box);
 };

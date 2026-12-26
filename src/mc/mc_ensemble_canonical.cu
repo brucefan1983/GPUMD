@@ -23,7 +23,6 @@ Major contributors:
 #include "mc_ensemble_canonical.cuh"
 #include "utilities/error.cuh"
 #include "utilities/gpu_macro.cuh"
-#include <cstring>
 
 MC_Ensemble_Canonical::MC_Ensemble_Canonical(
   const std::vector<std::string>& tokens,
@@ -46,12 +45,10 @@ static __global__ void get_types(
   const int type_i,
   const int type_j,
   const int* g_type,
-  int* g_type_before,
   int* g_type_after)
 {
   int n = blockIdx.x * blockDim.x + threadIdx.x;
   if (n < N) {
-    g_type_before[n] = g_type[n];
     g_type_after[n] = g_type[n];
     if (n == i) {
       g_type_after[i] = type_j;
@@ -59,22 +56,6 @@ static __global__ void get_types(
     if (n == j) {
       g_type_after[j] = type_i;
     }
-  }
-}
-
-static __global__ void find_local_types(
-  const int N_local,
-  const int* atom_local,
-  const int* g_type_before,
-  const int* g_type_after,
-  int* g_local_type_before,
-  int* g_local_type_after)
-{
-  int k = blockIdx.x * blockDim.x + threadIdx.x;
-  if (k < N_local) {
-    int n = atom_local[k];
-    g_local_type_before[k] = g_type_before[n];
-    g_local_type_after[k] = g_type_after[n];
   }
 }
 
@@ -109,69 +90,6 @@ static __global__ void get_neighbors_of_i_and_j(
 
     if (distance_square_i < rc_radial_square || distance_square_j < rc_radial_square) {
       g_NL_ij[atomicAdd(g_NN_ij, 1)] = n;
-    }
-  }
-}
-
-static __global__ void create_inputs_for_energy_calculator(
-  const int N,
-  const int N_local,
-  const int* atom_local,
-  const Box box,
-  const float rc_radial_square,
-  const float rc_angular_square,
-  const double* __restrict__ g_x,
-  const double* __restrict__ g_y,
-  const double* __restrict__ g_z,
-  const int* g_type_before,
-  const int* g_type_after,
-  int* g_NN_radial,
-  int* g_NN_angular,
-  int* g_t2_radial_before,
-  int* g_t2_radial_after,
-  int* g_t2_angular_before,
-  int* g_t2_angular_after,
-  float* g_x12_radial,
-  float* g_y12_radial,
-  float* g_z12_radial,
-  float* g_x12_angular,
-  float* g_y12_angular,
-  float* g_z12_angular)
-{
-  int n2 = blockIdx.x * blockDim.x + threadIdx.x;
-  if (n2 < N) {
-    double x2 = g_x[n2];
-    double y2 = g_y[n2];
-    double z2 = g_z[n2];
-
-    for (int k = 0; k < N_local; ++k) {
-      int n1 = atom_local[k];
-      if (n1 == n2) {
-        continue;
-      }
-      double x12 = x2 - g_x[n1];
-      double y12 = y2 - g_y[n1];
-      double z12 = z2 - g_z[n1];
-      apply_mic(box, x12, y12, z12);
-      float distance_square = float(x12 * x12 + y12 * y12 + z12 * z12);
-      if (distance_square < rc_radial_square) {
-        int count_radial = atomicAdd(&g_NN_radial[k], 1);
-        int index_radial = count_radial * N_local + k;
-        g_t2_radial_before[index_radial] = g_type_before[n2];
-        g_t2_radial_after[index_radial] = g_type_after[n2];
-        g_x12_radial[index_radial] = float(x12);
-        g_y12_radial[index_radial] = float(y12);
-        g_z12_radial[index_radial] = float(z12);
-      }
-      if (distance_square < rc_angular_square) {
-        int count_angular = atomicAdd(&g_NN_angular[k], 1);
-        int index_angular = count_angular * N_local + k;
-        g_t2_angular_before[index_angular] = g_type_before[n2];
-        g_t2_angular_after[index_angular] = g_type_after[n2];
-        g_x12_angular[index_angular] = float(x12);
-        g_y12_angular[index_angular] = float(y12);
-        g_z12_angular[index_angular] = float(z12);
-      }
     }
   }
 }
@@ -217,15 +135,7 @@ void MC_Ensemble_Canonical::compute(
   int grouping_method,
   int group_id)
 {
-  if (check_if_small_box(nep_energy_.paramb.rc_radial_max, box)) {
-    printf("Cannot use small box for MCMD.\n");
-    exit(1);
-  }
-
-  if (type_before_.size() < static_cast<size_t>(atom.number_of_atoms)) {
-    type_before_.resize(atom.number_of_atoms);
-    type_after_.resize(atom.number_of_atoms);
-  }
+  prepare_swap(atom, box);
 
   int group_size =
     grouping_method >= 0 ? groups[grouping_method].cpu_size[group_id] : atom.number_of_atoms;
@@ -266,94 +176,10 @@ void MC_Ensemble_Canonical::compute(
     NN_ij_.copy_to_host(&NN_ij_cpu);
 
     get_types<<<(atom.number_of_atoms - 1) / 64 + 1, 64>>>(
-      atom.number_of_atoms,
-      i,
-      j,
-      type_i,
-      type_j,
-      atom.type.data(),
-      type_before_.data(),
-      type_after_.data());
+      atom.number_of_atoms, i, j, type_i, type_j, atom.type.data(), type_after_.data());
     GPU_CHECK_KERNEL
 
-    find_local_types<<<(NN_ij_cpu - 1) / 64 + 1, 64>>>(
-      NN_ij_cpu,
-      NL_ij_.data(),
-      type_before_.data(),
-      type_after_.data(),
-      local_type_before_.data(),
-      local_type_after_.data());
-    GPU_CHECK_KERNEL
-
-    CHECK(gpuMemset(NN_radial_.data(), 0, sizeof(int) * NN_radial_.size()));
-    CHECK(gpuMemset(NN_angular_.data(), 0, sizeof(int) * NN_angular_.size()));
-    create_inputs_for_energy_calculator<<<(atom.number_of_atoms - 1) / 64 + 1, 64>>>(
-      atom.number_of_atoms,
-      NN_ij_cpu,
-      NL_ij_.data(),
-      box,
-      nep_energy_.paramb.rc_radial_max * nep_energy_.paramb.rc_radial_max,
-      nep_energy_.paramb.rc_angular_max * nep_energy_.paramb.rc_angular_max,
-      atom.position_per_atom.data(),
-      atom.position_per_atom.data() + atom.number_of_atoms,
-      atom.position_per_atom.data() + atom.number_of_atoms * 2,
-      type_before_.data(),
-      type_after_.data(),
-      NN_radial_.data(),
-      NN_angular_.data(),
-      t2_radial_before_.data(),
-      t2_radial_after_.data(),
-      t2_angular_before_.data(),
-      t2_angular_after_.data(),
-      x12_radial_.data(),
-      y12_radial_.data(),
-      z12_radial_.data(),
-      x12_angular_.data(),
-      y12_angular_.data(),
-      z12_angular_.data());
-    GPU_CHECK_KERNEL
-
-    nep_energy_.find_energy(
-      NN_ij_cpu,
-      NN_radial_.data(),
-      NN_angular_.data(),
-      local_type_before_.data(),
-      t2_radial_before_.data(),
-      t2_angular_before_.data(),
-      x12_radial_.data(),
-      y12_radial_.data(),
-      z12_radial_.data(),
-      x12_angular_.data(),
-      y12_angular_.data(),
-      z12_angular_.data(),
-      pe_before_.data());
-
-    nep_energy_.find_energy(
-      NN_ij_cpu,
-      NN_radial_.data(),
-      NN_angular_.data(),
-      local_type_after_.data(),
-      t2_radial_after_.data(),
-      t2_angular_after_.data(),
-      x12_radial_.data(),
-      y12_radial_.data(),
-      z12_radial_.data(),
-      x12_angular_.data(),
-      y12_angular_.data(),
-      z12_angular_.data(),
-      pe_after_.data());
-
-    std::vector<float> pe_before_cpu(NN_ij_cpu);
-    std::vector<float> pe_after_cpu(NN_ij_cpu);
-    pe_before_.copy_to_host(pe_before_cpu.data(), NN_ij_cpu);
-    pe_after_.copy_to_host(pe_after_cpu.data(), NN_ij_cpu);
-    float pe_before_total = 0.0f;
-    float pe_after_total = 0.0f;
-    for (int n = 0; n < NN_ij_cpu; ++n) {
-      pe_before_total += pe_before_cpu[n];
-      pe_after_total += pe_after_cpu[n];
-    }
-    float energy_difference = pe_after_total - pe_before_total;
+    float energy_difference = compute_energy_difference(atom, box, NN_ij_cpu, NL_ij_.data());
     std::uniform_real_distribution<float> r2(0, 1);
     float random_number = r2(rng_);
     float probability = exp(-energy_difference / (K_B * temperature));

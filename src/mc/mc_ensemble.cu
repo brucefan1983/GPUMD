@@ -92,3 +92,177 @@ bool MC_Ensemble::check_if_small_box(const double rc, const Box& box)
   }
   return is_small_box;
 }
+
+void MC_Ensemble::prepare_swap(const Atom& atom, const Box& box)
+{
+  if (check_if_small_box(nep_energy_.paramb.rc_radial_max, box)) {
+    printf("Cannot use small box for MCMD.\n");
+    exit(1);
+  }
+
+  if (type_after_.size() < static_cast<size_t>(atom.number_of_atoms)) {
+    type_after_.resize(atom.number_of_atoms);
+  }
+}
+
+static __global__ void find_local_types(
+  const int N_local,
+  const int* atom_local,
+  const int* g_type_before,
+  const int* g_type_after,
+  int* g_local_type_before,
+  int* g_local_type_after)
+{
+  int k = blockIdx.x * blockDim.x + threadIdx.x;
+  if (k < N_local) {
+    int n = atom_local[k];
+    g_local_type_before[k] = g_type_before[n];
+    g_local_type_after[k] = g_type_after[n];
+  }
+}
+
+static __global__ void create_inputs_for_energy_calculator(
+  const int N,
+  const int N_local,
+  const int* atom_local,
+  const Box box,
+  const float rc_radial_square,
+  const float rc_angular_square,
+  const double* __restrict__ g_x,
+  const double* __restrict__ g_y,
+  const double* __restrict__ g_z,
+  const int* g_type_before,
+  const int* g_type_after,
+  int* g_NN_radial,
+  int* g_NN_angular,
+  int* g_t2_radial_before,
+  int* g_t2_radial_after,
+  int* g_t2_angular_before,
+  int* g_t2_angular_after,
+  float* g_x12_radial,
+  float* g_y12_radial,
+  float* g_z12_radial,
+  float* g_x12_angular,
+  float* g_y12_angular,
+  float* g_z12_angular)
+{
+  int n2 = blockIdx.x * blockDim.x + threadIdx.x;
+  if (n2 < N) {
+    double x2 = g_x[n2];
+    double y2 = g_y[n2];
+    double z2 = g_z[n2];
+
+    for (int k = 0; k < N_local; ++k) {
+      int n1 = atom_local[k];
+      if (n1 == n2) {
+        continue;
+      }
+      double x12 = x2 - g_x[n1];
+      double y12 = y2 - g_y[n1];
+      double z12 = z2 - g_z[n1];
+      apply_mic(box, x12, y12, z12);
+      float distance_square = float(x12 * x12 + y12 * y12 + z12 * z12);
+      if (distance_square < rc_radial_square) {
+        int count_radial = atomicAdd(&g_NN_radial[k], 1);
+        int index_radial = count_radial * N_local + k;
+        g_t2_radial_before[index_radial] = g_type_before[n2];
+        g_t2_radial_after[index_radial] = g_type_after[n2];
+        g_x12_radial[index_radial] = float(x12);
+        g_y12_radial[index_radial] = float(y12);
+        g_z12_radial[index_radial] = float(z12);
+      }
+      if (distance_square < rc_angular_square) {
+        int count_angular = atomicAdd(&g_NN_angular[k], 1);
+        int index_angular = count_angular * N_local + k;
+        g_t2_angular_before[index_angular] = g_type_before[n2];
+        g_t2_angular_after[index_angular] = g_type_after[n2];
+        g_x12_angular[index_angular] = float(x12);
+        g_y12_angular[index_angular] = float(y12);
+        g_z12_angular[index_angular] = float(z12);
+      }
+    }
+  }
+}
+
+float MC_Ensemble::compute_energy_difference(
+  const Atom& atom, const Box& box, int num_local_atoms, const int* local_atoms)
+{
+  find_local_types<<<(num_local_atoms - 1) / 64 + 1, 64>>>(
+    num_local_atoms,
+    local_atoms,
+    atom.type.data(),
+    type_after_.data(),
+    local_type_before_.data(),
+    local_type_after_.data());
+  GPU_CHECK_KERNEL
+
+  CHECK(gpuMemset(NN_radial_.data(), 0, sizeof(int) * NN_radial_.size()));
+  CHECK(gpuMemset(NN_angular_.data(), 0, sizeof(int) * NN_angular_.size()));
+  create_inputs_for_energy_calculator<<<(atom.number_of_atoms - 1) / 64 + 1, 64>>>(
+    atom.number_of_atoms,
+    num_local_atoms,
+    local_atoms,
+    box,
+    nep_energy_.paramb.rc_radial_max * nep_energy_.paramb.rc_radial_max,
+    nep_energy_.paramb.rc_angular_max * nep_energy_.paramb.rc_angular_max,
+    atom.position_per_atom.data(),
+    atom.position_per_atom.data() + atom.number_of_atoms,
+    atom.position_per_atom.data() + atom.number_of_atoms * 2,
+    atom.type.data(),
+    type_after_.data(),
+    NN_radial_.data(),
+    NN_angular_.data(),
+    t2_radial_before_.data(),
+    t2_radial_after_.data(),
+    t2_angular_before_.data(),
+    t2_angular_after_.data(),
+    x12_radial_.data(),
+    y12_radial_.data(),
+    z12_radial_.data(),
+    x12_angular_.data(),
+    y12_angular_.data(),
+    z12_angular_.data());
+  GPU_CHECK_KERNEL
+
+  nep_energy_.find_energy(
+    num_local_atoms,
+    NN_radial_.data(),
+    NN_angular_.data(),
+    local_type_before_.data(),
+    t2_radial_before_.data(),
+    t2_angular_before_.data(),
+    x12_radial_.data(),
+    y12_radial_.data(),
+    z12_radial_.data(),
+    x12_angular_.data(),
+    y12_angular_.data(),
+    z12_angular_.data(),
+    pe_before_.data());
+
+  nep_energy_.find_energy(
+    num_local_atoms,
+    NN_radial_.data(),
+    NN_angular_.data(),
+    local_type_after_.data(),
+    t2_radial_after_.data(),
+    t2_angular_after_.data(),
+    x12_radial_.data(),
+    y12_radial_.data(),
+    z12_radial_.data(),
+    x12_angular_.data(),
+    y12_angular_.data(),
+    z12_angular_.data(),
+    pe_after_.data());
+
+  std::vector<float> pe_before_cpu(num_local_atoms);
+  std::vector<float> pe_after_cpu(num_local_atoms);
+  pe_before_.copy_to_host(pe_before_cpu.data(), num_local_atoms);
+  pe_after_.copy_to_host(pe_after_cpu.data(), num_local_atoms);
+  float pe_before_total = 0.0f;
+  float pe_after_total = 0.0f;
+  for (int n = 0; n < num_local_atoms; ++n) {
+    pe_before_total += pe_before_cpu[n];
+    pe_after_total += pe_after_cpu[n];
+  }
+  return pe_after_total - pe_before_total;
+}
