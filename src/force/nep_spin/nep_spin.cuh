@@ -57,9 +57,6 @@ public:
   struct ParaMB {
     bool use_typewise_cutoff_zbl = false;
     float typewise_cutoff_zbl_factor = 0.0f;
-    int model_type = 0; // 0=potential, 3=temperature-dependent free energy
-    float rc_radial_max = 0.0f;
-    float rc_radial_max_inv = 0.0f;
     float rc_radial[NUM_ELEMENTS];  // radial cutoff
     float rc_angular[NUM_ELEMENTS]; // angular cutoff
     int MN_radial = 200;
@@ -77,33 +74,15 @@ public:
     int num_L;
     int basis_size_radial = 8;
     int basis_size_angular = 8;
-    int num_types_sq = 0;
     int num_c_radial = 0;
     int num_types = 0;
   };
 
-  struct ANN {
-    int dim = 0;                   // dimension of the descriptor
-    int num_neurons1 = 0;          // number of neurons in the 1st hidden layer
-    int num_para = 0;              // number of parameters
-    int num_para_ann = 0;          // number of parameters for the ANN part
-    const float* w0[NUM_ELEMENTS]; // weight from the input layer to the hidden layer
-    const float* b0[NUM_ELEMENTS]; // bias for the hidden layer
-    const float* w1[NUM_ELEMENTS]; // weight from the hidden layer to the output layer
-    const float* b1;               // bias for the output layer
-    const float* c_type_pair;
-    const float* q_scaler;
-    const double* energy_reference = nullptr;
-  };
-
   struct ZBL {
     bool enabled = false;
-    bool flexible = false;
     float rc_inner = 1.0f;
     float rc_outer = 2.0f;
-    float para[550];
     int atomic_numbers[NUM_ELEMENTS];
-    int num_types;
   };
 
   struct NeighborStatus : NEP_Neighbor_Error {
@@ -213,7 +192,7 @@ private:
   Model model_;
   Data data_;
   NEP_Spin::ParaMB paramb_;
-  NEP_Spin::ANN ann_;
+  const float* c_type_pair_ = nullptr;
   NEP_Spin::ZBL zbl_;
   int num_atoms_ = 0;
   GPU_Vector<NeighborStatus> neighbor_status_;
