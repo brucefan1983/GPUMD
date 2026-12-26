@@ -91,7 +91,9 @@ public:
     const float* g_x12_angular,
     const float* g_y12_angular,
     const float* g_z12_angular,
-    float* g_pe);
+    float* g_pe,
+    const int* centers,
+    int num_centers);
 
 private:
   GPU_Vector<float> nep_parameters_; // parameters to be optimized

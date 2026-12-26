@@ -40,8 +40,6 @@ public:
     int group_id);
 
 private:
-  GPU_Vector<int> NN_ij_;
-  GPU_Vector<int> NL_ij_;
   bool is_vcsgc_ = false;
   std::vector<int> types_;
   std::vector<int> num_atoms_species_;

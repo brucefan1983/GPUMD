@@ -272,7 +272,7 @@ struct RegularPair {
   const float* c6;
   const float* c12;
 
-  __device__ void add(const Box& box, int j, PairSum& sum) const
+  __device__ int add(const Box& box, int j, PairSum& sum) const
   {
     double dx_double = position[j] - xi;
     double dy_double = position[j + N] - yi;
@@ -287,7 +287,9 @@ struct RegularPair {
       }
       const size_t pair = row + types[j];
       add_pair(c6[pair], c12[pair], dx, dy, dz, r2, 1.0f, sum);
+      return 1;
     }
+    return 0;
   }
 };
 
@@ -303,6 +305,7 @@ __global__ void find_force(
   const int ny,
   const int nz,
   const int stencil_size,
+  Neighbor_Error* error,
   const double cutoff2,
   const int* cell_count,
   const int* cell_sum,
@@ -354,9 +357,10 @@ __global__ void find_force(
     types,
     c6,
     c12};
+  int count = 0;
   if (NN) {
     for (int k = 0; k < NN[i]; ++k)
-      pair.add(box, NL[k * stride + i], sum);
+      count += pair.add(box, NL[k * stride + i], sum);
   } else {
     int ix, iy, iz, cell;
     find_cell_id(box, xi, yi, zi, 1.0, nx, ny, nz, ix, iy, iz, cell);
@@ -377,11 +381,15 @@ __global__ void find_force(
             if (j == i) {
               continue;
             }
-            pair.add(box, j, sum);
+            count += pair.add(box, j, sum);
           }
         }
       }
     }
+  }
+  if (count > MAX_PAIR_NEIGHBORS) {
+    error->record(Neighbor_Error::Pair, i, count, MAX_PAIR_NEIGHBORS);
+    return;
   }
   for (int p = begin; p < end; ++p) {
     if (!charges && lj_weights[p] == 0.0f) {
@@ -916,6 +924,7 @@ void Molecular::Workspace::compute_pairs(
     bins[1],
     bins[2],
     stencil,
+    neighbor_error_buffer(domain),
     rc * rc,
     cell_count_.data(),
     cell_sum_.data(),

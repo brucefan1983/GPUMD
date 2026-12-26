@@ -138,3 +138,41 @@ def test_fcp_reference_precision(tmp_path, gpumd_command):
     np.testing.assert_allclose(state[:, 3], [-2e-6, 2e-6], rtol=0, atol=1e-12)
     np.testing.assert_allclose(state[:, 6], 1e-12, rtol=1e-6, atol=0)
     np.testing.assert_allclose(state[:, 7], -0.5 * 1.147228e-6, rtol=1e-6, atol=0)
+
+
+@pytest.mark.parametrize('travel, skew', [(0.499999, False), (0.500001, False), (0.49958938, True)])
+def test_lj_buffered_neighbor_across_boundary(tmp_path, gpumd_command, travel, skew):
+    if skew:
+        lattice = '500 500 0 450 470 0 0 0 20'
+        first = np.array([226.89539735172076, 236.62941873862508, 10.0])
+        second = np.array([723.1046026482793, 733.3705812613749, 10.0])
+    else:
+        lattice = '130.000008 0 0 0 20 0 0 0 20'
+        first = np.array([1.25, 7.0, 10.0])
+        second = first + [130.000008, 0, 0] + 4.999997 * np.array([-np.cos(1.0474), np.sin(1.0474), 0])
+    image = np.fromstring(lattice, sep=' ')[:3]
+    vector = second - first - image
+    distance = np.linalg.norm(vector)
+    direction = vector / distance
+    rows = []
+    for position, step in [(first, travel), (second, -travel)]:
+        rows.append('Ar ' + ' '.join(f'{v:.17g}' for v in [*position, *(step * direction)]))
+    (tmp_path / 'model.xyz').write_text(
+        f'2\nLattice="{lattice}" pbc="T T T" '
+        'Properties=species:S:1:pos:R:3:vel:R:3\n' + '\n'.join(rows) + '\n')
+    (tmp_path / 'potential.txt').write_text('lj 1 Ar\n1 1 4\n')
+    (tmp_path / 'run.in').write_text(
+        POTENTIAL + 'ensemble nve\ntime_step 1\n'
+        'dump_xyz 1 state.xyz force potential precision double\nrun 1\n')
+    result = subprocess.run(
+        [gpumd_command], cwd=tmp_path, capture_output=True, text=True, timeout=120,
+        env={**os.environ, **resolve_device_environment(None)},
+    )
+    assert result.returncode == 0, result.stdout + result.stderr
+    state = np.loadtxt(tmp_path / 'state.xyz', skiprows=2, usecols=range(1, 8))
+    r = distance - 2 * travel
+    np.testing.assert_allclose(state[1, :3] - state[0, :3] - image,
+                               r * direction, rtol=0, atol=1e-10)
+    force = 24 * (r**-7 - 2 * r**-13) * direction
+    np.testing.assert_allclose(state[:, 3:6], [force, -force], rtol=1e-5, atol=1e-10)
+    np.testing.assert_allclose(state[:, 6], 2 * (r**-12 - r**-6), rtol=1e-5)

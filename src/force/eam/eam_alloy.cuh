@@ -26,6 +26,9 @@ struct EAMAlloy_Data {
   GPU_Vector<float4> phi_r_g;    // size = Nelements * Nelements * nr   (r*phi)
   GPU_Vector<float> d_F_rho_i_g; // dF/drho per atom
 
+  GPU_Vector<int> NN;
+  GPU_Vector<int> NL;
+
   int Nelements;
   std::vector<std::string> elements_list;
   int nrho;

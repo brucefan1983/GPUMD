@@ -285,6 +285,7 @@ static __global__ void find_force_eam_step1(
   const int N,
   const int num_owned,
   const size_t candidate_stride,
+  Neighbor_Error* error,
   const Box box,
   const float rc,
   const int* g_NN_global,
@@ -326,11 +327,14 @@ static __global__ void find_force_eam_step1(
           find_f(eam2006dai, d12, rho12);
         }
         rho += rho12;
-        g_NL_local[count_local++ * static_cast<size_t>(N) + n1] = n2;
+        if (count_local < MAX_EAM_NEIGHBORS)
+          g_NL_local[count_local * static_cast<size_t>(N) + n1] = n2;
+        ++count_local;
       }
     }
 
-    g_NN_local[n1] = count_local;
+    g_NN_local[n1] =
+      checked_neighbor_count(n1, count_local, MAX_EAM_NEIGHBORS, Neighbor_Error::Eam, error);
 
     // Calculate the embedding energy F and its derivative Fp
     float F, Fp;
@@ -482,6 +486,7 @@ void EAM::compute_model(const Force_Domain& domain, const Candidate_List& candid
     domain.num_centers,
     domain.num_owned,
     candidates.stride,
+    candidates.max_neighbors > MAX_EAM_NEIGHBORS ? neighbor_error_buffer(domain) : nullptr,
     domain.box,
     rc,
     candidates.NN,
@@ -525,7 +530,7 @@ void EAM::compute_forces(
     eam_data_.Fp.resize_reuse(centers);
     eam_data_.NN.resize_reuse(centers);
   }
-  const size_t slots = domain.num_centers * candidates.max_neighbors;
+  const size_t slots = local_neighbor_slots(domain.num_centers, candidates, MAX_EAM_NEIGHBORS);
   if (eam_data_.NL.size() != slots) {
     eam_data_.NL.resize_reuse(slots);
   }

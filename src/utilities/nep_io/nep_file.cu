@@ -74,22 +74,22 @@ static bool fail(std::string& error, const std::string& message, std::size_t lin
   return false;
 }
 
-static std::string element_symbol(const std::string& token)
+static const char* const symbols[] = {
+  "H",  "He", "Li", "Be", "B",  "C",  "N",  "O",  "F",  "Ne", "Na", "Mg", "Al", "Si", "P",  "S",
+  "Cl", "Ar", "K",  "Ca", "Sc", "Ti", "V",  "Cr", "Mn", "Fe", "Co", "Ni", "Cu", "Zn", "Ga", "Ge",
+  "As", "Se", "Br", "Kr", "Rb", "Sr", "Y",  "Zr", "Nb", "Mo", "Tc", "Ru", "Rh", "Pd", "Ag", "Cd",
+  "In", "Sn", "Sb", "Te", "I",  "Xe", "Cs", "Ba", "La", "Ce", "Pr", "Nd", "Pm", "Sm", "Eu", "Gd",
+  "Tb", "Dy", "Ho", "Er", "Tm", "Yb", "Lu", "Hf", "Ta", "W",  "Re", "Os", "Ir", "Pt", "Au", "Hg",
+  "Tl", "Pb", "Bi", "Po", "At", "Rn", "Fr", "Ra", "Ac", "Th", "Pa", "U",  "Np", "Pu"};
+
+int NEP_File::atomic_number(const std::string& token)
 {
-  static const char* const symbols[] = {
-    "H",  "He", "Li", "Be", "B",  "C",  "N",  "O",  "F",  "Ne", "Na", "Mg", "Al", "Si", "P",  "S",
-    "Cl", "Ar", "K",  "Ca", "Sc", "Ti", "V",  "Cr", "Mn", "Fe", "Co", "Ni", "Cu", "Zn", "Ga", "Ge",
-    "As", "Se", "Br", "Kr", "Rb", "Sr", "Y",  "Zr", "Nb", "Mo", "Tc", "Ru", "Rh", "Pd", "Ag", "Cd",
-    "In", "Sn", "Sb", "Te", "I",  "Xe", "Cs", "Ba", "La", "Ce", "Pr", "Nd", "Pm", "Sm", "Eu", "Gd",
-    "Tb", "Dy", "Ho", "Er", "Tm", "Yb", "Lu", "Hf", "Ta", "W",  "Re", "Os", "Ir", "Pt", "Au", "Hg",
-    "Tl", "Pb", "Bi", "Po", "At", "Rn", "Fr", "Ra", "Ac", "Th", "Pa", "U",  "Np", "Pu"};
-  const std::string name = lower(token);
-  for (const char* symbol : symbols) {
-    if (lower(symbol) == name) {
-      return symbol;
-    }
+  const auto name = lower(token);
+  for (size_t i = 0; i < sizeof(symbols) / sizeof(symbols[0]); ++i) {
+    if (lower(symbols[i]) == name)
+      return static_cast<int>(i + 1);
   }
-  return "";
+  return 0;
 }
 
 static int next_line(std::istream& input, std::string& line)
@@ -144,10 +144,11 @@ bool NEP_File::validate(std::string& error)
   }
   std::set<std::string> seen_elements;
   for (std::string& element : elements) {
-    const std::string symbol = element_symbol(element);
-    if (symbol.empty()) {
+    const int number = atomic_number(element);
+    if (!number) {
       return fail(error, "unknown element '" + element + "'.", 1);
     }
+    const std::string symbol = symbols[number - 1];
     if (!seen_elements.insert(symbol).second) {
       return fail(error, "duplicate element '" + symbol + "'.", 1);
     }
