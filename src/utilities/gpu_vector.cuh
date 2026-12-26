@@ -156,8 +156,10 @@ public:
 
   void copy_to_host(T* h_data, const size_t size, const size_t offset) const
   {
-    if (valid_copy(h_data, size, offset))
+    if (valid_copy(h_data, size, offset)) {
       CHECK(gpuMemcpy(h_data, data_ + offset, size * sizeof(T), gpuMemcpyDeviceToHost));
+      check_gpu_errors();
+    }
   }
 
   // Page-locked host memory is required for overlap with device work.

@@ -25,6 +25,7 @@ Major contributors:
 #include "neighbor.cuh"
 #include "utilities/error.cuh"
 #include "utilities/gpu_macro.cuh"
+#include "utilities/gpu_pinned_vector.cuh"
 #include <algorithm>
 #include <cmath>
 #include <limits>
@@ -34,6 +35,76 @@ void report_neighbor_error(const char* message)
 {
   CHECK(gpuDeviceSynchronize());
   PRINT_INPUT_ERROR(message);
+}
+
+void Neighbor_Error::check() const
+{
+  if (!kind) {
+    return;
+  }
+  char message[200];
+  if (kind == Missing) {
+    snprintf(message, sizeof(message), "Missing reverse angular neighbor for atom %d.", atom);
+  } else if (kind == Position) {
+    snprintf(message, sizeof(message), "Non-finite position for atom %d.", atom);
+  } else if (kind == MissingBond) {
+    snprintf(
+      message,
+      sizeof(message),
+      "Missing reverse ReaxFF bond between atoms %d and %d.",
+      atom,
+      count);
+  } else if (kind == Radial || kind == Angular) {
+    snprintf(
+      message,
+      sizeof(message),
+      "NEP %s neighbor count for atom %d is %d, exceeding the model limit of %d.",
+      kind == Radial ? "radial" : "angular",
+      atom,
+      count,
+      capacity);
+  } else {
+    const char* name = "Pair";
+    if (kind == QEq)
+      name = "ReaxFF max_nbrs";
+    else if (kind == Bonds)
+      name = "ReaxFF max_bonds";
+    else if (kind == HBonds)
+      name = "ReaxFF max_hbonds";
+    else if (kind == Eam)
+      name = "EAM/ADP";
+    else if (kind == ThreeBody)
+      name = "SW/Tersoff";
+    snprintf(
+      message,
+      sizeof(message),
+      "%s neighbor count for atom %d is %d, exceeding the limit of %d.",
+      name,
+      atom,
+      count,
+      capacity);
+  }
+  report_neighbor_error(message);
+}
+
+static thread_local GPU_Pinned_Vector<Neighbor_Error> host_error;
+
+void check_neighbor_errors()
+{
+  if (host_error.size() && host_error[0].kind)
+    host_error[0].check();
+}
+
+Neighbor_Error* neighbor_error_buffer()
+{
+  static thread_local Neighbor_Error* device_error = nullptr;
+  if (!device_error) {
+    host_error.resize(1, gpuHostAllocMapped);
+    host_error.fill({});
+    CHECK(gpuHostGetDevicePointer(reinterpret_cast<void**>(&device_error), host_error.data(), 0));
+    gpu_error_check() = check_neighbor_errors;
+  }
+  return device_error;
 }
 
 static void check_neighbor_array_sizes(
@@ -296,6 +367,7 @@ static int read_neighbor_status(const int* status, gpuStream_t stream)
   } else {
     CHECK(gpuMemcpy(&value, status, sizeof(int), gpuMemcpyDeviceToHost));
   }
+  check_neighbor_errors();
   return value;
 }
 
@@ -440,8 +512,16 @@ static bool resize_neighbor_list(
     return false;
   if (required == INT_MAX)
     report_neighbor_error("Non-finite position in cell list.");
-  if (!allow_growth)
-    report_neighbor_error("The number of neighbors exceeds the list capacity.");
+  if (!allow_growth) {
+    char message[160];
+    snprintf(
+      message,
+      sizeof(message),
+      "The number of neighbors exceeds the list capacity. Required %d, capacity %d.",
+      required,
+      capacity);
+    report_neighbor_error(message);
+  }
   NL.resize(NN.size() * grow_neighbor_capacity(required, limit));
   return true;
 }

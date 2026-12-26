@@ -86,7 +86,19 @@ find_reverse_neighbor(int i, int j, int n, const int* counts, const int* list)
 }
 
 struct Neighbor_Error {
-  enum Kind { Radial = 1, Angular, Position, Missing };
+  enum Kind {
+    Radial = 1,
+    Angular,
+    Position,
+    Missing,
+    QEq,
+    Bonds,
+    HBonds,
+    MissingBond,
+    Pair,
+    Eam,
+    ThreeBody
+  };
   int kind, atom, count, capacity;
 
   __device__ void record(Kind type, int n, int actual, int limit)
@@ -107,29 +119,16 @@ struct Neighbor_Error {
     }
   }
 
-  void check() const
-  {
-    if (!kind) {
-      return;
-    }
-    char message[200];
-    if (kind == Missing) {
-      snprintf(message, sizeof(message), "Missing reverse angular neighbor for atom %d.", atom);
-    } else if (kind == Position) {
-      snprintf(message, sizeof(message), "Non-finite position for atom %d.", atom);
-    } else {
-      snprintf(
-        message,
-        sizeof(message),
-        "NEP %s neighbor count for atom %d is %d, exceeding the model limit of %d.",
-        kind == Radial ? "radial" : "angular",
-        atom,
-        count,
-        capacity);
-    }
-    report_neighbor_error(message);
-  }
+  void check() const;
 };
+
+Neighbor_Error* neighbor_error_buffer();
+void check_neighbor_errors();
+
+inline Neighbor_Error* neighbor_error_buffer(const Force_Domain& domain)
+{
+  return domain.pending_error ? domain.pending_error : neighbor_error_buffer();
+}
 
 void find_cell_list(
   const int N,

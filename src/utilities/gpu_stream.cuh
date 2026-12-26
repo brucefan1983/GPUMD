@@ -109,6 +109,7 @@ public:
   {
     gpu_detail::Device_Guard guard(device_id_);
     CHECK(gpuEventSynchronize(event_));
+    check_gpu_errors();
   }
 
   gpuEvent_t get() const { return event_; }
@@ -170,6 +171,7 @@ public:
   {
     gpu_detail::Device_Guard guard(device_id_);
     CHECK(gpuStreamSynchronize(stream_));
+    check_gpu_errors();
   }
 
   void wait(const GPU_Event& event) const
