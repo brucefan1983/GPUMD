@@ -62,7 +62,7 @@ public:
 private:
   void execute_run_in(const RunInput& run_input, size_t first);
   void perform_a_run(const int number_of_steps);
-  void compute_force();
+  void compute_force(Force::Evaluation evaluation = Force::Evaluation::Synchronized);
   void parse_one_keyword(const std::vector<std::string>& tokens, const RunInput& run_input);
 
   void parse_velocity_ramp(const std::vector<std::string>& tokens);
@@ -244,7 +244,7 @@ void Run::execute_run_in(const RunInput& run_input, size_t first)
   print_line_2();
 }
 
-void Run::compute_force()
+void Run::compute_force(Force::Evaluation evaluation)
 {
   if (is_pimd(integrate_.get_type())) {
     for (int k = 0; k < integrate_.get_number_of_beads(); ++k) {
@@ -259,8 +259,10 @@ void Run::compute_force()
         atom_.virial_beads[k]);
     }
   } else {
-    force_.compute(box_, atom_, group_);
+    force_.compute(box_, atom_, group_, evaluation);
   }
+  if (evaluation == Force::Evaluation::Synchronized || !atom_.partitions || atom_.has_spin)
+    make_atom_range(atom_).update_unwrapped_position(box_);
 }
 
 void Run::perform_a_run(const int number_of_steps)
@@ -286,7 +288,6 @@ void Run::perform_a_run(const int number_of_steps)
     number_of_steps, time_step_, adaptive_time_step, integrate_, group_, atom_, box_, force_);
 
   compute_force();
-  atoms.update_unwrapped_position(box_);
   measure_.setup_force(time_step_, integrate_, group_, atom_, box_, force_);
 
   const bool stream_verlet = multi && type == EnsembleType::NVE && !atom_.has_spin &&
@@ -318,22 +319,13 @@ void Run::perform_a_run(const int number_of_steps)
     force_.advance_temperature();
 
     measure_.pre_force(number_of_steps, step, time_step_, integrate_, group_, atom_, box_, force_);
-    if (multi)
-      force_.compute_on_partition_streams(box_, stream_verlet && !sample.atoms);
-    else
-      compute_force();
-
-    if (!multi || atom_.has_spin)
-      atoms.update_unwrapped_position(box_);
+    compute_force(
+      stream_verlet && !sample.atoms ? Force::Evaluation::StreamVerlet : Force::Evaluation::Step);
     measure_.post_force(step, time_step_, integrate_, group_, atom_, box_, force_);
 
-    if (multi)
-      multi->prepare_thermo(step + 1 == number_of_steps, sample.thermo);
+    multigpu_.prepare_thermo(step + 1 == number_of_steps, sample.thermo);
     integrate_.compute2(time_step_, step, number_of_steps, group_, box_, atom_, thermo_, force_);
-    if (multi)
-      multi->finish_integration(box_, sample.atoms, sample.unwrapped);
-    else
-      atom_.update_unwrapped_position(box_);
+    multigpu_.finish_integration(box_, sample.atoms, sample.unwrapped);
 
     measure_.end_of_step(
       number_of_steps, step, global_time_, integrate_, group_, atom_, box_, thermo_, force_);

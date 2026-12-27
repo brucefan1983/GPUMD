@@ -1897,6 +1897,8 @@ bool MultiGPU::uses_partition_streams() const
 
 void MultiGPU::prepare_thermo(bool last_step, bool sample)
 {
+  if (!distributed())
+    return;
   const bool on_host = uses_partition_streams() || integration_ == Integration::HostThermo;
   publish_thermo_ = !on_host || last_step;
   sample_thermo_ = on_host && sample;
@@ -1910,6 +1912,10 @@ void MultiGPU::synchronize_mixed_streams()
 
 void MultiGPU::finish_integration(const Box& box, bool read_atoms, bool unwrapped)
 {
+  if (!distributed()) {
+    atom_->update_unwrapped_position(box);
+    return;
+  }
   synchronize_mixed_streams();
   if (unwrapped_enabled_ && (unwrapped || atom_->has_spin))
     update_unwrapped_position(box);

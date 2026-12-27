@@ -446,11 +446,12 @@ void Force::compute(
      static_cast<float>(temperature_)});
 }
 
-void Force::compute(Box& box, Atom& atom, const std::vector<Group>& group)
+void Force::compute(Box& box, Atom& atom, const std::vector<Group>& group, Evaluation evaluation)
 {
   if (multigpu_) {
-    multigpu_->synchronize();
-    compute_on_partition_streams(box);
+    if (evaluation == Evaluation::Synchronized)
+      multigpu_->synchronize();
+    compute_on_partition_streams(box, evaluation == Evaluation::StreamVerlet);
     return;
   }
   const int number_of_atoms = atom.number_of_atoms;
