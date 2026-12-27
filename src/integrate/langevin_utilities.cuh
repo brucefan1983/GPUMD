@@ -45,7 +45,6 @@ static __device__ __forceinline__ void apply_langevin(
   rng = state;
 }
 
-// global Langevin thermostatting
 static __global__ void gpu_langevin(
   gpurandState* g_state,
   const int N,
@@ -54,10 +53,12 @@ static __global__ void gpu_langevin(
   const double* g_mass,
   double* g_vx,
   double* g_vy,
-  double* g_vz)
+  double* g_vz,
+  const int* ids = nullptr)
 {
-  int n = blockIdx.x * blockDim.x + threadIdx.x;
-  if (n < N) {
+  const int m = blockIdx.x * blockDim.x + threadIdx.x;
+  if (m < N) {
+    const int n = ids ? ids[m] : m;
     apply_langevin(g_state[n], c1, c2, g_mass[n], g_vx[n], g_vy[n], g_vz[n]);
   }
 }
@@ -141,25 +142,6 @@ static __global__ void gpu_correct_momentum(
     g_vx[i] -= momentum[0] * inverse_of_total_mass;
     g_vy[i] -= momentum[1] * inverse_of_total_mass;
     g_vz[i] -= momentum[2] * inverse_of_total_mass;
-  }
-}
-
-// local Langevin thermostatting
-static __global__ void gpu_langevin(
-  gpurandState* g_state,
-  const int N,
-  const int* g_group_contents,
-  const double c1,
-  const double c2,
-  const double* g_mass,
-  double* g_vx,
-  double* g_vy,
-  double* g_vz)
-{
-  int m = blockIdx.x * blockDim.x + threadIdx.x;
-  if (m < N) {
-    int n = g_group_contents[m];
-    apply_langevin(g_state[n], c1, c2, g_mass[n], g_vx[n], g_vy[n], g_vz[n]);
   }
 }
 

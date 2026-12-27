@@ -161,7 +161,7 @@ void Langevin_State::apply_group(
   const int n = atom.number_of_atoms;
   auto* v = atom.velocity_per_atom.data();
   gpu_langevin<<<(count + 127) / 128, 128, 0, stream>>>(
-    data(p), count, group.ids(label), c1, c2, atom.mass.data(), v, v + n, v + 2 * n);
+    data(p), count, c1, c2, atom.mass.data(), v, v + n, v + 2 * n, group.ids(label));
   GPU_CHECK_KERNEL
 }
 
