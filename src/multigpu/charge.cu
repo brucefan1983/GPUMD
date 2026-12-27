@@ -51,7 +51,7 @@ static __global__ void subtract_charge_mean(int n, float mean, float* field)
 }
 
 template <class Model>
-class Charge_Partitions : public Potential
+class Force::Charge_Partitions : public Potential
 {
 public:
   Charge_Partitions(const char* filename, const RunInput& input, bool needs_ghost_charge)

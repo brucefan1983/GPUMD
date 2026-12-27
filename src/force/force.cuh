@@ -64,11 +64,7 @@ public:
   Candidate_List requested_neighbors() const { return request_.list; }
 
   void parse_potential(
-    const std::vector<std::string>& tokens,
-    const Box& box,
-    Atom& atom,
-    const RunInput& run_input,
-    MultiGPU& devices);
+    const std::vector<std::string>& tokens, const Box& box, Atom& atom, const RunInput& run_input);
 
   void parse_potential_mode(const std::vector<std::string>& tokens);
   void check_potential_mode() const;
@@ -106,7 +102,10 @@ public:
   Potential& get_potential(const int index);
 
 private:
-  std::unique_ptr<Potential> create_domain_partitions(
+  template <class Model>
+  class Charge_Partitions;
+  class Molecular_Partitions;
+  std::unique_ptr<Potential> create_partitioned_potential(
     const Potential_Model& model,
     const std::vector<std::string>& tokens,
     const Box& box,
@@ -114,7 +113,7 @@ private:
     const RunInput& input);
   static std::unique_ptr<Potential> create_charge_partitions(
     const Potential_Model& model, const char* filename, const RunInput& input);
-  static std::unique_ptr<Potential> create_molecular_partitions(MolecularInput input, Atom& atom);
+  std::unique_ptr<Potential> create_cached_molecular(Atom& atom);
   std::unique_ptr<Potential> create_spin_partitions(const NEP_Spin_Model_File& file);
   void compute_spin_partitions(Box& box);
   std::unique_ptr<MolecularInput> molecular_input_;

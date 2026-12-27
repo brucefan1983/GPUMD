@@ -380,7 +380,7 @@ void Run::parse_one_keyword(const std::vector<std::string>& tokens, const RunInp
 #endif
 
   if (tokens[0] == "potential") {
-    force_.parse_potential(tokens, box_, atom_, run_input, multigpu_);
+    force_.parse_potential(tokens, box_, atom_, run_input);
   } else if (tokens[0] == "potential_mode") {
     force_.parse_potential_mode(tokens);
   } else if (tokens[0] == "minimize") {

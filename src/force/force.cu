@@ -172,13 +172,9 @@ std::unique_ptr<Potential> create_single_potential(
 }
 
 void Force::parse_potential(
-  const std::vector<std::string>& tokens,
-  const Box& box,
-  Atom& atom,
-  const RunInput& run_input,
-  MultiGPU& devices)
+  const std::vector<std::string>& tokens, const Box& box, Atom& atom, const RunInput& run_input)
 {
-  multigpu_ = devices.active();
+  multigpu_ = atom.partitions;
 #ifdef GPUMD_WPE_ENABLED
   if (multigpu_)
     PRINT_INPUT_ERROR("MultiGPU does not support WPE.");
@@ -216,28 +212,17 @@ void Force::parse_potential(
       PRINT_INPUT_ERROR("NEP_Spin must be the only potential in a run.");
     spin_runtime_.reset(new Spin_Runtime(run_input));
     const auto file = Spin_Runtime::read_model(tokens[1]);
-    if (multigpu_)
-      potential = create_spin_partitions(file);
-    else
-      potential = spin_runtime_->create_potential(file, atom.number_of_atoms);
+    potential = multigpu_ ? create_spin_partitions(file)
+                          : spin_runtime_->create_potential(file, atom.number_of_atoms);
   } else if (
     model.type == Potential_Model::Molecular && molecular_input_ && tokens.size() == 3 &&
     !run_input.contains("dftd3")) {
-    if (multigpu_)
-      potential = create_molecular_partitions(std::move(*molecular_input_), atom);
-    else
-      potential = std::make_unique<Molecular>(std::move(*molecular_input_), atom);
+    potential = create_cached_molecular(atom);
     molecular_input_.reset();
-  } else if (!multigpu_) {
-    potential = create_single_potential(model, tokens, box, atom, run_input);
-  } else if (model.uses_reciprocal_space()) {
-    potential = create_charge_partitions(model, tokens[1].c_str(), run_input);
-  } else if (
-    model.layout == Potential_Model::Domain || model.type == Potential_Model::Nep ||
-    model.type == Potential_Model::Temperature) {
-    potential = create_domain_partitions(model, tokens, box, atom, run_input);
+  } else if (multigpu_) {
+    potential = create_partitioned_potential(model, tokens, box, atom, run_input);
   } else {
-    PRINT_INPUT_ERROR(("MultiGPU does not support potential " + model.name + ".").c_str());
+    potential = create_single_potential(model, tokens, box, atom, run_input);
   }
   if (!potential)
     PRINT_INPUT_ERROR("Potential creation failed.");

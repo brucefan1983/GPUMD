@@ -109,13 +109,20 @@ void Force::compute_on_partition_streams(Box& box, bool stream_verlet)
     multigpu.synchronize();
 }
 
-std::unique_ptr<Potential> Force::create_domain_partitions(
+std::unique_ptr<Potential> Force::create_partitioned_potential(
   const Potential_Model& model,
   const std::vector<std::string>& tokens,
   const Box& box,
   Atom& atom,
   const RunInput& input)
 {
+  if (model.uses_reciprocal_space())
+    return create_charge_partitions(model, tokens[1].c_str(), input);
+  if (
+    model.layout != Potential_Model::Domain && model.type != Potential_Model::Nep &&
+    model.type != Potential_Model::Temperature)
+    PRINT_INPUT_ERROR(("MultiGPU does not support potential " + model.name + ".").c_str());
+
   NEP_Model_File file;
   if (model.is_nep)
     file = NEP_Model::read(tokens[1].c_str());

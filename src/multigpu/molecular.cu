@@ -21,7 +21,7 @@
 #include <algorithm>
 #include <utility>
 
-class Molecular_Partitions : public Potential
+class Force::Molecular_Partitions : public Potential
 {
 public:
   Molecular_Partitions(MolecularInput input, Atom& atom) : input_(std::move(input))
@@ -48,9 +48,11 @@ private:
   void update(MultiGPU& devices, int p);
 };
 
-std::unique_ptr<Potential> Force::create_molecular_partitions(MolecularInput input, Atom& atom)
+std::unique_ptr<Potential> Force::create_cached_molecular(Atom& atom)
 {
-  return std::make_unique<Molecular_Partitions>(std::move(input), atom);
+  if (multigpu_)
+    return std::make_unique<Molecular_Partitions>(std::move(*molecular_input_), atom);
+  return std::make_unique<Molecular>(std::move(*molecular_input_), atom);
 }
 
 static int local_atom(const std::vector<int>& index, int id)
@@ -107,7 +109,7 @@ static void local_terms(
       mapped[indices[j] / roles] = -1;
 }
 
-void Molecular_Partitions::update(MultiGPU& devices, int p)
+void Force::Molecular_Partitions::update(MultiGPU& devices, int p)
 {
   auto& local_partition = partitions_[p];
   auto& ids = local_partition.ids;
@@ -212,7 +214,7 @@ void Molecular_Partitions::update(MultiGPU& devices, int p)
   CHECK(gpuStreamSynchronize(nullptr));
 }
 
-void Molecular_Partitions::compute_partitions(const Force_Batch& batch)
+void Force::Molecular_Partitions::compute_partitions(const Force_Batch& batch)
 {
   auto& devices = batch.devices;
   const bool has_charge = !input_.charges_.empty();
