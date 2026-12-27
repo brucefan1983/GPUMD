@@ -226,9 +226,8 @@ static __global__ void find_trial_neighbors(
       if (row >= rows || t2 < 0)
         continue;
       const int t1 = local_type[row];
-      const float radial = 0.5f * (paramb.rc_radial[t1] + paramb.rc_radial[t2]);
-      const float angular = 0.5f * (paramb.rc_angular[t1] + paramb.rc_angular[t2]);
-      if (d2 < radial * radial) {
+      const auto cutoff = get_nep_cutoffs(paramb, t1, t2);
+      if (d2 < cutoff.radial * cutoff.radial) {
         const int slot = atomicAdd(NN_radial + row, 1);
         if (slot < paramb.MN_radial) {
           const size_t index = size_t(slot) * rows + row;
@@ -238,7 +237,7 @@ static __global__ void find_trial_neighbors(
           z12_radial[index] = float(dz);
         }
       }
-      if (d2 < angular * angular) {
+      if (d2 < cutoff.angular * cutoff.angular) {
         const int slot = atomicAdd(NN_angular + row, 1);
         if (slot < paramb.MN_angular) {
           const size_t index = size_t(slot) * rows + row;

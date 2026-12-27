@@ -698,9 +698,8 @@ static __global__ void gcmc_par_build_inputs(
           apply_mic(box, x12, y12, z12);
           float d2 = float(x12 * x12 + y12 * y12 + z12 * z12);
           const int t2 = g_type[n2];
-          const float rc_radial = (paramb.rc_radial[t1] + paramb.rc_radial[t2]) * 0.5f;
-          const float rc_angular = (paramb.rc_angular[t1] + paramb.rc_angular[t2]) * 0.5f;
-          if (d2 < rc_radial * rc_radial) {
+          const auto cutoff = get_nep_cutoffs(paramb, t1, t2);
+          if (d2 < cutoff.radial * cutoff.radial) {
             if (nn_r < paramb.MN_radial) {
               const size_t idx = size_t(nn_r) * N_c + c;
               g_t2_radial[idx] = t2;
@@ -710,7 +709,7 @@ static __global__ void gcmc_par_build_inputs(
             }
             ++nn_r;
           }
-          if (d2 < rc_angular * rc_angular) {
+          if (d2 < cutoff.angular * cutoff.angular) {
             if (nn_a < paramb.MN_angular) {
               const size_t idx = size_t(nn_a) * N_c + c;
               g_t2_angular[idx] = t2;
