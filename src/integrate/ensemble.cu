@@ -889,9 +889,13 @@ void Ensemble::scale_positions_npt(Atom& atom, const double* factors)
       factors,
       local_atoms.stream);
     if (sample) {
-      auto& part = atom.partitions->partition(local_atoms.index);
+      auto& position = atom.partitions->local_position(local_atoms.index);
       scale_npt_coordinates(
-        part.num_local, part.local_position.data(), components, factors, local_atoms.stream);
+        static_cast<int>(position.size() / 3),
+        position.data(),
+        components,
+        factors,
+        local_atoms.stream);
     }
   }
 }

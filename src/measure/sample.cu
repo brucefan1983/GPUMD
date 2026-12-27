@@ -303,13 +303,7 @@ Structure_Data Measure_Sample::partition_data(int p)
     PRINT_INPUT_ERROR("Structure cutoff exceeds the partition neighbor radius.");
   if (parts_.empty())
     parts_ = std::vector<Structure_Data::Partition>(gpu_->number_of_partitions());
-  auto& part = parts_[p];
-  auto& local = gpu_->partition(p);
-  part.local = &local;
-  part.cells.candidates = candidate_list(local.neighbor_manager, local.num_centers);
-  part.cells.global_id = local.local_id.data();
-  return {
-    local.local_type, local.local_position, part.cells, local.atom.number_of_atoms, nullptr, &part};
+  return parts_[p].bind(gpu_->partition(p));
 }
 
 GPU_Vector<double>& Structure_Data::Partition::clear_histogram(size_t n)
@@ -323,7 +317,7 @@ GPU_Vector<double>& Structure_Data::Partition::clear_histogram(size_t n)
 void Structure_Data::Partition::collect_rows(
   const GPU_Vector<double>& buffer, std::vector<double>& values, size_t columns)
 {
-  const auto& ids = local->cpu_global_id;
+  const auto& ids = *global_ids;
   host.resize(ids.size() * columns);
   buffer.copy_to_host(host.data(), host.size());
   for (size_t i = 0; i < ids.size(); ++i)

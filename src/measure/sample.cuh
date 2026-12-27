@@ -31,7 +31,9 @@ struct Structure_Data {
   struct Partition {
     GPU_Vector<double> histogram;
     Structure_Cells cells;
-    const MultiGPU::Partition* local = nullptr;
+    const std::vector<Group>* groups = nullptr;
+    const std::vector<int>* global_ids = nullptr;
+    Structure_Data bind(const MultiGPU::Partition& local);
     std::vector<double> host;
     GPU_Vector<double>& clear_histogram(size_t n);
     void
@@ -83,7 +85,7 @@ struct Structure_Data {
   {
     if (method < 0)
       return;
-    const auto& g = (part ? part->local->group : groups)[method];
+    const auto& g = (part ? *part->groups : groups)[method];
     count = g.cpu_size[group];
     centers = g.ids(group);
   }

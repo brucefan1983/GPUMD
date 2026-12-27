@@ -22,6 +22,7 @@ Major contributors:
 #include "force/long_range/pppm_kernels.cuh"
 #include "force/molecular/input.cuh"
 #include "force/molecular/molecular.cuh"
+#include "force/neighbor.cuh"
 #include "force/nep/nep.cuh"
 #include "force/nep/nep_model.cuh"
 #include "force/nep/nep_neighbor.cuh"
@@ -31,7 +32,9 @@ Major contributors:
 #include "force/nep_spin/nep_spin.cuh"
 #include "force/nep_spin/runtime.cuh"
 #include "force/single_potential.cuh"
+#include "integrate/thermo.cuh"
 #include "measure/action.cuh"
+#include "measure/sample.cuh"
 #include "model/box.cuh"
 #include "model/local_atoms.cuh"
 #include "model/read_xyz.cuh"
@@ -54,6 +57,50 @@ Major contributors:
 #include <cufft.h>
 #endif
 
+struct MultiGPU::Partition {
+  int device_id = -1;
+  GPU_Stream stream;
+  GPU_Stream communication;
+  GPU_Event ghost_ready;
+  GPU_Vector<Neighbor_Error> neighbor_error;
+  GPU_Pinned_Vector<Neighbor_Error> host_neighbor_error;
+  GPU_Pinned_Vector<Neighbor_Error> mapped_neighbor_error;
+  Neighbor_Error* mapped_error = nullptr;
+
+  Atom atom;
+  std::vector<Group> group;
+  Thermo thermo_calculator;
+  std::vector<int> cpu_global_id;
+  GPU_Vector<int> global_id;
+  int num_centers = 0;
+  int num_local = 0;
+  GPU_Vector<double> local_position;
+  GPU_Vector<double> local_spin;
+  GPU_Vector<int> local_type;
+  GPU_Vector<int> local_id;
+  NeighborManager neighbor_manager;
+  GPU_Pinned_Vector<unsigned char> readback;
+
+  template <typename T>
+  void begin_readback(GPU_Vector<T>& source);
+
+  template <typename T>
+  const T* finish_readback(GPU_Vector<T>& source, std::vector<T>& scratch);
+
+  Force_Domain force_domain(const Box& box);
+
+  void check_neighbor_error(int p) const;
+  void synchronize_stream(int p) const;
+};
+
+struct MultiGPU::Staging_Buffer {
+  GPU_Pinned_Vector<unsigned char> host;
+  GPU_Event copied[max_partitions];
+  int receiver = -1;
+};
+
+namespace
+{
 struct MigratingAtom {
   double position[3];
   double velocity[3];
@@ -63,6 +110,7 @@ struct MigratingAtom {
   int id;
   float charge;
 };
+}
 
 struct MultiGPU::Exchange {
   struct Ghost_Block {
@@ -96,6 +144,42 @@ struct MultiGPU::Exchange {
   void prepare_indices(int n, int buckets, bool keep_local, gpuStream_t stream);
   void assemble(Partition& part, bool rebuild, int first, int end, gpuStream_t stream);
 };
+
+int MultiGPU::global_id(int p, int i) const { return partitions_[p].cpu_global_id[i]; }
+
+int MultiGPU::device_id(int p) const { return partitions_[p].device_id; }
+
+gpuStream_t MultiGPU::stream(int p) const { return partitions_[p].stream.get(); }
+
+Atom& MultiGPU::local_atom(int p) { return partitions_[p].atom; }
+
+MultiGPU::Partition& MultiGPU::partition(int p) { return partitions_[p]; }
+
+GPU_Vector<double>& MultiGPU::local_position(int p) { return partitions_[p].local_position; }
+
+void MultiGPU::receive(int from, int to, const void* src, void* dst, size_t bytes)
+{
+  transfer_to_current(from, to, src, dst, bytes, partitions_[to].stream);
+}
+
+Local_Atoms::Local_Atoms(MultiGPU::Partition& part, int p)
+  : guard(part.device_id),
+    atom(part.atom),
+    stream(part.stream.get()),
+    global_id(part.global_id.data()),
+    index(p),
+    groups_(&part.group)
+{
+}
+
+Structure_Data Structure_Data::Partition::bind(const MultiGPU::Partition& local)
+{
+  groups = &local.group;
+  global_ids = &local.cpu_global_id;
+  cells.candidates = candidate_list(local.neighbor_manager, local.num_centers);
+  cells.global_id = local.local_id.data();
+  return {local.local_type, local.local_position, cells, local.atom.number_of_atoms, nullptr, this};
+}
 
 template <typename T>
 void MultiGPU::Partition::begin_readback(GPU_Vector<T>& source)
@@ -164,6 +248,10 @@ MultiGPU::~MultiGPU()
 
 void MultiGPU::synchronize()
 {
+  if (!distributed()) {
+    check_gpu_errors();
+    return;
+  }
   int previous = -1;
   for (int p = 0; p < number_of_partitions_; ++p) {
     if (partitions_[p].stream.valid() && device_id(p) != previous) {
@@ -355,9 +443,10 @@ void MultiGPU::configure(
     PRINT_INPUT_ERROR("The number of GPU partitions must be between 1 and 8.");
   number_of_partitions_ = partitions;
   atom.partitions = distributed() ? this : nullptr;
-  for (int p = 0; p < number_of_partitions_; ++p)
-    partitions_[p].device_id = partition_device(p);
   if (distributed()) {
+    partitions_ = std::make_unique<Partition[]>(partitions);
+    for (int p = 0; p < partitions; ++p)
+      partitions_[p].device_id = partition_device(p);
     exchanges_.reset(new Exchange[partitions]);
     host_counts_.resize(max_partitions * partitions);
     neighbor_status_.resize(partitions);
@@ -521,6 +610,8 @@ void MultiGPU::transfer_to_current(
   } else if (peer_access_[to][from]) {
     CHECK(gpuMemcpyPeerAsync(dst, target.device_id, src, source.device_id, bytes, stream));
   } else {
+    if (!staging_)
+      staging_ = std::make_unique<Staging_Buffer[]>(2);
     const auto* input = static_cast<const unsigned char*>(src);
     auto* output = static_cast<unsigned char*>(dst);
     for (size_t offset = 0; offset < bytes;) {
@@ -1473,6 +1564,42 @@ template void MultiGPU::gather(
 template void MultiGPU::gather(
   GPU_Vector<int> Atom::*, std::vector<int>&, GPU_Vector<int>*, std::vector<int>*, bool);
 
+template <typename T>
+void MultiGPU::scatter(
+  GPU_Vector<T> Atom::* field, const std::vector<T>& values, GPU_Vector<T>* target)
+{
+  validate_order();
+  if (!target)
+    synchronize();
+  const size_t total = number_of_atoms();
+  const size_t width = values.size() / total;
+  std::vector<T> local;
+  for (int p = 0; p < number_of_partitions_; ++p) {
+    auto& part = partitions_[p];
+    const size_t n = part.atom.number_of_atoms;
+    if (!n)
+      continue;
+    auto& data = target ? target[p] : part.atom.*field;
+    if (!width || values.size() != width * total || data.size() != width * n)
+      PRINT_INPUT_ERROR("Invalid distributed atom field.");
+    gpu_detail::Device_Guard guard(part.device_id);
+    local.resize(data.size());
+    for (size_t i = 0; i < n; ++i) {
+      const size_t id = part.cpu_global_id[i];
+      for (size_t d = 0; d < width; ++d)
+        local[i + d * n] = values[id + d * total];
+    }
+    data.copy_from_host_async(local.data(), part.stream.get());
+    CHECK(gpuStreamSynchronize(part.stream.get()));
+  }
+}
+
+template void
+MultiGPU::scatter(GPU_Vector<double> Atom::*, const std::vector<double>&, GPU_Vector<double>*);
+template void
+MultiGPU::scatter(GPU_Vector<float> Atom::*, const std::vector<float>&, GPU_Vector<float>*);
+template void MultiGPU::scatter(GPU_Vector<int> Atom::*, const std::vector<int>&, GPU_Vector<int>*);
+
 void MultiGPU::build_routes(State_Route* routes, const std::vector<std::vector<int>>& target)
 {
   const int count = number_of_partitions_;
@@ -2022,6 +2149,8 @@ int Force::select_partitions(int partitions, const RunInput& run_input, const Bo
   return 1;
 }
 
+namespace
+{
 struct Reciprocal_Atoms {
   int stride;
   const float* charge;
@@ -2032,6 +2161,7 @@ struct Reciprocal_Atoms {
   double* force;
   double* virial;
 };
+}
 
 class Force::Collective : public Potential
 {
@@ -2070,6 +2200,8 @@ private:
   std::unique_ptr<Mesh> mesh_;
 };
 
+namespace
+{
 struct FFT_Layout {
   struct Range {
     int begin;
@@ -2087,6 +2219,7 @@ struct FFT_Layout {
   __host__ __device__ int grid_size() const { return planes.count * plane_size(); }
   __host__ __device__ int spectrum_size() const { return lines.count * nz; }
 };
+}
 
 class Force::Collective::FFT
 {
@@ -2304,6 +2437,8 @@ void Force::Collective::FFT::forward() { transform(false); }
 
 void Force::Collective::FFT::inverse() { transform(true); }
 
+namespace
+{
 struct Mesh_Point {
   int center[3];
   float offset[3];
@@ -2318,6 +2453,7 @@ struct Mesh_Bounds {
 struct Mesh_Average {
   float value[7];
 };
+}
 
 static __global__ void locate_points(
   int n,

@@ -20,9 +20,8 @@ Major contributors:
 
 #pragma once
 
-#include "force/neighbor.cuh"
-#include "integrate/thermo.cuh"
 #include "model/atom.cuh"
+#include "model/box.cuh"
 #include "model/group.cuh"
 #include "utilities/gpu_pinned_vector.cuh"
 #include "utilities/gpu_stream.cuh"
@@ -31,9 +30,6 @@ Major contributors:
 #include <memory>
 #include <string>
 #include <vector>
-
-class Box;
-class RunInput;
 
 class MultiGPU
 {
@@ -53,41 +49,7 @@ private:
   };
 
 public:
-  struct Partition {
-    int device_id = -1;
-    GPU_Stream stream;
-    GPU_Stream communication;
-    GPU_Event ghost_ready;
-    GPU_Vector<Neighbor_Error> neighbor_error;
-    GPU_Pinned_Vector<Neighbor_Error> host_neighbor_error;
-    GPU_Pinned_Vector<Neighbor_Error> mapped_neighbor_error;
-    Neighbor_Error* mapped_error = nullptr;
-
-    Atom atom;
-    std::vector<Group> group;
-    Thermo thermo_calculator;
-    std::vector<int> cpu_global_id;
-    GPU_Vector<int> global_id;
-    int num_centers = 0;
-    int num_local = 0;
-    GPU_Vector<double> local_position;
-    GPU_Vector<double> local_spin;
-    GPU_Vector<int> local_type;
-    GPU_Vector<int> local_id;
-    NeighborManager neighbor_manager;
-    GPU_Pinned_Vector<unsigned char> readback;
-
-    template <typename T>
-    void begin_readback(GPU_Vector<T>& source);
-
-    template <typename T>
-    const T* finish_readback(GPU_Vector<T>& source, std::vector<T>& scratch);
-
-    Force_Domain force_domain(const Box& box);
-
-    void check_neighbor_error(int p) const;
-    void synchronize_stream(int p) const;
-  };
+  struct Partition;
 
   MultiGPU();
   ~MultiGPU();
@@ -102,15 +64,13 @@ public:
   bool distributed() const { return number_of_partitions_ > 1; }
   Atom& global_atom() const { return *atom_; }
   int number_of_atoms() const { return atom_->number_of_atoms; }
-  int global_id(int p, int i) const { return partitions_[p].cpu_global_id[i]; }
-  int device_id(int p) const { return partitions_[p].device_id; }
-  gpuStream_t stream(int p) const { return partitions_[p].stream.get(); }
-  Atom& local_atom(int p) { return partitions_[p].atom; }
+  int global_id(int p, int i) const;
+  int device_id(int p) const;
+  gpuStream_t stream(int p) const;
+  Atom& local_atom(int p);
+  GPU_Vector<double>& local_position(int p);
 
-  void receive(int from, int to, const void* src, void* dst, size_t bytes)
-  {
-    transfer_to_current(from, to, src, dst, bytes, partitions_[to].stream);
-  }
+  void receive(int from, int to, const void* src, void* dst, size_t bytes);
   const double*
   read_partials(const GPU_Vector<double>* partial, size_t width, bool include_empty = false);
   void reduce_sum(
@@ -179,33 +139,7 @@ public:
     bool ready = false);
   template <typename T>
   void scatter(
-    GPU_Vector<T> Atom::* field, const std::vector<T>& values, GPU_Vector<T>* target = nullptr)
-  {
-    validate_order();
-    if (!target)
-      synchronize();
-    const size_t total = number_of_atoms();
-    const size_t width = values.size() / total;
-    std::vector<T> local;
-    for (int p = 0; p < number_of_partitions_; ++p) {
-      auto& part = partitions_[p];
-      const size_t n = part.atom.number_of_atoms;
-      if (!n)
-        continue;
-      auto& data = target ? target[p] : part.atom.*field;
-      if (!width || values.size() != width * total || data.size() != width * n)
-        PRINT_INPUT_ERROR("Invalid distributed atom field.");
-      gpu_detail::Device_Guard guard(part.device_id);
-      local.resize(data.size());
-      for (size_t i = 0; i < n; ++i) {
-        const size_t id = part.cpu_global_id[i];
-        for (size_t d = 0; d < width; ++d)
-          local[i + d * n] = values[id + d * total];
-      }
-      data.copy_from_host_async(local.data(), part.stream.get());
-      CHECK(gpuStreamSynchronize(part.stream.get()));
-    }
-  }
+    GPU_Vector<T> Atom::* field, const std::vector<T>& values, GPU_Vector<T>* target = nullptr);
   bool update_partitions(Box& box);
   double structure_cutoff = 0;
   double cutoff() const { return rc_; }
@@ -216,7 +150,7 @@ public:
 
   int number_of_partitions() const { return number_of_partitions_; }
   int partition_direction() const { return partition_direction_; }
-  Partition& partition(int p) { return partitions_[p]; }
+  Partition& partition(int p);
 
   struct Atom_Samples {
     std::vector<std::vector<int>> ids;
@@ -263,17 +197,13 @@ private:
   GPU_Pinned_Vector<int> neighbor_status_;
   GPU_Vector<double> local_thermo_[max_partitions];
   GPU_Pinned_Vector<double> partial_sums_;
-  Partition partitions_[max_partitions];
+  std::unique_ptr<Partition[]> partitions_;
   GPU_Event transfer_ready_[max_partitions];
   struct Exchange;
   std::unique_ptr<Exchange[]> exchanges_;
   bool peer_access_[max_partitions][max_partitions] = {};
-  struct Staging_Buffer {
-    GPU_Pinned_Vector<unsigned char> host;
-    GPU_Event copied[max_partitions];
-    int receiver = -1;
-  };
-  Staging_Buffer staging_[2];
+  struct Staging_Buffer;
+  std::unique_ptr<Staging_Buffer[]> staging_;
   int next_staging_ = 0;
 
   void prepare_ghosts(size_t width);
@@ -297,15 +227,17 @@ struct Local_Atoms {
   const int* global_id;
   int index;
 
-  Local_Atoms(MultiGPU* multi, int p, Atom& global, gpuStream_t default_stream = nullptr)
-    : guard(multi ? multi->device_id(p) : 0, multi != nullptr),
-      atom(multi ? multi->local_atom(p) : global),
-      stream(multi ? multi->stream(p) : default_stream),
-      global_id(multi ? multi->partition(p).global_id.data() : nullptr),
-      index(p),
-      groups_(multi ? &multi->partition(p).group : nullptr)
+  Local_Atoms(Atom& global, gpuStream_t default_stream)
+    : guard(0, false),
+      atom(global),
+      stream(default_stream),
+      global_id(nullptr),
+      index(0),
+      groups_(nullptr)
   {
   }
+
+  Local_Atoms(MultiGPU::Partition& part, int p);
 
   const Group& group(const Group& global, int method = 0) const
   {
@@ -375,7 +307,10 @@ public:
   }
   bool operator!=(const Local_Atom_Range& other) const { return index_ != other.index_; }
   void operator++() { ++index_; }
-  Local_Atoms operator*() const { return Local_Atoms(multi_, index_, global_, stream_); }
+  Local_Atoms operator*() const
+  {
+    return multi_ ? Local_Atoms(multi_->partition(index_), index_) : Local_Atoms(global_, stream_);
+  }
 
 private:
   MultiGPU* multi_;
