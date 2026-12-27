@@ -5,7 +5,7 @@
 ``lambda_z``
 ================
 
-This keyword sets the weight :math:`\lambda_z` of the loss term associated with the **Born effective charge** in the :ref:`loss function <nep_loss_function>`.
+Set the weight of the Born effective charge error in the qNEP :ref:`training loss <nep_loss_function>`.
 
 Syntax
 ------
@@ -17,9 +17,7 @@ Syntax
 Parameters
 ----------
 
-Here, ``<weight>`` represents :math:`\lambda_z`, which must satisfy :math:`\lambda_z \geq 0` and defaults to :math:`\lambda_z = 0.5`.
-
-This keyword is only relevant for the qNEP models.
+Give a non-negative weight (default 0.5).
 
 Output
 ------

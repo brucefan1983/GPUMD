@@ -22,35 +22,19 @@ Alternatively, use both of the following keywords::
 Parameters
 ----------
 
-The weight must be non-negative and defaults to 1. It multiplies the RMSE of
-the Cartesian magnetic force
+The Cartesian magnetic force :math:`\boldsymbol{M}_i=-\partial U/\partial\boldsymbol{s}_i` is in eV/muB.
+Use ``lambda_m`` (default 1) to weight its RMSE.
+Only atoms enabled by :ref:`spin_type <kw_spin_type>` in frames containing ``mforce:R:3`` contribute.
+Each contributes three components, even at zero spin.
 
-.. math::
-
-   \boldsymbol{M}_i=-\frac{\partial U}{\partial\boldsymbol{s}_i},
-
-whose unit is eV/muB. Only frames containing ``mforce:R:3`` and
-atoms enabled by :ref:`spin_type <kw_spin_type>` enter this RMSE.
-Each such atom contributes three components, including at zero spin.
-A frame without magnetic-force labels can still contribute energy, force or virial data.
-
-Set ``lambda_m 0`` to remove the Cartesian magnetic-force RMSE from the
-optimization objective.
-
-To fit magnetic-moment magnitude and direction separately, set both ``lambda_m_parallel`` and ``lambda_m_perp`` instead of ``lambda_m``.
-Each coefficient must be finite and non-negative. A zero coefficient disables that component.
-These keywords cannot be combined with ``lambda_m``.
-When neither is specified, ``lambda_m`` controls the Cartesian objective.
+For separate magnitude and direction losses, replace ``lambda_m`` with both ``lambda_m_parallel`` and ``lambda_m_perp``.
+Use finite non-negative weights. Zero disables the corresponding term.
 
 Output
 ------
 
-In split mode, ``loss.out`` adds four columns after ``rmse_tau_test`` and before
-any energy-difference columns: ``rmse_m_parallel_train``, ``rmse_m_perp_train``,
-``rmse_m_parallel_test``, and ``rmse_m_perp_test``. Read the ``# columns`` header;
-the Cartesian and torque diagnostics are retained. Training metrics describe
-the reported batch. Test metrics are zero
-when no test set is supplied.
+Separate weights add parallel and perpendicular training and test RMSEs to :ref:`loss.out <loss_out>`.
+The Cartesian and torque diagnostics remain available.
 
 Examples
 --------
@@ -89,22 +73,12 @@ and the input spin direction :math:`\hat{\boldsymbol s}_i`, define
    L_{mag} &= \lambda_{m,\parallel}R_\parallel+
      \lambda_{m,\perp}R_\perp.
 
-Both reductions use the same labeled, active atoms as ``lambda_m``; the
-normalization counts one parallel and two perpendicular degrees of freedom.
-At exactly zero spin, squared residuals are assigned isotropically: one third
-to the parallel channel and two thirds to the perpendicular channel. Every
-nonzero spin defines a direction, without a small-moment cutoff. During
-optimization, squared configuration weights multiply each squared
-residual; reported RMSEs are unweighted.
+Both terms use the same :math:`N_\mathrm{mag}` labeled active atoms.
+At zero spin, one third of the squared residual goes to the parallel channel and two thirds to the perpendicular channel.
+Every nonzero spin defines a direction.
+Training multiplies each residual by the structure weight before squaring.
+The reported RMSEs are unweighted and obey :math:`3R_M^2=R_\parallel^2+2R_\perp^2`.
 
-SNES minimizes a weighted sum of **RMSEs**. In general no pair of
-constant coefficients makes the sum of the parallel and perpendicular RMSEs
-equal to Cartesian RMSE. Use ``lambda_m`` to supervise Cartesian magnetic force.
-The raw metrics obey :math:`3 R_M^2=R_\parallel^2+2R_\perp^2`.
-
-``lambda_tau`` controls an independent torque term. Torque weights the
-perpendicular residual by spin magnitude and is not the same as ``R_perp``.
-These loss settings do not change the model format or predicted magnetic force.
-
-On restart, the objective is taken from
-``nep.in``; the model/restart files do not store these loss coefficients.
+A fixed weighted sum of the two RMSEs cannot reproduce the Cartesian RMSE in general.
+:ref:`lambda_tau <kw_lambda_tau>` separately weights torque, which depends on spin magnitude.
+On restart, specify the desired weights in ``nep.in``.

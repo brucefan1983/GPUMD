@@ -17,20 +17,12 @@ Syntax
 Parameters
 ----------
 
-At least one type must be listed. Names must be unique and must appear in
-:ref:`type <kw_type>`. If omitted, all atom types are selected. The effective
-selection is saved in the model and restored for prediction and restart;
-an explicit conflicting selection is rejected.
+List one or more distinct elements from :ref:`type <kw_type>` (default all).
+Prediction and restart restore the saved selection. Any explicit list must match it.
 
-All atom types are energy centers. Selected types have active spin coordinates and contribute to magnetic losses when labels are present.
-All atom types contribute to the geometric environment and retain their atomic forces.
-The magnetic radial coefficients are trained for every ordered element pair, including pairs of two excluded types.
-For excluded types, effective spins and magnetic forces are zero, and magnetic-force labels are ignored.
-The original data files need no modification.
-
-The grouped-response path derivative uses the selected DFT spin coordinates.
-With :ref:`lambda_spin_response <kw_lambda_spin_response>`, derived tangents
-are zero on excluded types.
+Only selected elements contribute to magnetic losses.
+Excluded elements have zero effective spins, magnetic forces and :ref:`response tangents <kw_lambda_spin_response>`.
+Keep them in the input. All elements contribute to geometry, energy and atomic forces, and all ordered element pairs have fitted magnetic radial coefficients.
 
 Output
 ------

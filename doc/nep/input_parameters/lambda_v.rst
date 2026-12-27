@@ -25,7 +25,7 @@ For ``model nep_spin``, supply a full :ref:`virial tensor <train_test_xyz>`.
 All nine components count, even for symmetric or zero tensors.
 The RMSE is the square root of the mean squared residual over all contributing components.
 
-For ``model nep_dipole`` and ``model nep_polarizability``, the default is 1.
+For ``model nep_dipole`` and ``model nep_polarizability``, the default is 1 and both ``lambda_e`` and ``lambda_f`` are set to zero.
 Use :ref:`atomic_v <kw_atomic_v>` to select global or atomic targets.
 
 Output
