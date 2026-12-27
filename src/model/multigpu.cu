@@ -1960,35 +1960,15 @@ static double required_cutoff(const RunInput& input)
     } else if (t.size() > 1) {
       if (key == "ensemble") {
         MultiGPU::structure_options(t[1], scale, mirror);
-      } else if (key == "compute_rdf" || key == "compute_angular_rdf")
-        cutoff = std::max(cutoff, std::atof(t[1].c_str()));
-      else if (key == "compute_sro")
-        cutoff = std::max(cutoff, std::atof(t.back().c_str()));
-      else if (key == "compute_adf") {
-        if (t.size() == 5)
-          cutoff = std::max(cutoff, std::atof(t[4].c_str()));
-        for (size_t i = 9; i < t.size(); i += 7)
-          cutoff = std::max({cutoff, std::atof(t[i - 2].c_str()), std::atof(t[i].c_str())});
-      } else if (key == "compute_cna" && t.size() >= 3) {
-        double rc = t[2] == "cutoff" && t.size() > 3 ? std::atof(t[3].c_str()) : 6.0;
-        for (size_t i = 3; i + 1 < t.size(); ++i)
-          if (t[i] == "rc_max")
-            rc = std::atof(t[i + 1].c_str());
-        cutoff =
-          std::max(cutoff, std::find(t.begin(), t.end(), "diamond") == t.end() ? rc : 2 * rc);
-      } else if (key == "compute_orientorder" && t.size() >= 5) {
-        double rc = t[2] == "cutoff" ? std::atof(t[3].c_str()) : 6.0;
-        size_t i = 5 + std::strtoul(t[4].c_str(), nullptr, 10);
-        if (i < t.size() && std::atoi(t[i].c_str()))
-          rc *= 2;
-        cutoff = std::max(cutoff, rc);
+      } else {
+        Action::supports_partitions(t, &cutoff);
       }
     }
   }
   return required;
 }
 
-static bool supports_command(const std::string& key)
+static bool supports_command(const std::vector<std::string>& tokens)
 {
   static const char* const supported[] = {
     "replicate",
@@ -2002,9 +1982,9 @@ static bool supports_command(const std::string& key)
     "time_step",
     "change_box"};
   for (const auto* command : supported)
-    if (key == command)
+    if (tokens[0] == command)
       return true;
-  return Action::supports_partitions(key);
+  return Action::supports_partitions(tokens);
 }
 #endif
 
@@ -2047,7 +2027,7 @@ std::string Force::single_gpu_reason(const RunInput& run_input, const Box& box, 
         return "minimize " + tokens[1];
       continue;
     }
-    if (!supports_command(key))
+    if (!supports_command(tokens))
       return key;
     if (key == "kspace" && tokens.size() >= 2)
       ewald = tokens[1] == "ewald";

@@ -75,6 +75,7 @@ Major contributors:
 #include "utilities/error.cuh"
 #include "utilities/read_file.cuh"
 #include <algorithm>
+#include <cstdlib>
 #include <iostream>
 #include <string>
 #include <utility>
@@ -109,8 +110,10 @@ struct Action_Input {
   }
 };
 
-bool partition_action(const std::string& name, Action_Input* input)
+bool partition_action(
+  const std::vector<std::string>& tokens, Action_Input* input, double* cutoff = nullptr)
 {
+  const auto& name = tokens[0];
   if (name == "dump_thermo")
     return !input || input->add<Dump_Thermo>();
   if (name == "dump_netcdf") {
@@ -144,20 +147,55 @@ bool partition_action(const std::string& name, Action_Input* input)
     return !input || input->add<ComputeCmass>(input->group, input->atom);
   if (name == "compute_ic")
     return !input || input->add<IC>(input->atom);
-  if (name == "compute_rdf")
+  if (name == "compute_rdf") {
+    if (cutoff && tokens.size() > 1)
+      *cutoff = std::max(*cutoff, std::atof(tokens[1].c_str()));
     return !input || input->add<RDF>(input->atom.cpu_type_size);
-  if (name == "compute_sro")
+  }
+  if (name == "compute_sro") {
+    if (cutoff && tokens.size() > 1)
+      *cutoff = std::max(*cutoff, std::atof(tokens.back().c_str()));
     return !input || input->add<SRO>(input->atom);
-  if (name == "compute_cna")
+  }
+  if (name == "compute_cna") {
+    if (cutoff && tokens.size() >= 3) {
+      double rc = tokens[2] == "cutoff" && tokens.size() > 3 ? std::atof(tokens[3].c_str()) : 6.0;
+      for (size_t i = 3; i + 1 < tokens.size(); ++i)
+        if (tokens[i] == "rc_max")
+          rc = std::atof(tokens[i + 1].c_str());
+      if (std::find(tokens.begin(), tokens.end(), "diamond") != tokens.end())
+        rc *= 2;
+      *cutoff = std::max(*cutoff, rc);
+    }
     return !input || input->add<CNA>(input->group);
+  }
   if (name == "compute_xrd")
     return !input || input->add<XRD>(input->group);
-  if (name == "compute_adf")
+  if (name == "compute_adf") {
+    if (cutoff) {
+      if (tokens.size() == 5)
+        *cutoff = std::max(*cutoff, std::atof(tokens[4].c_str()));
+      for (size_t i = 9; i < tokens.size(); i += 7)
+        *cutoff =
+          std::max({*cutoff, std::atof(tokens[i - 2].c_str()), std::atof(tokens[i].c_str())});
+    }
     return !input || input->add<ADF>(input->box, input->number_of_types);
-  if (name == "compute_orientorder")
+  }
+  if (name == "compute_orientorder") {
+    if (cutoff && tokens.size() >= 5) {
+      double rc = tokens[2] == "cutoff" ? std::atof(tokens[3].c_str()) : 6.0;
+      const size_t i = 5 + std::strtoul(tokens[4].c_str(), nullptr, 10);
+      if (i < tokens.size() && std::atoi(tokens[i].c_str()))
+        rc *= 2;
+      *cutoff = std::max(*cutoff, rc);
+    }
     return !input || input->add<OrientOrder>();
-  if (name == "compute_angular_rdf")
+  }
+  if (name == "compute_angular_rdf") {
+    if (cutoff && tokens.size() > 1)
+      *cutoff = std::max(*cutoff, std::atof(tokens[1].c_str()));
     return !input || input->add<AngularRDF>(input->box, input->number_of_types);
+  }
   if (name == "compute_dpdt")
     return !input || input->add<Compute_dpdt>(is_nep_charge_potential(input->potential));
   if (name == "compute_hac")
@@ -217,9 +255,9 @@ bool partition_action(const std::string& name, Action_Input* input)
 }
 }
 
-bool Action::supports_partitions(const std::string& name)
+bool Action::supports_partitions(const std::vector<std::string>& tokens, double* cutoff)
 {
-  return partition_action(name, nullptr);
+  return !tokens.empty() && partition_action(tokens, nullptr, cutoff);
 }
 
 bool Measure::parse_action(
@@ -244,7 +282,7 @@ bool Measure::parse_action(
     number_of_types,
     sample_,
     actions_};
-  if (partition_action(name, &input))
+  if (partition_action(tokens, &input))
     return true;
   if (name == "dump_position") {
     PRINT_INPUT_ERROR("dump_position has been removed. "
