@@ -449,9 +449,7 @@ void Force::compute(
 void Force::compute(Box& box, Atom& atom, const std::vector<Group>& group, Evaluation evaluation)
 {
   if (multigpu_) {
-    if (evaluation == Evaluation::Synchronized)
-      multigpu_->synchronize();
-    compute_on_partition_streams(box, evaluation == Evaluation::StreamVerlet);
+    compute_on_partition_streams(box, evaluation);
     return;
   }
   const int number_of_atoms = atom.number_of_atoms;

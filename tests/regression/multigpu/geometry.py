@@ -153,16 +153,30 @@ def verify_sd_migration(path, p):
             exact(abs(actual - expected) < 1e-6, f'{path} SD rollback atom {i} {field}')
 
 
+def verify_sd_accepted_images(path, p):
+    before, after = frames(path / 'state.xyz')
+    length = lattice(before)[0]
+    for frame, x in ((before, length - .05), (after, .05)):
+        data = frame['data']
+        for i, image in ((0, 0), (2, -1)):
+            exact(abs(data['pos'][3 * i] - x) < 1e-6, f'{path} SD position atom {i}')
+            u = data['unwrapped_position'][3 * i]
+            exact(abs(u - x - image * length) < 1e-6, f'{path} SD image atom {i}')
+
+
 def cases(repo, p):
     p = max(p, 2)
     potential = repo / 'potentials/nep/Si_2022_NEP4_3body.txt'
-    atoms = [(x, 8, 8, 0, 0, 0) for x in (109.9, 113.15, 220.3, 2.75)]
+    rollback = [(x, 8, 8, 0, 0, 0) for x in (109.9, 113.15, 220.3, 2.75)]
+    accepted = [(x, y, 8, 0, 0, 0) for y, start in ((8, 220.75), (18, -.05)) for x in (start, 3.2)]
     sample = f'ensemble nve\ndump_xyz 1 state.xyz {PROPERTIES}\nrun 1\n'
-    text = 'potential lj.txt\ntime_step 1e-20\n' + sample + 'minimize sd 1e-10 5\n' + sample
-    files = {'model.xyz': model((220.8, 30, 30), atoms), 'lj.txt': 'lj 1 Si\n.1 2.1 4.5\n',
-             'run.in': text}
-    yield Case('sd_migration', 'geometry', files, ('state.xyz',), (2,), maximum=2,
-               verify=verify_sd_migration)
+    for name, atoms, steps, verify in (
+            ('sd_migration', rollback, 5, verify_sd_migration),
+            ('sd_accepted_images', accepted, 1, verify_sd_accepted_images)):
+        text = 'potential lj.txt\ntime_step 1e-20\n' + sample + f'minimize sd 1e-10 {steps}\n' + sample
+        files = {'model.xyz': model((220.8, 30, 30), atoms), 'lj.txt': 'lj 1 Si\n.1 2.1 4.5\n',
+                 'run.in': text}
+        yield Case(name, 'geometry', files, ('state.xyz',), (2,), maximum=2, verify=verify)
 
     for name, axis, xyz, steps, verify in (
             ('geometry_exchange', 'x', exchange(p), (2, 2), partial(verify_migration, 0)),

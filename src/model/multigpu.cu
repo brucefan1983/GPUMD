@@ -3270,9 +3270,11 @@ bool Force::can_stream_verlet() const
          (has_non_nep_ && !partitioned_.empty() && !partitioned_.front().copies.empty());
 }
 
-void Force::compute_on_partition_streams(Box& box, bool stream_verlet)
+void Force::compute_on_partition_streams(Box& box, Evaluation evaluation)
 {
   auto& multigpu = *multigpu_;
+  if (evaluation == Evaluation::Synchronized || evaluation == Evaluation::Minimization)
+    multigpu.synchronize();
   multigpu.check_box(box);
 
   for (auto local_atoms : make_atom_range(multigpu_)) {
@@ -3282,7 +3284,7 @@ void Force::compute_on_partition_streams(Box& box, bool stream_verlet)
         box,
         atom.position_per_atom,
         atom.position_per_atom,
-        atom.position_image.data(),
+        evaluation == Evaluation::Minimization ? nullptr : atom.position_image.data(),
         local_atoms.stream);
   }
   const bool rebuilt = multigpu.update_partitions(box);
@@ -3346,7 +3348,7 @@ void Force::compute_on_partition_streams(Box& box, bool stream_verlet)
           local_atoms.stream);
     }
   }
-  if (stream_verlet && !rebuilt)
+  if (evaluation == Evaluation::StreamVerlet && !rebuilt)
     multigpu.wait_for_ghost_reads();
   else
     multigpu.synchronize();

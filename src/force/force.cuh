@@ -78,7 +78,7 @@ public:
     GPU_Vector<double>& virial_per_atom,
     int* position_image = nullptr);
 
-  enum class Evaluation { Synchronized, Step, StreamVerlet };
+  enum class Evaluation { Synchronized, Step, StreamVerlet, Minimization };
   void compute(
     Box& box,
     Atom& atom,
@@ -105,7 +105,7 @@ public:
   Potential& get_potential(const int index);
 
 private:
-  void compute_on_partition_streams(Box& box, bool stream_verlet);
+  void compute_on_partition_streams(Box& box, Evaluation evaluation);
   enum class Partition_Mode { Single, Domain, Spin, Reciprocal, Molecular };
   static Partition_Mode partition_mode(const Potential_Model& model);
   std::string single_gpu_reason(const RunInput& input, const Box& box, Atom& atom);

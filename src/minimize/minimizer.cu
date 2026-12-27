@@ -146,7 +146,7 @@ Minimizer::Properties Minimizer::evaluate(
   bool cell)
 {
   if (atom.partitions) {
-    force.compute(box, atom, group);
+    force.compute(box, atom, group, Force::Evaluation::Minimization);
     return measure(atom, cell);
   }
   force.compute(
