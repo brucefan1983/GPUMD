@@ -57,11 +57,19 @@ Major contributors:
 #include <cufft.h>
 #endif
 
+#ifdef USE_HIP
+static constexpr bool use_transfer_events = false;
+#else
+static constexpr bool use_transfer_events = true;
+#endif
+
 struct MultiGPU::Partition {
   int device_id = -1;
   GPU_Stream stream;
   GPU_Stream communication;
   GPU_Event ghost_ready;
+  GPU_Event send_ready;
+  GPU_Event receive_done;
   GPU_Vector<Neighbor_Error> neighbor_error;
   GPU_Pinned_Vector<Neighbor_Error> host_neighbor_error;
   GPU_Pinned_Vector<Neighbor_Error> mapped_neighbor_error;
@@ -394,6 +402,10 @@ static void initialize_partition(
   part.stream.create(part.device_id);
   part.communication.create(part.device_id);
   part.ghost_ready.create(part.device_id);
+  if (use_transfer_events) {
+    part.send_ready.create(part.device_id);
+    part.receive_done.create(part.device_id);
+  }
   allocate_memory_gpu(part.group, local, thermo);
   local.position_image.resize(3 * n, 0);
   part.global_id.resize(n);
@@ -597,12 +609,6 @@ void MultiGPU::initialize(const Box& box, double rc, bool check_neighbors)
     }
   }
 }
-
-#ifdef USE_HIP
-static constexpr bool use_transfer_events = false;
-#else
-static constexpr bool use_transfer_events = true;
-#endif
 
 static constexpr size_t staging_limit = 32 * 1024 * 1024;
 
@@ -1438,6 +1444,37 @@ void MultiGPU::build_neighbors(Box& box)
   }
 }
 
+static void wait_for_source(MultiGPU& devices, int from, int to, unsigned* sources)
+{
+  if (!use_transfer_events || from == to || (sources[to] & (1u << from)))
+    return;
+  devices.partition(to).stream.wait_on_current_device(devices.partition(from).send_ready);
+  sources[to] |= 1u << from;
+}
+
+static void record_receives(MultiGPU& devices, const unsigned* sources)
+{
+  for (int p = 0; p < devices.number_of_partitions(); ++p) {
+    if (sources[p]) {
+      auto& part = devices.partition(p);
+      part.receive_done.record(part.stream);
+    }
+  }
+}
+
+static void wait_for_receivers(MultiGPU& devices, const unsigned* sources)
+{
+  if (!use_transfer_events) {
+    devices.order_partition_streams();
+    return;
+  }
+  const int count = devices.number_of_partitions();
+  for (int p = 0; p < count; ++p)
+    for (int q = 0; q < count; ++q)
+      if (sources[q] & (1u << p))
+        devices.partition(p).stream.wait(devices.partition(q).receive_done);
+}
+
 static __global__ void pack_inner(int n, const int* order, const float* field, float* packed)
 {
   const int i = blockIdx.x * blockDim.x + threadIdx.x;
@@ -1458,8 +1495,12 @@ void MultiGPU::exchange_inner(float* const* field)
     pack_inner<<<(n - 1) / 128 + 1, 128, 0, stream(p)>>>(
       n, data.order.data(), field[p], data.send_field.data());
     GPU_CHECK_KERNEL
+    if (use_transfer_events)
+      partitions_[p].send_ready.record_on_current_device(stream(p));
   }
-  order_partition_streams();
+  if (!use_transfer_events)
+    order_partition_streams();
+  unsigned sources[max_partitions] = {};
   for (int p = 0; p < count; ++p) {
     const int n = local_atom(p).number_of_atoms;
     if (!n)
@@ -1468,6 +1509,7 @@ void MultiGPU::exchange_inner(float* const* field)
     for (const auto& block : exchanges_[p].ghosts) {
       if (!block.inner)
         break;
+      wait_for_source(*this, block.from, p, sources);
       receive(
         block.from,
         p,
@@ -1476,7 +1518,8 @@ void MultiGPU::exchange_inner(float* const* field)
         sizeof(float) * block.inner);
     }
   }
-  order_partition_streams();
+  record_receives(*this, sources);
+  wait_for_receivers(*this, sources);
 }
 
 void MultiGPU::enable_unwrapped_position()
