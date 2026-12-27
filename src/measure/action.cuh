@@ -32,6 +32,7 @@ public:
   Action(void);
   virtual ~Action(void);
 
+  static bool supports_partitions(const std::string& name);
   void bind(Measure_Sample& sample);
   enum class Update { None, Position, BeforeForce, AfterForce };
   void apply_every_step(int sample_interval = 0, Update phase = Update::AfterForce)

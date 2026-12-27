@@ -33,6 +33,7 @@ Major contributors:
 #include "force/single_potential.cuh"
 #include "integrate/integrate.cuh"
 #include "integrate/spin/spin_ensemble.cuh"
+#include "measure/action.cuh"
 #include "measure/sample.cuh"
 #include "measure/transport/correlation.cuh"
 #include "model/box.cuh"
@@ -2011,44 +2012,11 @@ static bool supports_command(const std::string& key)
     "move",
     "run",
     "time_step",
-    "change_box",
-    "dump_thermo",
-    "dump_netcdf",
-    "dump_restart",
-    "dump_xyz",
-    "dump_cg",
-    "dump_shock_nemd",
-    "compute_dos",
-    "compute_sdc",
-    "compute_msd",
-    "compute_cmass",
-    "compute_ic",
-    "compute_rdf",
-    "compute_sro",
-    "compute_cna",
-    "compute_xrd",
-    "compute_adf",
-    "compute_orientorder",
-    "compute_angular_rdf",
-    "compute_dpdt",
-    "compute_hac",
-    "compute_viscosity",
-    "compute_hnemd",
-    "compute_hnemdec",
-    "compute_shc",
-    "deform",
-    "compute_chunk",
-    "compute_react_count",
-    "compute",
-    "electron_stop",
-    "add_force",
-    "add_indenter",
-    "add_mfield",
-    "add_efield"};
+    "change_box"};
   for (const auto* command : supported)
     if (key == command)
       return true;
-  return false;
+  return Action::supports_partitions(key);
 }
 #endif
 
