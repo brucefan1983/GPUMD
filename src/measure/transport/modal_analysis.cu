@@ -14,10 +14,10 @@
 */
 
 /*----------------------------------------------------------------------------80
-Reference for GKMA:
-H.R. Seyf, K. Gordiz, F. DeAngelis, and A. Henry, "Using Green-Kubo modal
-analysis (GKMA) and interface conductance modal analysis (ICMA) to study
-phonon transport with molecular dynamics," J. Appl. Phys., 125, 081101 (2019).
+References:
+  GKMA: W. Lv and A. Henry, New J. Phys. 18, 013028 (2016).
+  GKMA and ICMA: H. R. Seyf et al., J. Appl. Phys. 125, 081101 (2019).
+  HNEMA: A. J. Gabourie et al., Phys. Rev. B 103, 205421 (2021).
 
 Inspired by the LAMMPS implementation provided by the Henry group at MIT:
 https://drive.google.com/open?id=1IHJ7x-bLZISX3I090dW_Y_y-Mqkn07zg

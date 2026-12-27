@@ -14,10 +14,9 @@
 */
 
 /*----------------------------------------------------------------------------80
-Reference:
-Z. Fan, H. Dong, A. Harju, T. Ala-Nissila, Homogeneous nonequilibrium
-molecular dynamics method for heat transport and spectral decomposition
-with many-body potentials, Phys. Rev. B 99, 064308 (2019).
+References:
+  Thermal diffusion in mixtures: D. J. Evans and P. T. Cummings, Mol. Phys. 72, 893-898 (1991).
+  Many-body HNEMD: Z. Fan, H. Dong, A. Harju, and T. Ala-Nissila, Phys. Rev. B 99, 064308 (2019).
 
 Major contributors:
   Zhixin Liang: Initial implementation.
