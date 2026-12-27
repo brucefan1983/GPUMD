@@ -387,15 +387,13 @@ static __global__ void gpu_update_ttm_force(
   if (m < N_metal) {
     int n = g_group_contents[m];
     int grid_idx = g_atom_grid[m];
-    double Te = g_Te[grid_idx];
+    const double Te = g_Te[grid_idx];
     if (g_active[grid_idx] == 0 || Te <= 0.0) {
       g_ttm_force[m] = 0.0;
       g_ttm_force[m + N_metal] = 0.0;
       g_ttm_force[m + 2 * N_metal] = 0.0;
       return;
     }
-    if (Te < 0.0)
-      Te = 0.0;
     const double gamma_p = g_gamma_p[grid_idx];
     if (gamma_p <= 0.0) {
       g_ttm_force[m] = 0.0;
@@ -415,11 +413,11 @@ static __global__ void gpu_update_ttm_force(
 
     double gfactor = sqrt(Te * 24.0 * K_B * gamma_p / time_step);
 
-    gpurandState state = g_state[m];
+    gpurandState state = g_state[n];
     double fx = -gamma * vx + gfactor * (gpurand_uniform(&state) - 0.5);
     double fy = -gamma * vy + gfactor * (gpurand_uniform(&state) - 0.5);
     double fz = -gamma * vz + gfactor * (gpurand_uniform(&state) - 0.5);
-    g_state[m] = state;
+    g_state[n] = state;
 
     g_ttm_force[m] = fx;
     g_ttm_force[m + N_metal] = fy;
@@ -800,48 +798,8 @@ Ensemble_TTM::Ensemble_TTM(
         "ensemble heat_ttm should have 17 required parameters plus optional key-value pairs.");
     }
 
-    if (!is_valid_real(tokens[2], &temperature)) {
-      PRINT_INPUT_ERROR("Temperature should be a number.");
-    }
-    if (temperature <= 0.0) {
-      PRINT_INPUT_ERROR("Temperature should > 0.");
-    }
-    if (!is_valid_real(tokens[3], &temperature_coupling)) {
-      PRINT_INPUT_ERROR("Temperature coupling should be a number.");
-    }
-    if (temperature_coupling < 1.0) {
-      PRINT_INPUT_ERROR("Temperature coupling should >= 1.");
-    }
-    if (!is_valid_real(tokens[4], &delta_temperature)) {
-      PRINT_INPUT_ERROR("Temperature difference should be a number.");
-    }
-    if (delta_temperature >= temperature || delta_temperature <= -temperature) {
-      PRINT_INPUT_ERROR("|Temperature difference| is too large.");
-    }
-    if (!is_valid_int(tokens[5], &source)) {
-      PRINT_INPUT_ERROR("Group ID for heat source should be an integer.");
-    }
-    if (!is_valid_int(tokens[6], &sink)) {
-      PRINT_INPUT_ERROR("Group ID for heat sink should be an integer.");
-    }
-    if (group.empty()) {
-      PRINT_INPUT_ERROR("Cannot heat/cold without grouping method.");
-    }
-    if (source == sink) {
-      PRINT_INPUT_ERROR("Source and sink cannot be the same group.");
-    }
-    if (source < 0) {
-      PRINT_INPUT_ERROR("Group ID for heat source should >= 0.");
-    }
-    if (source >= group[0].number) {
-      PRINT_INPUT_ERROR("Group ID for heat source should < #groups.");
-    }
-    if (sink < 0) {
-      PRINT_INPUT_ERROR("Group ID for heat sink should >= 0.");
-    }
-    if (sink >= group[0].number) {
-      PRINT_INPUT_ERROR("Group ID for heat sink should < #groups.");
-    }
+    parse_heat_temperature(tokens);
+    parse_heat_groups(tokens, group);
   } else if (tokens[1] == "ttm") {
     type = EnsembleType::TTM;
     use_heat_lan_ = false;
