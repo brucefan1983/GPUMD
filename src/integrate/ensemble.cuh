@@ -170,8 +170,6 @@ public:
   std::vector<double> energy_transferred_n;
 
 protected:
-  int local_count() const { return 1; }
-
   Local_Atom_Range get_local_atoms(Atom& atom, gpuStream_t stream = nullptr) const
   {
     return make_atom_range(atom, stream);

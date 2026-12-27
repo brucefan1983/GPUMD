@@ -205,9 +205,10 @@ void Ensemble_MSST::init(
   N = atom.number_of_atoms;
   dthalf = initial_time_step / 2;
   thermo_cpu.resize(thermo.size());
-  gpu_vsum.resize(local_count());
-  gpu_v_backup.resize(local_count());
-  for (auto local_atoms : get_local_atoms(atom)) {
+  const auto atoms = get_local_atoms(atom);
+  gpu_vsum.resize(atoms.size());
+  gpu_v_backup.resize(atoms.size());
+  for (auto local_atoms : atoms) {
     const int p = local_atoms.index;
     gpu_vsum[p].resize(1);
   }
@@ -232,7 +233,8 @@ void Ensemble_MSST::init(
 
 void Ensemble_MSST::get_vsum(Atom& atom)
 {
-  for (auto local_atoms : get_local_atoms(atom)) {
+  const auto atoms = get_local_atoms(atom);
+  for (auto local_atoms : atoms) {
     const int n = local_atoms.atom.number_of_atoms;
     if (!n)
       continue;
@@ -240,8 +242,8 @@ void Ensemble_MSST::get_vsum(Atom& atom)
       n, local_atoms.atom.velocity_per_atom.data(), gpu_vsum[local_atoms.index].data());
     GPU_CHECK_KERNEL
   }
-  if (local_count() > 1)
-    get_local_atoms(atom).reduce_sum(gpu_vsum.data(), &total_vsum, 1);
+  if (atoms.size() > 1)
+    atoms.reduce_sum(gpu_vsum.data(), &total_vsum, 1);
 }
 
 void Ensemble_MSST::remap(const double dilation, Box& box, Atom& atom)
@@ -298,7 +300,8 @@ void Ensemble_MSST::get_omega()
 
 void Ensemble_MSST::msst_v(Atom& atom)
 {
-  for (auto local_atoms : get_local_atoms(atom)) {
+  const auto atoms = get_local_atoms(atom);
+  for (auto local_atoms : atoms) {
     const int p = local_atoms.index;
     const int n = local_atoms.atom.number_of_atoms;
     if (!n)
@@ -311,7 +314,7 @@ void Ensemble_MSST::msst_v(Atom& atom)
       mu,
       shock_direction,
       omega,
-      local_count() > 1 ? nullptr : gpu_vsum[p].data(),
+      atoms.size() > 1 ? nullptr : gpu_vsum[p].data(),
       total_vsum,
       vol,
       dthalf);
