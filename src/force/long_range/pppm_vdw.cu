@@ -18,7 +18,6 @@ Major contributors:
   Zheyong Fan: Initial implementation.
 ------------------------------------------------------------------------------*/
 
-#include "force/neighbor.cuh"
 #include "pppm_kernels.cuh"
 #include "pppm_vdw.cuh"
 #include "utilities/common.cuh"
@@ -27,88 +26,6 @@ Major contributors:
 
 namespace
 {
-
-void __global__ find_k_and_G_opt(
-  const PPPM_VDW::Para para,
-  float* g_kx,
-  float* g_ky,
-  float* g_kz,
-  float* g_G_charge,
-  float* g_G_vdw,
-  float* g_G_vdw_virial)
-{
-  int n = blockIdx.x * blockDim.x + threadIdx.x;
-  if (n < para.K0K1K2) {
-    const int z = n / para.K0K1;
-    const int y = (n - z * para.K0K1) / para.K[0];
-    DispersionMode dispersion;
-    const auto mode = pppm_mode(para, n % para.K[0], y, z, &dispersion, para.has_charge);
-    g_kx[n] = mode.kx;
-    g_ky[n] = mode.ky;
-    g_kz[n] = mode.kz;
-    if (para.has_charge) {
-      g_G_charge[n] = mode.G;
-    }
-    g_G_vdw[n] = dispersion.G;
-    g_G_vdw_virial[n] = dispersion.H;
-  }
-}
-
-void __global__
-set_mesh_to_zero(const PPPM_VDW::Para para, gpufftComplex* g_mesh_charge, gpufftComplex* g_mesh_vdw)
-{
-  const int n = blockIdx.x * blockDim.x + threadIdx.x;
-  if (n < para.K0K1K2) {
-    if (para.has_charge) {
-      g_mesh_charge[n] = {0.0f, 0.0f};
-    }
-    g_mesh_vdw[n] = {0.0f, 0.0f};
-  }
-}
-
-__global__ void find_mesh(
-  const int N,
-  const PPPM_VDW::Para para,
-  const Box box,
-  const float* g_charge,
-  const float* g_sqrt_c6,
-  const double* g_x,
-  const double* g_y,
-  const double* g_z,
-  gpufftComplex* g_mesh_charge,
-  gpufftComplex* g_mesh_vdw,
-  Neighbor_Error* error)
-{
-  const int n = blockIdx.x * blockDim.x + threadIdx.x;
-  if (n < N) {
-    const double x = g_x[n];
-    const double y = g_y[n];
-    const double z = g_z[n];
-    const float q = para.has_charge ? g_charge[n] : 0.0f;
-    const float sqrt_c6 = g_sqrt_c6[n];
-    int ix, iy, iz;
-    float Wx[5], Wy[5], Wz[5];
-    if (!pppm_stencil(para, box, x, y, z, ix, iy, iz, Wx, Wy, Wz)) {
-      error->record(Neighbor_Error::Mesh, n, 0, 0);
-      return;
-    }
-    for (int n0 = -2; n0 <= 2; ++n0) {
-      const int neighbor0 = get_index_within_mesh(para.K[0], ix + n0);
-      for (int n1 = -2; n1 <= 2; ++n1) {
-        const int neighbor1 = get_index_within_mesh(para.K[1], iy + n1);
-        for (int n2 = -2; n2 <= 2; ++n2) {
-          const int neighbor2 = get_index_within_mesh(para.K[2], iz + n2);
-          const int neighbor012 = neighbor0 + para.K[0] * (neighbor1 + para.K[1] * neighbor2);
-          const float W = Wx[n0 + 2] * Wy[n1 + 2] * Wz[n2 + 2];
-          if (para.has_charge) {
-            atomicAdd(&g_mesh_charge[neighbor012].x, q * W);
-          }
-          atomicAdd(&g_mesh_vdw[neighbor012].x, sqrt_c6 * W);
-        }
-      }
-    }
-  }
-}
 
 void __global__ find_mesh_virial(
   const PPPM_VDW::Para para,
@@ -451,35 +368,12 @@ void PPPM_VDW::find_force(
     }
   }
 
-  if (work_.box_changed()) {
-    find_k_and_G_opt<<<(para_.K0K1K2 - 1) / 64 + 1, 64, 0, domain.stream>>>(
-      para_,
-      work_.kx.data(),
-      work_.ky.data(),
-      work_.kz.data(),
-      para_.has_charge ? G_charge_.data() : nullptr,
-      G_vdw_.data(),
-      G_vdw_virial_.data());
-    GPU_CHECK_KERNEL
-  }
-
-  set_mesh_to_zero<<<(para_.K0K1K2 - 1) / 64 + 1, 64, 0, domain.stream>>>(
-    para_, para_.has_charge ? mesh_charge_.data() : nullptr, mesh_vdw_.data());
-  GPU_CHECK_KERNEL
-
-  find_mesh<<<(N - 1) / 64 + 1, 64, 0, domain.stream>>>(
-    N,
-    para_,
-    box,
-    para_.has_charge ? charge.data() : nullptr,
-    sqrt_c6.data(),
-    domain.position,
-    domain.position + domain.position_stride,
-    domain.position + domain.position_stride * 2,
-    para_.has_charge ? mesh_charge_.data() : nullptr,
-    mesh_vdw_.data(),
-    neighbor_error_buffer(domain));
-  GPU_CHECK_KERNEL
+  PPPM::Channel electrostatic{};
+  if (para_.has_charge)
+    electrostatic = {charge.data(), D_real.data(), G_charge_.data(), mesh_charge_.data()};
+  const PPPM::Channel dispersion{
+    sqrt_c6.data(), D_sqrt_c6.data(), G_vdw_.data(), mesh_vdw_.data(), G_vdw_virial_.data()};
+  work_.assign(para_, domain, electrostatic, dispersion);
 
   if (para_.has_charge)
     find_force_channel(false, domain, charge, D_real);

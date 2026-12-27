@@ -54,6 +54,14 @@ public:
       const char* label) const;
   };
 
+  struct Channel {
+    const float* source;
+    float* derivative;
+    float* G;
+    gpufftComplex* mesh;
+    float* H = nullptr;
+  };
+
   struct Workspace {
     GPU_Vector<float> kx, ky, kz;
     GPU_Vector<gpufftComplex> mesh_G, mesh_x, mesh_y, mesh_z, mesh_virial;
@@ -62,6 +70,7 @@ public:
     void destroy_plans();
     bool prepare(Para& para, const Force_Domain& domain, double spacing, bool peratom_virial);
     bool box_changed() const { return box_changed_; }
+    void assign(const Para& para, const Force_Domain& domain, Channel charge, Channel vdw);
     void forward(const Para& para, const GPU_Vector<float>& G, GPU_Vector<gpufftComplex>& mesh);
     void inverse();
 

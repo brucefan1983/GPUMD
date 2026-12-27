@@ -66,39 +66,53 @@ int get_best_K(const double required)
   return n;
 }
 
-void __global__
-find_k_and_G_opt(const PPPM::Para para, float* g_kx, float* g_ky, float* g_kz, float* g_G)
-{
-  int n = blockIdx.x * blockDim.x + threadIdx.x;
-  if (n < para.K0K1K2) {
-    const int z = n / para.K0K1;
-    const int y = (n - z * para.K0K1) / para.K[0];
-    const auto mode = pppm_mode(para, n % para.K[0], y, z);
-    g_kx[n] = mode.kx;
-    g_ky[n] = mode.ky;
-    g_kz[n] = mode.kz;
-    g_G[n] = mode.G;
-  }
-}
-
-void __global__ set_mesh_to_zero(const PPPM::Para para, gpufftComplex* g_mesh)
+template <bool has_charge, bool has_vdw>
+__global__ void find_k_and_G_opt(
+  PPPM::Para para, float* kx, float* ky, float* kz, float* G_charge, float* G_vdw, float* H_vdw)
 {
   const int n = blockIdx.x * blockDim.x + threadIdx.x;
-  if (n < para.K0K1K2) {
-    g_mesh[n].x = 0.0f;
-    g_mesh[n].y = 0.0f;
+  if (n >= para.K0K1K2)
+    return;
+  const int z = n / para.K0K1;
+  const int y = (n - z * para.K0K1) / para.K[0];
+  DispersionMode dispersion;
+  const auto mode =
+    pppm_mode(para, n % para.K[0], y, z, has_vdw ? &dispersion : nullptr, has_charge);
+  kx[n] = mode.kx;
+  ky[n] = mode.ky;
+  kz[n] = mode.kz;
+  if (has_charge)
+    G_charge[n] = mode.G;
+  if (has_vdw) {
+    G_vdw[n] = dispersion.G;
+    H_vdw[n] = dispersion.H;
   }
 }
 
+template <bool has_charge, bool has_vdw>
+__global__ void set_mesh_to_zero(int size, gpufftComplex* charge, gpufftComplex* vdw)
+{
+  const int n = blockIdx.x * blockDim.x + threadIdx.x;
+  if (n < size) {
+    if (has_charge)
+      charge[n] = {0.0f, 0.0f};
+    if (has_vdw)
+      vdw[n] = {0.0f, 0.0f};
+  }
+}
+
+template <bool has_charge, bool has_vdw>
 __global__ void find_mesh(
   const int N,
   const PPPM::Para para,
   const Box box,
   const float* g_charge,
+  const float* g_sqrt_c6,
   const double* g_x,
   const double* g_y,
   const double* g_z,
-  gpufftComplex* g_mesh,
+  gpufftComplex* g_mesh_charge,
+  gpufftComplex* g_mesh_vdw,
   Neighbor_Error* error)
 {
   const int n = blockIdx.x * blockDim.x + threadIdx.x;
@@ -106,7 +120,8 @@ __global__ void find_mesh(
     const double x = g_x[n];
     const double y = g_y[n];
     const double z = g_z[n];
-    const float q = g_charge[n];
+    const float q = has_charge ? g_charge[n] : 0.0f;
+    const float sqrt_c6 = has_vdw ? g_sqrt_c6[n] : 0.0f;
     int ix, iy, iz;
     float Wx[5], Wy[5], Wz[5];
     if (!pppm_stencil(para, box, x, y, z, ix, iy, iz, Wx, Wy, Wz)) {
@@ -121,11 +136,47 @@ __global__ void find_mesh(
           const int neighbor2 = get_index_within_mesh(para.K[2], iz + n2);
           const int neighbor012 = neighbor0 + para.K[0] * (neighbor1 + para.K[1] * neighbor2);
           const float W = Wx[n0 + 2] * Wy[n1 + 2] * Wz[n2 + 2];
-          atomicAdd(&g_mesh[neighbor012].x, q * W);
+          if (has_charge) {
+            atomicAdd(&g_mesh_charge[neighbor012].x, q * W);
+          }
+          if (has_vdw)
+            atomicAdd(&g_mesh_vdw[neighbor012].x, sqrt_c6 * W);
         }
       }
     }
   }
+}
+
+template <bool has_charge, bool has_vdw>
+void assign_mesh(
+  PPPM::Workspace& work,
+  const PPPM::Para& para,
+  const Force_Domain& domain,
+  PPPM::Channel charge,
+  PPPM::Channel vdw)
+{
+  const int blocks = (para.K0K1K2 - 1) / 64 + 1;
+  if (work.box_changed()) {
+    find_k_and_G_opt<has_charge, has_vdw><<<blocks, 64, 0, domain.stream>>>(
+      para, work.kx.data(), work.ky.data(), work.kz.data(), charge.G, vdw.G, vdw.H);
+    GPU_CHECK_KERNEL
+  }
+  set_mesh_to_zero<has_charge, has_vdw>
+    <<<blocks, 64, 0, domain.stream>>>(para.K0K1K2, charge.mesh, vdw.mesh);
+  GPU_CHECK_KERNEL
+  find_mesh<has_charge, has_vdw><<<(domain.num_owned - 1) / 64 + 1, 64, 0, domain.stream>>>(
+    domain.num_owned,
+    para,
+    domain.box,
+    charge.source,
+    vdw.source,
+    domain.position,
+    domain.position + domain.position_stride,
+    domain.position + domain.position_stride * 2,
+    charge.mesh,
+    vdw.mesh,
+    neighbor_error_buffer(domain));
+  GPU_CHECK_KERNEL
 }
 
 void __global__ find_mesh_virial(
@@ -465,6 +516,17 @@ bool PPPM::Workspace::prepare(
   return true;
 }
 
+void PPPM::Workspace::assign(
+  const Para& para, const Force_Domain& domain, Channel charge, Channel vdw)
+{
+  if (!vdw.mesh)
+    assign_mesh<true, false>(*this, para, domain, charge, vdw);
+  else if (charge.mesh)
+    assign_mesh<true, true>(*this, para, domain, charge, vdw);
+  else
+    assign_mesh<false, true>(*this, para, domain, charge, vdw);
+}
+
 void PPPM::Workspace::forward(
   const Para& para, const GPU_Vector<float>& G, GPU_Vector<gpufftComplex>& mesh)
 {
@@ -620,26 +682,8 @@ void PPPM::find_force(
     para_.print_force_error(N, box, charge, "PPPM", domain.stream);
   }
 
-  if (work_.box_changed()) {
-    find_k_and_G_opt<<<(para_.K0K1K2 - 1) / 64 + 1, 64, 0, domain.stream>>>(
-      para_, work_.kx.data(), work_.ky.data(), work_.kz.data(), G_.data());
-    GPU_CHECK_KERNEL
-  }
-
-  set_mesh_to_zero<<<(para_.K0K1K2 - 1) / 64 + 1, 64, 0, domain.stream>>>(para_, mesh_.data());
-  GPU_CHECK_KERNEL
-
-  find_mesh<<<(N - 1) / 64 + 1, 64, 0, domain.stream>>>(
-    N,
-    para_,
-    box,
-    charge.data(),
-    domain.position,
-    domain.position + domain.position_stride,
-    domain.position + domain.position_stride * 2,
-    mesh_.data(),
-    neighbor_error_buffer(domain));
-  GPU_CHECK_KERNEL
+  const Channel channel{charge.data(), D_real.data(), G_.data(), mesh_.data()};
+  work_.assign(para_, domain, channel, {});
 
   work_.forward(para_, G_, mesh_);
   if (need_peratom_virial_) {
