@@ -44,6 +44,5 @@ private:
   GPU_Vector<gpufftComplex> mesh_charge_;
   GPU_Vector<gpufftComplex> mesh_vdw_;
   PPPM::Workspace work_;
-  void find_force_channel(
-    bool is_vdw, const Force_Domain& domain, const GPU_Vector<float>& source, GPU_Vector<float>& D);
+  void find_force_channel(const Force_Domain& domain, PPPM::Channel channel);
 };

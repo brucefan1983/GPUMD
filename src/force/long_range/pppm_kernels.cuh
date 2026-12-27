@@ -178,6 +178,38 @@ __device__ inline int get_index_within_mesh(const int K, const int n)
   return y;
 }
 
+__device__ inline void pppm_add_virial(int n, int N, int component, float value, double* virial)
+{
+  const int index = component == 4 ? 5 : (component == 5 ? 4 : component);
+  virial[n + index * N] += value;
+  if (index >= 3)
+    virial[n + (index + 3) * N] += value;
+}
+
+template <bool per_atom>
+__device__ inline void pppm_add_fields(
+  int n,
+  int N,
+  float prefactor,
+  float source,
+  const float* values,
+  float* derivative,
+  double* force,
+  double* virial,
+  double* potential)
+{
+  const float factor = prefactor * source;
+  const float force_factor = per_atom ? 2.0f * factor : factor * 2.0f;
+  derivative[n] = 2.0f * prefactor * values[0];
+  for (int d = 0; d < 3; ++d)
+    force[n + d * N] += force_factor * values[d + 1];
+  if (per_atom) {
+    for (int d = 0; d < 6; ++d)
+      pppm_add_virial(n, N, d, factor * values[4 + d], virial);
+    potential[n] += factor * values[0];
+  }
+}
+
 void __global__ ik_times_mesh_times_G(
   const PPPM::Para para,
   const float* g_kx,

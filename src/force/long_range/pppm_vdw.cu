@@ -72,139 +72,6 @@ void __global__ find_mesh_virial(
   }
 }
 
-__global__ void find_force_from_field(
-  const int N,
-  const PPPM_VDW::Para para,
-  const Box box,
-  const float prefactor,
-  const float* g_source,
-  const double* g_x,
-  const double* g_y,
-  const double* g_z,
-  const gpufftComplex* g_mesh_G,
-  const gpufftComplex* g_mesh_fft_x_ifft,
-  const gpufftComplex* g_mesh_fft_y_ifft,
-  const gpufftComplex* g_mesh_fft_z_ifft,
-  float* g_D,
-  double* g_fx,
-  double* g_fy,
-  double* g_fz)
-{
-  const int n = blockIdx.x * blockDim.x + threadIdx.x;
-  if (n < N) {
-    const double x = g_x[n];
-    const double y = g_y[n];
-    const double z = g_z[n];
-    const float source_factor = prefactor * g_source[n] * 2.0f;
-    int ix, iy, iz;
-    float Wx[5], Wy[5], Wz[5];
-    if (!pppm_stencil(para, box, x, y, z, ix, iy, iz, Wx, Wy, Wz)) {
-      g_D[n] = 0.0f;
-      return;
-    }
-    float D = 0.0f;
-    float E[3] = {0.0f, 0.0f, 0.0f};
-    for (int n0 = -2; n0 <= 2; ++n0) {
-      const int neighbor0 = get_index_within_mesh(para.K[0], ix + n0);
-      for (int n1 = -2; n1 <= 2; ++n1) {
-        const int neighbor1 = get_index_within_mesh(para.K[1], iy + n1);
-        for (int n2 = -2; n2 <= 2; ++n2) {
-          const int neighbor2 = get_index_within_mesh(para.K[2], iz + n2);
-          const int neighbor012 = neighbor0 + para.K[0] * (neighbor1 + para.K[1] * neighbor2);
-          const float W = Wx[n0 + 2] * Wy[n1 + 2] * Wz[n2 + 2];
-          D += W * g_mesh_G[neighbor012].x;
-          E[0] += W * g_mesh_fft_x_ifft[neighbor012].x;
-          E[1] += W * g_mesh_fft_y_ifft[neighbor012].x;
-          E[2] += W * g_mesh_fft_z_ifft[neighbor012].x;
-        }
-      }
-    }
-    g_D[n] = 2.0f * prefactor * D;
-    g_fx[n] += source_factor * E[0];
-    g_fy[n] += source_factor * E[1];
-    g_fz[n] += source_factor * E[2];
-  }
-}
-
-__global__ void find_force_virial_potential_from_field(
-  const int N,
-  const PPPM_VDW::Para para,
-  const Box box,
-  const float prefactor,
-  const float* g_source,
-  const double* g_x,
-  const double* g_y,
-  const double* g_z,
-  const gpufftComplex* g_mesh_G,
-  const gpufftComplex* g_mesh_fft_x_ifft,
-  const gpufftComplex* g_mesh_fft_y_ifft,
-  const gpufftComplex* g_mesh_fft_z_ifft,
-  const gpufftComplex* g_mesh_virial_xx,
-  const gpufftComplex* g_mesh_virial_yy,
-  const gpufftComplex* g_mesh_virial_zz,
-  const gpufftComplex* g_mesh_virial_xy,
-  const gpufftComplex* g_mesh_virial_yz,
-  const gpufftComplex* g_mesh_virial_zx,
-  float* g_D,
-  double* g_fx,
-  double* g_fy,
-  double* g_fz,
-  double* g_virial,
-  double* g_pe)
-{
-  const int n = blockIdx.x * blockDim.x + threadIdx.x;
-  if (n < N) {
-    const double x = g_x[n];
-    const double y = g_y[n];
-    const double z = g_z[n];
-    const float source_factor = prefactor * g_source[n];
-    int ix, iy, iz;
-    float Wx[5], Wy[5], Wz[5];
-    if (!pppm_stencil(para, box, x, y, z, ix, iy, iz, Wx, Wy, Wz)) {
-      g_D[n] = 0.0f;
-      return;
-    }
-    float D = 0.0f;
-    float E[3] = {0.0f, 0.0f, 0.0f};
-    float V[6] = {0.0f, 0.0f, 0.0f, 0.0f, 0.0f, 0.0f};
-    for (int n0 = -2; n0 <= 2; ++n0) {
-      const int neighbor0 = get_index_within_mesh(para.K[0], ix + n0);
-      for (int n1 = -2; n1 <= 2; ++n1) {
-        const int neighbor1 = get_index_within_mesh(para.K[1], iy + n1);
-        for (int n2 = -2; n2 <= 2; ++n2) {
-          const int neighbor2 = get_index_within_mesh(para.K[2], iz + n2);
-          const int neighbor012 = neighbor0 + para.K[0] * (neighbor1 + para.K[1] * neighbor2);
-          const float W = Wx[n0 + 2] * Wy[n1 + 2] * Wz[n2 + 2];
-          D += W * g_mesh_G[neighbor012].x;
-          E[0] += W * g_mesh_fft_x_ifft[neighbor012].x;
-          E[1] += W * g_mesh_fft_y_ifft[neighbor012].x;
-          E[2] += W * g_mesh_fft_z_ifft[neighbor012].x;
-          V[0] += W * g_mesh_virial_xx[neighbor012].x;
-          V[1] += W * g_mesh_virial_yy[neighbor012].x;
-          V[2] += W * g_mesh_virial_zz[neighbor012].x;
-          V[3] += W * g_mesh_virial_xy[neighbor012].x;
-          V[4] += W * g_mesh_virial_yz[neighbor012].x;
-          V[5] += W * g_mesh_virial_zx[neighbor012].x;
-        }
-      }
-    }
-    g_D[n] = 2.0f * prefactor * D;
-    g_fx[n] += 2.0f * source_factor * E[0];
-    g_fy[n] += 2.0f * source_factor * E[1];
-    g_fz[n] += 2.0f * source_factor * E[2];
-    g_virial[n + 0 * N] += source_factor * V[0];
-    g_virial[n + 1 * N] += source_factor * V[1];
-    g_virial[n + 2 * N] += source_factor * V[2];
-    g_virial[n + 3 * N] += source_factor * V[3];
-    g_virial[n + 6 * N] += source_factor * V[3];
-    g_virial[n + 5 * N] += source_factor * V[4];
-    g_virial[n + 8 * N] += source_factor * V[4];
-    g_virial[n + 4 * N] += source_factor * V[5];
-    g_virial[n + 7 * N] += source_factor * V[5];
-    g_pe[n] += source_factor * D;
-  }
-}
-
 void __global__ find_potential_and_virial(
   const int N,
   const PPPM_VDW::Para para,
@@ -376,19 +243,18 @@ void PPPM_VDW::find_force(
   work_.assign(para_, domain, electrostatic, dispersion);
 
   if (para_.has_charge)
-    find_force_channel(false, domain, charge, D_real);
-  find_force_channel(true, domain, sqrt_c6, D_sqrt_c6);
+    find_force_channel(domain, electrostatic);
+  find_force_channel(domain, dispersion);
 
   find_vdw_self_energy<<<(N - 1) / 64 + 1, 64, 0, domain.stream>>>(
     N, para_.alpha, sqrt_c6.data(), D_sqrt_c6.data(), domain.potential);
   GPU_CHECK_KERNEL
 }
 
-void PPPM_VDW::find_force_channel(
-  bool is_vdw, const Force_Domain& domain, const GPU_Vector<float>& source, GPU_Vector<float>& D)
+void PPPM_VDW::find_force_channel(const Force_Domain& domain, PPPM::Channel channel)
 {
   const int N = domain.num_owned;
-  const auto& box = domain.box;
+  const bool is_vdw = channel.H != nullptr;
   GPU_Vector<gpufftComplex>& mesh = is_vdw ? mesh_vdw_ : mesh_charge_;
   const GPU_Vector<float>& G = is_vdw ? G_vdw_ : G_charge_;
   const float* G_virial = is_vdw ? G_vdw_virial_.data() : nullptr;
@@ -415,53 +281,8 @@ void PPPM_VDW::find_force_channel(
   }
 
   work_.inverse();
-  if (need_peratom_virial_) {
-    find_force_virial_potential_from_field<<<(N - 1) / 64 + 1, 64, 0, domain.stream>>>(
-      N,
-      para_,
-      box,
-      prefactor,
-      source.data(),
-      domain.position,
-      domain.position + domain.position_stride,
-      domain.position + domain.position_stride * 2,
-      work_.mesh_G.data(),
-      work_.mesh_x.data(),
-      work_.mesh_y.data(),
-      work_.mesh_z.data(),
-      work_.mesh_virial.data() + para_.K0K1K2 * 0,
-      work_.mesh_virial.data() + para_.K0K1K2 * 1,
-      work_.mesh_virial.data() + para_.K0K1K2 * 2,
-      work_.mesh_virial.data() + para_.K0K1K2 * 3,
-      work_.mesh_virial.data() + para_.K0K1K2 * 4,
-      work_.mesh_virial.data() + para_.K0K1K2 * 5,
-      D.data(),
-      domain.force,
-      domain.force + N,
-      domain.force + N * 2,
-      domain.virial,
-      domain.potential);
-    GPU_CHECK_KERNEL
-  } else {
-    find_force_from_field<<<(N - 1) / 64 + 1, 64, 0, domain.stream>>>(
-      N,
-      para_,
-      box,
-      prefactor,
-      source.data(),
-      domain.position,
-      domain.position + domain.position_stride,
-      domain.position + domain.position_stride * 2,
-      work_.mesh_G.data(),
-      work_.mesh_x.data(),
-      work_.mesh_y.data(),
-      work_.mesh_z.data(),
-      D.data(),
-      domain.force,
-      domain.force + N,
-      domain.force + N * 2);
-    GPU_CHECK_KERNEL
-
+  work_.interpolate_fields(para_, domain, channel);
+  if (!need_peratom_virial_) {
     find_potential_and_virial<<<7, 1024, 0, domain.stream>>>(
       N,
       para_,

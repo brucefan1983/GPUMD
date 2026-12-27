@@ -71,6 +71,7 @@ public:
     bool prepare(Para& para, const Force_Domain& domain, double spacing, bool peratom_virial);
     bool box_changed() const { return box_changed_; }
     void assign(const Para& para, const Force_Domain& domain, Channel charge, Channel vdw);
+    void interpolate_fields(const Para& para, const Force_Domain& domain, Channel channel);
     void forward(const Para& para, const GPU_Vector<float>& G, GPU_Vector<gpufftComplex>& mesh);
     void inverse();
 
