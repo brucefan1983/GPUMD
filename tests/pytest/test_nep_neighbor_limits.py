@@ -165,6 +165,28 @@ def test_nep_nonfinite_position(tmp_path, gpumd_command, length, x, vx, error):
                           expected_outputs=('neighbor.out',) if vx else ())
 
 
+@pytest.mark.parametrize('commands', [
+    'ensemble nve\nelectron_stop stop.txt\n',
+    'ensemble nve\ndump_shock_nemd interval 1 bin_size 30\n',
+    'ensemble ttm 0 0 1.0 1.0 0.005 0.02 0.0 100.0 2 2 2 300 ttm_out_interval 1\n',
+], ids=['electron_stop', 'dump_shock_nemd', 'ttm'])
+def test_nep_nonfinite_after_force(tmp_path, gpumd_command, commands):
+    xyz = ('2\nLattice="20 0 0 0 8 0 0 0 20" pbc="T T T" Properties=species:S:1:pos:R:3:vel:R:3:group:I:1\n'
+           'C 5 4 5 0 0 0 0\nC 5 4 5 0 0 0 0\n')
+    if 'electron_stop' in commands:
+        (tmp_path / 'stop.txt').write_text('2 1 2\n1\n1\n')
+    result, log = _execute(tmp_path, gpumd_command, xyz,
+                           POTENTIAL + 'time_step 1\n' + commands + 'run 1\n', CARBON.read_text())
+    assert result.returncode == 1 and 'Input Error:' in result.stderr, log
+    assert re.search(r'Non-finite position for atom [01]\.', result.stderr), log
+    assert 'radial(max=80,actual=1)' in (tmp_path / 'neighbor.out').read_text()
+    if 'dump_shock_nemd' in commands:
+        assert not (tmp_path / 'temperature_hist.txt').read_bytes()
+    if 'ensemble ttm' in commands:
+        snapshots = (tmp_path / 'ttm_electron_temperature.out').read_text()
+        assert re.findall(r'^# step (\d+)$', snapshots, re.M) == ['0']
+
+
 @pytest.mark.parametrize('model', ['qnep3', 'nep_vdw', 'qnep3_vdw'])
 def test_nep_pppm_nonfinite_position(tmp_path, gpumd_command, model):
     potential = REPO_ROOT / f'tests/regression/gpumd/fixtures/potentials/t10_{model}.txt'
