@@ -20,7 +20,7 @@ Combining high accuracy and low cost in atomistic simulations and application to
 heat transport, Phys. Rev. B. 104, 104309 (2021).
 
 Major contributors:
-  Chengbing Chen, 1747193328@qq.com
+  Chengbing Chen: Initial Implementation.
 ------------------------------------------------------------------------------*/
 
 #pragma once
