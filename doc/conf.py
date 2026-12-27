@@ -5,9 +5,13 @@ import os
 import re
 import subprocess
 from collections import Counter
+from html import escape
 from docutils import nodes
 from sphinx import addnodes
 from pybtex.database import parse_file
+from pygments.lexer import RegexLexer
+from pygments.token import Comment, Name, Number, Text
+from sphinx.environment.adapters.toctree import TocTree
 
 project = 'GPUMD'
 author = 'The GPUMD developer team'
@@ -106,6 +110,80 @@ def remove_latex_empty_chapters(app, doctree, docname):
             node.parent.remove(node)
 
 
+def prepare_input_keywords(app, env):
+    app.input_commands = {}
+    app.input_groups = {}
+    for index, pages in env.toctree_includes.items():
+        if not index.endswith('/input_parameters/index'):
+            continue
+        tree = env.get_doctree(index)
+        titles = [node.astext() for node in tree.findall(nodes.rubric)]
+        sizes = [len(node['entries']) for node in tree.findall(addnodes.toctree)]
+        if len(titles) == len(sizes):
+            app.input_groups[index.rsplit('/', 1)[0]] = list(zip(titles, sizes))
+
+        program = index.split('/')[0]
+        names = {env.titles[page][0].astext() for page in pages if page in env.titles}
+        command = r'^[ \t]*(?:' + '|'.join(map(re.escape, sorted(names))) + r')(?=\s|$)'
+        app.input_commands[program] = re.compile(command, re.MULTILINE)
+
+        class InputLexer(RegexLexer):
+            tokens = {'root': [
+                (command, Name.Function),
+                (r'#.*', Comment),
+                (r'[+-]?(?:\d+\.?\d*|\.\d+)(?:[eE][+-]?\d+)?(?=\s|$)', Number),
+                (r'[ \t]+|\n|\S+', Text),
+            ]}
+
+        app.add_lexer(program + '-input', InputLexer)
+
+
+def highlight_input(app, doctree, docname):
+    program = docname.split('/')[0]
+    command = app.input_commands.get(program)
+    if not command or docname.startswith('nep/output_files/'):
+        return
+    for block in doctree.findall(nodes.literal_block):
+        language = block.get('language', 'default')
+        if language in ('default', 'text', 'none', 'rst') and command.search(block.astext()):
+            block['language'] = program + '-input'
+
+
+def group_input_keywords(app, page, template, context, doctree):
+    groups = app.input_groups.get(page.rpartition('/')[0])
+    if not groups:
+        return
+
+    def toctree(**options):
+        tree = TocTree(app.env).get_toctree_for(page, app.builder, **options)
+        if not tree:
+            return ''
+        entries = [node for node in tree.findall(nodes.list_item)
+                   if 'toctree-l3' in node['classes']]
+        if entries and len(entries) == sum(size for _, size in groups):
+            menu = entries[0].parent
+            menu[:] = []
+            for title, size in groups:
+                links = entries[:size]
+                del entries[:size]
+                opened = ' open' if any('current' in li['classes'] for li in links) else ''
+                start = f'<details{opened}><summary>{escape(title)}</summary>'
+                menu += nodes.list_item(
+                    '', nodes.raw('', start, format='html'), nodes.bullet_list('', *links),
+                    nodes.raw('', '</details>', format='html'))
+        return app.builder.render_partial(tree)['fragment']
+
+    context['toctree'] = toctree
+
+
+def setup_html(app):
+    if app.builder.name == 'html':
+        app.connect('env-updated', prepare_input_keywords)
+        app.connect('doctree-resolved', highlight_input)
+        app.connect('html-page-context', group_input_keywords)
+
+
 def setup(app):
     app.connect('doctree-read', add_publication_counts, priority=400)
     app.connect('doctree-resolved', remove_latex_empty_chapters)
+    app.connect('builder-inited', setup_html)
