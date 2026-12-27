@@ -420,7 +420,7 @@ void Measure::check_compatibility(
                              action_name == "compute_hac" || action_name == "compute_viscosity" ||
                              action_name == "compute_shc" || action_name == "compute_gkma" ||
                              action_name == "compute_hnema" || action_name == "compute_hnemd" ||
-                             action_name == "compute_hnemdec")) {
+                             action_name == "compute_hnemdec" || action_name == "compute_dpdt")) {
       PRINT_INPUT_ERROR((action_name + " requires a fixed time step.").c_str());
     }
     if (

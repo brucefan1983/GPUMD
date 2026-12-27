@@ -176,3 +176,27 @@ def test_lj_buffered_neighbor_across_boundary(tmp_path, gpumd_command, travel, s
     force = 24 * (r**-7 - 2 * r**-13) * direction
     np.testing.assert_allclose(state[:, 3:6], [force, -force], rtol=1e-5, atol=1e-10)
     np.testing.assert_allclose(state[:, 6], 2 * (r**-12 - r**-6), rtol=1e-5)
+
+
+@pytest.mark.parametrize('cutoff', ['', ' 4.125'], ids=['default', 'custom'])
+def test_change_box_phonon_dispersion(tmp_path, gpumd_command, cutoff):
+    (tmp_path / 'model.xyz').write_text(
+        '1\nLattice="4.25 0 0 0 30 0 0 0 30" pbc="T T T" '
+        'Properties=species:S:1:pos:R:3:mass:R:1:vel:R:3\nAr 1.0625 15 15 39.948 0 0 0\n')
+    (tmp_path / 'potential.txt').write_text('lj 1 Ar\n0.01032 3.405 4.125\n')
+    (tmp_path / 'kpoints.in').write_text('0 0 0 G\n0.5 0 0 X\n')
+    (tmp_path / 'run.in').write_text(
+        'replicate 7 1 1\n' + POTENTIAL + f'change_box -1.75 0 0\ncompute_phonon 0.005{cutoff}\n')
+    result = subprocess.run(
+        [gpumd_command], cwd=tmp_path, capture_output=True, text=True, timeout=120,
+        env={**os.environ, **resolve_device_environment(None)},
+    )
+    assert result.returncode == 0, result.stdout + result.stderr
+    matrix = np.loadtxt(tmp_path / 'D.out')
+    assert matrix.shape == (303, 6)
+    dxx = matrix[::3, 0] + 1j * matrix[::3, 3]
+    spacing = 4.0
+    u = (3.405 / spacing)**6
+    spring = 24 * 0.01032 * u * (26 * u - 7) / spacing**2
+    expected = 2 * spring * (1 - np.cos(np.linspace(0, np.pi, 101))) / 39.948
+    np.testing.assert_allclose(dxx, expected, rtol=1e-3, atol=1e-7)

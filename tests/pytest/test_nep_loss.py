@@ -274,6 +274,40 @@ def test_total_loss_matches_columns_with_two_batches(tmp_path, nep_command):
     assert min(abs(v['rmse_ediff_train'] - e) for e in errors) < 5e-3
 
 
+@pytest.mark.parametrize('quantity,field,components,target', [
+    ('dipole', 'dipole', 3, '1 2 3'),
+    ('polarizability', 'pol', 6, '1 2 3 2 4 5 3 5 6'),
+])
+def test_atomic_tnep_rmse(tmp_path, nep_command, quantity, field, components, target):
+    frame = read_frames(TRAINING_DIR / 'train.xyz')[0]
+    n = int(frame[0])
+    weight = 2
+    global_target = ' '.join(str(n * int(x)) for x in target.split())
+    frame[1] = frame[1].replace('force:R:3', f'force:R:3:a{field}:R:{len(target.split())}')
+    frame[1] += f' {field}="{global_target}" weight={weight}'
+    frame[2:] = [f'{line} {target}' for line in frame[2:]]
+    for name in ('train.xyz', 'test.xyz'):
+        write_frames(tmp_path / name, [frame], ['S0'])
+    write_nep_in(tmp_path, {
+        'model': f'nep_{quantity}', 'atomic_v': '1', 'lambda_v': '1',
+        'population': '10', 'generation': '2', 'output_interval': '2',
+    })
+    result = run_nep(tmp_path, nep_command)
+    assert result.returncode == 0, result.stdout + result.stderr
+
+    data = np.loadtxt(tmp_path / f'{quantity}_test.out')
+    assert data.shape == (n, 2 * components)
+    predicted, reference = np.split(data, 2, axis=1)
+    expected = np.sqrt(np.mean((predicted - reference) ** 2))
+    assert 0 < expected < np.inf
+    columns, rows = read_loss_out(tmp_path)
+    values = dict(zip(columns, rows[-1]))
+    for split in ('train', 'test'):
+        assert values[f'rmse_{quantity}_{split}'] == pytest.approx(expected, rel=2e-5, abs=1e-5)
+    total = values['L1'] + values['L2'] + weight * expected
+    assert values['total'] == pytest.approx(total, rel=2e-5, abs=2e-5)
+
+
 def test_loss_without_lambda_d(tmp_path, nep_command):
     """Without the keyword lambda_d an ediff.in is ignored, and loss.out has the columns of a run
     without it."""
