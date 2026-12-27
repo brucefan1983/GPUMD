@@ -50,12 +50,26 @@ const GPU_Vector<float>& Action::model_charge(Atom& atom, Force& force) const
   return distributed() ? atom.model_charge : force.get_potential(0).get_charge_reference();
 }
 
+void Action::reduce_locals(std::vector<GPU_Vector<double>>& partial, size_t width)
+{
+  if (!distributed()) {
+    host_values_.resize(width);
+    partial[0].copy_to_host(host_values_.data(), width);
+    return;
+  }
+  std::vector<double> previous_broadcast;
+  if (width > host_values_.size()) {
+    previous_broadcast.swap(host_values_);
+    host_values_.resize(width);
+  }
+  sample_->multigpu()->reduce_sum(partial.data(), host_values_.data(), width);
+}
+
 void Action::share_sum(std::vector<GPU_Vector<double>>& partial, size_t width, bool broadcast)
 {
   if (!distributed())
     return;
-  host_values_.resize(width);
-  sample_->multigpu()->reduce_sum(partial.data(), host_values_.data(), width);
+  reduce_locals(partial, width);
   for (auto local_atoms : make_atom_range(sample_->multigpu())) {
     if (!local_atoms.atom.number_of_atoms && local_atoms.index != 0)
       continue;
@@ -69,11 +83,7 @@ void Action::share_sum(std::vector<GPU_Vector<double>>& partial, size_t width, b
 
 void Action::accumulate_locals(std::vector<GPU_Vector<double>>& partial, double* total, int width)
 {
-  host_values_.resize(width);
-  if (distributed())
-    sample_->multigpu()->reduce_sum(partial.data(), host_values_.data(), width);
-  else
-    partial[0].copy_to_host(host_values_.data(), width);
+  reduce_locals(partial, width);
   for (int i = 0; i < width; ++i)
     total[i] += host_values_[i];
 }

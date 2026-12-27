@@ -135,6 +135,7 @@ private:
   Sample sample_data_ = Sample::Both;
   double structure_cutoff_ = 0.0;
   int unwrapped_interval_ = 0;
+  void reduce_locals(std::vector<GPU_Vector<double>>& partial, size_t width);
   std::vector<double> host_values_;
   Update update_ = Update::None;
   int end_interval_ = 1;
