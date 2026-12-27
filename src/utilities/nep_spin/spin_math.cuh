@@ -13,7 +13,10 @@
     along with GPUMD.  If not, see <https://www.gnu.org/licenses/>.
 */
 
-// Chengbing Chen: streaming evaluation of the radial basis and its derivatives.
+/*----------------------------------------------------------------------------80
+Major contributors:
+  Chengbing Chen: streaming evaluation of the radial basis and its derivatives.
+------------------------------------------------------------------------------*/
 
 #pragma once
 #ifndef __CUDACC_RTC__

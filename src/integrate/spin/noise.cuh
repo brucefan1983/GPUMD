@@ -13,12 +13,10 @@
     along with GPUMD.  If not, see <https://www.gnu.org/licenses/>.
 */
 
-/*
-Spin noise implementation.
-
-Contributors:
+/*----------------------------------------------------------------------------80
+Major contributors:
   Chengbing Chen: 1747193328@qq.com
-*/
+------------------------------------------------------------------------------*/
 
 #pragma once
 #include "utilities/common.cuh"
