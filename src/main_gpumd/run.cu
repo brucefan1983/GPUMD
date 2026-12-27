@@ -290,8 +290,8 @@ void Run::perform_a_run(const int number_of_steps)
   compute_force();
   measure_.setup_force(time_step_, integrate_, group_, atom_, box_, force_);
 
-  const bool stream_verlet = multi && type == EnsembleType::NVE && !atom_.has_spin &&
-                             !measure_.has_updates() && force_.can_stream_verlet();
+  const bool stream_verlet =
+    type == EnsembleType::NVE && force_.can_stream_verlet() && !measure_.has_updates();
   const double initial_time_step = time_step_;
   const int progress_interval = std::max(1, number_of_steps / 10);
   if (adaptive_time_step && max_v2_.empty()) {
@@ -323,7 +323,8 @@ void Run::perform_a_run(const int number_of_steps)
       stream_verlet && !sample.atoms ? Force::Evaluation::StreamVerlet : Force::Evaluation::Step);
     measure_.post_force(step, time_step_, integrate_, group_, atom_, box_, force_);
 
-    multigpu_.prepare_thermo(step + 1 == number_of_steps, sample.thermo);
+    if (multi)
+      multi->prepare_thermo(step + 1 == number_of_steps, sample.thermo);
     integrate_.compute2(time_step_, step, number_of_steps, group_, box_, atom_, thermo_, force_);
     multigpu_.finish_integration(box_, sample.atoms, sample.unwrapped);
 

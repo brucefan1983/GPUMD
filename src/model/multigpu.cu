@@ -2059,6 +2059,7 @@ std::string Force::single_gpu_reason(const RunInput& run_input, const Box& box, 
   return "WPE";
 #else
   const double required = required_cutoff(run_input);
+  const auto* first_potential = run_input.find_first("potential");
   if (required < 0)
     return "structure analysis with a moving mirror";
   double cutoff = 0;
@@ -2091,6 +2092,7 @@ std::string Force::single_gpu_reason(const RunInput& run_input, const Box& box, 
       return "potential " + model.name;
     if (mode != Partition_Mode::Molecular) {
       if (required > cutoff) {
+        const bool first = &line == first_potential;
         if (mode == Partition_Mode::Spin) {
           const auto file = Spin_Runtime::read_model(filename);
           cutoff = std::max<double>(
@@ -2101,15 +2103,26 @@ std::string Force::single_gpu_reason(const RunInput& run_input, const Box& box, 
                *std::max_element(file.spin_cutoff.begin(), file.spin_cutoff.end())}));
         } else if (model.is_nep) {
           NEP_Model_File file;
-          std::ifstream input(filename);
-          std::string error;
-          if (!file.read(input, error) || !file.validate_md(error))
-            PRINT_INPUT_ERROR(error.c_str());
+          if (mode == Partition_Mode::Domain) {
+            file = NEP_Model::read(filename.c_str());
+          } else {
+            std::ifstream input(filename);
+            std::string error;
+            if (!file.read(input, error) || !file.validate_md(error))
+              PRINT_INPUT_ERROR(error.c_str());
+          }
           cutoff = std::max<double>(
             cutoff, *std::max_element(file.rc_radial.begin(), file.rc_radial.end()));
+          if (first && mode == Partition_Mode::Domain)
+            first_nep_input_ = std::make_unique<NEP_Model_File>(std::move(file));
         } else {
-          cutoff = std::max<double>(
-            cutoff, create_non_nep_potential(model, tokens, box, atom, run_input, 1)->rc);
+          gpu_detail::Device_Guard guard(MultiGPU::partition_device(0));
+          auto potential = create_non_nep_potential(model, tokens, box, atom, run_input, 1);
+          if (!potential)
+            PRINT_INPUT_ERROR("Potential creation failed.");
+          cutoff = std::max(cutoff, potential->rc);
+          if (first && !model.create && !run_input.contains("change_box"))
+            first_domain_potential_ = std::move(potential);
         }
       }
       continue;
@@ -2145,6 +2158,8 @@ int Force::select_partitions(int partitions, const RunInput& run_input, const Bo
   const auto reason = single_gpu_reason(run_input, box, atom);
   if (reason.empty())
     return partitions;
+  first_nep_input_.reset();
+  first_domain_potential_.reset();
   printf("Using GPU 0 only: %s.\n", reason.c_str());
   return 1;
 }
@@ -3400,8 +3415,15 @@ void Force::initialize_partitions(const Box& box)
 
 bool Force::can_stream_verlet() const
 {
+  if (!multigpu_ || multigpu_->global_atom().has_spin)
+    return false;
   return is_short_range_nep_ ||
          (has_non_nep_ && !partitioned_.empty() && !partitioned_.front().copies.empty());
+}
+
+Potential& Force::partition_potential(size_t index, int p)
+{
+  return p ? *partitioned_[index].copies[p - 1] : *potentials_[index];
 }
 
 void Force::compute_on_partition_streams(Box& box, Evaluation evaluation)
@@ -3450,15 +3472,14 @@ void Force::compute_on_partition_streams(Box& box, Evaluation evaluation)
       model_parts.collective->compute_partitions({multigpu, box, i == 0, rebuilt});
       continue;
     }
-    auto& copies = model_parts.copies;
-    if (copies.empty())
+    if (model_parts.copies.empty())
       PRINT_INPUT_ERROR("Missing partitioned potential implementation.");
     for (auto local_atoms : make_atom_range(multigpu_)) {
       if (!local_atoms.atom.number_of_atoms)
         continue;
       const int p = local_atoms.index;
       auto& part = multigpu.partition(p);
-      auto& model = *(p ? copies[p - 1] : potentials_[i]);
+      auto& model = partition_potential(i, p);
       part.neighbor_manager.check_cutoff(model.domain_cutoff());
       auto domain = part.force_domain(box);
       if (part.neighbor_error.size())
@@ -3509,8 +3530,10 @@ std::unique_ptr<Potential> Force::create_partitioned_potential(
     PRINT_INPUT_ERROR(("MultiGPU does not support potential " + model.name + ".").c_str());
 
   NEP_Model_File file;
-  if (model.is_nep)
-    file = NEP_Model::read(tokens[1].c_str());
+  if (model.is_nep) {
+    file = first_nep_input_ ? std::move(*first_nep_input_) : NEP_Model::read(tokens[1].c_str());
+    first_nep_input_.reset();
+  }
   std::unique_ptr<Potential> primary;
   for (int p = 0; p < multigpu_->number_of_partitions(); ++p) {
     auto& part = multigpu_->partition(p);
@@ -3521,6 +3544,8 @@ std::unique_ptr<Potential> Force::create_partitioned_potential(
         nep_models_.push_back(std::make_unique<NEP_Model>(file, p == 0));
       local = std::make_unique<NEP>(*nep_models_.back(), 1);
       CHECK(gpuStreamSynchronize(nullptr));
+    } else if (p == 0 && first_domain_potential_) {
+      local = std::move(first_domain_potential_);
     } else {
       local = create_non_nep_potential(model, tokens, box, atom, input, 1);
     }
@@ -3552,14 +3577,13 @@ std::unique_ptr<Potential> Force::create_spin_partitions(const NEP_Spin_Model_Fi
 
 void Force::compute_spin_partitions(Box& box)
 {
-  auto& primary = static_cast<NEP_Spin&>(*potentials_.front());
-  auto& copies = partitioned_.front().copies;
+  auto& primary = static_cast<NEP_Spin&>(partition_potential(0, 0));
   for (auto local_atoms : make_atom_range(multigpu_)) {
     const int p = local_atoms.index;
     auto& part = multigpu_->partition(p);
     auto& atom = local_atoms.atom;
     if (atom.number_of_atoms) {
-      auto& model = p ? static_cast<NEP_Spin&>(*copies[p - 1]) : primary;
+      auto& model = static_cast<NEP_Spin&>(partition_potential(0, p));
       const auto domain = part.force_domain(box);
       model.compute_large_box(
         domain,

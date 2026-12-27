@@ -52,13 +52,6 @@ Major contributors:
 #include <cstring>
 #include <utility>
 
-static bool is_heat_ensemble(const EnsembleType type)
-{
-  return type == EnsembleType::HEAT_NHC || type == EnsembleType::HEAT_NHC_POWER ||
-         type == EnsembleType::HEAT_LAN || type == EnsembleType::HEAT_BDP ||
-         type == EnsembleType::HEAT_HYBRID || type == EnsembleType::HEAT_TTM;
-}
-
 bool Integrate::has_ensemble() const { return ensemble_ != nullptr; }
 
 EnsembleType Integrate::get_type() const { return type_; }
@@ -159,9 +152,6 @@ void Integrate::initialize(double time_step, Atom& atom, Box& box, const std::ve
     }
   }
 
-  thermo_after_step_ = (is_heat_ensemble(type_) && type_ != EnsembleType::HEAT_TTM) ||
-                       type_ == EnsembleType::WALL_MIRROR || type_ == EnsembleType::WALL_HARMONIC ||
-                       type_ == EnsembleType::WALL_PISTON;
   Ensemble& ensemble = *ensemble_;
   ensemble.fixed_group = fixed_group_;
   ensemble.fixed_grouping_method = fixed_grouping_method_;
@@ -261,43 +251,51 @@ struct Ensemble_Entry {
   const char* name;
   EnsembleType type;
   Mode mode = Mode::Single;
-  enum Structure { Fixed, Scale, Mirror } structure = Fixed;
+  enum Option { Scale = 1, Mirror = 2, ThermoAfterStep = 4, EnsembleTemperature = 8 };
+  unsigned options = 0;
+
+  bool has(Option option) const { return (options & option) != 0; }
 };
 
 Ensemble_Entry find_ensemble(const std::string& name)
 {
-  static const Ensemble_Entry entries[] = {
+  using Entry = Ensemble_Entry;
+  constexpr unsigned heat = Entry::ThermoAfterStep | Entry::EnsembleTemperature;
+  static const Entry entries[] = {
     {"nve", EnsembleType::NVE, Mode::Streams},
     {"nvt_ber", EnsembleType::NVT_BER, Mode::ScaleAfterThermo},
     {"nvt_bdp", EnsembleType::NVT_BDP, Mode::ScaleAfterThermo},
     {"nvt_nhc", EnsembleType::NVT_NHC, Mode::ScaleAfterThermo},
     {"nvt_lan", EnsembleType::NVT_LAN, Mode::Streams},
     {"nvt_bao", EnsembleType::NVT_BAO, Mode::Streams},
-    {"npt_ber", EnsembleType::NPT_BER, Mode::ScaleAfterThermo, Ensemble_Entry::Scale},
-    {"npt_scr", EnsembleType::NPT_SCR, Mode::ScaleAfterThermo, Ensemble_Entry::Scale},
+    {"npt_ber", EnsembleType::NPT_BER, Mode::ScaleAfterThermo, Entry::Scale},
+    {"npt_scr", EnsembleType::NPT_SCR, Mode::ScaleAfterThermo, Entry::Scale},
     {"nvt_mttk", EnsembleType::MTTK, Mode::HostThermo},
     {"npt_mttk", EnsembleType::MTTK, Mode::HostThermo},
     {"nph_mttk", EnsembleType::MTTK, Mode::HostThermo},
-    {"heat_lan", EnsembleType::HEAT_LAN, Mode::HostThermo},
-    {"heat_bdp", EnsembleType::HEAT_BDP, Mode::HostThermo},
-    {"heat_nhc", EnsembleType::HEAT_NHC, Mode::HostThermo},
-    {"heat_nhc_power", EnsembleType::HEAT_NHC_POWER, Mode::HostThermo},
-    {"heat_hybrid", EnsembleType::HEAT_HYBRID, Mode::HostThermo},
+    {"heat_lan", EnsembleType::HEAT_LAN, Mode::HostThermo, heat},
+    {"heat_bdp", EnsembleType::HEAT_BDP, Mode::HostThermo, heat},
+    {"heat_nhc", EnsembleType::HEAT_NHC, Mode::HostThermo, heat},
+    {"heat_nhc_power", EnsembleType::HEAT_NHC_POWER, Mode::HostThermo, heat},
+    {"heat_hybrid", EnsembleType::HEAT_HYBRID, Mode::HostThermo, heat},
     {"msst", EnsembleType::MSST, Mode::Synchronized},
     {"nphug", EnsembleType::NPHUG, Mode::Synchronized},
-    {"wall_piston", EnsembleType::WALL_PISTON, Mode::HostThermo},
-    {"wall_harmonic", EnsembleType::WALL_HARMONIC, Mode::HostThermo},
-    {"wall_mirror", EnsembleType::WALL_MIRROR, Mode::HostThermo, Ensemble_Entry::Mirror},
-    {"ti", EnsembleType::TI, Mode::Synchronized},
-    {"ti_spring", EnsembleType::TI_SPRING, Mode::Synchronized},
+    {"wall_piston", EnsembleType::WALL_PISTON, Mode::HostThermo, Entry::ThermoAfterStep},
+    {"wall_harmonic", EnsembleType::WALL_HARMONIC, Mode::HostThermo, Entry::ThermoAfterStep},
+    {"wall_mirror",
+     EnsembleType::WALL_MIRROR,
+     Mode::HostThermo,
+     Entry::ThermoAfterStep | Entry::Mirror},
+    {"ti", EnsembleType::TI, Mode::Synchronized, Entry::EnsembleTemperature},
+    {"ti_spring", EnsembleType::TI_SPRING, Mode::Synchronized, Entry::EnsembleTemperature},
     {"ti_as", EnsembleType::TI_AS, Mode::Synchronized},
     {"ti_rs", EnsembleType::TI_RS, Mode::Synchronized},
-    {"ti_liquid", EnsembleType::TI_LIQUID, Mode::Single},
-    {"ti_nep", EnsembleType::TI_NEP, Mode::Single},
+    {"ti_liquid", EnsembleType::TI_LIQUID, Mode::Single, Entry::EnsembleTemperature},
+    {"ti_nep", EnsembleType::TI_NEP, Mode::Single, Entry::EnsembleTemperature},
     {"nvt_qtb", EnsembleType::NVT_QTB, Mode::Synchronized},
     {"npt_qtb", EnsembleType::NPT_QTB, Mode::Synchronized},
     {"ttm", EnsembleType::TTM, Mode::Synchronized},
-    {"heat_ttm", EnsembleType::HEAT_TTM, Mode::Synchronized},
+    {"heat_ttm", EnsembleType::HEAT_TTM, Mode::Synchronized, Entry::EnsembleTemperature},
   };
   for (const auto& entry : entries)
     if (name == entry.name)
@@ -317,9 +315,9 @@ bool MultiGPU::supports_ensemble(const std::string& name)
 
 void MultiGPU::structure_options(const std::string& name, bool& scale, bool& mirror)
 {
-  const auto structure = find_ensemble(name).structure;
-  scale = structure == Ensemble_Entry::Scale;
-  mirror = structure == Ensemble_Entry::Mirror;
+  const auto entry = find_ensemble(name);
+  scale = entry.has(Ensemble_Entry::Scale);
+  mirror = entry.has(Ensemble_Entry::Mirror);
 }
 
 void Integrate::parse_ensemble(
@@ -478,9 +476,8 @@ void Integrate::parse_ensemble(
 
   if (atom.partitions)
     atom.partitions->configure_integration(spin ? Mode::Synchronized : entry.mode);
-  if (
-    is_heat_ensemble(type_) || type_ == EnsembleType::TI || type_ == EnsembleType::TI_SPRING ||
-    type_ == EnsembleType::TI_LIQUID || type_ == EnsembleType::TI_NEP) {
+  thermo_after_step_ = entry.has(Ensemble_Entry::ThermoAfterStep);
+  if (entry.has(Ensemble_Entry::EnsembleTemperature)) {
     temperature1_ = temperature2_ = ensemble_->temperature;
   }
   ensemble_->temperature = temperature1_;
