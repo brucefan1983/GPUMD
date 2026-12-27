@@ -234,6 +234,17 @@ def verify_ttm_migration(path, p):
         exact(list(metal['data'][key]) == select(state['data'][key], ids, width), f'{path} metal {key}')
 
 
+def verify_ttm_double_migration(path, p):
+    verify_ttm(path, p)
+    nve, *steps = frames(path / STATE)
+    exact(len(steps) == 6, f'{path} incorrect TTM trajectory length')
+    old, new = lattice(nve)[0], lattice(steps[0])[0]
+    before, after = nve['data']['pos'][0] / old, steps[0]['data']['pos'][0] / new
+    old_bins, new_bins = math.floor(old / 2.75), math.floor(new / 2.75)
+    bins = [math.floor(before * old_bins), math.floor(before * new_bins), math.floor(after * new_bins)]
+    exact(bins == [10, 7, 8], f'{path} unexpected TTM migration bins {bins}')
+
+
 def qtb_ttm(potential):
     model = silicon(nx=44, crossing=True)
     groups = additional_groups(model, metal=True)
@@ -272,6 +283,19 @@ def qtb_ttm(potential):
              'lj.txt': LJ, 'run.in': '\n'.join(commands) + '\n'}
     yield Case('migration_heat_ttm', 'integrators', files, (STATE, 'metal.xyz', TTM), (2, 3, 8),
                verify=verify_ttm_migration, limits={TTM: (2e-6, 1e-8)})
+
+    model = ('4\npbc="T T T" Lattice="60 0 0 0 20 0 0 0 20" '
+             'Properties=species:S:1:pos:R:3:mass:R:1:vel:R:3:group:I:2\n'
+             'Si 29.4 8 8 28.085 .7 0 0 1 1\n'
+             'Si 10 8 8 28.085 0 0 0 1 1\n'
+             'Si 46 8 8 28.085 0 0 0 1 1\n'
+             'Si 54 8 8 28.085 0 0 0 0 0\n')
+    dump = f'dump_xyz 1 {STATE} {DUMP}'
+    commands = ['potential lj.txt', 'time_step .001', 'ensemble nve', dump, 'run 1',
+                'change_box -14 0 0', 'time_step 1', 'ensemble ttm ' + metal, dump, 'run 6']
+    files = {'model.xyz': model, 'lj.txt': LJ, 'run.in': '\n'.join(commands) + '\n'}
+    yield Case('migration_ttm', 'integrators', files, (STATE, TTM), (2,), maximum=2,
+               verify=verify_ttm_double_migration, limits={TTM: (2e-6, 1e-8)})
 
 
 def close(value, target, label, atol=1e-12, rtol=2e-6):
