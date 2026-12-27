@@ -330,6 +330,10 @@ void Run::perform_a_run(const int number_of_steps)
   }
 
   measure_.finish_output();
+  if (gpu_error_check()) {
+    CHECK(gpuStreamSynchronize(nullptr));
+    check_gpu_errors();
+  }
   print_line_1();
   const auto time_finish = std::chrono::high_resolution_clock::now();
   const std::chrono::duration<double> time_used = time_finish - time_begin;

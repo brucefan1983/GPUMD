@@ -777,6 +777,10 @@ void DUMP_NETCDF::write(
   if (!box.pbc_z)
     cell_lengths[2] = 0;
 
+  const auto* group = grouping_method_ < 0 ? nullptr : &groups[grouping_method_];
+  auto& positions = use_unwrapped_position_ ? sample_->unwrapped : sample_->position;
+  const auto& coordinates = sample_->read(atom, positions, 3, group, group_id_);
+
   size_t frame_start[1] = {lenp_};
   size_t cell_start[2] = {lenp_, 0};
   size_t cell_count[2] = {1, 3};
@@ -792,7 +796,6 @@ void DUMP_NETCDF::write(
   size_t tensor_start[4] = {lenp_, 0, 0, 0};
   size_t tensor_count[4] = {1, size_t(number_to_dump), 3, 3};
 
-  const auto* group = grouping_method_ < 0 ? nullptr : &groups[grouping_method_];
   const int* types = atom.cpu_type.data();
   if (const int* ids = selected_ids(groups)) {
     for (int n = 0; n < number_to_dump; ++n)
@@ -801,14 +804,13 @@ void DUMP_NETCDF::write(
   }
   NC_CHECK(nc_put_vara_int(ncid_, type_var_, atom_start, atom_count, types));
 
-  auto& positions = use_unwrapped_position_ ? sample_->unwrapped : sample_->position;
   pack_vector_by_precision(
     precision_,
     number_to_dump,
     rotate,
     cell_transform,
     1.0,
-    sample_->read(atom, positions, 3, group, group_id_),
+    coordinates,
     pack_float_,
     pack_double_);
   put_packed(coordinates_var_, vector_start, vector_count);

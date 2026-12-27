@@ -196,8 +196,9 @@ void Dump_CG::end_of_step(
   const Group& g = group[grouping_method_];
   const double extra_virial =
     (atom.number_of_atoms - g.number) * K_B * integrate.get_temperature2();
+  const double energy = *integrate.read_thermo(thermo, 1, 1);
   fprintf(fid_, "%d\n", g.number);
-  output_line2(box, atom.virial_per_atom, *integrate.read_thermo(thermo, 1, 1), extra_virial);
+  output_line2(box, atom.virial_per_atom, energy, extra_virial);
   output_beads(g, atom, box);
   fflush(fid_);
 }
