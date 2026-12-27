@@ -378,7 +378,13 @@ class ToolTests(unittest.TestCase):
                 ('molecular Ewald.', ('molecular_ewald',)),
                 ('compute_gkma.', ('gkma', 'gkma_signed', 'gkma_signed_range')),
                 ('compute_hnema.', ('hnema', 'hnema_range')),
-                ('structure cutoff.', ('selected_structure', 'wide_rdf', 'npt_ber_wide', 'npt_scr_wide')),
+                ('compute_rdf.', ('wide_rdf', 'npt_ber_wide', 'npt_scr_wide', 'npt_ber_structure',
+                                  'npt_scr_structure', 'mirror_structure', 'triclinic_structure')),
+                ('compute_adf.', ('shared_pairs',)),
+                ('compute_cna.', ('shared_structure',)),
+                ('compute_sro.', ('structure',)),
+                ('compute_angular_rdf.', ('selected_structure',)),
+                ('compute_orientorder.', ('orientorder_ties',)),
                 ('correct_velocity.', ('global_correct', 'dispatch_group_correct')),
                 ('velocity_ramp.', ('box', 'ramp_correct')),
                 ('add_random_force.', ('dispatch_random',)),
@@ -395,7 +401,7 @@ class ToolTests(unittest.TestCase):
                 self.assertEqual((case.kind, case.reason), ('fallback', reason), name)
         for name in ('molecular_chain', 'molecular_migration', 'molecular_pppm', 'spin_zbl', 'pppm_slab', 'qnep_mixed',
                      'qnep3_pppm', 'nep_vdw_pppm', 'qnep3_vdw_pppm', 'spin_nvt_lan_glsd',
-                     'sd_migration', 'structure', 'npt_ber_structure', 'npt_scr_structure', 'history_widths'):
+                     'sd_migration', 'xrd', 'xrd_group', 'history_widths'):
             self.assertEqual(catalogue[name].kind, 'distributed', name)
 
     def test_partition_neighborhoods(self):

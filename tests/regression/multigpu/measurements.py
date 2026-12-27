@@ -281,13 +281,14 @@ def cases(repo, p):
 
     yield case('snapshots', snapshot_commands(2), ('group0.xyz', 'all.xyz', 'group1.xyz'), model=moving,
                dt='.15', partitions=(2, 3, 8), verify=check_snapshots)
-    yield case('shared_pairs', ['compute_rdf 4 41 1', 'compute_adf 1 36 .1 3',
+    yield case('shared_pairs', ['compute_adf 1 36 .1 3', 'compute_rdf 4 41 1',
                                 'compute_angular_rdf 4 40 36 1', 'compute_sro 1 3 4.1'],
                ('rdf.out', 'adf.out', 'angular_rdf.out', 'sro.out'), steps=2,
-               dt='1e-10', partitions=(2, 3))
+               dt='1e-10', partitions=(2, 3), kind='fallback', reason='compute_adf.')
     yield case('shared_structure', ['compute_cna 1 cutoff 3 group 0 1', 'compute_rdf 3 48 1',
                                    'compute_adf 1 36 .1 3'],
-               ('cna.out', 'rdf.out', 'adf.out'), steps=2, dt='1e-10', partitions=(2, 3))
+               ('cna.out', 'rdf.out', 'adf.out'), steps=2, dt='1e-10', partitions=(2, 3),
+               kind='fallback', reason='compute_cna.')
 
     positions = [(1, 10, 10), (319, 10, 10), (1, 12, 10), (2, 10, 10), (178, 23, 23)]
     model = ('5\nLattice="320 0 0 0 36 0 0 0 36" pbc="T T T" Properties=species:S:1:pos:R:3:vel:R:3\n' +
@@ -295,7 +296,7 @@ def cases(repo, p):
     commands = 'potential lj.txt\ntime_step 0\nensemble nve\ncompute_orientorder 1 nnn 2 1 4\nrun 1\n'
     yield Case('orientorder_ties', 'measurements',
                {'model.xyz': model, 'lj.txt': 'lj 1 Ar\n0 1 7\n', 'run.in': commands},
-               ('orientorder.out',), (2, 3))
+               ('orientorder.out',), (2, 3), kind='fallback', reason='compute_orientorder.')
 
     yield case('cluster', ['compute_cluster 1 3 histo 6'], ['cluster.out'],
                kind='fallback', reason='compute_cluster.', steps=2, dt='1e-10')
@@ -317,34 +318,37 @@ def cases(repo, p):
     yield case('shc_groups', ['compute_shc 1 100 2 8 100 group 0 -1'], ['shc.out'], ensemble=NVT,
                model=silicon(nx=24, crossing=True), steps=104, dt='.02', verify=partial(check_shc, groups=2))
 
-    structure = ['compute_rdf 5 80 1', 'compute_adf 1 40 .1 3', 'compute_angular_rdf 5 64 48 1',
-                 'compute_cna 1 cutoff 3', 'compute_sro 1 3 4.1',
-                 'compute_xrd 1 1.54 spacing .3 .3 .3', 'compute_orientorder 1 cutoff 3 2 4 6']
-    selected = ['compute_cna 1 adaptive rc_max 5 diamond group 0 1',
-                'compute_orientorder 1 nnn 4 2 4 6 1 1 1',
-                'compute_xrd 1 1.54 spacing .3 .3 .3 group 0 1',
-                'compute_angular_rdf 5 64 48 1 atom 0 0', 'compute_adf 1 40 0 0 0 .1 3 .1 3']
+    xrd = 'compute_xrd 1 1.54 spacing .3 .3 .3'
+    yield case('xrd', [xrd], ['xrd.out'], dt='1e-10', steps=2)
+    yield case('xrd_group', [xrd + ' group 0 1'], ['xrd.out'], dt='1e-10', steps=2)
+    structure = ['compute_sro 1 3 4.1', 'compute_rdf 5 80 1', 'compute_adf 1 40 .1 3',
+                 'compute_angular_rdf 5 64 48 1', 'compute_cna 1 cutoff 3', xrd,
+                 'compute_orientorder 1 cutoff 3 2 4 6']
+    selected = ['compute_angular_rdf 5 64 48 1 atom 0 0', 'compute_cna 1 adaptive rc_max 5 diamond group 0 1',
+                'compute_orientorder 1 nnn 4 2 4 6 1 1 1', xrd + ' group 0 1',
+                'compute_adf 1 40 0 0 0 .1 3 .1 3']
     for name, actions in (('structure', structure), ('selected_structure', selected)):
         outputs = [action.split()[0].removeprefix('compute_') + '.out' for action in actions]
         yield case(name, actions, outputs, dt='1e-10', steps=2, verify=partial(check_cna, actions is selected),
-                   kind='fallback' if actions is selected else 'distributed',
-                   reason='structure cutoff.' if actions is selected else '')
+                   kind='fallback', reason=actions[0].split()[0] + '.')
 
     for method in ('npt_ber', 'npt_scr'):
         ensemble = method + ' 300 300 100 0 100 1000'
         yield case(method + '_structure', ['compute_rdf 4.75 48 1', 'compute_cna 1 cutoff 3 group 0 1',
                    'compute_orientorder 1 cutoff 3 2 4 6'], ['rdf.out', 'cna.out', 'orientorder.out'],
-                   ensemble=ensemble, partitions=(2, 3), steps=2, dt='.01')
+                   ensemble=ensemble, partitions=(2, 3), steps=2, dt='.01',
+                   kind='fallback', reason='compute_rdf.')
         yield case(method + '_wide', ['compute_rdf 4.751 48 1'], ['rdf.out'], ensemble=ensemble,
-                   partitions=(2,), kind='fallback', reason='structure cutoff.')
+                   partitions=(2,), kind='fallback', reason='compute_rdf.')
     yield case('mirror_structure', ['compute_rdf 3 48 1'], ['rdf.out'], partitions=(2,),
                ensemble='wall_mirror vp .01', model=silicon(axis='y', pbc='F T T', width=6),
-               kind='fallback', reason='structure analysis with a moving mirror.')
+               kind='fallback', reason='compute_rdf.')
     yield case('triclinic_structure', ['compute_rdf 4 48 1', 'compute_orientorder 1 cutoff 2.37 1 4 1'],
                ['rdf.out', 'orientorder.out'], model=silicon(skew=.25), steps=2,
-               ensemble='npt_ber 300 300 100 0 0 0 0 0 0 100 100 100 100 100 100 1000')
+               ensemble='npt_ber 300 300 100 0 0 0 0 0 0 100 100 100 100 100 100 1000',
+               kind='fallback', reason='compute_rdf.')
     yield case('wide_rdf', ['compute_rdf 5.1 48 1'], ['rdf.out'], partitions=(2,),
-               kind='fallback', reason='structure cutoff.')
+               kind='fallback', reason='compute_rdf.')
     bins = ['compute_chunk 1 2 bin/1d x lower 10 temperature density/number density/mass vx fx',
             'compute_cmass 1 group 0 1', 'dump_shock_nemd interval 2 bin_size 11']
     profiles = ['compute_chunk.out', 'cmass.out', 'temperature_hist.txt', 'pxx_hist.txt',

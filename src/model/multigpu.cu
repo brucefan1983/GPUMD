@@ -34,7 +34,6 @@ Major contributors:
 #include "force/single_potential.cuh"
 #include "integrate/thermo.cuh"
 #include "measure/action.cuh"
-#include "measure/sample.cuh"
 #include "model/box.cuh"
 #include "model/local_atoms.cuh"
 #include "model/read_xyz.cuh"
@@ -50,7 +49,6 @@ Major contributors:
 #include <climits>
 #include <cmath>
 #include <cstdlib>
-#include <fstream>
 #include <memory>
 #include <utility>
 #ifndef USE_HIP
@@ -164,8 +162,6 @@ Atom& MultiGPU::local_atom(int p) { return partitions_[p].atom; }
 
 MultiGPU::Partition& MultiGPU::partition(int p) { return partitions_[p]; }
 
-GPU_Vector<double>& MultiGPU::local_position(int p) { return partitions_[p].local_position; }
-
 void MultiGPU::receive(int from, int to, const void* src, void* dst, size_t bytes)
 {
   transfer_to_current(from, to, src, dst, bytes, partitions_[to].stream);
@@ -179,15 +175,6 @@ Local_Atoms::Local_Atoms(MultiGPU::Partition& part, int p)
     index(p),
     groups_(&part.group)
 {
-}
-
-Structure_Data Structure_Data::Partition::bind(const MultiGPU::Partition& local)
-{
-  groups = &local.group;
-  global_ids = &local.cpu_global_id;
-  cells.candidates = candidate_list(local.neighbor_manager, local.num_centers);
-  cells.global_id = local.local_id.data();
-  return {local.local_type, local.local_position, cells, local.atom.number_of_atoms, nullptr, this};
 }
 
 template <typename T>
@@ -2040,55 +2027,8 @@ void MultiGPU::finish_integration(const Box& box, bool read_atoms, bool unwrappe
   check_box(box);
 }
 
-bool MultiGPU::scale_ghosts_for_sampling(int components, const double* factors) const
-{
-  if (!(structure_cutoff > 0))
-    return false;
-  double minimum = factors[0];
-  if (components == 3)
-    minimum = std::min({factors[0], factors[1], factors[2]});
-  if (components == 6) {
-    double distortion = 0;
-    for (int i = 0; i < 9; ++i) {
-      double change = factors[i] - (i % 4 == 0);
-      distortion += change * change;
-    }
-    minimum = 1.0 - sqrt(distortion);
-  }
-  if (!(minimum * cutoff() >= structure_cutoff))
-    PRINT_INPUT_ERROR("NPT deformation exceeds the structure neighbor margin. Reduce the time "
-                      "step or analysis cutoff, or use one GPU.");
-  return true;
-}
-
 #ifndef GPUMD_WPE_ENABLED
-static double required_cutoff(const RunInput& input)
-{
-  double required = 0.0, cutoff = 0.0;
-  bool scale = false, mirror = false;
-  for (const auto& line : input.lines()) {
-    const auto& t = line.tokens;
-    if (t.empty())
-      continue;
-    const auto& key = t[0];
-    if (key == "run") {
-      if (mirror && cutoff > 0)
-        return -1;
-      required = std::max(required, scale ? cutoff / 0.95 : cutoff);
-      cutoff = 0.0;
-      scale = mirror = false;
-    } else if (t.size() > 1) {
-      if (key == "ensemble") {
-        MultiGPU::structure_options(t[1], scale, mirror);
-      } else {
-        Action::supports_partitions(t, &cutoff);
-      }
-    }
-  }
-  return required;
-}
-
-static bool supports_command(const std::vector<std::string>& tokens)
+static bool supports_command(const std::string& name)
 {
   static const char* const supported[] = {
     "replicate",
@@ -2102,9 +2042,9 @@ static bool supports_command(const std::vector<std::string>& tokens)
     "time_step",
     "change_box"};
   for (const auto* command : supported)
-    if (tokens[0] == command)
+    if (name == command)
       return true;
-  return Action::supports_partitions(tokens);
+  return Action::supports_partitions(name);
 }
 #endif
 
@@ -2127,11 +2067,6 @@ std::string Force::single_gpu_reason(const RunInput& run_input, const Box& box, 
 #ifdef GPUMD_WPE_ENABLED
   return "WPE";
 #else
-  const double required = required_cutoff(run_input);
-  const auto* first_potential = run_input.find_first("potential");
-  if (required < 0)
-    return "structure analysis with a moving mirror";
-  double cutoff = 0;
   bool ewald = false;
   for (const auto& line : run_input.lines()) {
     const auto& tokens = line.tokens;
@@ -2148,7 +2083,7 @@ std::string Force::single_gpu_reason(const RunInput& run_input, const Box& box, 
         return "minimize " + tokens[1];
       continue;
     }
-    if (!supports_command(tokens))
+    if (!supports_command(key))
       return key;
     if (key == "kspace" && tokens.size() >= 2)
       ewald = tokens[1] == "ewald";
@@ -2159,48 +2094,10 @@ std::string Force::single_gpu_reason(const RunInput& run_input, const Box& box, 
     const auto mode = partition_mode(model);
     if (mode == Partition_Mode::Single)
       return "potential " + model.name;
-    if (mode != Partition_Mode::Molecular) {
-      if (required > cutoff) {
-        const bool first = &line == first_potential;
-        if (mode == Partition_Mode::Spin) {
-          const auto file = Spin_Runtime::read_model(filename);
-          cutoff = std::max<double>(
-            cutoff,
-            std::max(
-              {file.rc_radial,
-               file.rc_angular,
-               *std::max_element(file.spin_cutoff.begin(), file.spin_cutoff.end())}));
-        } else if (model.is_nep) {
-          NEP_Model_File file;
-          if (mode == Partition_Mode::Domain) {
-            file = NEP_Model::read(filename.c_str());
-          } else {
-            std::ifstream input(filename);
-            std::string error;
-            if (!file.read(input, error) || !file.validate_md(error))
-              PRINT_INPUT_ERROR(error.c_str());
-          }
-          cutoff = std::max<double>(
-            cutoff, *std::max_element(file.rc_radial.begin(), file.rc_radial.end()));
-          if (first && mode == Partition_Mode::Domain)
-            first_nep_input_ = std::make_unique<NEP_Model_File>(std::move(file));
-        } else {
-          gpu_detail::Device_Guard guard(MultiGPU::partition_device(0));
-          auto potential = create_non_nep_potential(model, tokens, box, atom, run_input, 1);
-          if (!potential)
-            PRINT_INPUT_ERROR("Potential creation failed.");
-          cutoff = std::max(cutoff, potential->rc);
-          if (first && !model.create && !run_input.contains("change_box"))
-            first_domain_potential_ = std::move(potential);
-        }
-      }
-      continue;
-    }
-    if (tokens.size() != 3)
+    if (mode != Partition_Mode::Molecular || tokens.size() != 3)
       continue;
     molecular_input_ = std::make_unique<MolecularInput>(
       read_molecular_input(tokens[1].c_str(), tokens[2].c_str(), atom));
-    cutoff = std::max<double>(cutoff, molecular_input_->cutoff_);
     if (!molecular_input_->pppm_spacing_)
       for (float charge : molecular_input_->charges_)
         if (charge != 0.0f)
@@ -2210,8 +2107,6 @@ std::string Force::single_gpu_reason(const RunInput& run_input, const Box& box, 
       std::max(1048576.0, 64.0 * atom.number_of_atoms))
       return "sparse molecular grid";
   }
-  if (required > cutoff)
-    return "structure cutoff";
   if (ewald)
     return "kspace ewald";
   if (!box.pbc_x && !box.pbc_y && !box.pbc_z)
@@ -2227,8 +2122,6 @@ int Force::select_partitions(int partitions, const RunInput& run_input, const Bo
   const auto reason = single_gpu_reason(run_input, box, atom);
   if (reason.empty())
     return partitions;
-  first_nep_input_.reset();
-  first_domain_potential_.reset();
   printf("Using GPU 0 only: %s.\n", reason.c_str());
   return 1;
 }
@@ -3610,10 +3503,8 @@ std::unique_ptr<Potential> Force::create_partitioned_potential(
     PRINT_INPUT_ERROR(("MultiGPU does not support potential " + model.name + ".").c_str());
 
   NEP_Model_File file;
-  if (model.is_nep) {
-    file = first_nep_input_ ? std::move(*first_nep_input_) : NEP_Model::read(tokens[1].c_str());
-    first_nep_input_.reset();
-  }
+  if (model.is_nep)
+    file = NEP_Model::read(tokens[1].c_str());
   std::unique_ptr<Potential> primary;
   for (int p = 0; p < multigpu_->number_of_partitions(); ++p) {
     auto& part = multigpu_->partition(p);
@@ -3624,8 +3515,6 @@ std::unique_ptr<Potential> Force::create_partitioned_potential(
         nep_models_.push_back(std::make_unique<NEP_Model>(file, p == 0));
       local = std::make_unique<NEP>(*nep_models_.back(), 1);
       CHECK(gpuStreamSynchronize(nullptr));
-    } else if (p == 0 && first_domain_potential_) {
-      local = std::move(first_domain_potential_);
     } else {
       local = create_non_nep_potential(model, tokens, box, atom, input, 1);
     }

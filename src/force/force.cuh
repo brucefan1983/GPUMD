@@ -31,7 +31,6 @@
 class RunInput;
 struct MolecularInput;
 struct NEP_Model;
-class NEP_Model_File;
 class Spin_Runtime;
 struct NEP_Spin_Model_File;
 class Atom;
@@ -131,8 +130,6 @@ private:
   std::unique_ptr<Potential> create_spin_partitions(const NEP_Spin_Model_File& file);
   void compute_spin_partitions(Box& box);
   std::unique_ptr<MolecularInput> molecular_input_;
-  std::unique_ptr<NEP_Model_File> first_nep_input_;
-  std::unique_ptr<Potential> first_domain_potential_;
   MultiGPU* multigpu_ = nullptr;
   std::vector<std::unique_ptr<NEP_Model>> nep_models_;
   std::vector<Potential_Partitions> partitioned_;

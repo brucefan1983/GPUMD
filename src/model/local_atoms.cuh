@@ -68,7 +68,6 @@ public:
   int device_id(int p) const;
   gpuStream_t stream(int p) const;
   Atom& local_atom(int p);
-  GPU_Vector<double>& local_position(int p);
 
   void receive(int from, int to, const void* src, void* dst, size_t bytes);
   const double*
@@ -77,12 +76,10 @@ public:
     const GPU_Vector<double>* partial, double* totals, size_t width, bool include_empty = false);
   enum class Integration { Single, Synchronized, HostThermo, Streams, ScaleAfterThermo };
   static bool supports_ensemble(const std::string& name);
-  static void structure_options(const std::string& name, bool& scale, bool& mirror);
   void configure_integration(Integration mode);
   void prepare_thermo(bool last_step = false, bool sample = false);
   void synchronize_mixed_streams();
   void finish_integration(const Box& box, bool read_atoms, bool unwrapped);
-  bool scale_ghosts_for_sampling(int components, const double* factors) const;
   bool find_thermo(
     int effective_atoms,
     double volume,
@@ -141,8 +138,6 @@ public:
   void scatter(
     GPU_Vector<T> Atom::* field, const std::vector<T>& values, GPU_Vector<T>* target = nullptr);
   bool update_partitions(Box& box);
-  double structure_cutoff = 0;
-  double cutoff() const { return rc_; }
   void exchange_inner(float* const* field);
   void wait_for_ghost_reads();
   void order_partition_streams() { order_partition_streams(nullptr); }
