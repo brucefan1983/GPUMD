@@ -20,7 +20,7 @@ References for implementation:
 [2] The concept of thermostatted RPMD:
     Mariana Rossi et al., J. Chem. Phys. 140, 234116 (2014).
 [3] More stable free-polymer integration based on Cayley modification:
-    Roman Korol et al., J. Chem Phys. 151, 124103 (2019).
+    Roman Korol et al., J. Chem. Phys. 151, 124103 (2019).
 
 Major contributors:
   Zheyong Fan: Initial implementation.

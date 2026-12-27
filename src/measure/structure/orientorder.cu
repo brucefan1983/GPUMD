@@ -17,7 +17,7 @@
 References:
     1. Mickel, W., Kapfer, S. C., Schröder-Turk, G. E., & Mecke, K. (2013).
     Shortcomings of the bond orientational order parameters for the analysis of disordered
-    particulate matter. The Journal of chemical physics, 138(4).
+    particulate matter. J. Chem. Phys. 138, 044501.
     2. Steinhardt, P. J., Nelson, D. R., & Ronchetti, M. (1983).
     Bond-orientational order in liquids and glasses. Physical Review B, 28(2), 784.
 

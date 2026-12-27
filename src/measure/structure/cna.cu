@@ -15,7 +15,7 @@
 
 /*----------------------------------------------------------------------------80
 References:
-  - Fixed-cutoff CNA: Faken and Jonsson, Comput. Mater. Sci. 2, 279-286 (1994).
+  - Fixed-cutoff CNA: Faken and Jónsson, Comput. Mater. Sci. 2, 279-286 (1994).
   - Adaptive CNA (a-CNA): Stukowski, Model. Simul. Mater. Sci. Eng. 20, 045021 (2012).
   - Extended diamond identification: Maras et al., Comput. Phys. Commun. 205, 13-21 (2016).
 

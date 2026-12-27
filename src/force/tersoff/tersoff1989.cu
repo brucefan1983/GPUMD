@@ -16,7 +16,7 @@
 /*----------------------------------------------------------------------------80
 Reference:
 J. Tersoff, Modeling solid-state chemistry: Interatomic potentials
-        for multicomponent systems, PRB 39, 5566 (1989).
+        for multicomponent systems, Phys. Rev. B 39, 5566(R) (1989).
 
 Major contributors:
   Zheyong Fan: Initial implementation.

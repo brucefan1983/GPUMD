@@ -20,7 +20,7 @@ Scalable parallel Monte Carlo algorithm for atomistic simulations of
 precipitation in alloys, Phys. Rev. B 85, 184203 (2012).
 
 [2] B. Sadigh and P. Erhart
-Calculations of excess free energies of precipitates via direct thermodynamic
+Calculation of excess free energies of precipitates via direct thermodynamic
 integration across phase boundaries, Phys. Rev. B 86, 134204 (2012).
 
 Major contributors:

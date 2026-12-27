@@ -15,8 +15,8 @@
 
 /*----------------------------------------------------------------------------80
 Reference:
-  Z. Zeng and D. E. Manolopoulos, "Economised path integrals", arXiv:2607.06414 (2026),
-  Eq. (17) and the accompanying Fortran program for the shifted Newton step and line search.
+  Z. Zeng and D. E. Manolopoulos, "Economized path integrals", J. Chem. Phys. 165, 134104 (2026).
+  See also Eq. (17) of arXiv:2607.06414 and the accompanying Fortran program.
 
 Major contributors:
   Zezhu Zeng: Initial implementation.
