@@ -81,7 +81,6 @@ struct MultiGPU::Partition {
   GPU_Vector<double> local_position;
   GPU_Vector<double> local_spin;
   GPU_Vector<int> local_type;
-  GPU_Vector<int> local_id;
   NeighborManager neighbor_manager;
   GPU_Pinned_Vector<unsigned char> readback;
 
@@ -138,8 +137,8 @@ struct MultiGPU::Exchange {
   GPU_Event host_ready;
   GPU_Vector<double> send_values;
   GPU_Vector<double> receive_values;
-  GPU_Vector<int2> send_metadata;
-  GPU_Vector<int2> receive_metadata;
+  GPU_Vector<int> send_type;
+  GPU_Vector<int> receive_type;
   GPU_Vector<float> send_field;
   int starts[max_partitions + 1] = {};
   int size(int k) const { return starts[k + 1] - starts[k]; }
@@ -1045,19 +1044,18 @@ static __global__ void pack_ghosts(
   int size,
   int n,
   const int* order,
-  const int* id,
   const int* type,
   const double* position,
   const double* spin,
   int* send_index,
   double* values,
-  int2* metadata)
+  int* send_type)
 {
   const int i = blockIdx.x * blockDim.x + threadIdx.x;
   if (i < size) {
     const int j = order[i];
     send_index[j] = i;
-    metadata[i] = make_int2(type[j], id[j]);
+    send_type[i] = type[j];
     pack_ghost_values(n, j, i, position, spin, values);
   }
 }
@@ -1067,14 +1065,12 @@ static __global__ void assemble_atoms(
   int end,
   int owned,
   int local,
-  const int* id,
   const int* type,
   const double* position,
   const double* spin,
   const double* values,
-  const int2* metadata,
+  const int* ghost_type,
   double* local_spin,
-  int* local_id,
   int* local_type,
   double* local_position)
 {
@@ -1082,10 +1078,8 @@ static __global__ void assemble_atoms(
   if (i < end) {
     const int j = i - owned;
     const size_t offset = i < owned ? 0 : size_t(j) * (local_spin ? 6 : 3);
-    if (local_id) {
-      local_id[i] = i < owned ? id[i] : metadata[j].y;
-      local_type[i] = i < owned ? type[i] : metadata[j].x;
-    }
+    if (local_type)
+      local_type[i] = i < owned ? type[i] : ghost_type[j];
     for (int d = 0; d < 3; ++d) {
       local_position[i + d * local] = i < owned ? position[i + d * owned] : values[offset + d];
       if (local_spin)
@@ -1104,15 +1098,13 @@ void MultiGPU::Exchange::assemble(
     end,
     part.atom.number_of_atoms,
     part.num_local,
-    part.global_id.data(),
     part.atom.type.data(),
     part.atom.position_per_atom.data(),
     part.atom.spin_per_atom.data(),
     receive_values.data(),
-    receive_metadata.data(),
+    receive_type.data(),
     part.local_spin.data(),
-    rebuild ? part.local_id.data() : nullptr,
-    part.local_type.data(),
+    rebuild ? part.local_type.data() : nullptr,
     part.local_position.data());
   GPU_CHECK_KERNEL
 }
@@ -1188,7 +1180,6 @@ static void resize_local(MultiGPU::Partition& part)
     PRINT_INPUT_ERROR("Too many local and ghost atoms.");
   if (part.local_type.size() != n) {
     MultiGPU::resize_field(part.local_type, n);
-    MultiGPU::resize_field(part.local_id, n);
     MultiGPU::resize_field(part.local_position, 3 * n);
     if (part.atom.has_spin)
       MultiGPU::resize_field(part.local_spin, 3 * n);
@@ -1312,19 +1303,18 @@ bool MultiGPU::update_partitions(Box& box)
       const auto stream = part.stream.get();
       const int n = part.atom.number_of_atoms;
       data.prepare_indices(n, 4, false, stream);
-      ensure_capacity(data.send_metadata, outgoing);
+      ensure_capacity(data.send_type, outgoing);
       ensure_capacity(data.send_values, width * outgoing);
       pack_ghosts<<<(outgoing - 1) / 128 + 1, 128, 0, stream>>>(
         outgoing,
         n,
         data.order.data(),
-        part.global_id.data(),
         part.atom.type.data(),
         part.atom.position_per_atom.data(),
         part.atom.spin_per_atom.data(),
         data.bucket.data(),
         data.send_values.data(),
-        data.send_metadata.data());
+        data.send_type.data());
       GPU_CHECK_KERNEL
       if (use_transfer_events)
         part.send_ready.record_on_current_device(stream);
@@ -1342,7 +1332,7 @@ bool MultiGPU::update_partitions(Box& box)
     if (rebuild) {
       resize_local(part);
       ensure_capacity(data.receive_values, width * (part.num_local - n));
-      ensure_capacity(data.receive_metadata, part.num_local - n);
+      ensure_capacity(data.receive_type, part.num_local - n);
     }
     for (const auto& block : data.ghosts) {
       auto& src = exchanges_[block.from];
@@ -1369,9 +1359,9 @@ bool MultiGPU::update_partitions(Box& box)
         receive(
           block.from,
           p,
-          src.send_metadata.data() + block.start,
-          data.receive_metadata.data() + block.offset,
-          sizeof(int2) * block.size);
+          src.send_type.data() + block.start,
+          data.receive_type.data() + block.offset,
+          sizeof(int) * block.size);
     }
     if (part.num_local == 0) {
       continue;
@@ -3063,7 +3053,7 @@ void Force::compute_on_partition_streams(Box& box, Evaluation evaluation)
       model.compute_domain(
         domain,
         candidate_list(part.neighbor_manager, part.num_centers),
-        {part.group, static_cast<float>(temperature_), part.local_id.data(), rebuilt});
+        {part.group, static_cast<float>(temperature_)});
       if (part.neighbor_error.size() && i + 1 == potentials_.size())
         part.neighbor_error.copy_to_host_async(part.host_neighbor_error.data(), local_atoms.stream);
     }
