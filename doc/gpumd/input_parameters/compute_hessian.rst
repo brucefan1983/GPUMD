@@ -5,10 +5,9 @@
 ``compute_hessian``
 =======================
 
-Compute the Cartesian Hessian analytically for the current atomic positions
-using a single NEP energy model. The command executes as soon as it is read
-and must follow :ref:`potential <kw_potential>`. It does not relax the
-structure. For ordinary NEP, no preceding MD run is needed.
+Compute the analytic Cartesian Hessian at the current positions.
+Load a single NEP energy model with :ref:`potential <kw_potential>` first.
+Relax the structure separately if needed.
 
 Syntax
 ------
@@ -17,14 +16,8 @@ Syntax
 
    compute_hessian analytic [<option> <value> ...]
 
-Write the entire command on one line in ``run.in``; backslash continuation
-is not supported. Options are pairs of names and values as listed below.
-
 Parameters
 ----------
-
-``analytic``
-   Required calculation method.
 
 ``output <path>``
    Matrix output path. Default: ``hessian.out``.
@@ -118,18 +111,9 @@ exactly zero entries are omitted. Read it without converting to dense::
 Diagnostics
 ^^^^^^^^^^^
 
-Before symmetrization, the command checks that the matrix is finite,
-symmetric within numerical tolerance, and consistent with uniform
-translations producing no restoring force. These checks help detect
-unreliable results; they do not establish that the structure is relaxed
-or dynamically stable.
-
-Failed checks terminate the calculation. If the matrix is finite but fails
-symmetry or translation checks, requested ``raw_output`` and ``metadata``
-files are still written and marked ``failed_validation``. The normal
-matrix and structure snapshot are not written in this case. Metadata
-records the failure reason and raw diagnostics; symmetrized diagnostics
-are ``null``. Do not treat these diagnostic files as an accepted result.
+GPUMD checks the raw matrix for finite entries, symmetry and translational invariance.
+On failure, the calculation stops. A finite matrix that fails either of the last two checks can still produce requested raw and metadata files marked ``failed_validation``.
+Use these only for diagnosis. Check convergence of the structure separately.
 
 Examples
 --------
@@ -157,12 +141,9 @@ Notes
 * Supported models are ordinary NEP energy models on a single GPU,
   including their ZBL terms. Temperature-dependent NEP, multiple potentials,
   charge, spin, vdW, and ILP models are unsupported. DFT-D3
-  is rejected wherever its command appears in ``run.in``. This command has no
-  finite-difference mode or fallback.
+  is incompatible with this command anywhere in ``run.in``.
 * Neighbor distances, including periodic images, must be at least
   :math:`10^{-6}` Å. Closer neighbors terminate the calculation without
   writing Hessian or diagnostic files.
 * Dense storage requires :math:`9N^2` matrix entries. Choose sparse output
-  for large systems when most entries are zero; its storage grows with the
-  number of interacting atom pairs. Both formats remain limited by
-  available memory and supported system sizes.
+  when most entries are zero.

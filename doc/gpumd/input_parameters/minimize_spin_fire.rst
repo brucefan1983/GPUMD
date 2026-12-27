@@ -56,60 +56,28 @@ one. The three required parameters have no defaults.
 Output
 ------
 
-The log reports progress using ``spin_fire step``, including energy in eV,
-``max_mforce`` in eV/muB and the internal FIRE step ``dt``. For joint relaxation,
-it also reports ``max_force`` in eV/angstrom and ``max_stress_GPa``. Stress is
-reported at fixed cell but is not a convergence criterion there. FIRE's ``dt``
-is an optimization parameter and is unrelated to the MD ``time_step``.
+The log reports energy (eV), ``max_mforce`` (eV/muB) and the optimization step ``dt``.
+Joint relaxation also reports ``max_force`` (eV/Å) and ``max_stress_GPa``.
+Stress affects convergence only when the cell is relaxed.
 
-The final ``Spin FIRE finished:`` line reports one of these states:
+Check the final status and residuals:
 
-``converged``
-  Every active magnetic-force, atomic-force and cell-stress criterion has been
-  satisfied. Inspect the final residuals to confirm the requested accuracy.
-
-``maximum_steps``
-  The iteration budget was exhausted before convergence. Inspect the residuals
-  and, if they are still improving, increase the budget or continue from the
-  resulting configuration. This state does not mean convergence.
-
-``stalled``
-  The optimizer could no longer make resolved progress. The ``stagnation``
-  field identifies a step-size floor, unresolved updates or lack of residual
-  improvement. Check the residuals, the initial configuration and the model's
-  force precision. Increasing the iteration budget alone may not help; change
-  the starting state or revise tolerances only if the intended physical
-  accuracy permits it. This state does not mean convergence.
-
-The final line also counts velocity resets (``power_resets``) and rejected
-nonfinite trials (``nonfinite_retries``). A nonfinite initial state is an error.
-Nonfinite trial states are rejected and retried with a smaller optimization
-step.
+* ``converged`` means all active force and stress criteria are satisfied.
+* ``maximum_steps`` means the iteration limit was reached. If the residuals are still decreasing, continue with more steps.
+* ``stalled`` means progress stopped. Inspect ``stagnation``, the initial configuration and the force precision of the model.
 
 Examples
 --------
 
-Optimize spin directions with fixed magnitudes and fixed atoms::
+Relax spin directions at fixed magnitudes and positions::
 
     minimize spin_fire 1.0e-4 10000 0
 
-Optimize directions and magnitudes with fixed atoms::
-
-    minimize spin_fire 1.0e-4 10000 1
-
-Relax atoms and variable-magnitude spins at fixed cell::
-
-    minimize spin_fire 1.0e-4 20000 1 0
-
-Relax atoms, variable-magnitude spins and the cell::
-
-    minimize spin_fire 1.0e-4 20000 1 0 1
-
-Allow only isotropic cell scaling during joint relaxation::
+Relax moments and positions with isotropic cell scaling::
 
     minimize spin_fire 1.0e-4 20000 1 0 1 1
 
-Write the optimized configuration and magnetic moments::
+Relax moments, atoms and the cell, then save the result::
 
     potential nep.txt
     minimize spin_fire 1.0e-4 20000 1 0 1
@@ -117,6 +85,8 @@ Write the optimized configuration and magnetic moments::
     time_step 0
     dump_xyz 1 relaxed.xyz precision double force spin mforce virial
     run 1
+
+Restore a positive :ref:`time step <kw_time_step>` before starting MD.
 
 Notes
 -----

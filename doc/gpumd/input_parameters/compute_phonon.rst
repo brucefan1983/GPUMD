@@ -5,64 +5,42 @@
 ``compute_phonon``
 ======================
 
-This keyword can be used to compute the phonon dispersions using the finite-displacement method.
+Compute phonon modes or a dispersion by finite displacements.
+Supply the wave vectors in :ref:`kpoints.in <kpoints_in>`.
 
 Syntax
 ------
 
-This keyword is used as follows::
+::
 
-  compute_phonon <displacement> [cutoff]
+  compute_phonon <displacement> [<cutoff>]
 
 Parameters
 ----------
 
-* ``displacement`` is the displacement (in units of Å) for calculating the force constants using the finite-displacement method.
-* ``cutoff`` (optional) is the cutoff distance (in units of Å) for calculating the second-order force constants.
-  If omitted, it defaults to twice the maximum potential cutoff distance, with a minimum value of 8 Å.
-  A user-specified cutoff must be positive and is used directly.
+* ``displacement`` is a positive displacement in Å.
+* ``cutoff`` is the positive force-constant cutoff in Å.
+  The default is twice the largest potential cutoff, with a minimum of 8 Å.
+  An explicit value overrides this minimum.
 
 Output
 ------
 
-For a path containing multiple k points, the results are written to the :ref:`D.out output file <D_out>` and the :ref:`omega2.out output file <omega2_out>`.
-With a single Gamma point, the output is instead ``eigenvector.out``; see :ref:`eigenvector.in <eigenvector_in>` for its binary format and use in modal analysis.
+* Single :math:`\Gamma` point — ``eigenvector.out`` in the binary :ref:`eigenvector.in <eigenvector_in>` format.
+* Dispersion path — dynamical matrices in :ref:`D.out <D_out>` and squared angular frequencies in :ref:`omega2.out <omega2_out>`.
 
 Examples
 --------
 
-For example, the command::
+Use a displacement of 0.01 Å and a force-constant cutoff of 6 Å::
 
-    compute_phonon 0.01
-
-means that one wants to compute the phonon dispersion using a displacement of 0.01 Å and the default force-constant cutoff distance.
-
-To specify a custom force-constant cutoff distance of 6.0 Å, use::
-
-    compute_phonon 0.01 6.0
+   compute_phonon 0.01 6
 
 Notes
 -----
 
-This keyword should occur after all the ``potential`` keywords.
-
-For two-body potentials, the force-constant cutoff can be the same as the potential cutoff.
-For short-range many-body potentials, it is generally recommended to use twice the potential cutoff.
-For potentials with long-range interactions, convergence with respect to the force-constant cutoff should be checked.
-
-The supercell thickness in each periodic direction should be at least twice the force-constant cutoff.
-
-To use this keyword, please make sure the following files have been prepared in the input directory:
-
-.. list-table::
-   :header-rows: 1
-   :width: 100%
-   :widths: auto
-
-   * - Input filename
-     - Brief description
-   * - ``kpoints.in``
-     - Specify the :math:`\boldsymbol{k}`-points along the high-symmetry paths
-
-The :ref:`replicate keyword <kw_replicate>` must be the first command in ``run.in``.
-Use ``replicate 1 1 1`` when the input cell itself is the desired phonon basis.
+* Start ``run.in`` with :ref:`replicate <kw_replicate>` and load the potential before ``compute_phonon``.
+  The atoms in ``model.xyz`` define the basis. Use ``replicate 1 1 1`` for the full input cell without replication.
+* Choose a supercell at least twice as thick as the force-constant cutoff in each periodic direction.
+  For pair potentials the potential cutoff may suffice. For short-range many-body potentials use twice that cutoff.
+  Check convergence for long-range interactions.

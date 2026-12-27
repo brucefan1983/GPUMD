@@ -12,14 +12,13 @@ Syntax
 
 ::
 
-  fix <group_label>
-  fix <grouping_method> <group_label>
+  fix [<grouping_method>] <group_label>
 
 Parameters
 ----------
 
-- If only ``group_label`` is given, grouping method 0 is used by default.
-- If ``grouping_method`` is also specified, the given grouping method defined in the :ref:`simulation model file <model_xyz>` will be used.
+Select a group defined in :ref:`model.xyz <grouping_methods>`.
+The grouping method defaults to 0.
 
 Output
 ------
@@ -40,7 +39,8 @@ Fix group 2 using grouping method 1::
 Notes
 -----
 
-* This command applies to the current run. Repeat it before each run in which the group should remain fixed.
+* To hold a group fixed during energy minimization, specify ``fix`` before :ref:`minimize sd <kw_minimize>`. Ordinary FIRE ignores this constraint.
+* The constraint remains active until the end of the next :ref:`run <kw_run>`. Repeat ``fix`` for each subsequent run that requires it.
 * When used with :ref:`move <kw_move>`, the fixed and moving groups must be different and must use the same grouping method.
-* This command is incompatible with the global Langevin thermostats ``nvt_lan`` and ``nvt_bao`` within the same run.
+* ``fix`` is incompatible with ``nvt_lan``, ``nvt_bao``, and :ref:`path-integral ensembles <kw_ensemble_pimd>` in the same run.
   For local Langevin heat baths (``heat_lan``), keep the fixed atoms outside the heat source and sink.
