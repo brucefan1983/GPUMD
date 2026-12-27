@@ -14,8 +14,6 @@
 */
 
 /*----------------------------------------------------------------------------80
-The SD (steepest decent) minimizer.
-
 Major contributors:
   Zheyong Fan: Initial implementation.
 ------------------------------------------------------------------------------*/
@@ -50,7 +48,7 @@ __global__ void update_positions(
     trial[i] = position[i] + change;
   }
 }
-} // namespace
+}
 
 void Minimizer_SD::compute(
   Force& force,

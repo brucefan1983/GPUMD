@@ -91,4 +91,4 @@ extern "C" __global__ void ann_charge_vdw_jit(
   }
 }
 
-#endif // __CUDACC_RTC__
+#endif

@@ -14,18 +14,14 @@
 */
 
 /*----------------------------------------------------------------------------80
-Parameters of DFT-D3 with zero damping, D3(0):
-  pair radii R0 (r0ab) and functional parameters (s6, sr6, s8, sr8).
-
 Major contributors:
   Michio Katouda: initial implementation.
 ------------------------------------------------------------------------------*/
+
 #pragma once
 
 namespace
 {
-// D3(0) pair radii R0 in Angstrom, packed lower triangle: index(i, j) = i * (i + 1) / 2 + j for
-// 0-based element indices i >= j (Z = i + 1), Z = 1..94. Only Z <= 86 (H-Rn) is used.
 __constant__ float d3zero_r0ab[4465] = {
   2.1823f, 1.8547f, 1.7347f, 2.9086f, 2.5732f, 3.4956f, 2.3550f, 2.5095f, 2.9802f, 3.0982f, 2.5141f,
   2.3917f, 2.9977f, 2.9484f, 3.2160f, 2.4492f, 2.2527f, 3.1933f, 3.0214f, 2.9531f, 2.9103f, 2.3667f,
@@ -491,4 +487,4 @@ static const D3ZeroParam D3ZERO_PARAMS[D3ZERO_NUM_PARAMS] = {
   {"hcth120", 1.0f, 1.221f, 1.206f, 1.0f},
 };
 
-} // namespace
+}

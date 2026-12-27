@@ -173,12 +173,10 @@ static __global__ void apply_ann(
   if (n1 < N) {
     int type = g_type[n1];
 
-    // get descriptors
     float q[MAX_DIM] = {0.0f};
     for (int d = 0; d < annmb.dim; ++d) {
       q[d] = g_descriptors[n1 + d * N] * g_q_scaler[d];
     }
-    // get energy and energy gradient
     float F = 0.0f, Fp[MAX_DIM] = {0.0f};
 
     const int neu1 = annmb.num_neurons1;
@@ -216,14 +214,12 @@ static __global__ void apply_ann_temperature(
     int type = g_type[n1];
     float temperature = g_temperature[n1];
 
-    // get descriptors
     float q[MAX_DIM] = {0.0f};
     for (int d = 0; d < annmb.dim - 1; ++d) {
       q[d] = g_descriptors[n1 + d * N] * g_q_scaler[d];
     }
-    g_q_scaler[annmb.dim - 1] = 0.001; // temperature dimension scaler
+    g_q_scaler[annmb.dim - 1] = 0.001;
     q[annmb.dim - 1] = temperature * g_q_scaler[annmb.dim - 1];
-    // get energy and energy gradient
     float F = 0.0f, Fp[MAX_DIM] = {0.0f};
     apply_ann_one_layer(
       annmb.dim,

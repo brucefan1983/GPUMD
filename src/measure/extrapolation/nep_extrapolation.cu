@@ -14,9 +14,8 @@
 */
 
 /*----------------------------------------------------------------------------80
-NEP4 descriptor projection used by compute_extrapolation.
-The descriptor and B-projection expressions are copied from the original NEP4
-implementation. This class is independent of force/NEP.
+Source of the descriptor and B-projection expressions:
+  Original GPUMD NEP4 implementation.
 
 Major contributors:
   Zheyong Fan: Original NEP descriptor evaluation.
@@ -52,13 +51,9 @@ static __device__ void apply_ann_one_layer(
     float x1 = tanh(w0_times_q - b0[n]);
     float tanh_der = 1.0f - x1 * x1;
 
-    // calculate B_projection:
-    // dE/dw0
     for (int d = 0; d < N_des; ++d)
       B_projection[n * (N_des + 2) + d] = tanh_der * q[d] * w1[n];
-    // dE/db0
     B_projection[n * (N_des + 2) + N_des] = -tanh_der * w1[n];
-    // dE/dw1
     B_projection[n * (N_des + 2) + N_des + 1] = x1;
 
     energy += w1[n] * x1;
@@ -102,7 +97,6 @@ static __global__ void find_descriptor(
     double z1 = g_z[n1];
     float q[MAX_DIM] = {0.0f};
 
-    // get radial descriptors
     for (int i1 = 0; i1 < g_NN[n1]; ++i1) {
       int n2 = g_NL[static_cast<size_t>(N) * i1 + n1];
       float x12, y12, z12;
@@ -127,7 +121,6 @@ static __global__ void find_descriptor(
       }
     }
 
-    // get angular descriptors
     for (int n = 0; n <= paramb.n_max_angular; ++n) {
       float s[NUM_OF_ABC] = {0.0f};
       for (int i1 = 0; i1 < g_NN_angular[n1]; ++i1) {
@@ -174,12 +167,10 @@ static __global__ void find_descriptor(
       }
     }
 
-    // normalize descriptor
     for (int d = 0; d < annmb.dim; ++d) {
       q[d] = q[d] * annmb.q_scaler[d];
     }
 
-    // get energy and energy gradient
     float F = 0.0f, Fp[MAX_DIM] = {0.0f};
 
     if (!need_B_projection)
@@ -229,7 +220,6 @@ NEP_Extrapolation::NEP_Extrapolation(const char* file_potential, const Atom& ato
     "There is atom in model.xyz that is not allowed in the extrapolation NEP.");
   annmb_.num_neurons1 = model.num_neurons1;
   annmb_.dim = model.layout.dim;
-  // Polarizability stores two complete ANNs before the descriptor coefficients.
   annmb_.num_para_ann = model.layout.number_of_variables_ann * model.layout.ann_count;
   annmb_.num_para = model.layout.number_of_variables;
   update_potential(data_.parameters.data());

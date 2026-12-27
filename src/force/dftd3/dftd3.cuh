@@ -31,7 +31,7 @@ public:
     float s8 = 0.0;
     float a1 = 0.0;
     float a2 = 0.0;
-    int damping = 0; // 0: BJ damping, 1: zero damping, D3(0)
+    int damping = 0;
     float sr6 = 0.0;
     float sr8 = 1.0;
     int atomic_number[94];

@@ -14,11 +14,9 @@
 */
 
 /*----------------------------------------------------------------------------80
-Calculate the thermal conductivity using the HNEMD method.
-Reference:
-[1] Z. Fan, H. Dong, A. Harju, T. Ala-Nissila, Homogeneous nonequilibrium
-molecular dynamics method for heat transport and spectral decomposition
-with many-body potentials, Phys. Rev. B 99, 064308 (2019).
+References:
+  Thermal diffusion in mixtures: D. J. Evans and P. T. Cummings, Mol. Phys. 72, 893-898 (1991).
+  Many-body HNEMD: Z. Fan, H. Dong, A. Harju, and T. Ala-Nissila, Phys. Rev. B 99, 064308 (2019).
 
 Major contributors:
   Zhixin Liang: Initial implementation.
@@ -136,10 +134,6 @@ static __global__ void gpu_find_per_atom_tensor(
     double vy = g_vy[i];
     double vz = g_vz[i];
     double energy = mass * (vx * vx + vy * vy + vz * vz) * 0.5 + potential;
-    // the tensor:
-    // xx xy xz    0 3 4
-    // yx yy yz    6 1 5
-    // zx zy zz    7 8 2
     g_tensor[i] = energy + g_sxx[i];
     g_tensor[i + 3 * N] = g_sxy[i];
     g_tensor[i + 4 * N] = g_sxz[i];
@@ -178,10 +172,6 @@ static __global__ void gpu_add_heat_flow_driving_force(
     int type2 = g_type[i] * 2;
     double coefficient1 = g_coefficient[type2];
     double coefficient2 = g_coefficient[type2 + 1];
-    // the tensor:
-    // xx xy xz    0 3 4
-    // yx yy yz    6 1 5
-    // zx zy zz    7 8 2
     g_fx[i] += fe_x * (g_sxx[i] + coefficient1 * g_tensor_tot[0] + coefficient2) +
                fe_y * (g_syx[i] + coefficient1 * g_tensor_tot[6]) +
                fe_z * (g_szx[i] + coefficient1 * g_tensor_tot[7]);
@@ -225,7 +215,6 @@ static __global__ void gpu_sum_heat_and_diffusion(
   const double* g_heat,
   double* currents)
 {
-  // <<<3 + 3 * number_of_types, 1024>>>
   const int tid = threadIdx.x;
   const int bid = blockIdx.x;
   const int diffusion = bid - NUM_OF_HEAT_COMPONENTS;
@@ -389,12 +378,12 @@ void HNEMDEC::end_of_step(
     if (compute == 0) {
       factor1 = KAPPA_UNIT_CONVERSION / output_interval;
       factor1 /= (volume * temperature * fe);
-      factor2 = 1631.0961499964144; // from natural to 10e-6 kg/smK
+      factor2 = 1631.0961499964144;
       factor2 *= FACTOR / (output_interval * volume * temperature * fe);
     } else {
-      factor1 = 1631.0961499964144; // from natural to 10e-6 kg/smK
+      factor1 = 1631.0961499964144;
       factor1 *= FACTOR / (output_interval * volume * temperature * fe);
-      factor2 = 16.905134572911963; // from natural to 10e-12 kgs/m^3k
+      factor2 = 16.905134572911963;
       factor2 *= FACTOR / (output_interval * volume * temperature * fe);
     }
 
@@ -423,7 +412,6 @@ void HNEMDEC::parse(const std::vector<std::string>& tokens)
   const int num_param = tokens.size();
   printf("Compute thermal conductivity using the HNEMD Evans-Cummings method.\n");
 
-  // compute_hnemdec compute output_interval fe_x fe_y fe_z
   if (num_param != 6) {
     PRINT_INPUT_ERROR("compute_hnemdec should have 5 parameters.\n");
   }
@@ -469,6 +457,5 @@ void HNEMDEC::parse(const std::vector<std::string>& tokens)
     printf("    fe_z = %g /(eV/A)\n", fe_z);
   }
 
-  // magnitude of the vector
   fe = get_hnemd_field_magnitude(fe_x, fe_y, fe_z);
 }

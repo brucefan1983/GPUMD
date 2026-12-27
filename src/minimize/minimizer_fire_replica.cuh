@@ -13,15 +13,6 @@
     along with GPUMD.  If not, see <https://www.gnu.org/licenses/>.
 */
 
-/*----------------------------------------------------------------------------80
-The FIRE minimizer for the quench of a replica in parallel replica dynamics.
-
-It runs on the stream of the replica with the replica force evaluation, so
-that replicas on one GPU can be quenched concurrently, and it returns whether
-it converged, the number of steps and the final energy, which decide the
-state of the replica.
-------------------------------------------------------------------------------*/
-
 #pragma once
 #include "minimizer_fire.cuh"
 

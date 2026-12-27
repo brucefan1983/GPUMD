@@ -20,7 +20,7 @@ References for implementation:
 [2] The concept of thermostatted RPMD:
     Mariana Rossi et al., J. Chem. Phys. 140, 234116 (2014).
 [3] More stable free-polymer integration based on Cayley modification:
-    Roman Korol et al., J. Chem Phys. 151, 124103 (2019).
+    Roman Korol et al., J. Chem. Phys. 151, 124103 (2019).
 
 Major contributors:
   Zheyong Fan: Initial implementation.
@@ -77,8 +77,6 @@ Ensemble_PIMD::Ensemble_PIMD(const std::vector<std::string>& tokens, const Box& 
     thermostat_centroid_ = true;
     use_scr_barostat_ = tokens[1] == "pimd_scr";
 
-    // Optional Eco frequencies are selected by appending
-    // "eco omega_max_cm1" to an existing PIMD command.
     if (num_param >= 8 && tokens[num_param - 2] == "eco") {
       use_eco_pimd_ = true;
       pimd_num_param = num_param - 2;
@@ -293,7 +291,7 @@ void Ensemble_PIMD::initialize_run(const double, Atom& atom, Box&, const std::ve
 void Ensemble_PIMD::initialize(Atom& atom)
 {
   kinetic_energy_virial_part_.resize(number_of_atoms_);
-  sum_1024_.resize(8 * 1024); // potential, kinetic, and 6 virial components, each with 1024 data
+  sum_1024_.resize(8 * 1024);
 
   position_beads_.resize(number_of_beads_);
   velocity_beads_.resize(number_of_beads_);
@@ -399,7 +397,6 @@ void Ensemble_PIMD::update_eco_modes()
     return;
   }
 
-  // h*c/k_B in K cm; omega_max is supplied as a wavenumber in cm^-1.
   const double cm_to_kelvin = 1.4387768775039338;
   const double x_max = cm_to_kelvin * eco_omega_max_cm1_ / temperature;
   Eco_PIMD_Result result =
@@ -470,16 +467,12 @@ static __global__ void gpu_nve_forward(
 
     if (k == 0) {
       for (int d = 0; d < 3; ++d) {
-        temp_position[d] += temp_velocity[d] * time_step; // special case of k=0
+        temp_position[d] += temp_velocity[d] * time_step;
       }
     } else {
       const double half_time_step = time_step * 0.5;
       const double omega_k = use_eco_pimd ? omega_n * eco_mode_factors[k]
                                           : 2.0 * omega_n * sin(k * PI / number_of_beads);
-      // The exact solution is actually not very stable:
-      // double cos_factor = cos(omega_k * time_step);
-      // double sin_factor = sin(omega_k * time_step);
-      // The approximate solution based on Cayley is more stable:
       const double cayley = 1.0 / (1 + (omega_k * half_time_step) * (omega_k * half_time_step));
       const double cos_factor =
         cayley * (1 - (omega_k * half_time_step) * (omega_k * half_time_step));
@@ -915,7 +908,6 @@ static __global__ void gpu_find_sum_1024(
   }
 }
 
-// g_thermo[0-7] = K, U, s_xx, s_yy, s_zz, s_xy, s_xz, s_yz
 static __global__ void
 gpu_find_thermo(const double volume, const double NkBT, const double* g_sum_1024, double* g_thermo)
 {
@@ -1036,15 +1028,14 @@ static void cpu_pressure_triclinic(
   double* thermo,
   double* mu)
 {
-  // p_coupling and p0 are in Voigt notation: xx, yy, zz, yz, xz, xy
-  double p[6]; // but thermo is this order: xx, yy, zz, xy, xz, yz
+  double p[6];
   CHECK(gpuMemcpy(p, thermo + 2, sizeof(double) * 6, gpuMemcpyDeviceToHost));
-  mu[0] = 1.0 - p_coupling[0] * (p0[0] - p[0]);    // xx
-  mu[4] = 1.0 - p_coupling[1] * (p0[1] - p[1]);    // yy
-  mu[8] = 1.0 - p_coupling[2] * (p0[2] - p[2]);    // zz
-  mu[3] = mu[1] = -p_coupling[5] * (p0[5] - p[3]); // xy
-  mu[6] = mu[2] = -p_coupling[4] * (p0[4] - p[4]); // xz
-  mu[7] = mu[5] = -p_coupling[3] * (p0[3] - p[5]); // yz
+  mu[0] = 1.0 - p_coupling[0] * (p0[0] - p[0]);
+  mu[4] = 1.0 - p_coupling[1] * (p0[1] - p[1]);
+  mu[8] = 1.0 - p_coupling[2] * (p0[2] - p[2]);
+  mu[3] = mu[1] = -p_coupling[5] * (p0[5] - p[3]);
+  mu[6] = mu[2] = -p_coupling[4] * (p0[4] - p[4]);
+  mu[7] = mu[5] = -p_coupling[3] * (p0[3] - p[5]);
   if (use_scr_barostat) {
     const double volume = box.get_volume();
     mu[0] += sqrt(2.0 * p_coupling[0] * K_B * target_temperature / volume) * gasdev(rng);
@@ -1168,7 +1159,6 @@ void Ensemble_PIMD::langevin(const double time_step, Atom& atom)
       velocity_normal_.data());
     GPU_CHECK_KERNEL
 
-    // Reuse position_normal_ as random-number workspace.
     gpu_langevin_generate_random<<<(number_of_atoms_ - 1) / 64 + 1, 64>>>(
       thermostat_centroid_,
       number_of_atoms_,

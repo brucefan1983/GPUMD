@@ -13,8 +13,6 @@
     along with GPUMD.  If not, see <https://www.gnu.org/licenses/>.
 */
 
-// Independent parameter storage for the analytic Hessian. The shared model
-// reader validates the file; NEP's private parameters are never accessed.
 #pragma once
 #include "utilities/common.cuh"
 #include "utilities/gpu_vector.cuh"

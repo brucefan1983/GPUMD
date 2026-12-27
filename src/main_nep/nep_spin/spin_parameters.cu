@@ -432,7 +432,6 @@ void Spin_Parameters::parse_spin_type(const char** param, int num_param)
 
 void Spin_Parameters::read_zbl_in()
 {
-  // Prediction ZBL metadata is read from the model, not from zbl.in.
   if (!prediction) {
     FILE* input = fopen("zbl.in", "r");
     if (input != nullptr) {

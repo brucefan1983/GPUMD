@@ -31,8 +31,8 @@ private:
   const Channel channel_;
   int num_kpoints_ = -1;
   double kpoint_box_[9] = {};
-  float alpha_ = 0.5f;        // 1 / (2 Angstrom)
-  float alpha_factor_ = 1.0f; // 1 / (4 * alpha * alpha)
+  float alpha_ = 0.5f;
+  float alpha_factor_ = 1.0f;
   struct Workspace;
   std::unique_ptr<Workspace> work_;
   void find_k_and_G(const double* box, gpuStream_t stream);

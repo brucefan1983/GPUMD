@@ -14,15 +14,13 @@
 */
 
 /*----------------------------------------------------------------------------80
-The semi-grand canonical (SGC) and variance-constrained SGC (VCSGC) ensembles
-for MCMD.
-
+References:
 [1] B. Sadigh, P. Erhart, A. Stukowski, A. Caro, E. Martinez, and L. Zepeda-Ruiz
 Scalable parallel Monte Carlo algorithm for atomistic simulations of
 precipitation in alloys, Phys. Rev. B 85, 184203 (2012).
 
 [2] B. Sadigh and P. Erhart
-Calculations of excess free energies of precipitates via direct thermodynamic
+Calculation of excess free energies of precipitates via direct thermodynamic
 integration across phase boundaries, Phys. Rev. B 86, 134204 (2012).
 
 Major contributors:
@@ -56,7 +54,6 @@ MC_Ensemble_SGC::MC_Ensemble_SGC(
 
 MC_Ensemble_SGC::~MC_Ensemble_SGC(void) { mc_output_.close(); }
 
-// a kernel with a single thread <<<1, 1>>>
 static __global__ void gpu_flip(
   const int i,
   const int type_j,
@@ -70,7 +67,7 @@ static __global__ void gpu_flip(
 {
   g_type[i] = type_j;
   g_mass[i] = mass_j;
-  g_vx[i] *= mass_scaler; // preserve the transmuted atom's kinetic energy
+  g_vx[i] *= mass_scaler;
   g_vy[i] *= mass_scaler;
   g_vz[i] *= mass_scaler;
 }
@@ -84,7 +81,7 @@ void MC_Ensemble_SGC::compute(
   int grouping_method,
   int group_id)
 {
-  if (box.is_small_box(nep_energy_.paramb.rc_radial_max)) {
+  if (box.is_small_box(nep_model_.paramb.rc_radial_max)) {
     printf("Cannot use small box for MCMD.\n");
     exit(1);
   }
@@ -129,7 +126,7 @@ void MC_Ensemble_SGC::compute(
     std::uniform_real_distribution<float> r2(0, 1);
     float random_number = r2(rng_);
     double energy_change = energy_difference;
-    energy_change += nep_energy_.energy_reference[type_j] - nep_energy_.energy_reference[type_i];
+    energy_change += energy_reference_[type_j] - energy_reference_[type_i];
     float probability = exp(-energy_change / (K_B * temperature));
 
     if (random_number < probability) {

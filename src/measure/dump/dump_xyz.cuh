@@ -65,8 +65,8 @@ private:
   int grouping_method_ = -1;
   int group_id_ = -1;
   int dump_interval_ = 1;
-  int precision_ = 1;                   // 1 = single precision, 2 = double
-  bool use_unwrapped_position_ = false; // coordinates written in the pos columns
+  int precision_ = 1;
+  bool use_unwrapped_position_ = false;
   DumpQuantities quantities_;
   bool has_spin_ = false;
   bool has_mforce_ = false;

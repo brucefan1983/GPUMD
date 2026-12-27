@@ -13,10 +13,6 @@
     along with GPUMD.  If not, see <https://www.gnu.org/licenses/>.
 */
 
-/*
-Spin sib implementation.
-*/
-
 #pragma once
 
 #include "integrator.cuh"
@@ -35,8 +31,8 @@ public:
 
 private:
   double alpha_;
-  double gamma_;            // (eV ps)^-1
-  double spin_temperature_; // -1: no noise, 0: follow ensemble, >0: fixed K
+  double gamma_;
+  double spin_temperature_;
   std::uint64_t seed_;
   std::uint64_t step_ = 0;
 };

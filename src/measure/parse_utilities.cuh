@@ -28,8 +28,6 @@ void parse_group(
 
 void parse_precision(const std::vector<std::string>& tokens, int& k, int& precision);
 
-// The per-atom quantities that dump_xyz and dump_netcdf can write. Shared so that the two
-// keywords accept the same names and cannot drift apart.
 struct DumpQuantities {
   bool has_velocity_ = false;
   bool has_force_ = false;
@@ -42,8 +40,6 @@ struct DumpQuantities {
   bool has_group_ = false;
 };
 
-// Returns false when the token is not a quantity at all, leaving the caller free to try its own
-// options before rejecting it. `keyword` only names the keyword in error messages.
 bool parse_dump_quantity(
   const std::string& token,
   DumpQuantities& quantities,

@@ -14,8 +14,6 @@
 */
 
 /*----------------------------------------------------------------------------80
-Harmonic bias for enhanced sampling.
-
 Major contributors:
   Zheyong Fan: Initial implementation.
 ------------------------------------------------------------------------------*/

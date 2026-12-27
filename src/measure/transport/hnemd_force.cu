@@ -70,10 +70,6 @@ static void add_hnemd_force(
   GPU_Vector<double>& force_sum,
   gpuStream_t stream)
 {
-  // the virial tensor:
-  // xx xy xz    0 3 4
-  // yx yy yz    6 1 5
-  // zx zy zz    7 8 2
   gpu_add_hnemd_force<<<(number_of_atoms - 1) / 128 + 1, 128, 0, stream>>>(
     number_of_atoms,
     fe_x,

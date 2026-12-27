@@ -13,10 +13,6 @@
     along with GPUMD.  If not, see <https://www.gnu.org/licenses/>.
 */
 
-/*
-Spin tspin implementation.
-*/
-
 #pragma once
 
 #include "integrator.cuh"

@@ -14,8 +14,8 @@
 */
 
 /*----------------------------------------------------------------------------80
-The Bussi-Parrinello integrator of the Langevin thermostat:
-[1] G. Bussi and M. Parrinello, Phys. Rev. E 75, 056707 (2007).
+Reference:
+G. Bussi and M. Parrinello, Phys. Rev. E 75, 056707 (2007).
 
 Major contributors:
   Zheyong Fan: Initial implementation.
@@ -57,23 +57,22 @@ void Langevin_State::initialize_group(
   }
   for (auto local_atoms : atoms) {
     const int p = local_atoms.index;
-    const auto& local = local_atoms.group(group, grouping_method);
-    const int n = local.cpu_size[label];
+    const auto& local_group = local_atoms.group(group, grouping_method);
+    const int n = local_group.cpu_size[label];
     if (!n)
       continue;
     GPU_Vector<int> sequence;
     std::vector<int> indices;
     if (!rank.empty()) {
       indices.resize(n);
-      const auto& ids = atoms.partitions()->partition(p).cpu_global_id;
-      const int start = local.cpu_size_sum[label];
+      const int start = local_group.cpu_size_sum[label];
       for (int i = 0; i < n; ++i)
-        indices[i] = rank[ids[local.cpu_contents[start + i]]];
+        indices[i] = rank[global_id(p, local_group.cpu_contents[start + i])];
       sequence.resize(n);
       sequence.copy_from_host_async(indices.data(), local_atoms.stream);
     }
     initialize_curand_states<<<(n + 127) / 128, 128, 0, local_atoms.stream>>>(
-      data(p), n, seed, sequence.data(), local.ids(label));
+      data(p), n, seed, sequence.data(), local_group.ids(label));
     GPU_CHECK_KERNEL
     if (!rank.empty())
       CHECK(gpuStreamSynchronize(local_atoms.stream));
@@ -162,7 +161,7 @@ void Langevin_State::apply_group(
   const int n = atom.number_of_atoms;
   auto* v = atom.velocity_per_atom.data();
   gpu_langevin<<<(count + 127) / 128, 128, 0, stream>>>(
-    data(p), count, group.ids(label), c1, c2, atom.mass.data(), v, v + n, v + 2 * n);
+    data(p), count, c1, c2, atom.mass.data(), v, v + n, v + 2 * n, group.ids(label));
   GPU_CHECK_KERNEL
 }
 

@@ -14,8 +14,6 @@
 */
 
 /*----------------------------------------------------------------------------80
-The k-space part of the PPPM method for charge and C6 dispersion.
-
 Major contributors:
   Zheyong Fan: Initial implementation.
 ------------------------------------------------------------------------------*/
@@ -72,7 +70,7 @@ __global__ void find_mesh(
   const PPPM_VDW::Para para,
   const Box box,
   const float* g_charge,
-  const float* g_C6,
+  const float* g_sqrt_c6,
   const double* g_x,
   const double* g_y,
   const double* g_z,
@@ -85,27 +83,27 @@ __global__ void find_mesh(
     const double y = g_y[n];
     const double z = g_z[n];
     const float q = para.has_charge ? g_charge[n] : 0.0f;
-    const float C6 = g_C6[n];
+    const float sqrt_c6 = g_sqrt_c6[n];
     const float sx = (box.cpu_h[9] * x + box.cpu_h[10] * y + box.cpu_h[11] * z) * para.K[0];
     const float sy = (box.cpu_h[12] * x + box.cpu_h[13] * y + box.cpu_h[14] * z) * para.K[1];
     const float sz = (box.cpu_h[15] * x + box.cpu_h[16] * y + box.cpu_h[17] * z) * para.K[2];
-    const int ix = int(sx + 0.5f); // can be 0, ..., K[0]
-    const int iy = int(sy + 0.5f); // can be 0, ..., K[1]
-    const int iz = int(sz + 0.5f); // can be 0, ..., K[2]
+    const int ix = int(sx + 0.5f);
+    const int iy = int(sy + 0.5f);
+    const int iz = int(sz + 0.5f);
     float Wx[5], Wy[5], Wz[5];
     pppm_weights(sx - ix, sy - iy, sz - iz, Wx, Wy, Wz);
     for (int n0 = -2; n0 <= 2; ++n0) {
-      const int neighbor0 = get_index_within_mesh(para.K[0], ix + n0); // can be 0, ..., K[0]-1
+      const int neighbor0 = get_index_within_mesh(para.K[0], ix + n0);
       for (int n1 = -2; n1 <= 2; ++n1) {
-        const int neighbor1 = get_index_within_mesh(para.K[1], iy + n1); // can be 0, ..., K[1]-1
+        const int neighbor1 = get_index_within_mesh(para.K[1], iy + n1);
         for (int n2 = -2; n2 <= 2; ++n2) {
-          const int neighbor2 = get_index_within_mesh(para.K[2], iz + n2); // can be 0, ..., K[2]-1
+          const int neighbor2 = get_index_within_mesh(para.K[2], iz + n2);
           const int neighbor012 = neighbor0 + para.K[0] * (neighbor1 + para.K[1] * neighbor2);
           const float W = Wx[n0 + 2] * Wy[n1 + 2] * Wz[n2 + 2];
           if (para.has_charge) {
             atomicAdd(&g_mesh_charge[neighbor012].x, q * W);
           }
-          atomicAdd(&g_mesh_vdw[neighbor012].x, C6 * W);
+          atomicAdd(&g_mesh_vdw[neighbor012].x, sqrt_c6 * W);
         }
       }
     }
@@ -142,8 +140,6 @@ void __global__ find_mesh_virial(
       H = G * (2.0f * para.alpha_factor + 2.0f / ksq);
     }
     const gpufftComplex S = g_S[n];
-    // Write every mode, including k=0, because the work arrays are reused after IFFT.
-    // Dispersion has a nonzero diagonal virial at k=0; charge has G=H=0 there.
     float B = G - H * kx * kx;
     g_mesh_virial_xx[n] = {B * S.x, B * S.y};
     B = G - H * ky * ky;
@@ -186,19 +182,19 @@ __global__ void find_force_from_field(
     const float sx = (box.cpu_h[9] * x + box.cpu_h[10] * y + box.cpu_h[11] * z) * para.K[0];
     const float sy = (box.cpu_h[12] * x + box.cpu_h[13] * y + box.cpu_h[14] * z) * para.K[1];
     const float sz = (box.cpu_h[15] * x + box.cpu_h[16] * y + box.cpu_h[17] * z) * para.K[2];
-    const int ix = int(sx + 0.5f); // can be 0, ..., K[0]
-    const int iy = int(sy + 0.5f); // can be 0, ..., K[1]
-    const int iz = int(sz + 0.5f); // can be 0, ..., K[2]
+    const int ix = int(sx + 0.5f);
+    const int iy = int(sy + 0.5f);
+    const int iz = int(sz + 0.5f);
     float Wx[5], Wy[5], Wz[5];
     pppm_weights(sx - ix, sy - iy, sz - iz, Wx, Wy, Wz);
     float D = 0.0f;
     float E[3] = {0.0f, 0.0f, 0.0f};
     for (int n0 = -2; n0 <= 2; ++n0) {
-      const int neighbor0 = get_index_within_mesh(para.K[0], ix + n0); // can be 0, ..., K[0]-1
+      const int neighbor0 = get_index_within_mesh(para.K[0], ix + n0);
       for (int n1 = -2; n1 <= 2; ++n1) {
-        const int neighbor1 = get_index_within_mesh(para.K[1], iy + n1); // can be 0, ..., K[1]-1
+        const int neighbor1 = get_index_within_mesh(para.K[1], iy + n1);
         for (int n2 = -2; n2 <= 2; ++n2) {
-          const int neighbor2 = get_index_within_mesh(para.K[2], iz + n2); // can be 0, ..., K[2]-1
+          const int neighbor2 = get_index_within_mesh(para.K[2], iz + n2);
           const int neighbor012 = neighbor0 + para.K[0] * (neighbor1 + para.K[1] * neighbor2);
           const float W = Wx[n0 + 2] * Wy[n1 + 2] * Wz[n2 + 2];
           D += W * g_mesh_G[neighbor012].x;
@@ -250,20 +246,20 @@ __global__ void find_force_virial_potential_from_field(
     const float sx = (box.cpu_h[9] * x + box.cpu_h[10] * y + box.cpu_h[11] * z) * para.K[0];
     const float sy = (box.cpu_h[12] * x + box.cpu_h[13] * y + box.cpu_h[14] * z) * para.K[1];
     const float sz = (box.cpu_h[15] * x + box.cpu_h[16] * y + box.cpu_h[17] * z) * para.K[2];
-    const int ix = int(sx + 0.5f); // can be 0, ..., K[0]
-    const int iy = int(sy + 0.5f); // can be 0, ..., K[1]
-    const int iz = int(sz + 0.5f); // can be 0, ..., K[2]
+    const int ix = int(sx + 0.5f);
+    const int iy = int(sy + 0.5f);
+    const int iz = int(sz + 0.5f);
     float Wx[5], Wy[5], Wz[5];
     pppm_weights(sx - ix, sy - iy, sz - iz, Wx, Wy, Wz);
     float D = 0.0f;
     float E[3] = {0.0f, 0.0f, 0.0f};
     float V[6] = {0.0f, 0.0f, 0.0f, 0.0f, 0.0f, 0.0f};
     for (int n0 = -2; n0 <= 2; ++n0) {
-      const int neighbor0 = get_index_within_mesh(para.K[0], ix + n0); // can be 0, ..., K[0]-1
+      const int neighbor0 = get_index_within_mesh(para.K[0], ix + n0);
       for (int n1 = -2; n1 <= 2; ++n1) {
-        const int neighbor1 = get_index_within_mesh(para.K[1], iy + n1); // can be 0, ..., K[1]-1
+        const int neighbor1 = get_index_within_mesh(para.K[1], iy + n1);
         for (int n2 = -2; n2 <= 2; ++n2) {
-          const int neighbor2 = get_index_within_mesh(para.K[2], iz + n2); // can be 0, ..., K[2]-1
+          const int neighbor2 = get_index_within_mesh(para.K[2], iz + n2);
           const int neighbor012 = neighbor0 + para.K[0] * (neighbor1 + para.K[1] * neighbor2);
           const float W = Wx[n0 + 2] * Wy[n1 + 2] * Wz[n2 + 2];
           D += W * g_mesh_G[neighbor012].x;
@@ -283,19 +279,15 @@ __global__ void find_force_virial_potential_from_field(
     g_fx[n] += 2.0f * source_factor * E[0];
     g_fy[n] += 2.0f * source_factor * E[1];
     g_fz[n] += 2.0f * source_factor * E[2];
-    // virial order
-    // xx xy xz    0 3 4
-    // yx yy yz    6 1 5
-    // zx zy zz    7 8 2
-    g_virial[n + 0 * N] += source_factor * V[0]; // xx
-    g_virial[n + 1 * N] += source_factor * V[1]; // yy
-    g_virial[n + 2 * N] += source_factor * V[2]; // zz
-    g_virial[n + 3 * N] += source_factor * V[3]; // xy
-    g_virial[n + 6 * N] += source_factor * V[3]; // yx
-    g_virial[n + 5 * N] += source_factor * V[4]; // yz
-    g_virial[n + 8 * N] += source_factor * V[4]; // zy
-    g_virial[n + 4 * N] += source_factor * V[5]; // xz
-    g_virial[n + 7 * N] += source_factor * V[5]; // zx
+    g_virial[n + 0 * N] += source_factor * V[0];
+    g_virial[n + 1 * N] += source_factor * V[1];
+    g_virial[n + 2 * N] += source_factor * V[2];
+    g_virial[n + 3 * N] += source_factor * V[3];
+    g_virial[n + 6 * N] += source_factor * V[3];
+    g_virial[n + 5 * N] += source_factor * V[4];
+    g_virial[n + 8 * N] += source_factor * V[4];
+    g_virial[n + 4 * N] += source_factor * V[5];
+    g_virial[n + 7 * N] += source_factor * V[5];
     g_pe[n] += source_factor * D;
   }
 }
@@ -338,25 +330,25 @@ void __global__ find_potential_and_virial(
       const float HSS = H * SS;
       switch (blockIdx.x) {
         case 0:
-          data += GSS - HSS * kx * kx; // xx
+          data += GSS - HSS * kx * kx;
           break;
         case 1:
-          data += GSS - HSS * ky * ky; // yy
+          data += GSS - HSS * ky * ky;
           break;
         case 2:
-          data += GSS - HSS * kz * kz; // zz
+          data += GSS - HSS * kz * kz;
           break;
         case 3:
-          data -= HSS * kx * ky; // xy
+          data -= HSS * kx * ky;
           break;
         case 4:
-          data -= HSS * ky * kz; // yz
+          data -= HSS * ky * kz;
           break;
         case 5:
-          data -= HSS * kz * kx; // zx
+          data -= HSS * kz * kx;
           break;
         case 6:
-          data += GSS; // potential, including the dispersion k=0 mode
+          data += GSS;
           break;
       }
     }
@@ -375,31 +367,27 @@ void __global__ find_potential_and_virial(
   for (int batch = 0; batch < number_of_batches; ++batch) {
     const int n = tid + batch * 1024;
     if (n < N) {
-      // virial order
-      // xx xy xz    0 3 4
-      // yx yy yz    6 1 5
-      // zx zy zz    7 8 2
       switch (blockIdx.x) {
         case 0:
-          g_virial[n + 0 * N] += s_data[0] * potential_factor; // xx
+          g_virial[n + 0 * N] += s_data[0] * potential_factor;
           break;
         case 1:
-          g_virial[n + 1 * N] += s_data[0] * potential_factor; // yy
+          g_virial[n + 1 * N] += s_data[0] * potential_factor;
           break;
         case 2:
-          g_virial[n + 2 * N] += s_data[0] * potential_factor; // zz
+          g_virial[n + 2 * N] += s_data[0] * potential_factor;
           break;
         case 3:
-          g_virial[n + 3 * N] += s_data[0] * potential_factor; // xy
-          g_virial[n + 6 * N] += s_data[0] * potential_factor; // yx
+          g_virial[n + 3 * N] += s_data[0] * potential_factor;
+          g_virial[n + 6 * N] += s_data[0] * potential_factor;
           break;
         case 4:
-          g_virial[n + 5 * N] += s_data[0] * potential_factor; // yz
-          g_virial[n + 8 * N] += s_data[0] * potential_factor; // zy
+          g_virial[n + 5 * N] += s_data[0] * potential_factor;
+          g_virial[n + 8 * N] += s_data[0] * potential_factor;
           break;
         case 5:
-          g_virial[n + 4 * N] += s_data[0] * potential_factor; // xz
-          g_virial[n + 7 * N] += s_data[0] * potential_factor; // zx
+          g_virial[n + 4 * N] += s_data[0] * potential_factor;
+          g_virial[n + 7 * N] += s_data[0] * potential_factor;
           break;
         case 6:
           g_pe[n] += s_data[0] * potential_factor;
@@ -409,20 +397,20 @@ void __global__ find_potential_and_virial(
   }
 }
 
-__global__ void
-find_vdw_self_energy(const int N, const float alpha, const float* g_C6, float* g_D_C6, double* g_pe)
+__global__ void find_vdw_self_energy(
+  const int N, const float alpha, const float* g_sqrt_c6, float* g_D_sqrt_c6, double* g_pe)
 {
   const int n = blockIdx.x * blockDim.x + threadIdx.x;
   if (n < N) {
     const float alpha_squared = alpha * alpha;
     const float alpha_sixth = alpha_squared * alpha_squared * alpha_squared;
-    const float C6 = g_C6[n];
-    g_pe[n] += double(alpha_sixth) * C6 * C6 / 12.0;
-    g_D_C6[n] += alpha_sixth * C6 / 6.0f;
+    const float sqrt_c6 = g_sqrt_c6[n];
+    g_pe[n] += double(alpha_sixth) * sqrt_c6 * sqrt_c6 / 12.0;
+    g_D_sqrt_c6[n] += alpha_sixth * sqrt_c6 / 6.0f;
   }
 }
 
-} // namespace
+}
 
 void PPPM_VDW::initialize(
   const float alpha_input,
@@ -442,9 +430,9 @@ void PPPM_VDW::initialize(
 void PPPM_VDW::find_force(
   const Force_Domain& domain,
   const GPU_Vector<float>& charge,
-  const GPU_Vector<float>& C6,
+  const GPU_Vector<float>& sqrt_c6,
   GPU_Vector<float>& D_real,
-  GPU_Vector<float>& D_C6)
+  GPU_Vector<float>& D_sqrt_c6)
 {
   const int N = domain.num_owned;
   if (!N)
@@ -467,7 +455,6 @@ void PPPM_VDW::find_force(
     }
   }
 
-  // The influence functions depend on the box, grid and fixed alpha, not on the sources.
   if (work_.box_changed()) {
     find_k_and_G_opt<<<(para_.K0K1K2 - 1) / 64 + 1, 64, 0, domain.stream>>>(
       para_,
@@ -484,13 +471,12 @@ void PPPM_VDW::find_force(
     para_, para_.has_charge ? mesh_charge_.data() : nullptr, mesh_vdw_.data());
   GPU_CHECK_KERNEL
 
-  // Both sources use the same grid indices and five-point interpolation weights.
   find_mesh<<<(N - 1) / 64 + 1, 64, 0, domain.stream>>>(
     N,
     para_,
     box,
     para_.has_charge ? charge.data() : nullptr,
-    C6.data(),
+    sqrt_c6.data(),
     domain.position,
     domain.position + domain.position_stride,
     domain.position + domain.position_stride * 2,
@@ -500,10 +486,10 @@ void PPPM_VDW::find_force(
 
   if (para_.has_charge)
     find_force_channel(false, domain, charge, D_real);
-  find_force_channel(true, domain, C6, D_C6);
+  find_force_channel(true, domain, sqrt_c6, D_sqrt_c6);
 
   find_vdw_self_energy<<<(N - 1) / 64 + 1, 64, 0, domain.stream>>>(
-    N, para_.alpha, C6.data(), D_C6.data(), domain.potential);
+    N, para_.alpha, sqrt_c6.data(), D_sqrt_c6.data(), domain.potential);
   GPU_CHECK_KERNEL
 }
 
@@ -539,7 +525,6 @@ void PPPM_VDW::find_force_channel(
 
   work_.inverse();
   if (need_peratom_virial_) {
-    // get force, virial, and potential in single kernel
     find_force_virial_potential_from_field<<<(N - 1) / 64 + 1, 64, 0, domain.stream>>>(
       N,
       para_,
@@ -567,7 +552,6 @@ void PPPM_VDW::find_force_channel(
       domain.potential);
     GPU_CHECK_KERNEL
   } else {
-    // get force only
     find_force_from_field<<<(N - 1) / 64 + 1, 64, 0, domain.stream>>>(
       N,
       para_,
@@ -587,7 +571,6 @@ void PPPM_VDW::find_force_channel(
       domain.force + N * 2);
     GPU_CHECK_KERNEL
 
-    // then get average potential and virial
     find_potential_and_virial<<<7, 1024, 0, domain.stream>>>(
       N,
       para_,

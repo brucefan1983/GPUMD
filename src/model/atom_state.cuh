@@ -37,14 +37,7 @@ public:
         buffer.resize_reuse(size);
     }
   }
-  void initialize(int count, size_t width = 1)
-  {
-    multi_ = nullptr;
-    width_ = width;
-    fields_.resize(1);
-    if (fields_[0].size() != width * count)
-      fields_[0].resize_reuse(width * count);
-  }
+  int global_id(int p, int i) const { return multi_ ? multi_->partition(p).cpu_global_id[i] : i; }
 
   void gather(std::vector<T>& values)
   {

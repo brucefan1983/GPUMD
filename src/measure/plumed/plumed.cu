@@ -14,7 +14,7 @@
 */
 
 /*----------------------------------------------------------------------------80
-Interface to the PLUMED plugin: https://www.plumed.org
+Reference: https://www.plumed.org
 
 Major contributors:
   Jintu Zhang: Initial implementation.
@@ -35,10 +35,10 @@ Major contributors:
 #include <cmath>
 #include <cstring>
 
-#define E_C 1.602176634E-19 // Elementary charge
-#define N_A 6.0221367E23    // Avogadro constant
+#define E_C 1.602176634E-19
+#define N_A 6.0221367E23
 
-const double ENERGY_UNIT_CONVERSION = N_A * E_C / 1000; // from eV to kJ/mol
+const double ENERGY_UNIT_CONVERSION = N_A * E_C / 1000;
 
 static __global__ void gpu_add_plumed_virial(
   const int N,
@@ -174,13 +174,13 @@ void PLUMED::init(const double ts, const double T)
   step = 0;
   time_step_ = ts;
 
-  const char* engine_name = "GPUMD";                    // my name
-  const double KbT = K_B * T;                           // eV
-  const double time_unit = TIME_UNIT_CONVERSION / 1000; // natural -> ps
-  const double mass_unit = 1.0;                         // amu. -> amu.
-  const double energy_unit = ENERGY_UNIT_CONVERSION;    // ev -> kJ/mol
-  const double length_unit = 0.1;                       // Ang -> nm
-  const double charge_unit = 1.0;                       // e -> e
+  const char* engine_name = "GPUMD";
+  const double KbT = K_B * T;
+  const double time_unit = TIME_UNIT_CONVERSION / 1000;
+  const double mass_unit = 1.0;
+  const double energy_unit = ENERGY_UNIT_CONVERSION;
+  const double length_unit = 0.1;
+  const double charge_unit = 1.0;
 
   plumed_main_ = plumed_create();
   if (!uses_path_bias()) {
@@ -192,8 +192,6 @@ void PLUMED::init(const double ts, const double T)
   plumed_cmd(plumed_main_, "setMDEnergyUnits", &energy_unit);
   plumed_cmd(plumed_main_, "setMDLengthUnits", &length_unit);
   plumed_cmd(plumed_main_, "setMDChargeUnits", &charge_unit);
-  // PLUMED thermal actions initialize once. During a temperature ramp they
-  // require an explicit reference TEMP in the PLUMED input.
   if (uses_path_bias() && !temperature_ramp_) {
     plumed_cmd(plumed_main_, "setKbT", &KbT);
   }
@@ -240,10 +238,6 @@ void PLUMED::calculate(int plumed_step, Box& box, Atom& atom)
 
   atom.force_per_atom.copy_from_host(cpu_f_vector_.data());
 
-  // PLUMED and GPUMD use opposite virial sign conventions. Distribute the
-  // global PLUMED bias virial uniformly over atoms so that the total virial
-  // seen by the GPUMD pressure/barostat is correct without dividing by the
-  // pre-existing physical virial.
   gpu_add_plumed_virial<<<(n_atom_ - 1) / 128 + 1, 128>>>(
     n_atom_,
     -cpu_v_vector_[0],
@@ -324,8 +318,6 @@ void PLUMED::end_of_step(
   GPU_Vector<double>& thermo,
   Force& force)
 {
-  // interval = 1 is handled by setup_force() and post_force() so the PLUMED
-  // bias enters the velocity-Verlet integration at the correct point.
   if (interval == 1 || (step_input + 1) % interval != 0) {
     return;
   }

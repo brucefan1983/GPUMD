@@ -46,7 +46,6 @@ static __global__ void find_descriptor_small_box(
     int t1 = g_type[n1];
     float q[MAX_DIM] = {0.0f};
 
-    // get radial descriptors
     for (int i1 = 0; i1 < g_NN_radial[n1]; ++i1) {
       int index = i1 * N + n1;
       int n2 = g_NL_radial[index];
@@ -71,7 +70,6 @@ static __global__ void find_descriptor_small_box(
       }
     }
 
-    // get angular descriptors
     for (int n = 0; n <= paramb.n_max_angular; ++n) {
       float s[NUM_OF_ABC] = {0.0f};
       for (int i1 = 0; i1 < g_NN_angular[n1]; ++i1) {
@@ -113,12 +111,10 @@ static __global__ void find_descriptor_small_box(
       }
     }
 
-    // normalize descriptor
     for (int d = 0; d < annmb.dim; ++d) {
       q[d] = q[d] * annmb.q_scaler[d];
     }
 
-    // get energy and energy gradient
     float F = 0.0f, Fp[MAX_DIM] = {0.0f};
 
     if (!need_B_projection)

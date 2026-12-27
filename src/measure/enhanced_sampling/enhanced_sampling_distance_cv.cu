@@ -14,8 +14,6 @@
 */
 
 /*----------------------------------------------------------------------------80
-Distance collective variable for enhanced sampling.
-
 Major contributors:
   Zheyong Fan: Initial implementation.
 ------------------------------------------------------------------------------*/
@@ -59,8 +57,6 @@ static __global__ void gpu_enhanced_sampling_compute_distance(
 
     if (!(distance_squared > 1.0e-20)) {
       g_distance_data[3] = 0.0;
-      // Keep this flag set until the next output or post_run check. Checking it
-      // on the host every step would introduce a synchronization in the force path.
       g_invalid_distance[0] = 1;
     } else {
       g_distance_data[3] = 1.0 / distance;

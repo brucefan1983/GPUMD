@@ -19,7 +19,6 @@
 #include <limits>
 #include <type_traits>
 
-// Page-locked host storage for asynchronous host-device copies.
 template <typename T>
 class GPU_Pinned_Vector
 {

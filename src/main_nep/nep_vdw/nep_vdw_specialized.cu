@@ -72,4 +72,4 @@ extern "C" __global__ void ann_vdw_jit(
   }
 }
 
-#endif // __CUDACC_RTC__
+#endif

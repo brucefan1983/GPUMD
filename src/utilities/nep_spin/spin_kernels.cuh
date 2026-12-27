@@ -13,8 +13,12 @@
     along with GPUMD.  If not, see <https://www.gnu.org/licenses/>.
 */
 
-// Chengbing Chen: tiled density construction, shared neighbor adjoints, and solid harmonic
-// gradients.
+/*----------------------------------------------------------------------------80
+Major contributors:
+  Chengbing Chen: tiled density construction, shared neighbor adjoints, and solid harmonic
+    gradients.
+------------------------------------------------------------------------------*/
+
 #pragma once
 #include "model/box.cuh"
 #include "utilities/nep_spin/spin_math.cuh"
@@ -30,7 +34,6 @@
 
 namespace nep_spin
 {
-// The generic and compiled layouts use the same arithmetic and output ordering.
 template <int Capacity, int Spins = 35, int Harmonics = 25>
 struct RuntimeLayout : View {
   explicit RuntimeLayout(View v) : View(v) {}
@@ -49,8 +52,7 @@ struct RuntimeLayout : View {
   __device__ inline Harmonic harmonic(int i) const { return harmonics[i]; }
 };
 using DynamicLayout = RuntimeLayout<100>;
-using WideLayout = RuntimeLayout<625>; // Maximum (L+1)^2 * (min(L,S)+1)^2.
-// Fixed spin width lets the compiler unroll the neighbor contraction.
+using WideLayout = RuntimeLayout<625>;
 template <int Spins, int Harmonics>
 struct FixedSpinLayout : RuntimeLayout<100, Spins, Harmonics> {
   explicit FixedSpinLayout(View v) : RuntimeLayout<100, Spins, Harmonics>(v) {}
@@ -68,8 +70,6 @@ inline void launch_runtime_layout(View v, Launch launch)
   else
     launch(DynamicLayout(v));
 }
-// Primitive zero is unity and holds the geometry-only sum for center-spin terms.
-// Values and Cartesian derivatives are evaluated together, including at s=0.
 template <class Real>
 struct SpinValue {
   Real value, derivative[3];
@@ -82,7 +82,6 @@ __device__ inline Real power(Real x, int n)
     result *= x;
   return result;
 }
-// Literal exponents let the compiler fold monomial powers for every layout.
 template <size_t I, class Real>
 __device__ __forceinline__ void add_harmonic(int lmax, const Real* x, SpinValue<Real>* y)
 {
@@ -105,7 +104,6 @@ spherical_terms(int lmax, const Real* x, SpinValue<Real>* y, spin_traits::index_
   (void)ordered;
 }
 
-// Each derivative of a solid harmonic is a linear combination of lower-rank harmonics.
 template <size_t I, int H, class Real>
 __device__ __forceinline__ void add_harmonic_derivative(int count, SpinValue<Real>* y)
 {
@@ -180,7 +178,6 @@ __device__ __forceinline__ void primitives_at(Layout v, const Real* s, SpinValue
     }
   }
 }
-// Reverse the radial spin powers before applying the solid-harmonic derivative.
 template <class Layout, class Real>
 __device__ __forceinline__ void
 primitive_pull(Layout v, const Real* s, const SpinValue<Real>* phi, const Real* beta, Real* grad)
@@ -196,7 +193,6 @@ primitive_pull(Layout v, const Real* s, const SpinValue<Real>* phi, const Real* 
     const Real slope = exponent ? 2 * exponent * power(s2, exponent - 1) : 0;
     for (int m = 0; m < 2 * label.l + 1; ++m) {
       const int h = label.l * label.l + m;
-      // Primitives are ordered by degree: the bare harmonic precedes its radial powers.
       if (exponent == 0)
         value[h] = phi[label.offset + m].value;
       coeff[h] += scale * beta[label.offset + m];
@@ -231,7 +227,6 @@ __device__ inline void displacement(
     for (int d = 0; d < 3; ++d)
       r[d] = edges[size_t(d) * plane + slot];
   } else {
-    // Reduce the image in double before converting a large-cell displacement to Real.
     double delta[3];
     for (int d = 0; d < 3; ++d)
       delta[d] = positions[d * n + j] - positions[d * n + i];
@@ -240,7 +235,6 @@ __device__ inline void displacement(
       r[d] = delta[d];
   }
 }
-// Copy independent per-pair spin radial coefficients into the active evaluation precision.
 template <class Real>
 static __global__ void copy_spin_radial(int count, const float* src, Real* dst)
 {
@@ -248,8 +242,6 @@ static __global__ void copy_spin_radial(int count, const float* src, Real* dst)
   if (i < count)
     dst[i] = Real(src[i]);
 }
-// Materialize only the contracted value and derivative, not the much larger
-// basis/harmonic tables. All channels and both passes share each edge evaluation.
 template <class Layout, int Basis>
 NEP_SPIN_KERNEL void cache_radial_edges(
   int n,
@@ -455,14 +447,11 @@ NEP_SPIN_KERNEL void descriptors(
   const int work = (blockIdx.x * blockDim.x + threadIdx.x) / lanes;
   const int lane = threadIdx.x % lanes;
   const int i = work / v.channels, c = work % v.channels;
-  // Capture participation before divergent neighbor loops. An activemask taken
-  // at a reduction can omit lanes still processing their last neighbor.
   const WarpMask mask = WarpDensity ? tile_mask(lanes) : (lanes > 1 ? warp_ballot(i < n) : 0);
   if (i >= n)
     return;
   constexpr int geometry = Layout::harmonic_capacity, spin = Layout::spin_capacity;
   constexpr int elements = geometry * spin;
-  // Padding lets lanes read different components of the same edge without bank conflicts.
   constexpr int edge_stride = WarpDensity ? lanes + 1 : 1;
   union Scratch {
     struct {
@@ -474,7 +463,7 @@ NEP_SPIN_KERNEL void descriptors(
       Real moments[WarpDensity ? Layout::component_capacity : 1];
     } result;
   };
-  __shared__ Scratch scratch[WarpDensity ? 2 : 1]; // 64 threads per block.
+  __shared__ Scratch scratch[WarpDensity ? 2 : 1];
   Scratch& tile = scratch[WarpDensity ? threadIdx.x / lanes : 0];
   Real private_h[WarpDensity ? 1 : Layout::component_capacity] = {};
   Real* h = WarpDensity ? tile.result.moments : private_h;
@@ -514,7 +503,6 @@ NEP_SPIN_KERNEL void descriptors(
     const bool inside =
       (!WarpDensity || neighbor < count) && edge.evaluate(neighbor, y, phi_j, weight);
     if (WarpDensity) {
-      // Load one edge per lane, then distribute the density matrix over registers.
 #pragma unroll
       for (int g = 0; g < geometry; ++g)
         tile.edge.y[g][lane] = inside ? weight * y[g].value : 0;
@@ -689,7 +677,6 @@ NEP_SPIN_KERNEL void forces(
   static_assert(
     !Quadratic || (Layout::spin_capacity == 10 && Layout::tile > 1),
     "quadratic tiled layout required");
-  // A single channel reuses less geometry; cap its live density matrix at 2 KiB.
   constexpr bool single_pull = Layout::tile == SpinProjection::width &&
                                Layout::harmonic_capacity * Layout::spin_capacity <= 512;
   constexpr bool direct_pull = !Quadratic && spin_traits::is_same<Real, float>::value &&
@@ -704,8 +691,6 @@ NEP_SPIN_KERNEL void forces(
   const int first_channel = (work % batches) * channels;
   const int channel_count =
     FuseChannels && first_channel + channels > v.channels ? v.channels - first_channel : channels;
-  // Capture participation before divergent neighbor loops. An activemask taken
-  // at a reduction can omit lanes still processing their last neighbor.
   const WarpMask mask =
     direct_pull ? tile_mask(Layout::tile) : (Layout::tile > 1 ? warp_ballot(i < n) : 0);
   if (i >= n)
@@ -720,7 +705,6 @@ NEP_SPIN_KERNEL void forces(
   constexpr bool use_geometry = CacheRows;
   constexpr int row_size = Layout::spin_capacity + (use_geometry ? 0 : 3);
   constexpr int density_size = Layout::harmonic_capacity * row_size;
-  // Reuse the center adjoint when a full block fits in static shared memory.
   constexpr bool shared_density =
     (CenterVirial || direct_pull) && !Quadratic && Layout::tile > 1 &&
     density_size * groups * channels * sizeof(Real) + sizeof(Real) <= 48 * 1024;
@@ -740,10 +724,7 @@ NEP_SPIN_KERNEL void forces(
   Real geometry_sum[direct_pull || use_geometry ? 1 : channels]
                    [direct_pull || use_geometry ? 1 : Layout::harmonic_capacity] = {};
   constexpr int harmonics_per_channel = Layout::harmonic_capacity;
-  // Large quadratic matrices amortize a single Cartesian pull across all harmonic rows.
   constexpr bool quadratic_pull = Quadratic && CenterVirial && harmonics_per_channel > 16;
-  // Staging bounds register use when a medium quadratic matrix also needs all Cartesian
-  // derivatives.
   constexpr bool stage_radial =
     Quadratic && CenterVirial && harmonics_per_channel >= 16 && !quadratic_pull;
   constexpr int neighbor_offset = 4 * harmonics_per_channel;
@@ -751,7 +732,6 @@ NEP_SPIN_KERNEL void forces(
   __shared__ volatile Real edge_pull[Quadratic ? adjoint_size * groups * channels : 1];
   const float* weights = parameters + types * types * v.channels * (basis + 1);
   const float* center = weights + v.path_count * v.channels;
-  // Reuse each edge geometry across the channels in this batch.
   for (int channel = 0; channel < channel_count; ++channel) {
     Real* density = group_density + (direct_pull ? channel * density_size : 0);
     const int c = first_channel + channel;
@@ -812,7 +792,6 @@ NEP_SPIN_KERNEL void forces(
           density[g * row_size + a] = neighbor;
         }
         __syncwarp(mask);
-        // Each lane owns one harmonic row. All rows reuse the same central spin basis.
         for (int g = lane; g < harmonics_per_channel; g += Layout::tile) {
           Real value = 0, grad[3] = {};
 #pragma unroll
@@ -886,11 +865,9 @@ NEP_SPIN_KERNEL void forces(
       }
     }
     if (direct_pull)
-      __syncwarp(
-        mask); // All consumers finish before the next channel reuses the component derivatives.
+      __syncwarp(mask);
     if (Quadratic) {
       __syncwarp(mask);
-      // phi[1..9] spans x,y,z,s2,xz,xy,Qyy,yz,Qzz-xx. Fold it to Cartesian form once.
       for (int g = lane; g < harmonics_per_channel; g += Layout::tile) {
         const int base = neighbor_offset + 9 * g;
         Real a[9];
@@ -938,7 +915,6 @@ NEP_SPIN_KERNEL void forces(
     const int rows[9] = {0, 1, 2, 0, 0, 1, 1, 2, 2};
     const int cols[9] = {0, 1, 2, 1, 2, 2, 0, 0, 1};
     if (direct_pull) {
-      // Accumulate the angular and spin adjoints across channels before differentiating the bases.
       Real weights[channels] = {}, derivatives[channels] = {};
       if (ReadRadial && radial_edges) {
         for (int c = 0; c < channel_count; ++c) {
@@ -1116,8 +1092,6 @@ NEP_SPIN_KERNEL void forces(
           atomicAdd(mforce + d * owned + j, -edge_mforce[d]);
       }
     }
-    // The energy derivative of site i contributes to the virial of neighbor j.
-    // Keep CenterVirial's force-path optimizations without center-owned virials.
     const int atom = (CenterVirial || neighbor_virial) ? j : i;
     if (atom < owned) {
 #pragma unroll
@@ -1153,6 +1127,6 @@ NEP_SPIN_KERNEL void forces(
     for (int d = 0; d < 3; ++d)
       atomicAdd(mforce + d * owned + i, -static_cast<double>(center_pull[d]));
 }
-} // namespace nep_spin
+}
 
 #undef NEP_SPIN_KERNEL

@@ -13,14 +13,10 @@
     along with GPUMD.  If not, see <https://www.gnu.org/licenses/>.
 */
 
-/*-----------------------------------------------------------------------------------------------100
-Calculate:
-    Velocity AutoCorrelation (VAC) function
-    Self Diffusion Coefficient (SDC)
-
+/*----------------------------------------------------------------------------80
 Major contributors:
   Zheyong Fan: Initial implementation.
---------------------------------------------------------------------------------------------------*/
+------------------------------------------------------------------------------*/
 
 #include "measure/parse_utilities.cuh"
 #include "model/group.cuh"
@@ -74,7 +70,6 @@ void SDC::post_run(const int, const double, Integrate&, Atom&, Box& box)
   std::vector<double> cpu_vacx, cpu_vacy, cpu_vacz;
   history_.read({&cpu_vacx, &cpu_vacy, &cpu_vacz});
 
-  // normalize by the number of atoms and number of time origins
   const double vac_scaler = 1.0 / ((double)num_atoms_ * (double)history_.origins());
   for (int nc = 0; nc < num_correlation_steps_; nc++) {
     cpu_vacx[nc] *= vac_scaler;
@@ -150,7 +145,6 @@ void SDC::parse(const std::vector<std::string>& tokens, const std::vector<Group>
     PRINT_INPUT_ERROR("compute_sdc has too many parameters.\n");
   }
 
-  // sample interval
   if (!is_valid_int(tokens[1], &sample_interval_)) {
     PRINT_INPUT_ERROR("sample interval should be an integer.\n");
   }
@@ -159,7 +153,6 @@ void SDC::parse(const std::vector<std::string>& tokens, const std::vector<Group>
   }
   printf("    sample interval is %d.\n", sample_interval_);
 
-  // number of correlation steps
   if (!is_valid_int(tokens[2], &num_correlation_steps_)) {
     PRINT_INPUT_ERROR("number of correlation steps should be an integer.\n");
   }
@@ -168,7 +161,6 @@ void SDC::parse(const std::vector<std::string>& tokens, const std::vector<Group>
   }
   printf("    number of correlation steps is %d.\n", num_correlation_steps_);
 
-  // Process optional arguments
   for (int k = 3; k < num_param; k++) {
     if (tokens[k] == "group") {
       parse_group(tokens, false, groups, k, grouping_method_, group_id_);

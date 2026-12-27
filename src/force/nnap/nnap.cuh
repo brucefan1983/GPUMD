@@ -13,10 +13,6 @@
     along with GPUMD.  If not, see <https://www.gnu.org/licenses/>.
 */
 
-/**
- * NNAP interface for GPUMD
- */
-
 #ifdef USE_NNAP
 #pragma once
 #include "force/neighbor.cuh"

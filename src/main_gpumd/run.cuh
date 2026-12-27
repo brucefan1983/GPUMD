@@ -58,7 +58,7 @@ private:
   double max_distance_per_step_ = -1.0;
   std::vector<GPU_Vector<double>> max_v2_;
   Atom atom_;
-  GPU_Vector<double> thermo_; // some thermodynamic quantities
+  GPU_Vector<double> thermo_;
   Velocity velocity_;
   Box box_;
   std::vector<Group> group_;

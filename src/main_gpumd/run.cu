@@ -14,8 +14,6 @@
 */
 
 /*----------------------------------------------------------------------------80
-Run simulation according to the inputs in the run.in file.
-
 Major contributors:
   Zheyong Fan: Initial implementation.
 ------------------------------------------------------------------------------*/
@@ -556,7 +554,7 @@ void Run::parse_run(const std::vector<std::string>& tokens)
     PRINT_INPUT_ERROR("An ensemble must be specified before each run.");
   }
   printf("Run %d steps.\n", number_of_steps);
-  // set target temperature for temperature-dependent NEP
+
   force_.set_temperature_range(
     integrate_.get_temperature1(), integrate_.get_temperature2(), number_of_steps);
 

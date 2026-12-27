@@ -14,8 +14,6 @@
 */
 
 /*----------------------------------------------------------------------------80
-The driver class dealing with measurement.
-
 Major contributors:
   Zheyong Fan: Initial implementation.
 ------------------------------------------------------------------------------*/
@@ -269,7 +267,6 @@ void Measure::check_compatibility(
       printf("    Please set the action name you developed.\n");
       exit(1);
     }
-    // These actions may be specified multiple times within a run.
     if (
       action->action_name != "dump_xyz" && action->action_name != "dump_netcdf" &&
       action->action_name != "compute_chunk" && action->action_name != "add_force" &&

@@ -14,8 +14,6 @@
 */
 
 /*----------------------------------------------------------------------------80
-Entry of replica dynamics, see replica.cuh.
-
 Major contributors:
   Wenhao Luo: Initial implementation.
 ------------------------------------------------------------------------------*/
@@ -83,8 +81,6 @@ replica::Replica_Input parse_run_input(const RunInput& run_input)
         PRINT_INPUT_ERROR("Only one dump_xyz command is allowed in a replica run.");
       input.dump_xyz_command = command;
     } else if (keyword == "kspace") {
-      // The qNEP model reads the kspace command itself. The method and an explicit PPPM
-      // spacing are also recorded in restarts, which a resumed run must match.
       if (
         has_kspace || command.size() < 2 || command.size() > 3 ||
         (command[1] != "ewald" && command[1] != "pppm") ||
@@ -145,7 +141,7 @@ void prepare_potential(
       "NPT REMD requires a compatible short-range potential such as an energy NEP model.");
 }
 
-} // namespace
+}
 
 bool has_multi_replica(const RunInput& run_input) { return run_input.contains("multi_replica"); }
 

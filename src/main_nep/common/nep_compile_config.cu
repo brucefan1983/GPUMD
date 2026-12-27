@@ -33,7 +33,7 @@ std::string float_literal(const float value)
   return output.str();
 }
 
-} // namespace
+}
 
 std::string make_nep_compile_array(const std::vector<float>& values)
 {
@@ -63,7 +63,7 @@ bool all_equal(const std::vector<float>& values)
   return true;
 }
 #endif
-} // namespace
+}
 
 NEP_Compile_Config make_nep_compile_config(const NEP_Parameters& para)
 {
@@ -74,8 +74,6 @@ NEP_Compile_Config make_nep_compile_config(const NEP_Parameters& para)
   c.one_ann_no_bias = para.number_of_variables_ann_1;
   c.ann_set_size = para.number_of_variables_ann;
 
-  // All NEP-family parameter vectors place descriptor cij immediately after
-  // the ANN parameter block. TNEP polarizability has two ANN parameter sets.
   c.c_offset = para.number_of_variables_ann * para.ann_count;
 
   c.n_max_radial = para.n_max_radial;

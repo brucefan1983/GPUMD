@@ -37,7 +37,6 @@ struct NEP_ZBL {
 
 void initialize_nep_zbl(const NEP_Parameters& para, NEP_ZBL& zbl);
 
-// GPU operations use the current device selected by the caller.
 void update_nep_q_scaler(
   int N,
   int dim,
@@ -53,10 +52,8 @@ void output_nep_descriptors(
   const std::vector<float>& q_scaler,
   GPU_Vector<float>& descriptors);
 
-// Clear forces and diagonal virials. The radial kernel overwrites off-diagonal virials.
 void zero_nep_outputs(Dataset& dataset);
 
-// Clear forces and all six virial components for long-range models.
 void zero_nep_long_range_outputs(Dataset& dataset);
 
 void add_nep_zbl(const NEP_ZBL& zbl, Dataset& dataset, const NEP_Neighbor& neighbor);

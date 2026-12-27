@@ -113,28 +113,14 @@ public:
     GPU_Vector<double>& thermo,
     Force& force) = 0;
 
-  virtual void initialize_run(
-    const double /* time_step */,
-    Atom& /* atom */,
-    Box& /* box */,
-    const std::vector<Group>& /* group */)
-  {
-  }
+  virtual void initialize_run(const double, Atom&, Box&, const std::vector<Group>&) {}
 
-  // Called once immediately before the first integration step. At this point,
-  // the initial force has been computed and first-step velocity/time-step
-  // adjustments have been applied.
   virtual void initialize_before_first_step(
-    const double /* time_step */,
-    const int /* number_of_steps */,
-    const std::vector<Group>& /* group */,
-    Box& /* box */,
-    Atom& /* atom */,
-    GPU_Vector<double>& /* thermo */)
+    const double, const int, const std::vector<Group>&, Box&, Atom&, GPU_Vector<double>&)
   {
   }
 
-  virtual void finalize_run(const Atom& /* atom */, const Box& /* box */) {}
+  virtual void finalize_run(const Atom&, const Box&) {}
 
   void find_thermo(
     const double volume,
@@ -156,19 +142,18 @@ public:
     GPU_Vector<double>& thermo,
     int properties = 8);
 
-  // The atoms that the temperature counts: all atoms except those of the fixed and move groups.
   int get_number_of_atoms_for_temperature(
     const int number_of_atoms, const std::vector<Group>& group) const;
 
   EnsembleType type = EnsembleType::UNKNOWN;
   int source;
   int sink;
-  int fixed_group = -1; // ID of the group in which the atoms will be fixed
-  int move_group = -1;  // ID of the group in which the atoms will move with a constant velocity
+  int fixed_group = -1;
+  int move_group = -1;
   int fixed_grouping_method = 0;
   int move_grouping_method = 0;
   double move_velocity[3] = {};
-  double temperature; // target temperature at a specific time
+  double temperature;
   double delta_temperature;
   double target_pressure[6];
   int num_target_pressure_components;
@@ -181,9 +166,9 @@ public:
   int deform_xz = 0;
   int deform_yz = 0;
 
-  double energy_transferred[2]; // energy transferred from system to heat baths
+  double energy_transferred[2];
 
-  std::vector<double> energy_transferred_n; // energy transferred from system to multiple heat baths
+  std::vector<double> energy_transferred_n;
 
 protected:
   MultiGPU* multigpu_ = nullptr;

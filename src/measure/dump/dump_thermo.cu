@@ -13,13 +13,11 @@
     along with GPUMD.  If not, see <https://www.gnu.org/licenses/>.
 */
 
-/*-----------------------------------------------------------------------------------------------100
-Dump thermo data to a file at a given interval.
-
+/*----------------------------------------------------------------------------80
 Major contributors:
   Zheyong Fan: Initial implementation.
   Paul Erhart: Corrected kinetic-energy output with moving atom groups.
---------------------------------------------------------------------------------------------------*/
+------------------------------------------------------------------------------*/
 
 #include "dump_thermo.cuh"
 #include "integrate/integrate.cuh"
@@ -69,7 +67,6 @@ void write_thermo_row(
     temperature = thermo[0];
   }
 
-  // stress components are in Voigt notation: xx, yy, zz, yz, xz, xy
   fprintf(
     fid,
     "%20.10e%20.10e%20.10e%20.10e%20.10e%20.10e%20.10e%20.10e%20.10e",

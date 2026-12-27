@@ -115,14 +115,10 @@ protected:
   enum { NONE, XYZ, XY, YZ, XZ };
   int couple_type_ = NONE;
 
-  // reset the reference cell for non-hydrostatic barostat
   int h0_reset_interval_ = 1000;
-  // When nph, there is no target temperature. So we use the temperature of kinetic energy.
   double t_for_barostat_ = 0;
-  // the 3x3 matrix of cell parameters
   double h_[3][3], h_inv_[3][3], h_old_[3][3];
 
-  // for computing sigma
   double h_old_inv_[3][3], h_ref_inv_[3][3];
   double vol_ref_ = 0;
 
@@ -133,15 +129,12 @@ protected:
   double p_freq_max_ = 0;
   double omega_dot_[3][3], omega_mass_[3][3];
 
-  // when applying hydrostatic pressure (iso, aniso, tri),
-  // we don't need to compute deviatoric force, since S-p = 0.
   bool non_hydrostatic_ = false;
 
-  bool p_flag_[3][3]; // 1 if control P on this dim, 0 if not
+  bool p_flag_[3][3];
   bool need_scale_[3][3];
   double dt_, dt2_, dt4_, dt8_, dt16_;
 
-  // degrees of freedom when computing temperature
   int temperature_dof_ = 0;
   double t_freq_ = 0, t_period_ = 100;
   std::unique_ptr<double[]> Q_;
@@ -152,6 +145,5 @@ protected:
   std::unique_ptr<double[]> eta_p_dotdot_;
   double factor_eta_ = 0;
   const double kB_ = 8.617333262e-5;
-  // length of Nose-Hoover chain
   int tchain_ = 4, pchain_ = 4;
 };

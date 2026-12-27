@@ -14,12 +14,8 @@
 */
 
 /*----------------------------------------------------------------------------80
-The grand canonical ensemble for MCMD. Atoms of the listed species are inserted
-into and deleted from spare atom slots (type -1) that the GCMC driver adds
-before each call and removes afterwards. Concurrent trials use the
-domain decomposition of [1].
-
-[1] S. S. Moeini-Ardakani, S. M. Taheri-Mousavi, and J. Li
+Reference for domain decomposition:
+S. S. Moeini-Ardakani, S. M. Taheri-Mousavi, and J. Li
 Highly efficient parallel grand canonical simulations of interstitial-driven
 diffusion-deformation processes, Modelling Simul. Mater. Sci. Eng. 29, 055018
 (2021).
@@ -102,7 +98,7 @@ MC_Ensemble_GCMC::MC_Ensemble_GCMC(
   : MC_Ensemble(tokens, potential_file_name, get_gcmc_column_description(tokens))
 {
   num_steps_mc_ = num_steps_mc_input;
-  candidate_capacity_ = nep_energy_.paramb.MN_radial;
+  candidate_capacity_ = nep_model_.paramb.MN_radial;
   candidate_min_d2_.resize(1);
 }
 
@@ -119,7 +115,7 @@ void MC_Ensemble_GCMC::compute(
   int grouping_method,
   int group_id)
 {
-  if (box.is_small_box(nep_energy_.paramb.rc_radial_max)) {
+  if (box.is_small_box(nep_model_.paramb.rc_radial_max)) {
     printf("Cannot use small box for MCMD.\n");
     exit(1);
   }
@@ -221,7 +217,7 @@ void MC_Ensemble_GCMC::set_gcmc_parameters(
 
 void MC_Ensemble_GCMC::set_overlap_cutoffs(const std::vector<float>& overlap_cutoff2_by_type_input)
 {
-  const float rc = nep_energy_.paramb.rc_radial_max;
+  const float rc = nep_model_.paramb.rc_radial_max;
   const float rc2 = rc * rc;
   for (size_t t = 0; t < overlap_cutoff2_by_type_input.size(); ++t) {
     if (overlap_cutoff2_by_type_input[t] > rc2) {
@@ -239,7 +235,7 @@ double MC_Ensemble_GCMC::compute_isolated_atom_energy(int type)
   local_type_.copy_from_host(&type, 1);
   std::vector<float> energy;
   evaluate_trial(1, 1, energy);
-  return double(energy[0]) + nep_energy_.energy_reference[type];
+  return double(energy[0]) + energy_reference_[type];
 }
 
 int MC_Ensemble_GCMC::get_max_insertions(Box& box)
@@ -249,7 +245,7 @@ int MC_Ensemble_GCMC::get_max_insertions(Box& box)
     volume / box.get_area(0), volume / box.get_area(1), volume / box.get_area(2)};
   int n_cell[3], period[3], s_vec[3];
   compute_gcmc_domain_grid(
-    thickness, nep_energy_.paramb.rc_radial_max, domain_separation_factor_, n_cell, period, s_vec);
+    thickness, nep_model_.paramb.rc_radial_max, domain_separation_factor_, n_cell, period, s_vec);
   const int sites = s_vec[0] * s_vec[1] * s_vec[2];
   if (num_gcmc_sweeps_ > INT_MAX / sites)
     PRINT_INPUT_ERROR("Too many GCMC insertions.");
@@ -373,7 +369,7 @@ void MC_Ensemble_GCMC::gcmc_phase(
   double volume = box.get_volume();
   double thickness[3] = {
     volume / box.get_area(0), volume / box.get_area(1), volume / box.get_area(2)};
-  double rc = nep_energy_.paramb.rc_radial_max;
+  double rc = nep_model_.paramb.rc_radial_max;
 
   int n_cell[3], period[3], s_vec[3];
   compute_gcmc_domain_grid(thickness, rc, domain_separation_factor_, n_cell, period, s_vec);
@@ -445,7 +441,7 @@ void MC_Ensemble_GCMC::gcmc_phase(
           int t_ins = gcmc_types_[s_idx];
           double mu = gcmc_mu_[s_idx];
           double e0 = gcmc_e0_[s_idx];
-          const double e_ref = nep_energy_.energy_reference[t_ins];
+          const double e_ref = energy_reference_[t_ins];
           double lambda = LAMBDA_PREFACTOR / sqrt(gcmc_mass_[s_idx] * temperature);
           double lambda3 = lambda * lambda * lambda;
 
@@ -632,7 +628,7 @@ static __global__ void gcmc_par_find_site_neighbors(
 }
 
 static __global__ void gcmc_par_build_inputs(
-  const NEP_Energy::ParaMB paramb,
+  const NEP_Model::ParaMB paramb,
   const Box box,
   const int N_c,
   const int* __restrict__ center_slot,
@@ -698,9 +694,8 @@ static __global__ void gcmc_par_build_inputs(
           apply_mic(box, x12, y12, z12);
           float d2 = float(x12 * x12 + y12 * y12 + z12 * z12);
           const int t2 = g_type[n2];
-          const float rc_radial = (paramb.rc_radial[t1] + paramb.rc_radial[t2]) * 0.5f;
-          const float rc_angular = (paramb.rc_angular[t1] + paramb.rc_angular[t2]) * 0.5f;
-          if (d2 < rc_radial * rc_radial) {
+          const auto cutoff = get_nep_cutoffs(paramb, t1, t2);
+          if (d2 < cutoff.radial * cutoff.radial) {
             if (nn_r < paramb.MN_radial) {
               const size_t idx = size_t(nn_r) * N_c + c;
               g_t2_radial[idx] = t2;
@@ -710,7 +705,7 @@ static __global__ void gcmc_par_build_inputs(
             }
             ++nn_r;
           }
-          if (d2 < rc_angular * rc_angular) {
+          if (d2 < cutoff.angular * cutoff.angular) {
             if (nn_a < paramb.MN_angular) {
               const size_t idx = size_t(nn_a) * N_c + c;
               g_t2_angular[idx] = t2;
@@ -757,7 +752,7 @@ void MC_Ensemble_GCMC::gcmc_phase_parallel(
   box.get_inverse();
   const double* h = box.cpu_h;
   double volume = box.get_volume();
-  double rc = nep_energy_.paramb.rc_radial_max;
+  double rc = nep_model_.paramb.rc_radial_max;
   const double rc_cl = 0.5 * rc;
   int num_bins[3];
   box.get_num_bins(rc_cl, num_bins);
@@ -1032,7 +1027,7 @@ void MC_Ensemble_GCMC::gcmc_phase_parallel(
       d_excl.assign(excl);
       int blk = (N_c - 1) / 64 + 1;
       gcmc_par_build_inputs<<<blk, 64>>>(
-        nep_energy_.paramb,
+        nep_model_.paramb,
         box,
         N_c,
         centers_.data(),
@@ -1083,7 +1078,7 @@ void MC_Ensemble_GCMC::gcmc_phase_parallel(
       }
       double mu = gcmc_mu_[s_idx];
       double e0 = gcmc_e0_[s_idx];
-      const double e_ref = nep_energy_.energy_reference[gcmc_types_[s_idx]];
+      const double e_ref = energy_reference_[gcmc_types_[s_idx]];
       double lambda = LAMBDA_PREFACTOR / sqrt(gcmc_mass_[s_idx] * temperature);
       double lambda3 = lambda * lambda * lambda;
       int N_s = trials[m].N_s;

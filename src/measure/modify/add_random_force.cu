@@ -14,8 +14,6 @@
 */
 
 /*----------------------------------------------------------------------------80
-Add random forces with zero mean and specified variance.
-
 Major contributors:
   Zheyong Fan: Initial implementation.
 ------------------------------------------------------------------------------*/
@@ -96,12 +94,10 @@ Add_Random_Force::Add_Random_Force(const std::vector<std::string>& tokens, int)
   action_name = "add_random_force";
   printf("Add force.\n");
 
-  // check the number of parameters
   if (num_param != 2) {
     PRINT_INPUT_ERROR("add_random_force should have 1 parameter.\n");
   }
 
-  // parse force variance
   if (!is_valid_real(tokens[1], &force_variance_)) {
     PRINT_INPUT_ERROR("force variance should be a number.\n");
   }

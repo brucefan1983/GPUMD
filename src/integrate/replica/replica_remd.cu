@@ -14,11 +14,6 @@
 */
 
 /*----------------------------------------------------------------------------80
-Replica-exchange molecular dynamics. Each visible GPU owns one potential model.
-Independent replica states on that GPU use separate streams. NVT exchanges
-temperatures with the BDP thermostat; NPT exchanges temperature-pressure
-conditions with the BDP thermostat and the SCR barostat.
-
 Reference for temperature-pressure exchange:
 T. Okabe, M. Kawata, Y. Okamoto, and M. Mikami, Chem. Phys. Lett. 335, 435 (2001).
 
@@ -59,8 +54,8 @@ namespace
 using namespace replica;
 
 constexpr double target_acceptance = 0.2;
-constexpr int restart_format_version = 5;     // existing NVT checkpoints
-constexpr int npt_restart_format_version = 6; // ensemble and independent SCR states
+constexpr int restart_format_version = 5;
+constexpr int npt_restart_format_version = 6;
 constexpr const char* npt_exchange_marker = "# GPUMD REMD NPT exchange output format 1";
 constexpr const char* npt_status_marker = "# GPUMD REMD NPT condition status output format 1";
 constexpr const char* npt_thermo_marker = "# GPUMD REMD NPT thermodynamic output format 1";
@@ -78,7 +73,7 @@ int next_periodic_event(
 }
 
 struct REMD_Pair {
-  int direction; // 0: temperature, 1: pressure
+  int direction;
   int first;
   int second;
 };
@@ -91,7 +86,7 @@ struct REMD_Config {
   int exchange_interval = 0;
   int equilibration_steps = 0;
   int dump_interval = 0;
-  int pcouple_interval = 10; // NPT: MD steps between barostat updates
+  int pcouple_interval = 10;
   bool is_npt = false;
   bool resume = false;
   bool dump_xyz = false;
@@ -102,7 +97,7 @@ struct REMD_Config {
   std::string dump_prefix;
   std::vector<double> temperatures;
   int num_pressures = 1;
-  std::vector<double> pressure_table; // GPa; row-major [temperature][pressure]
+  std::vector<double> pressure_table;
   std::vector<double> betas;
   unsigned int internal_seed = 1;
 
@@ -148,8 +143,6 @@ struct REMD_Config {
     return {};
   }
 
-  // Exchange pairs of one round. Temperature and pressure edges alternate, each with
-  // even and odd phases; an axis with two conditions has only the even phase.
   std::vector<REMD_Pair> pairs(long long round) const
   {
     std::vector<std::pair<int, int>> phases;
@@ -193,8 +186,6 @@ struct REMD_Config {
   }
 };
 
-// Logarithm of the acceptance ratio for exchanging the states i and j between the
-// conditions a and b (pressures in eV/A^3).
 double remd_log_ratio(
   const double temperature_a,
   const double temperature_b,
@@ -310,7 +301,6 @@ void REMD_Config::parse(
   if (replicas < 2 || exchange_interval <= 0 || !has_temperature)
     PRINT_INPUT_ERROR("REMD requires replicas, exchange, and temp options.");
   if (is_npt && !has_pressure) {
-    // Without a pressure ladder, every replica uses the npt_scr pressure.
     pressures.assign(1, ensemble_pressure);
     num_pressures = 1;
   }
@@ -394,14 +384,13 @@ public:
   void run();
 
 private:
-  // ensemble npt_scr <T_1> <T_2> <T_coup> <p_hydro> <C_hydro> <p_coup>
   struct Barostat_Input {
-    double temperature_1 = 0.0;        // K
-    double temperature_2 = 0.0;        // K
-    double temperature_coupling = 0.0; // MD steps
-    double pressure = 0.0;             // GPa
-    double bulk_modulus = 0.0;         // GPa
-    double pressure_coupling = 0.0;    // MD steps
+    double temperature_1 = 0.0;
+    double temperature_2 = 0.0;
+    double temperature_coupling = 0.0;
+    double pressure = 0.0;
+    double bulk_modulus = 0.0;
+    double pressure_coupling = 0.0;
   };
 
   REMD_Config config_;
@@ -513,8 +502,6 @@ REMD_Driver::~REMD_Driver()
 
 void REMD_Driver::parse_npt_ensemble()
 {
-  // Same parameters as the isotropic form of npt_scr in ordinary MD. The pressure
-  // ladder, if any, is given by multi_replica remd.
   const auto& e = ensemble_command_;
   if (e.size() != 8)
     PRINT_INPUT_ERROR("NPT REMD supports only the isotropic npt_scr form: "
@@ -528,7 +515,6 @@ void REMD_Driver::parse_npt_ensemble()
     PRINT_INPUT_ERROR("npt_scr p_hydro should be a finite number (GPa).");
   if (!is_valid_real(e[6], &b.bulk_modulus) || b.bulk_modulus <= 0.0)
     PRINT_INPUT_ERROR("npt_scr C_hydro should be positive (GPa).");
-  // npt_scr does not change the box for an elastic modulus above 2000 GPa.
   if (b.bulk_modulus > 2.0e3)
     PRINT_INPUT_ERROR("NPT REMD requires an active barostat: C_hydro should not exceed 2000 GPa.");
   if (!is_valid_real(e[7], &b.pressure_coupling) || b.pressure_coupling < 1.0)
@@ -816,7 +802,6 @@ void REMD_Driver::attempt_exchanges(const long long global_step, FILE* exchange_
     set_temperature(low, high_label);
     set_temperature(high, low_label);
     if (config_.is_npt && temperature_of(low_label) != temperature_of(high_label)) {
-      // Include the rescaled velocities in a pending pressure measurement.
       for (Replica_Slot* slot : {&low, &high})
         slot->barostat->refresh_pending_pressure(
           slot->box, slot->atom, *slot->thermostat, slot->thermo, slot->stream);
@@ -1215,7 +1200,6 @@ void REMD_Driver::read_restart_metadata()
   read_restart_value(input, "REMD", "potential_hash", stored_hash);
   if (stored_hash != potential_hash_)
     PRINT_INPUT_ERROR("REMD restart potential file does not match the input.");
-  // The method, followed by the PPPM spacing when it is given in run.in.
   if (read_restart_line(input, "REMD", "kspace") != kspace_method_)
     PRINT_INPUT_ERROR("REMD restart kspace does not match the input.");
 
@@ -1481,7 +1465,7 @@ void REMD_Driver::run()
   print_line_2();
 }
 
-} // namespace
+}
 
 void replica::run_remd(
   const Replica_Input& input,

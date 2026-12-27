@@ -13,10 +13,6 @@
     along with GPUMD.  If not, see <https://www.gnu.org/licenses/>.
 */
 
-/*----------------------------------------------------------------------------80
-Action interface and state for external magnetic fields in NEP-spin.
-------------------------------------------------------------------------------*/
-
 #pragma once
 
 #include "measure/action.cuh"
@@ -66,5 +62,5 @@ private:
   bool mfield_use_region_ = false;
   double mfield_region_[6] = {};
   bool mfield_enabled_ = false;
-  double mfield_[3] = {}; // eV/muB
+  double mfield_[3] = {};
 };

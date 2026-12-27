@@ -13,12 +13,10 @@
     along with GPUMD.  If not, see <https://www.gnu.org/licenses/>.
 */
 
-/*
-Spin ensemble implementation.
-
+/*----------------------------------------------------------------------------80
 Major contributors:
   Chengbing Chen: Initial implementation.
-*/
+------------------------------------------------------------------------------*/
 
 #include "glsd.cuh"
 #include "integrator.cuh"
@@ -47,8 +45,6 @@ Spin_Integrator::Spin_Integrator(Local_Atom_Range atoms, bool inertial) : atoms_
   }
 }
 
-// Independent OU increments for the two half steps and the two kinds of velocity.
-// Components 0..2 are reserved for the SIB/GLSD stochastic spin equations.
 static __global__ void thermostat_velocity(
   int n,
   double c,
@@ -206,7 +202,6 @@ void Spin_Ensemble::initialize_before_first_step(
   GPU_Vector<double>& thermo)
 {
   if (lattice_) {
-    // The first lattice step uses the virial from the initial force evaluation.
     prepare_pressure_virial(atom);
     lattice_->initialize_before_first_step(dt, steps, group, box, atom, thermo);
   }
@@ -252,8 +247,6 @@ void Spin_Ensemble::compute1(
     velocity_verlet(true, dt, group, atom);
   }
   spin_integrator_->compute1(dt);
-  // Capture the next potential evaluation before Actions add their increments.
-  // The request is consumed there, so the corrector cannot overwrite it.
   if (!use_spin_tspin_)
     potential_->request_force_snapshot(modifiers_.fields());
 }
@@ -269,13 +262,11 @@ void Spin_Ensemble::compute2(
 {
   set_step_temperature(step, steps);
   const bool midpoint = uses_lattice_midpoint();
-  // Finish the spin step and evaluate endpoint forces before the final lattice kick.
   if (use_spin_tspin_)
     spin_integrator_->compute2(dt);
   if (midpoint)
     refresh_endpoint(dt, force, box, atom, group, thermo);
   if (lattice_) {
-    // GLSD already projected the corrected virial in refresh_endpoint.
     if (!midpoint)
       prepare_pressure_virial(atom);
     lattice_->compute2(dt, step, steps, group, box, atom, thermo, force);

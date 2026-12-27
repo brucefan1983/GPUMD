@@ -52,11 +52,10 @@ private:
   int previous_device_ = 0;
   bool restore_;
 };
-} // namespace gpu_detail
+}
 
 class GPU_Stream;
 
-// Move-only owners for streams and events created on a specific device.
 class GPU_Event
 {
 public:

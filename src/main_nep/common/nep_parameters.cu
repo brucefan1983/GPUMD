@@ -53,25 +53,25 @@ NEP_Parameters::NEP_Parameters()
   is_force_delta_set = false;
   is_use_typewise_cutoff_zbl_set = false;
 
-  version = 4;            // NEP4 is the best
-  smooth_cutoff = 1;      // default C1 cosine cutoff
-  basis_size_radial = 8;  // large enough in most cases
-  basis_size_angular = 8; // large enough in most cases
-  n_max_radial = 6;       // large enough in most cases
-  n_max_angular = 6;      // large enough in most cases
-  L_max = 4;              // default value
-  has_q_222 = 1;          // default is to include q_222
-  has_q_1111 = 0;         // default is not to include q_1111
-  has_q_112 = 0;          // default is not to include q_112
-  has_q_123 = 0;          // default is not to include q_123
-  has_q_233 = 0;          // default is not to include q_233
-  has_q_134 = 0;          // default is not to include q_134
-  num_neurons1 = 30;      // a relatively small value to achieve high speed
+  version = 4;
+  smooth_cutoff = 1;
+  basis_size_radial = 8;
+  basis_size_angular = 8;
+  n_max_radial = 6;
+  n_max_angular = 6;
+  L_max = 4;
+  has_q_222 = 1;
+  has_q_1111 = 0;
+  has_q_112 = 0;
+  has_q_123 = 0;
+  has_q_233 = 0;
+  has_q_134 = 0;
+  num_neurons1 = 30;
   lambda_e = 1.0f;
   lambda_f = 2.0f;
-  lambda_v = 0.2f;     // virial is less important
-  lambda_shear = 1.0f; // do not weight shear virial more by default
-  force_delta = 0.0f;  // no modification of force loss
+  lambda_v = 0.2f;
+  lambda_shear = 1.0f;
+  force_delta = 0.0f;
   use_typewise_cutoff_zbl = false;
   typewise_cutoff_zbl_factor = -1.0f;
   output_descriptor = false;
@@ -79,15 +79,15 @@ NEP_Parameters::NEP_Parameters()
 
   rc_radial.resize(NUM_ELEMENTS);
   rc_angular.resize(NUM_ELEMENTS);
-  zbl_para.resize(550); // Maximum number of zbl parameters
+  zbl_para.resize(550);
   for (int n = 0; n < NUM_ELEMENTS; ++n) {
     rc_radial[n] = 8.0f;
     rc_angular[n] = 4.0f;
   }
   rc_radial_max = 8.0f;
   rc_angular_max = 4.0f;
-  enable_zbl = false;   // default is not to include ZBL
-  flexible_zbl = false; // default Universal ZBL
+  enable_zbl = false;
+  flexible_zbl = false;
 }
 
 void NEP_Parameters::read(const ParameterInput& input)
@@ -908,7 +908,6 @@ void NEP_Parameters::report_inputs(const ParameterInput& input, const char* mode
 
   report_model_inputs();
 
-  // some calculated parameters:
   printf("Some calculated parameters:\n");
   printf("    number of radial descriptor components = %d.\n", dim_radial);
   printf("    number of angular descriptor components = %d.\n", dim_angular);
@@ -943,7 +942,6 @@ void NEP_Energy_Parameters::parse_lambda_d(const char** param, int num_param)
   if (!is_valid_real(param[1], &lambda_d_tmp)) {
     PRINT_INPUT_ERROR("Energy difference loss weight should be a number.\n");
   }
-  // the weight has to be positive and survive the conversion to float
   if (!std::isfinite(lambda_d_tmp) || lambda_d_tmp < FLT_MIN || lambda_d_tmp > FLT_MAX) {
     PRINT_INPUT_ERROR(
       "Energy difference loss weight should be a finite positive number within the range of "

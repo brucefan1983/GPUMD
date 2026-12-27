@@ -14,8 +14,6 @@
 */
 
 /*----------------------------------------------------------------------------80
-Apply electron stopping.
-
 Major contributors:
   Zheyong Fan: Initial implementation.
   Jiahui Liu: Cumulative energy loss from electronic stopping.

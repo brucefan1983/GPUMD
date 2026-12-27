@@ -53,7 +53,7 @@ struct EAM2006Dai {
 };
 
 struct EAM_Data {
-  GPU_Vector<float> Fp; // derivative of the density functional
+  GPU_Vector<float> Fp;
   GPU_Vector<int> NN, NL;
 };
 

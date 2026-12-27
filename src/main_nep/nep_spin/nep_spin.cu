@@ -14,6 +14,9 @@
 */
 
 /*----------------------------------------------------------------------------80
+Reference for NEP-Spin:
+  C. Chen, Z. Fan, and B. Xu, arXiv:2611.30076 (2026).
+
 Major contributors:
   Chengbing Chen: Initial implementation.
 ------------------------------------------------------------------------------*/
@@ -112,8 +115,8 @@ static void __global__ find_max_min(
   __shared__ float s_max[1024];
   __shared__ float s_min[1024];
   __shared__ float s_square_sum[1024];
-  s_max[tid] = -1000000.0f; // a small number
-  s_min[tid] = +1000000.0f; // a large number
+  s_max[tid] = -1000000.0f;
+  s_min[tid] = +1000000.0f;
   s_square_sum[tid] = 0.0f;
   const int stride = 1024;
   const int number_of_rounds = (N - 1) / stride + 1;
@@ -431,7 +434,6 @@ void NEP_Spin_Model::prepare_training()
   auto& para = *model_parameters_;
   if (para.prediction || para.spin_restart || para.import_q_scaler)
     return;
-  // A fixed reference descriptor model makes scaling independent of population and seed.
   std::mt19937 reference_rng(12345678);
   std::vector<float> mu(para.number_of_variables), sigma(para.number_of_variables);
   initialize_search(reference_rng, mu, sigma);
@@ -524,7 +526,6 @@ void NEP_Spin_Model::accumulate_fitness(float* total)
   for (int type = 0; type <= para.num_types; ++type) {
     for (int candidate = 0; candidate < para.population_size; ++candidate) {
       const int index = candidate + type * para.population_size;
-      // Keep the existing accumulation order for SNES candidate ranking.
       total[index] = total[index] + fitness_energy_[index] + fitness_force_[index] +
                      fitness_virial_[index] + fitness_mforce_[index] + fitness_tau_[index] +
                      fitness_response_[index] + fitness_ediff_[candidate];
@@ -573,7 +574,6 @@ write_spin_virial(FILE* file, const Dataset& data, int nc, const Spin_Data::Labe
 
   for (bool is_reference : {false, true}) {
     const double* v = is_reference ? reference : predicted;
-    // Reconstruct the Cartesian rows from the symmetric and antisymmetric parts.
     const double tensor[3][3] = {
       {v[0], v[3] + v[6], v[5] - v[8]},
       {v[3] - v[6], v[1], v[4] + v[7]},

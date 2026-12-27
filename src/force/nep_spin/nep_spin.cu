@@ -14,13 +14,8 @@
 */
 
 /*----------------------------------------------------------------------------80
-NEP-spin model loading and evaluation of energies, atomic forces,
-magnetic forces, and virials.
-
-References:
-Zheyong Fan et al., Neuroevolution machine learning potentials:
-Combining high accuracy and low cost in atomistic simulations and application to
-heat transport, Phys. Rev. B. 104, 104309 (2021).
+Reference for NEP-Spin:
+  C. Chen, Z. Fan, and B. Xu, arXiv:2611.30076 (2026).
 
 Major contributors:
   Chengbing Chen: Initial implementation.
@@ -45,7 +40,6 @@ Major contributors:
 namespace
 {
 
-// Map row-major tensors to the GPUMD per-atom virial planes.
 __device__ __forceinline__ int virial_internal_component(const int row_major)
 {
   return row_major == 0   ? 0
@@ -278,7 +272,6 @@ __global__ void find_structural_descriptor(
   const double x1 = x[n1];
   const double y1 = y[n1];
   const double z1 = z[n1];
-  // Each worker owns one radial or angular channel; at most 14 angular invariants.
   float q[MAX_NUM_N] = {0.0f};
 
   if (blockIdx.y <= paramb.n_max_radial) {
@@ -589,7 +582,6 @@ __global__ void find_force_angular_warp(
         gn12 += fn12[k] * c_type_pair[c_index];
         gnp12 += fnp12[k] * c_type_pair[c_index];
       }
-      // The pointer already selects radial row n, so the helper uses zero row stride.
       if (l4_q222_only) {
         accumulate_f12<0>(
           4,
@@ -630,8 +622,6 @@ __global__ void find_force_angular_warp(
           f12);
       }
     }
-    // One directed response contributes +f12 to its center and -f12 to its
-    // neighbor. The neighbor-owned virial is (-r12) tensor f12.
     for (int d = 0; d < 3; ++d)
       center_force[d] += f12[d];
     if (n2 >= owned)
@@ -746,9 +736,6 @@ static __global__ void find_force_radial(
     g_fx[n1] += s_fx;
     g_fy[n1] += s_fy;
     g_fz[n1] += s_fz;
-    // xx xy xz    0 3 4
-    // yx yy yz    6 1 5
-    // zx zy zz    7 8 2
     g_virial[n1 + 0 * N] += s_sxx;
     g_virial[n1 + 1 * N] += s_syy;
     g_virial[n1 + 2 * N] += s_szz;
@@ -990,7 +977,7 @@ __global__ void find_spin_zbl_force(
   }
 }
 
-} // namespace
+}
 
 template <int atoms_per_warp, int edge_lanes, bool l4_q222_only>
 void NEP_Spin::launch_force_angular_warp(
@@ -1056,7 +1043,6 @@ void NEP_Spin::launch_structural_descriptors(
 
 static constexpr bool md_warp_density(int harmonics, int spin_components)
 {
-  // Distribute matrices that would occupy at least 96 scalars per neighbor lane.
   return harmonics * spin_components >= 96;
 }
 
@@ -1067,12 +1053,9 @@ static constexpr bool md_cache_rows(int lanes, bool quadratic, bool fp32)
 
 static constexpr int md_force_lanes(int l, int order)
 {
-  // The adjoint needs more work per group than the forward contraction to fill a warp.
   return l == 0 ? 1 : (nep_spin::large_polynomial_density(l, order) ? 32 : 4);
 }
 
-// Specialize only the two polynomial ranks. Channel count and SOC coupling
-// stay in the model tables, so all such models share the same kernels.
 template <int L, int Order>
 struct MDPolynomialLayout : nep_spin::View {
   enum : int {
@@ -1082,7 +1065,6 @@ struct MDPolynomialLayout : nep_spin::View {
     spin_components = nep_spin::PrimitiveBasis(L, Order).components,
     primitive_count = nep_spin::PrimitiveBasis(L, Order).count,
     spin_capacity = spin_components,
-    // SOC has at most four parity sectors per rank; no-SOC has the full product.
     component_capacity =
       harmonic_capacity *
       ((spin_lmax + 1) * (spin_lmax + 1) > 4 ? (spin_lmax + 1) * (spin_lmax + 1) : 4),
@@ -1103,7 +1085,6 @@ struct MDPolynomialLayout : nep_spin::View {
   __device__ nep_spin::Harmonic harmonic(int i) const { return harmonics[i]; }
 };
 
-// One full warp writes and consumes different moment components of the same center.
 template <int L, int Order>
 struct nep_spin::CenterMomentRows<MDPolynomialLayout<L, Order>>
   : std::integral_constant<bool, MDPolynomialLayout<L, Order>::tile == 32> {
@@ -1130,8 +1111,6 @@ static void launch_md_order(nep_spin::View v, const Launch& launch)
   }
 }
 
-// The L2/O2 term and primitive tables are independent of C. Only the
-// descriptor-column stride changes when a sector has more or fewer channels.
 template <class Base>
 struct MDQuadraticChannels : Base {
   int channels;
@@ -1182,7 +1161,6 @@ static void launch_md_layout(nep_spin::View v, bool soc, const Launch& launch)
 
 void NEP_Spin::RadialCache::reserve(std::size_t requested)
 {
-  // Remember a failed request so an optional workspace never retries every MD step.
   if (requested == bytes || (storage && requested < bytes))
     return;
   storage.reset();
@@ -1353,7 +1331,6 @@ struct NEP_Spin::SpinForces {
   template <bool Quadratic, class Layout, class Real>
   void evaluate(Layout layout, const Real* radial) const
   {
-    // Medium-sized matrices fit the narrow tile better when it owns just one channel.
     constexpr bool can_fuse =
       !Quadratic && std::is_same<Real, float>::value &&
       (Layout::tile == nep_spin::SpinProjection::width || Layout::harmonic_capacity <= 4);
@@ -1588,7 +1565,6 @@ void NEP_Spin::initialize_model(const NEP_Spin_Model_File& file)
     data_.spin_walls.resize(file.spin_walls.size());
     data_.spin_walls.copy_from_host(file.spin_walls.data());
   }
-  // MD keeps model parameters fixed: stage independent c_spin once, then reuse on every step.
   const float* radial_parameters =
     data_.parameters.data() + model_.model_parameter_count - model_.spin_projection_parameter_count;
   if (nep_spin::needs_wide_forward(model_.spin_soc, file.spin_l_max, model_.spin_order)) {
@@ -1948,8 +1924,6 @@ void NEP_Spin::compute_large_box(
   constexpr std::size_t maximum_angular_shared_size = 48 * 1024;
   const bool use_direct_angular_force = angular_shared_size <= maximum_angular_shared_size;
   if (use_direct_angular_force) {
-    // The body-channel signature comes from l_max in the model input. Keep a
-    // generic instance for every signature other than the common L4+q222 case.
     const bool l4_q222_only = paramb_.L_max == 4 && paramb_.has_q_222 && !paramb_.has_q_1111 &&
                               !paramb_.has_q_112 && !paramb_.has_q_123 && !paramb_.has_q_233 &&
                               !paramb_.has_q_134 && paramb_.num_L == 5;

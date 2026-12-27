@@ -20,20 +20,19 @@
 #include <stdio.h>
 #include <vector>
 
-// C B N
 #define MAX_TYPE_ILP_TERSOFF 3
 
 struct ILP_CBN_Para {
   float d[MAX_TYPE_ILP_TERSOFF][MAX_TYPE_ILP_TERSOFF];
-  float d_Seff[MAX_TYPE_ILP_TERSOFF][MAX_TYPE_ILP_TERSOFF]; // d / S_R / r_eff
+  float d_Seff[MAX_TYPE_ILP_TERSOFF][MAX_TYPE_ILP_TERSOFF];
   float C_6[MAX_TYPE_ILP_TERSOFF][MAX_TYPE_ILP_TERSOFF];
-  float z0[MAX_TYPE_ILP_TERSOFF][MAX_TYPE_ILP_TERSOFF];     // beta
-  float lambda[MAX_TYPE_ILP_TERSOFF][MAX_TYPE_ILP_TERSOFF]; // alpha / beta
+  float z0[MAX_TYPE_ILP_TERSOFF][MAX_TYPE_ILP_TERSOFF];
+  float lambda[MAX_TYPE_ILP_TERSOFF][MAX_TYPE_ILP_TERSOFF];
   float epsilon[MAX_TYPE_ILP_TERSOFF][MAX_TYPE_ILP_TERSOFF];
-  float CC[MAX_TYPE_ILP_TERSOFF][MAX_TYPE_ILP_TERSOFF];          // C
-  float delta2inv[MAX_TYPE_ILP_TERSOFF][MAX_TYPE_ILP_TERSOFF];   // 1 / delta ^ 2
-  float S[MAX_TYPE_ILP_TERSOFF][MAX_TYPE_ILP_TERSOFF];           // scale
-  float rcut_global[MAX_TYPE_ILP_TERSOFF][MAX_TYPE_ILP_TERSOFF]; // scale
+  float CC[MAX_TYPE_ILP_TERSOFF][MAX_TYPE_ILP_TERSOFF];
+  float delta2inv[MAX_TYPE_ILP_TERSOFF][MAX_TYPE_ILP_TERSOFF];
+  float S[MAX_TYPE_ILP_TERSOFF][MAX_TYPE_ILP_TERSOFF];
+  float rcut_global[MAX_TYPE_ILP_TERSOFF][MAX_TYPE_ILP_TERSOFF];
 };
 
 class ILP_TERSOFF : public Potential
@@ -55,7 +54,6 @@ protected:
   ILP_Intra_Data tersoff_data_;
   GPU_Vector<double> ters_;
   int ilp_group_method_ = 0;
-  // rcut for Tersoff potential
   double rc_tersoff_;
   int num_types_;
 

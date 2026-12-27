@@ -19,7 +19,6 @@ Major contributors:
 ------------------------------------------------------------------------------*/
 
 #ifdef __CUDACC_RTC__
-// The generated configuration uses the Spin layout types.
 #include "utilities/nep_spin/spin_layout.cuh"
 
 #include "model/box.cuh"
@@ -47,7 +46,7 @@ using PolynomialForceLayout =
   typename nep_spin::spin_traits::conditional<fused_polynomial, WarpForceLayout, Compiled>::type;
 using ForceLayout = typename nep_spin::spin_traits::
   conditional<quadratic_training, QuadraticForceLayout, PolynomialForceLayout>::type;
-} // namespace
+}
 
 #ifdef SPIN_CACHE_RADIAL_JIT
 extern "C" __global__ void spin_cache_radial_edges_jit(
@@ -167,7 +166,6 @@ extern "C" __global__ void spin_force_jit(
 #else
   const auto* radial = descriptor_coefficients;
 #endif
-  // Retain training's neighbor-owned virial while sharing the MD polynomial adjoint.
   constexpr bool fuse = quadratic_training || fused_polynomial;
   nep_spin::forces<ForceLayout, false, quadratic_training, fuse, fused_polynomial, false, true>(
     layout,

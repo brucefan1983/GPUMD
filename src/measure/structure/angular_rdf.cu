@@ -13,14 +13,11 @@
     along with GPUMD.  If not, see <https://www.gnu.org/licenses/>.
 */
 
-/*-----------------------------------------------------------------------------------------------100
-Calculate:
-    Angular-dependent Radial distribution function (AngularRDF)
-
+/*----------------------------------------------------------------------------80
 Major contributors:
   Bin Xu: Initial implementation.
   Zheyong Fan: Faster angular-dependent radial distribution calculations.
---------------------------------------------------------------------------------------------------*/
+------------------------------------------------------------------------------*/
 
 #include "angular_rdf.cuh"
 #include "force/neighbor.cuh"
@@ -40,7 +37,6 @@ namespace
 {
 constexpr double rdf_PI = 3.14159265358979323846;
 
-// The distance is already within the cutoff. Use shared edges and (lower, upper] bins.
 __device__ __forceinline__ int
 find_radial_bin(const double distance_square, const double radial_step, const int number_of_bins)
 {
@@ -62,7 +58,6 @@ find_radial_bin(const double distance_square, const double radial_step, const in
 __device__ __forceinline__ int
 find_theta_bin(const double theta, const double theta_step, const int number_of_bins)
 {
-  // Both representations of the periodic boundary belong to the last bin.
   if (theta <= -rdf_PI || theta >= rdf_PI) {
     return number_of_bins - 1;
   }
@@ -72,7 +67,6 @@ find_theta_bin(const double theta, const double theta_step, const int number_of_
     bin = number_of_bins - 1;
   }
 
-  // Compute shared edges symmetrically about zero to keep the axis boundaries exact.
   const double theta_low = (2.0 * bin - number_of_bins) / number_of_bins * rdf_PI;
   const double theta_up = (2.0 * (bin + 1) - number_of_bins) / number_of_bins * rdf_PI;
   if (bin > 0 && theta <= theta_low) {
@@ -125,24 +119,22 @@ static __global__ void gpu_find_rdf_ON1(
   const double density,
   const Box box,
   Pair_Search pairs,
-  const double* __restrict__ x, // atom x coordinates
-  const double* __restrict__ y, // atom y coordinates
-  const double* __restrict__ z, // atom z coordinates
-  const double rc_square,       // squared radial cutoff
-  double* rdf_,                 // RDF results array
-  const int rdf_bins_,          // number of bins
-  const int rdf_theta_bins_,    // number of bins
-  const double r_step_,         // radial step size
-  const double theta_step_)     // theta step size
+  const double* __restrict__ x,
+  const double* __restrict__ y,
+  const double* __restrict__ z,
+  const double rc_square,
+  double* rdf_,
+  const int rdf_bins_,
+  const int rdf_theta_bins_,
+  const double r_step_,
+  const double theta_step_)
 {
-  // get current atom index
   const int index = blockIdx.x * blockDim.x + threadIdx.x;
   if (index >= num_centers)
     return;
   const int n1 = centers ? centers[index] : index;
 
   if (n1 < N) {
-    // get current atom coordinates
     const double x1 = x[n1];
     const double y1 = y[n1];
     const double z1 = z[n1];
@@ -257,28 +249,12 @@ static __global__ void gpu_find_rdf_ON1(
     }
   }
 }
-} // namespace
+}
 
-// Function to calculate angular radial distribution function (RDF)
-// Parameters:
-// rdf_atom_ - current atom type index
-// atom_id1_ - array of first atom type IDs
-// atom_id2_ - array of second atom type IDs
-// atom_id1_typesize - number of atoms of first type for each pair
-// atom_id2_typesize - number of atoms of second type for each pair
-// density1 - number density of first atom type
-// density2 - number density of second atom type
-// rc - cutoff radius
-// box - simulation box
-// type - atom type array
-// position_per_atom - atom positions array
-// rdf_g_ - RDF array
-// rdf_r_bins_ - number of RDF histogram bins
-// r_step_ - RDF bin width
 void AngularRDF::find_angular_rdf(
   int num_centers,
   const int* centers,
-  const int rdf_atom_, // Current atom pair index
+  const int rdf_atom_,
   int* atom_id1_,
   int* atom_id2_,
   std::vector<int>& atom_id1_typesize,
@@ -327,7 +303,6 @@ void AngularRDF::find_angular_rdf(
       r_step_,
       theta_step_);
     GPU_CHECK_KERNEL
-    // GPU_CHECK_KERNEL is a macro for checking if the CUDA kernel execution is successful.
 
   } else {
     gpu_find_rdf_ON1<<<grid_size, block_size>>>(
@@ -374,7 +349,6 @@ void AngularRDF::pre_run(
 {
   sample_structure(num_interval_, r_cut_);
 
-  // if PIMD, return directly, currently not support PIMD
   if (is_pimd(integrate.get_type())) {
     return;
   }
@@ -383,10 +357,8 @@ void AngularRDF::pre_run(
     PRINT_INPUT_ERROR("Angular RDF sampling interval should not exceed the number of MD steps.\n");
   }
 
-  // calculate radial step size
   r_step_ = r_cut_ / rdf_r_bins_;
 
-  // calculate theta step size
   theta_step_ = 2 * rdf_PI / rdf_theta_bins_;
 
   rdf_N_ = atom.number_of_atoms;
@@ -395,12 +367,9 @@ void AngularRDF::pre_run(
   density1_.resize(rdf_atom_count_);
   density2_.resize(rdf_atom_count_);
 
-  atom_id1_typesize_.resize(
-    rdf_atom_count_ -
-    1); // we always consider the calculation of all atom pairs, here only store Partial AngularRDF
+  atom_id1_typesize_.resize(rdf_atom_count_ - 1);
   atom_id2_typesize_.resize(rdf_atom_count_ - 1);
 
-  // initialize atom type size array
   for (int a = 0; a < rdf_atom_count_ - 1; a++) {
     atom_id1_typesize_[a] = atom.cpu_type_size[atom_id1_[a]];
     atom_id2_typesize_[a] = atom.cpu_type_size[atom_id2_[a]];
@@ -424,7 +393,6 @@ void AngularRDF::end_of_step(
   GPU_Vector<double>&,
   Force&)
 {
-  // if PIMD, return directly, currently not support PIMD
   if (is_pimd(integrate.get_type())) {
     return;
   }
@@ -435,10 +403,8 @@ void AngularRDF::end_of_step(
       "Please increase the box size or reduce the angular RDF cutoff.");
   }
 
-  // repeat times
   num_repeat_++;
 
-  // calculate number density
   density1_[0] = rdf_N_ / box.get_volume();
   density2_[0] = rdf_N_ / box.get_volume();
   for (int a = 0; a < rdf_atom_count_ - 1; a++) {
@@ -516,7 +482,6 @@ void AngularRDF::post_run(const int, const double, Integrate& integrate, Atom&, 
   }
   FILE* fid = fopen("angular_rdf.out", "a");
   fprintf(fid, "#radius theta");
-  // print the header
   for (int a = 0; a < rdf_atom_count_; a++) {
     if (a == 0) {
       fprintf(fid, " total");
@@ -525,7 +490,6 @@ void AngularRDF::post_run(const int, const double, Integrate& integrate, Atom&, 
     }
   }
   fprintf(fid, "\n");
-  // print the data
   for (int nc = 0; nc < rdf_r_bins_; nc++) {
     for (int tc = 0; tc < rdf_theta_bins_; tc++) {
       fprintf(
@@ -565,7 +529,6 @@ void AngularRDF::parse(const std::vector<std::string>& tokens, Box& box, const i
       "Optional arguments for compute_angular_rdf should be specified as atom type1 type2.\n");
   }
 
-  // radial cutoff
   if (!is_valid_real(tokens[1], &r_cut_)) {
     PRINT_INPUT_ERROR("radial cutoff should be a number.\n");
   }
@@ -579,7 +542,6 @@ void AngularRDF::parse(const std::vector<std::string>& tokens, Box& box, const i
   }
   printf("    radial cutoff %g.\n", r_cut_);
 
-  // number of bins
   if (!is_valid_int(tokens[2], &rdf_r_bins_)) {
     PRINT_INPUT_ERROR("number of bins should be an integer.\n");
   }
@@ -593,7 +555,6 @@ void AngularRDF::parse(const std::vector<std::string>& tokens, Box& box, const i
 
   printf("    radial cutoff will be divided into %d bins.\n", rdf_r_bins_);
 
-  // 角度方向的bin数量
   if (!is_valid_int(tokens[3], &rdf_theta_bins_)) {
     PRINT_INPUT_ERROR("number of theta bins should be an integer.\n");
   }
@@ -602,7 +563,6 @@ void AngularRDF::parse(const std::vector<std::string>& tokens, Box& box, const i
   }
   printf("    theta cutoff will be divided into %d bins.\n", rdf_theta_bins_);
 
-  // sample interval
   if (!is_valid_int(tokens[4], &num_interval_)) {
     PRINT_INPUT_ERROR("interval step per sample should be an integer.\n");
   }
@@ -611,7 +571,6 @@ void AngularRDF::parse(const std::vector<std::string>& tokens, Box& box, const i
   }
   printf("    Angular RDF sample interval is %d step.\n", num_interval_);
 
-  // Process optional arguments
   for (int k = 5; k < num_param; k += 3) {
     if (tokens[k] == "atom") {
       int k_a = (k - 5) / 3;

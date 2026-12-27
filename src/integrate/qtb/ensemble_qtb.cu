@@ -14,8 +14,8 @@
 */
 
 /*----------------------------------------------------------------------------80
-The QTB thermostat based on a colored noise filter:
-[1] Dammak, T., et al. Phys. Rev. Lett. 103, 190601 (2009).
+Reference:
+Dammak, H., et al. Phys. Rev. Lett. 103, 190601 (2009).
 
 Major contributors:
   Wenhao Luo: Initial implementation.
@@ -123,7 +123,7 @@ static __global__ void gpu_apply_qtb_half_step(
   }
 }
 
-} // namespace
+}
 
 Ensemble_QTB::Ensemble_QTB(const std::vector<std::string>& tokens)
 {

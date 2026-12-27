@@ -72,7 +72,7 @@ private:
   int num_atoms_;
   FILE* fid_;
   std::string mode_ = "cutoff";
-  double rc_ = 6.0; // default cutoff for nnn mode.
+  double rc_ = 6.0;
   int nnn_ = 0;
   bool wl_ = false;
   bool wlhat_ = false;

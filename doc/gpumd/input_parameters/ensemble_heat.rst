@@ -12,6 +12,7 @@ Syntax
 ::
 
     ensemble heat_nhc <T> <T_coup> <delta_T> <label_source> <label_sink>
+    ensemble heat_nhc_power <T> <T_coup> <power> <label_source> <label_sink>
     ensemble heat_bdp <T> <T_coup> <delta_T> <label_source> <label_sink>
     ensemble heat_lan <T> <T_coup> <delta_T> <label_source> <label_sink>
     ensemble heat_lan <T> <T_coup> <delta_T> {source_bounds} {sink_bounds}
@@ -19,11 +20,15 @@ Syntax
 Parameters
 ----------
 
-* ``T`` is the mean of the two target temperatures, in K.
+* For temperature control, ``T`` is the mean of the two target temperatures, in K.
   The source and sink targets are ``T + delta_T`` and ``T - delta_T``, so their difference is ``2 * delta_T``.
 * ``T_coup`` is the thermostat coupling time in time steps; see :ref:`units and suggested parameters <choice_of_parameters>`.
 * ``label_source`` and ``label_sink`` select groups in grouping method 0.
 * ``heat_nhc``, ``heat_bdp``, and ``heat_lan`` use :ref:`Nosé-Hoover chain <nose_hoover_chain_thermostat>`, :ref:`Bussi-Donadio-Parrinello <bdp_thermostat>`, and :ref:`Langevin <langevin_thermostat>` thermostats, respectively.
+
+With ``heat_nhc_power``, ``power`` is the positive heating and cooling rate in eV/fs for each entire group.
+The source receives energy and the sink loses energy at the specified rate as long as their kinetic energies allow.
+The required arguments ``T`` and ``T_coup`` must satisfy ``T > 0`` and ``T_coup >= 1`` but do not control the rate.
 
 The last form of ``heat_lan`` selects spatial regions instead of fixed atom groups.
 Each brace-enclosed placeholder represents six numbers, entered without braces:

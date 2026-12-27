@@ -13,12 +13,10 @@
     along with GPUMD.  If not, see <https://www.gnu.org/licenses/>.
 */
 
-/*-----------------------------------------------------------------------------------------------100
-Calculate the time derivative of the polarization of the system and output to dpdt.out
-
+/*----------------------------------------------------------------------------80
 Major contributors:
   Zheyong Fan: Initial implementation.
---------------------------------------------------------------------------------------------------*/
+------------------------------------------------------------------------------*/
 
 #include "compute_dpdt.cuh"
 #include "force/force.cuh"
@@ -83,7 +81,7 @@ void __global__ gpu_sum_dpdt(const int N, const float* g_dpdt_per_atom, float* g
   }
 }
 
-} // namespace
+}
 
 void Compute_dpdt::pre_run(
   const int, const double time_step, Integrate&, std::vector<Group>&, Atom& atom, Box& box, Force&)

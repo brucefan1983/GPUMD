@@ -29,14 +29,11 @@ static inline void begin_layout_getter(std::ostringstream& out, const char* type
   out << "__device__ __forceinline__ " << type << " " << name << "(int i) const { switch(i) {\n";
 }
 
-// Bake the existing layout tables into getters, so unrolled accesses are constants.
-// This generates metadata only; all forward and adjoint arithmetic stays in the shared kernel.
 inline std::string compile_layout(const Layout& v, int soc, const char* table = "aggregate_terms")
 {
   std::ostringstream out;
   out << std::scientific << std::setprecision(17);
   out << "namespace nep_spin { ";
-  // Warp lanes read the same term. Tables above 64 KiB use read-only global memory.
   out << "__device__ " << (v.terms.size() * sizeof(Term) <= 64 * 1024 ? "__constant__" : "const")
       << " Term " << table << "[] = {\n";
   for (const auto& p : v.terms) {
@@ -97,4 +94,4 @@ inline std::string compile_layout(const Layout& v, int soc, const char* table = 
   out << "}; }\n";
   return out.str();
 }
-} // namespace nep_spin
+}

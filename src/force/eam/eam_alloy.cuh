@@ -21,10 +21,10 @@
 
 struct EAMAlloy_Data {
 
-  GPU_Vector<float4> F_rho_g;    // size = Nelements * nrho
-  GPU_Vector<float4> rho_r_g;    // size = Nelements * nr
-  GPU_Vector<float4> phi_r_g;    // size = Nelements * Nelements * nr   (r*phi)
-  GPU_Vector<float> d_F_rho_i_g; // dF/drho per atom
+  GPU_Vector<float4> F_rho_g;
+  GPU_Vector<float4> rho_r_g;
+  GPU_Vector<float4> phi_r_g;
+  GPU_Vector<float> d_F_rho_i_g;
 
   GPU_Vector<int> NN;
   GPU_Vector<int> NL;

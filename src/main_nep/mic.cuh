@@ -13,10 +13,6 @@
     along with GPUMD.  If not, see <https://www.gnu.org/licenses/>.
 */
 
-/*----------------------------------------------------------------------------80
-minimum image convention
-------------------------------------------------------------------------------*/
-
 static __device__ void
 dev_apply_mic(const float* __restrict__ h, const int pbc, float& x12, float& y12, float& z12)
 {

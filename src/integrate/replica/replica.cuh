@@ -13,11 +13,6 @@
     along with GPUMD.  If not, see <https://www.gnu.org/licenses/>.
 */
 
-/*----------------------------------------------------------------------------80
-Replica dynamics: replica-exchange molecular dynamics (REMD) and parallel
-replica dynamics (PRD) of several replicas of the system of model.xyz.
-------------------------------------------------------------------------------*/
-
 #pragma once
 #include "force/single_potential.cuh"
 #include <string>
@@ -41,9 +36,8 @@ struct Replica_Input {
   std::vector<std::string> ensemble_command;
   std::vector<std::string> multi_replica_command;
   std::vector<std::string> dump_xyz_command;
-  // "ewald", "pppm" (default spacing) or "pppm <spacing>"
   std::string kspace_method = "pppm";
-  double time_step = 0.0; // in natural units
+  double time_step = 0.0;
   int number_of_steps = -1;
 };
 
@@ -61,4 +55,4 @@ void run_prd(
   Box& source_box,
   std::vector<Group>& source_group);
 
-} // namespace replica
+}

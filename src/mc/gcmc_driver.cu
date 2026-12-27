@@ -14,9 +14,6 @@
 */
 
 /*----------------------------------------------------------------------------80
-Split a run.in file with mc gcmc into sub-runs of N_md steps and perform grand
-canonical insertions and deletions between consecutive sub-runs.
-
 Major contributors:
   Shuhei Shinzato: Initial implementation.
 ------------------------------------------------------------------------------*/
@@ -494,6 +491,8 @@ void GCMC_Driver::analyze_run(const RunInput& run_input)
         PRINT_INPUT_ERROR("mc gcmc should be the only mc keyword in run.in.\n");
       }
       gcmc_line_ = n;
+    } else if (tokens[0] == "dftd3") {
+      PRINT_INPUT_ERROR("mc gcmc cannot be used together with dftd3.");
     } else if (tokens[0] == "deposit") {
       PRINT_INPUT_ERROR("mc gcmc cannot be used together with deposit.\n");
     } else if (tokens[0] == "add_indenter") {
@@ -691,7 +690,7 @@ void GCMC_Driver::mc_step(const RunInput& run_input, int run_idx)
   write_model("model.xyz", num_original_atoms, atom, box, groups, grouping_method_, group_id_);
 }
 
-} // namespace
+}
 
 bool has_gcmc(const RunInput& run_input)
 {

@@ -13,10 +13,6 @@
     along with GPUMD.  If not, see <https://www.gnu.org/licenses/>.
 */
 
-/*----------------------------------------------------------------------------80
-Some CUDA kernels for Langevin thermostats.
-------------------------------------------------------------------------------*/
-
 #pragma once
 #include "langevin_state.cuh"
 #include "model/box.cuh"
@@ -24,7 +20,6 @@ Some CUDA kernels for Langevin thermostats.
 
 #define CURAND_NORMAL(a) gpurand_normal_double(a)
 
-// initialize curand states
 static __global__ void initialize_curand_states(
   gpurandState* state, int N, int seed, const int* sequence = nullptr, const int* ids = nullptr)
 {
@@ -45,7 +40,6 @@ static __device__ __forceinline__ void apply_langevin(
   rng = state;
 }
 
-// global Langevin thermostatting
 static __global__ void gpu_langevin(
   gpurandState* g_state,
   const int N,
@@ -54,18 +48,18 @@ static __global__ void gpu_langevin(
   const double* g_mass,
   double* g_vx,
   double* g_vy,
-  double* g_vz)
+  double* g_vz,
+  const int* ids = nullptr)
 {
-  int n = blockIdx.x * blockDim.x + threadIdx.x;
-  if (n < N) {
+  const int m = blockIdx.x * blockDim.x + threadIdx.x;
+  if (m < N) {
+    const int n = ids ? ids[m] : m;
     apply_langevin(g_state[n], c1, c2, g_mass[n], g_vx[n], g_vy[n], g_vz[n]);
   }
 }
 
-// total momentums and total mass
 static __device__ double device_momentum[4];
 
-// get the total momentum in each direction
 static __global__ void gpu_find_momentum(
   const int N,
   const double* g_mass,
@@ -126,7 +120,6 @@ static __global__ void gpu_find_momentum(
   }
 }
 
-// correct the momentum
 struct Momentum {
   double values[4];
 };
@@ -141,25 +134,6 @@ static __global__ void gpu_correct_momentum(
     g_vx[i] -= momentum[0] * inverse_of_total_mass;
     g_vy[i] -= momentum[1] * inverse_of_total_mass;
     g_vz[i] -= momentum[2] * inverse_of_total_mass;
-  }
-}
-
-// local Langevin thermostatting
-static __global__ void gpu_langevin(
-  gpurandState* g_state,
-  const int N,
-  const int* g_group_contents,
-  const double c1,
-  const double c2,
-  const double* g_mass,
-  double* g_vx,
-  double* g_vy,
-  double* g_vz)
-{
-  int m = blockIdx.x * blockDim.x + threadIdx.x;
-  if (m < N) {
-    int n = g_group_contents[m];
-    apply_langevin(g_state[n], c1, c2, g_mass[n], g_vx[n], g_vy[n], g_vz[n]);
   }
 }
 
@@ -184,7 +158,6 @@ static __device__ bool is_in_region(double sa, double sb, double sc, const Lange
          sc >= bounds[4] && sc < bounds[5];
 }
 
-// local Langevin thermostatting based on fractional-coordinate regions
 static __global__ void gpu_langevin_region(
   gpurandState* g_state,
   const int N,
@@ -220,7 +193,6 @@ static __global__ void gpu_langevin_region(
   }
 }
 
-// group kinetic energy
 static __global__ void find_ke(
   const int* g_group_size,
   const int* g_group_size_sum,
@@ -232,13 +204,12 @@ static __global__ void find_ke(
   double* g_ke,
   const int* labels)
 {
-  //<<<number_of_groups, 512>>>
   int tid = threadIdx.x;
   int bid = labels ? labels[blockIdx.x] : blockIdx.x;
   int group_size = g_group_size[bid];
   int offset = g_group_size_sum[bid];
   int number_of_batches = (group_size - 1) / 512 + 1;
-  __shared__ double s_ke[512]; // relative kinetic energy
+  __shared__ double s_ke[512];
   s_ke[tid] = 0.0;
   for (int batch = 0; batch < number_of_batches; ++batch) {
     int n = tid + batch * 512;
@@ -262,10 +233,9 @@ static __global__ void find_ke(
 
   if (tid == 0) {
     g_ke[blockIdx.x] = s_ke[0];
-  } // kinetic energy times 2
+  }
 }
 
-// kinetic energy in the source and sink regions
 static __global__ void find_ke_region(
   const int N,
   const Box box,
@@ -280,7 +250,6 @@ static __global__ void find_ke_region(
   const double* g_vz,
   double* g_ke)
 {
-  //<<<dim3(number_of_blocks, 2), 512>>>
   int tid = threadIdx.x;
   int bid = blockIdx.y;
   int number_of_batches = (N - 1) / (512 * gridDim.x) + 1;
@@ -313,10 +282,9 @@ static __global__ void find_ke_region(
 
   if (tid == 0) {
     g_ke[bid * gridDim.x + blockIdx.x] = s_ke[0];
-  } // kinetic energy times 2
+  }
 }
 
-// Reduce the source/sink block partials before and after thermostatting.
 static __global__ void
 sum_ke_region(const int number_of_blocks, const double* g_partial, double* g_ke)
 {

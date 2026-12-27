@@ -12,15 +12,13 @@
    Lesser General Public License along with GPUMD.  If not, see <https://www.gnu.org/licenses/>.
 */
 
-/*-----------------------------------------------------------------------------------------------100
-Run active learning on-the-fly during MD
-
+/*----------------------------------------------------------------------------80
 Major contributors:
   Eric Lindgren: Initial implementation.
   Daniel Hedman: Per-atom force-uncertainty output.
   Paul Erhart: Stable force uncertainty without changing the MD state.
   Zheyong Fan: Independent auxiliary models and shared potential evaluation.
---------------------------------------------------------------------------------------------------*/
+------------------------------------------------------------------------------*/
 
 #include "active.cuh"
 #include "force/force.cuh"
@@ -35,10 +33,6 @@ Major contributors:
 #include <cmath>
 #include <vector>
 
-// Welford's update with the forces of the k-th potential.
-// Each term added to the sum of squared deviations is the product of two numbers that cannot
-// have opposite signs.
-// The sum therefore stays non-negative in floating point.
 static __global__ void accumulate_force_statistics(
   const int size,
   const int k,
@@ -55,8 +49,6 @@ static __global__ void accumulate_force_statistics(
   }
 }
 
-// The uncertainty of an atom is the norm of the standard deviations of its three force components
-// over the potentials, with the factor 1/number_of_potentials.
 static __global__ void compute_uncertainty(
   const int number_of_atoms,
   const int number_of_potentials,
@@ -169,7 +161,6 @@ void Active::end_of_step(
   mean_force_.fill(0.0);
   squared_force_deviation_sum_.fill(0.0);
 
-  // Potential 0 is evaluated last and leaves its properties in the scratch arrays for active.xyz.
   for (int potential_index = number_of_potentials - 1; potential_index >= 0; potential_index--) {
     Potential& potential =
       potential_index == 0 ? force.get_potential(0) : *auxiliary_potentials_[potential_index - 1];
@@ -190,7 +181,6 @@ void Active::end_of_step(
     gpu_uncertainty_.data());
   GPU_CHECK_KERNEL
   gpu_uncertainty_.copy_to_host(cpu_uncertainty_.data());
-  // A NaN, from a model with forces that are not finite, ranks above every number.
   double uncertainty = cpu_uncertainty_.front();
   for (double value : cpu_uncertainty_) {
     if (std::isnan(value)) {
@@ -225,7 +215,6 @@ void Active::write_frame(
 
   auto& xyz = sample_->xyz();
   xyz.begin(number_of_atoms, atom.type_symbols, atom.cpu_type, 8);
-  // The time is in fs, the energy and the virial in eV, and the stress in eV/A^3.
   fprintf(exyz_file_, "%d\n", number_of_atoms);
   fprintf(exyz_file_, "Time=%.8f", global_time * TIME_UNIT_CONVERSION);
   fprintf(

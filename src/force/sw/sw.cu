@@ -14,13 +14,10 @@
 */
 
 /*----------------------------------------------------------------------------80
-This file implements the Stillinger-Weber (SW) potential.
-[1] Frank H. Stillinger and Thomas A. Weber,
+Reference:
+Frank H. Stillinger and Thomas A. Weber,
     Computer simulation of local order in condensed phases of silicon,
     Phys. Rev. B 31, 5262 (1985).
-
-Supports an arbitrary number of atom types using the LAMMPS 14-column entry
-format with a GPUMD header line: `sw <num_types> <elem_1> ... <elem_N>`.
 
 Major contributors:
   Zheyong Fan: Initial implementation.
@@ -38,9 +35,8 @@ Major contributors:
 #include <vector>
 
 #define LDG(a, n) __ldg(a + n)
-#define BLOCK_SIZE_FORCE 64 // 128 is also good
+#define BLOCK_SIZE_FORCE 64
 
-// Two-body parameter indices (extracted from I-J-J entries)
 #define PAIR_EPS_A 0
 #define PAIR_B 1
 #define PAIR_SIGMA 2
@@ -50,7 +46,6 @@ Major contributors:
 #define PAIR_Q 6
 #define NUM_PAIR_PARAMS 7
 
-// Three-body parameter indices (extracted from I-J-K entries)
 #define TRIPLET_LAMBDA 0
 #define TRIPLET_COS0 1
 #define NUM_TRIPLET_PARAMS 2
@@ -85,7 +80,6 @@ SW::SW(FILE* fid, int num_of_types, const int num_atoms) : Potential("SW")
   }
   printf("\n");
 
-  // Consume the remainder of the header line
   int ch;
   while ((ch = fgetc(fid)) != '\n' && ch != EOF) {
   }
@@ -96,7 +90,6 @@ SW::SW(FILE* fid, int num_of_types, const int num_atoms) : Potential("SW")
   std::vector<double> cpu_triplet_params(num_types3 * NUM_TRIPLET_PARAMS, 0.0);
   std::vector<int> triplet_loaded(num_types3, 0);
 
-  // Read LAMMPS-style 14-column entries (supporting '#' comments and multi-line entries)
   std::vector<std::string> entry_tokens;
   entry_tokens.reserve(14);
   char line_buf[4096];
@@ -153,7 +146,6 @@ SW::SW(FILE* fid, int num_of_types, const int num_atoms) : Potential("SW")
           cpu_triplet_params[ijk * NUM_TRIPLET_PARAMS + TRIPLET_COS0] = cos0;
           triplet_loaded[ijk] = 1;
 
-          // Two-body and radial cutoff parameters come from the I-J-J entry (LAMMPS convention)
           if (t2 == t3) {
             const int ij = t1 * num_types_ + t2;
             cpu_pair_params[ij * NUM_PAIR_PARAMS + PAIR_EPS_A] = epsilon * A;
@@ -187,8 +179,6 @@ SW::SW(FILE* fid, int num_of_types, const int num_atoms) : Potential("SW")
     }
   }
 
-  // Check two-body parameter symmetry between I-J-J and J-I-I
-  // (PAIR_SIGMA_GAMMA is only used in three-body terms and excluded from two-body symmetry check)
   for (int t1 = 0; t1 < num_types_; ++t1) {
     for (int t2 = t1 + 1; t2 < num_types_; ++t2) {
       const int ij = t1 * num_types_ + t2;
@@ -210,8 +200,6 @@ SW::SW(FILE* fid, int num_of_types, const int num_atoms) : Potential("SW")
     }
   }
 
-  // Check three-body parameter symmetry (epsilon * lambda and cos0) between I-J-K and I-K-J,
-  // then symmetrize within tolerance for exact energy, force, and heat-flux consistency
   for (int t1 = 0; t1 < num_types_; ++t1) {
     for (int t2 = 0; t2 < num_types_; ++t2) {
       for (int t3 = t2 + 1; t3 < num_types_; ++t3) {
@@ -238,7 +226,6 @@ SW::SW(FILE* fid, int num_of_types, const int num_atoms) : Potential("SW")
     }
   }
 
-  // Reject gamma == 0 on I-J-J pairs that participate in active three-body terms
   for (int t1 = 0; t1 < num_types_; ++t1) {
     for (int t2 = 0; t2 < num_types_; ++t2) {
       const int ij = t1 * num_types_ + t2;
@@ -284,7 +271,6 @@ SW::SW(FILE* fid, int num_of_types, const int num_atoms) : Potential("SW")
 
 SW::~SW() = default;
 
-// two-body part of the SW potential: returns p2 = phi_2(d12) and f2 = (1/d12) * d(phi_2)/d(d12)
 static __device__ void find_p2_and_f2(
   const double eps_A,
   const double B,
@@ -327,7 +313,6 @@ static __device__ void find_p2_and_f2(
   f2 = (-p2 * sigma / (dr * dr) + exp_factor * (q * u_q - p * B * u_p) * d12inv) * d12inv;
 }
 
-// find the partial forces dU_i/dr_ij
 static __global__ void gpu_find_force_sw_partial(
   const size_t number_of_particles,
   const int num_owned,
@@ -347,7 +332,7 @@ static __global__ void gpu_find_force_sw_partial(
   double* g_f12z)
 {
   const int num_types2 = num_types * num_types;
-  const int n1 = blockIdx.x * blockDim.x + threadIdx.x; // particle index
+  const int n1 = blockIdx.x * blockDim.x + threadIdx.x;
   if (n1 < number_of_particles) {
     const int neighbor_number = g_neighbor_number[n1];
     const int type1 = g_type[n1];
@@ -397,14 +382,11 @@ static __global__ void gpu_find_force_sw_partial(
         p2,
         f2);
 
-      // treat the two-body part in the same way as the many-body part
       double f12x = f2 * x12 * 0.5;
       double f12y = f2 * y12 * 0.5;
       double f12z = f2 * z12 * 0.5;
-      // accumulate potential energy
       potential_energy += p2 * 0.5;
 
-      // three-body part
       for (int i2 = 0; i2 < neighbor_number; ++i2) {
         const int n3 = g_neighbor_list[n1 + number_of_particles * i2];
         if (n3 == n2) {
@@ -441,7 +423,6 @@ static __global__ void gpu_find_force_sw_partial(
         const double tmp1 = exp123 * delta_cos * lambda;
         const double tmp2 = tmp * delta_cos * d12inv;
 
-        // accumulate potential energy
         potential_energy += delta_cos * tmp1 * 0.5;
 
         double cos_d = x13 * one_over_d12d13 - x12 * cos123_over_d12d12;
@@ -463,7 +444,6 @@ static __global__ void gpu_find_force_sw_partial(
   }
 }
 
-// Find force and related quantities for the SW potential (A wrapper)
 void SW::compute_forces(
   const Force_Domain& domain, const Candidate_List& candidates, const Force_Context&)
 {
@@ -471,7 +451,6 @@ void SW::compute_forces(
   const size_t stride = domain.position_stride;
   workspace_.prepare(domain, candidates, rc, false);
 
-  // step 1: calculate the partial forces
   const int grid_size = (domain.num_centers - 1) / BLOCK_SIZE_FORCE + 1;
   gpu_find_force_sw_partial<<<grid_size, BLOCK_SIZE_FORCE, 0, domain.stream>>>(
     centers,
@@ -492,6 +471,5 @@ void SW::compute_forces(
     workspace_.f12z.data());
   GPU_CHECK_KERNEL
 
-  // step 2: calculate force and related quantities
   workspace_.sum_forces(domain);
 }

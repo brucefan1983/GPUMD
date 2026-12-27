@@ -13,10 +13,6 @@
     along with GPUMD.  If not, see <https://www.gnu.org/licenses/>.
 */
 
-/*----------------------------------------------------------------------------80
-Runtime interface for initializing and evaluating NEP-spin potentials.
-------------------------------------------------------------------------------*/
-
 #pragma once
 #include "force/neighbor.cuh"
 #include "force/potential.cuh"

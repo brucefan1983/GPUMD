@@ -13,19 +13,17 @@
     along with GPUMD.  If not, see <https://www.gnu.org/licenses/>.
 */
 
-/*-----------------------------------------------------------------------------------------------100
-Calculate:
-    Steinhardt bond-orientational order parameters
-Reference:
+/*----------------------------------------------------------------------------80
+References:
     1. Mickel, W., Kapfer, S. C., Schröder-Turk, G. E., & Mecke, K. (2013).
     Shortcomings of the bond orientational order parameters for the analysis of disordered
-    particulate matter. The Journal of chemical physics, 138(4).
+    particulate matter. J. Chem. Phys. 138, 044501.
     2. Steinhardt, P. J., Nelson, D. R., & Ronchetti, M. (1983).
     Bond-orientational order in liquids and glasses. Physical Review B, 28(2), 784.
 
 Major contributors:
   Yongchao Wu: Initial implementation.
---------------------------------------------------------------------------------------------------*/
+------------------------------------------------------------------------------*/
 
 #include "force/neighbor.cuh"
 #include "measure/parse_utilities.cuh"
@@ -572,7 +570,7 @@ static __global__ void select_neighbors(
   }
 }
 
-} // namespace
+}
 
 OrientOrder::OrientOrder(const std::vector<std::string>& tokens)
 {
@@ -770,9 +768,6 @@ void OrientOrder::end_of_step(
 };
 
 void OrientOrder::post_run(const int, const double, Integrate&, Atom&, Box&) { fclose(fid_); }
-
-// compute_orientorder <interval> <mode_type> <mode_parameters> <ndegrees> <degree1> <degree2>
-// <average> <wl> <wlhat>
 
 void OrientOrder::parse(const std::vector<std::string>& tokens)
 {

@@ -30,7 +30,7 @@ void __global__ gpu_fill(const int size, const T value, T* data)
   if (i < size)
     data[i] = value;
 }
-} // anonymous namespace
+}
 
 template <typename T>
 class GPU_Vector
@@ -126,7 +126,6 @@ public:
       CHECK(gpuMemcpy(data_ + offset, h_data, size * sizeof(T), gpuMemcpyHostToDevice));
   }
 
-  // Page-locked host memory is required for overlap with device work.
   void copy_from_host_async(const T* h_data, const gpuStream_t stream)
   {
     copy_from_host_async(h_data, size_, stream);
@@ -164,7 +163,6 @@ public:
     }
   }
 
-  // Page-locked host memory is required for overlap with device work.
   void copy_to_host_async(T* h_data, const gpuStream_t stream)
   {
     copy_to_host_async(h_data, size_, stream);
@@ -234,8 +232,6 @@ private:
     device_id_ = -1;
   }
 
-  // Only the range within this vector is known. The caller owns the external
-  // buffer and is responsible for its extent, lifetime and stream ordering.
   bool valid_copy(const T* ptr, const size_t size, const size_t offset = 0) const
   {
     if (offset > size_ || size > size_ - offset) {

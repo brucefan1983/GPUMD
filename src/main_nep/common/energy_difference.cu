@@ -14,8 +14,6 @@
 */
 
 /*----------------------------------------------------------------------------80
-The energy-difference loss over the linear combinations of named structures in ediff.in
-
 Major contributors:
   Paul Erhart: Initial implementation.
 ------------------------------------------------------------------------------*/
@@ -39,8 +37,6 @@ Major contributors:
 #include <unordered_map>
 #include <vector>
 
-// Whether ediff.in can refer to a structure by this name, which is the case unless it is empty,
-// begins with #, + or -, or contains whitespace or any of * / = " ' { }.
 static bool is_valid_structure_name(const std::string& name)
 {
   return !name.empty() && name.front() != '#' && name.front() != '+' && name.front() != '-' &&
@@ -53,7 +49,6 @@ static bool is_valid_structure_name(const std::string& name)
   PRINT_INPUT_ERROR(message.c_str());
 }
 
-// Reads a finite real number that a float holds as zero or as a normal number.
 static bool is_valid_float(const std::string& token, double& value)
 {
   if (!is_valid_real(token.c_str(), &value) || !std::isfinite(value)) {
@@ -63,7 +58,6 @@ static bool is_valid_float(const std::string& token, double& value)
   return magnitude <= FLT_MAX && (magnitude == 0.0 || magnitude >= FLT_MIN);
 }
 
-// Reads a nonzero coefficient, either a real number or a fraction p/q of two real numbers.
 static bool is_valid_coefficient(const std::string& token, double& value)
 {
   const size_t slash = token.find('/');
@@ -82,8 +76,6 @@ static bool is_valid_coefficient(const std::string& token, double& value)
   return magnitude >= FLT_MIN && magnitude <= FLT_MAX;
 }
 
-// Parses "[+|-] term {(+|-) term} [w=weight]", where a term is "name" or "coefficient*name".
-// The coefficient is a real number or a fraction p/q.
 EnergyDifference::Entry
 EnergyDifference::parse_line(const std::vector<std::string>& tokens, const int line_number)
 {
@@ -220,8 +212,6 @@ static int find_root(std::vector<int>& parent, int n)
   return n;
 }
 
-// Returns the groups of structures that linked_indices, the structures of each combination, link
-// directly or through other combinations, each group in the order of the structures.
 static std::vector<std::vector<int>>
 find_groups(const std::vector<std::vector<int>>& linked_indices, const int n_total)
 {
@@ -250,13 +240,6 @@ static bool smaller_batch(const std::vector<int>& a, const std::vector<int>& b)
   return a.size() < b.size();
 }
 
-/*----------------------------------------------------------------------------80
-Reorders the training structures into num_batches batches that keep each group together, and
-returns the batch sizes. The groups, the larger ones first and those of one size by their mean
-energy per atom, go one by one to the batch with the fewest structures, which for groups of one
-structure gives the same batches as energy-based reordering.
-Batches left empty are dropped, so num_batches can decrease.
-------------------------------------------------------------------------------*/
 static std::vector<int> place_groups_in_batches(
   const std::vector<std::vector<int>>& groups,
   std::vector<Structure>& structures,
@@ -321,8 +304,6 @@ static std::vector<int> place_groups_in_batches(
   return batch_sizes;
 }
 
-// Stops with an input error when two structures of a combination, given by their names and
-// structures, are the same structure for the model.
 static void check_distinct_structures(
   const std::vector<std::string>& names,
   const std::vector<const Structure*>& members,
@@ -341,8 +322,6 @@ static void check_distinct_structures(
   }
 }
 
-// Stops with an input error when a combination leaves more than 1e-6 atoms of a type over, since
-// the atoms left over carry the free energy offset per atom of the population.
 static void check_balance(
   const std::vector<double>& coefficients,
   const std::vector<const Structure*>& members,
@@ -376,9 +355,6 @@ static void check_balance(
   }
 }
 
-// Returns the combinations of the entries whose names all label structures of one data set,
-// split into batches of the given sizes, and marks those entries in is_in_set. The reference of a
-// combination is the same combination of the reference total energies.
 std::vector<EnergyDifference::Combination> EnergyDifference::resolve(
   const std::vector<Entry>& entries,
   const std::vector<Structure>& structures,
@@ -455,7 +431,6 @@ void EnergyDifference::set_energy_reference(
   }
 }
 
-// Sum in double to retain precision for the total energies of large structures.
 static __global__ void
 gpu_sum_total_energy(const int* g_Na, const int* g_Na_sum, const double* g_pe, double* g_total_pe)
 {
@@ -481,11 +456,6 @@ gpu_sum_total_energy(const int* g_Na, const int* g_Na_sum, const double* g_pe, d
   }
 }
 
-/*----------------------------------------------------------------------------80
-Weighted RMSE of the energy combinations whose structures all lie in batch_id of the data set.
-The caller must have evaluated the dataset for the parameters of interest. The RMSE is 0 without
-any such combination.
-------------------------------------------------------------------------------*/
 double EnergyDifference::get_rmse(
   const std::vector<Combination>& combinations,
   Dataset& dataset,
@@ -527,11 +497,6 @@ double EnergyDifference::get_rmse(
 
 static bool is_space(char c) { return std::isspace(static_cast<unsigned char>(c)) != 0; }
 
-/*----------------------------------------------------------------------------80
-Scans the key=value fields of an extended XYZ comment line. A value that begins with a double
-quote, a single quote, a brace or a bracket extends to the matching closing character, and a
-backslash escapes the character after it.
-------------------------------------------------------------------------------*/
 std::string EnergyDifference::read_structure_name(
   const std::string& comment_line, const std::string& xyz_filename, const int line_number)
 {
@@ -630,7 +595,6 @@ void EnergyDifference::read_train(
       entries_ = read_entries(ediff_file);
       is_entry_in_train_.assign(entries_.size(), false);
       is_entry_in_test_.assign(entries_.size(), false);
-      // read_structures leaves train.xyz in file order for this grouping
       if (num_batches > 1) {
         auto name_to_index = get_name_to_index(structures_train, "train.xyz");
         std::vector<std::vector<int>> linked_indices;

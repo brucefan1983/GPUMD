@@ -14,14 +14,13 @@
 */
 
 /*----------------------------------------------------------------------------80
-The abstract base class (ABC) for the MC_Ensemble classes.
-
 Major contributors:
   Zheyong Fan: Initial implementation.
 ------------------------------------------------------------------------------*/
 
 #include "mc_ensemble.cuh"
 #include "utilities/common.cuh"
+#include "utilities/error.cuh"
 #include "utilities/gpu_macro.cuh"
 #include <chrono>
 #include <climits>
@@ -29,10 +28,21 @@ Major contributors:
 #include <numeric>
 #include <string>
 
+static NEP_Model_File
+read_mc_model(const std::string& filename, std::vector<double>& energy_reference)
+{
+  auto file = NEP_Model::read(filename.c_str());
+  if (file.name != "nep")
+    PRINT_INPUT_ERROR("MC requires model nep.");
+  energy_reference = file.energy_reference;
+  return file;
+}
+
 MC_Ensemble::MC_Ensemble(
   const std::vector<std::string>& tokens,
   const std::string& potential_file_name,
   const std::string& column_description)
+  : nep_model_(read_mc_model(potential_file_name, energy_reference_), true, "    ")
 {
   const int num_param = tokens.size();
   mc_output_.open("mcmd.out", std::ios::app);
@@ -43,7 +53,6 @@ MC_Ensemble::MC_Ensemble(
   mc_output_ << "\n";
   mc_output_ << "# " << column_description << std::endl;
 
-  nep_energy_.initialize(potential_file_name.c_str());
   num_centers_.resize(1);
 
 #ifdef DEBUG
@@ -60,8 +69,8 @@ void MC_Ensemble::reserve_trial(int rows)
   if (pe_.size() >= static_cast<size_t>(rows))
     return;
   const size_t count = rows + static_cast<size_t>(rows) / 10;
-  const size_t radial = count * nep_energy_.paramb.MN_radial;
-  const size_t angular = count * nep_energy_.paramb.MN_angular;
+  const size_t radial = count * nep_model_.paramb.MN_radial;
+  const size_t angular = count * nep_model_.paramb.MN_angular;
   NN_radial_.resize(count);
   NN_angular_.resize(count);
   local_type_.resize(count);
@@ -79,7 +88,7 @@ void MC_Ensemble::reserve_trial(int rows)
 void MC_Ensemble::evaluate_trial(int rows, int centers, std::vector<float>& energy)
 {
   energy.resize(rows);
-  nep_energy_.find_energy(
+  nep_model_.compute_energy(
     rows,
     NN_radial_.data(),
     NN_angular_.data(),
@@ -166,7 +175,7 @@ static __global__ void prepare_trial(
 }
 
 static __global__ void find_trial_neighbors(
-  NEP_Energy::ParaMB paramb,
+  NEP_Model::ParaMB paramb,
   int N,
   int num_centers,
   int rows,
@@ -215,9 +224,8 @@ static __global__ void find_trial_neighbors(
       if (row >= rows || t2 < 0)
         continue;
       const int t1 = local_type[row];
-      const float radial = 0.5f * (paramb.rc_radial[t1] + paramb.rc_radial[t2]);
-      const float angular = 0.5f * (paramb.rc_angular[t1] + paramb.rc_angular[t2]);
-      if (d2 < radial * radial) {
+      const auto cutoff = get_nep_cutoffs(paramb, t1, t2);
+      if (d2 < cutoff.radial * cutoff.radial) {
         const int slot = atomicAdd(NN_radial + row, 1);
         if (slot < paramb.MN_radial) {
           const size_t index = size_t(slot) * rows + row;
@@ -227,7 +235,7 @@ static __global__ void find_trial_neighbors(
           z12_radial[index] = float(dz);
         }
       }
-      if (d2 < angular * angular) {
+      if (d2 < cutoff.angular * cutoff.angular) {
         const int slot = atomicAdd(NN_angular + row, 1);
         if (slot < paramb.MN_angular) {
           const size_t index = size_t(slot) * rows + row;
@@ -249,7 +257,7 @@ MC_Ensemble::trial_energy_change(const Atom& atom, const Box& box, int i, int j,
   const auto* x = atom.position_per_atom.data();
   const auto* y = x + N;
   const auto* z = y + N;
-  const float rc = nep_energy_.paramb.rc_radial_max;
+  const float rc = nep_model_.paramb.rc_radial_max;
   const bool remove_site = new_type < 0;
   if (centers_.size() < static_cast<size_t>(N))
     centers_.resize(N);
@@ -288,7 +296,7 @@ MC_Ensemble::trial_energy_change(const Atom& atom, const Box& box, int i, int j,
     NN_angular_.data());
   GPU_CHECK_KERNEL
   find_trial_neighbors<<<blocks, 64>>>(
-    nep_energy_.paramb,
+    nep_model_.paramb,
     N,
     centers,
     rows,

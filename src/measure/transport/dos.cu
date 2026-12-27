@@ -13,11 +13,7 @@
     along with GPUMD.  If not, see <https://www.gnu.org/licenses/>.
 */
 
-/*-----------------------------------------------------------------------------------------------100
-Calculate:
-    Mass-weighted Velocity AutoCorrelation (MVAC)
-    Density Of States (DOS)
-
+/*----------------------------------------------------------------------------80
 Reference for DOS:
     J. M. Dickey and A. Paskin,
     Computer Simulation of the Lattice Dynamics of Solids,
@@ -26,7 +22,7 @@ Reference for DOS:
 Major contributors:
   Zheyong Fan: Initial implementation.
   Alexander J. Gabourie: Corrected DOS accumulation across successive runs.
---------------------------------------------------------------------------------------------------*/
+------------------------------------------------------------------------------*/
 
 #include "dos.cuh"
 #include "measure/parse_utilities.cuh"

@@ -566,7 +566,6 @@ static void compare_with_nep_txt(
     }
   }
 
-  // a single cutoff in the file applies to every type
   for (int n = 0; n < para.num_types && n < header.num_types; ++n) {
     const int m = header.has_multiple_cutoffs ? n : 0;
     const std::string suffix = (para.num_types > 1) ? " for " + para.elements[n] : "";
@@ -624,7 +623,6 @@ static void compare_with_nep_txt(
     mismatches);
 
   compare_int("L_max", para.L_max, para.is_l_max_set, header.L_max, filename, mismatches);
-  // the 4-body flag is written as 2 or 0 rather than as 1 or 0
   compare_int(
     "L_max_4body",
     para.has_q_222 ? 2 : 0,

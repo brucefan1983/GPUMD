@@ -14,8 +14,6 @@
 */
 
 /*----------------------------------------------------------------------------80
-The force constant potential (FCP)
-
 Major contributors:
   Zheyong Fan: Initial implementation.
 ------------------------------------------------------------------------------*/
@@ -177,7 +175,6 @@ FCP::FCP(FILE* fid, const int num_types, const int N, const Box& box)
   }
   printf("\n");
 
-  // get the highest order of the force constants
   int order;
   int count = fscanf(fid, "%d%d", &order, &heat_order_);
   PRINT_SCANF_ERROR(count, 2, "Reading error for force constant potential.");
@@ -188,7 +185,6 @@ FCP::FCP(FILE* fid, const int num_types, const int N, const Box& box)
     PRINT_INPUT_ERROR("heat current order should be 2 or 3.");
   }
 
-  // get the path of the files related to the force constants
   char path[4096];
   count = fscanf(fid, "%4095s", path);
   PRINT_SCANF_ERROR(count, 1, "Reading error for force constant potential.");
@@ -202,7 +198,6 @@ FCP::FCP(FILE* fid, const int num_types, const int N, const Box& box)
   fcp_data_.pfv.resize(static_cast<size_t>(N) * 13);
   fcp_data_.total_force.resize(3);
 
-  // read in the equilibrium positions and force constants
   std::vector<double> r0(static_cast<size_t>(N) * 3);
   read_r0(N, r0);
   fcp_data_.r0.assign(r0);
@@ -236,7 +231,6 @@ void FCP::read_r0(const int N, std::vector<double>& r0)
   printf("    Data in r0.in have been read in.\n");
 }
 
-// potential, force, and virial from the second-order force constants
 static __global__ void gpu_find_force_fcp2(
   const int N,
   const int number_of_clusters,
@@ -261,7 +255,6 @@ static __global__ void gpu_find_force_fcp2(
   const float yij2 = g_yij2[nc];
   const float zij2 = g_zij2[nc];
 
-  // for virial tensor
   const int x[3] = {4, 7, 8};
   const int y[3] = {10, 5, 9};
   const int z[3] = {11, 12, 6};
@@ -275,18 +268,14 @@ static __global__ void gpu_find_force_fcp2(
       const float uia = g_u[ia];
       const float ujb = g_u[jb];
 
-      // potential
       atomicAdd(&g_pfv[i], 0.5f * phi * uia * ujb);
-      // force
       atomicAdd(&g_pfv[ia + N], -phi * ujb);
-      // virial tensor
       atomicAdd(&g_pfv[i + N * x[a]], xij2 * phi * ujb);
       atomicAdd(&g_pfv[i + N * y[a]], yij2 * phi * ujb);
       atomicAdd(&g_pfv[i + N * z[a]], zij2 * phi * ujb);
     }
 }
 
-// potential and force from the third-order force constants
 static __global__ void gpu_find_force_fcp3(
   const int heat_order,
   const int N,
@@ -316,7 +305,6 @@ static __global__ void gpu_find_force_fcp3(
 
   const float one_over_factorial3 = 1.0f / 6.0f;
 
-  // for virial tensor
   const int x[3] = {4, 7, 8};
   const int y[3] = {10, 5, 9};
   const int z[3] = {11, 12, 6};
@@ -334,11 +322,8 @@ static __global__ void gpu_find_force_fcp3(
         const float ukc = g_u[kc];
 
         const float phi_ujb_ukc = phi * ujb * ukc;
-        // potential
         atomicAdd(&g_pfv[i], one_over_factorial3 * phi_ujb_ukc * uia);
-        // force
         atomicAdd(&g_pfv[ia + N], -0.5f * phi_ujb_ukc);
-        // virial tensor
         if (heat_order == 3) {
           atomicAdd(&g_pfv[i + N * x[a]], xij3 * phi_ujb_ukc);
           atomicAdd(&g_pfv[i + N * y[a]], yij3 * phi_ujb_ukc);
@@ -347,7 +332,6 @@ static __global__ void gpu_find_force_fcp3(
       }
 }
 
-// potential and force from the fourth-order force constants
 static __global__ void gpu_find_force_fcp4(
   const int N,
   const int number_of_clusters,
@@ -394,7 +378,6 @@ static __global__ void gpu_find_force_fcp4(
         }
 }
 
-// potential and force from the fifth-order force constants
 static __global__ void gpu_find_force_fcp5(
   const int N,
   const int number_of_clusters,
@@ -447,7 +430,6 @@ static __global__ void gpu_find_force_fcp5(
           }
 }
 
-// potential and force from the sixth-order force constants
 static __global__ void gpu_find_force_fcp6(
   const int N,
   const int number_of_clusters,
@@ -506,7 +488,6 @@ static __global__ void gpu_find_force_fcp6(
             }
 }
 
-// get the displacement (u=r-r0)
 static __global__ void gpu_get_u(
   const int N, const double* x, const double* y, const double* z, const double* r0, float* u)
 {
@@ -518,7 +499,6 @@ static __global__ void gpu_get_u(
   }
 }
 
-// save potential (p), force (f), and virial (v)
 static __global__ void gpu_save_pfv(
   const int N,
   const int owned,
@@ -531,18 +511,16 @@ static __global__ void gpu_save_pfv(
 {
   int n = blockIdx.x * blockDim.x + threadIdx.x;
   if (n < owned) {
-    p[n] = pfv[n];              // potential energy
-    fx[n] = pfv[n + N];         // fx
-    fy[n] = pfv[n + N * 2];     // fy
-    fz[n] = pfv[n + N * 3];     // fz
-    for (int m = 0; m < 9; ++m) // virial tensor
-    {
+    p[n] = pfv[n];
+    fx[n] = pfv[n + N];
+    fy[n] = pfv[n + N * 2];
+    fz[n] = pfv[n + N * 3];
+    for (int m = 0; m < 9; ++m) {
       v[n + owned * m] = pfv[n + N * (m + 4)];
     }
   }
 }
 
-// get the total force
 static __global__ void gpu_sum_force(int N, const double* force, double* g_f)
 {
   const int tid = threadIdx.x;
@@ -567,7 +545,6 @@ static __global__ void gpu_sum_force(int N, const double* force, double* g_f)
   }
 }
 
-// correct the total force
 static __global__ void gpu_correct_force(int N, double one_over_N, double* force, const double* sum)
 {
   int i = blockIdx.x * blockDim.x + threadIdx.x;

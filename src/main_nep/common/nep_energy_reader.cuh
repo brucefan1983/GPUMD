@@ -33,7 +33,6 @@ public:
     std::vector<int>& batch_sizes) override;
   void prepare_test(const std::vector<Structure>& structures, bool has_test_set) override;
   void prepare_dataset(Dataset& dataset) override;
-  // Return the reason to reject a pair in ediff.in, or nullptr if it is allowed.
   virtual const char* energy_difference_conflict(const Structure& a, const Structure& b) const;
 
 protected:

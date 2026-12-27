@@ -36,7 +36,7 @@ constexpr double lr_factor = 0.5;
 constexpr int lr_patience_min = 2;
 constexpr int lr_patience_steps = 1000;
 constexpr double lr_rel_threshold = 1.0e-3;
-} // namespace
+}
 
 AdamW::AdamW(const Parameters& para, Fitness& fitness)
   : para_(para), fitness_(fitness), number_of_variables_(para.number_of_variables)

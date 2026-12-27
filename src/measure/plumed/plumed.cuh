@@ -101,11 +101,11 @@ protected:
   double bias_energy_;
   std::string input_file_;
   std::string output_file_;
-  std::vector<double> cpu_m_vector_; // Mass
-  std::vector<double> cpu_b_vector_; // Box
-  std::vector<double> cpu_f_vector_; // Forces
-  std::vector<double> cpu_q_vector_; // Positions
-  std::vector<double> cpu_v_vector_; // PLUMED virial (CPU)
+  std::vector<double> cpu_m_vector_;
+  std::vector<double> cpu_b_vector_;
+  std::vector<double> cpu_f_vector_;
+  std::vector<double> cpu_q_vector_;
+  std::vector<double> cpu_v_vector_;
   plumed plumed_main_;
 
   bool uses_path_bias() const { return path_mode_ != PathMode::none; }

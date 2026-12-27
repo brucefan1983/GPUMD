@@ -26,7 +26,6 @@ struct MeamValueSlope {
   double slope;
 };
 
-// Smooth MEAM cutoff, with the derivative taken with respect to its unit-interval argument.
 static __host__ __device__ inline MeamValueSlope meam_cutoff(double x)
 {
   if (x <= 0.0) {

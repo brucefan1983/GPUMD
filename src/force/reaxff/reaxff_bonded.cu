@@ -14,8 +14,6 @@
 */
 
 /*----------------------------------------------------------------------------80
-ReaxFF interface for GPUMD
-
 Major contributors:
   Benrui Tang: Initial implementation.
 ------------------------------------------------------------------------------*/
@@ -709,7 +707,7 @@ __global__ void gpu_hydrogen_bonds(
 
   atomicAdd(&g_pe[j], e_sum_kcal * kcal_to_ev<real>());
 }
-} // namespace
+}
 
 template <typename real>
 void ReaxFFEngine<real>::compute_bonded_terms(const Force_Domain& domain)
@@ -796,4 +794,4 @@ void ReaxFFEngine<real>::compute_bonded_terms(const Force_Domain& domain)
 template void ReaxFFEngine<float>::compute_bonded_terms(const Force_Domain&);
 template void ReaxFFEngine<double>::compute_bonded_terms(const Force_Domain&);
 
-} // namespace reaxff
+}

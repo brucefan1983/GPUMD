@@ -28,8 +28,6 @@ Major contributors:
 #include <stdexcept>
 #include <vector>
 
-// Long-range part of the attractive -1/r^6 interaction.
-// The series avoids cancellation when alpha^2*r^2 is small.
 static __device__ void find_vdw_long_range(
   const float alpha_squared,
   const float alpha_sixth,
@@ -201,9 +199,6 @@ static __global__ void add_slab_correction(
   }
 }
 
-// Per-structure mean subtraction of D_real for training.
-// Chain rule correction for zero_total_charge (see MD-side comment for derivation).
-// Launch: <<<Nc, 1024>>>
 static __global__ void zero_mean_D_real_train(const int* Na, const int* Na_sum, float* g_D_real)
 {
   int tid = threadIdx.x;
@@ -366,18 +361,17 @@ static __global__ void find_force_vdw_long_range(
         const float GSS = G * SS;
         const float HSS = H * SS;
         temp_energy_sum += GSS;
-        temp_virial_sum[0] += GSS - HSS * kx * kx; // xx
-        temp_virial_sum[1] += GSS - HSS * ky * ky; // yy
-        temp_virial_sum[2] += GSS - HSS * kz * kz; // zz
-        temp_virial_sum[3] -= HSS * kx * ky;       // xy
-        temp_virial_sum[4] -= HSS * ky * kz;       // yz
-        temp_virial_sum[5] -= HSS * kz * kx;       // zx
+        temp_virial_sum[0] += GSS - HSS * kx * kx;
+        temp_virial_sum[1] += GSS - HSS * ky * ky;
+        temp_virial_sum[2] += GSS - HSS * kz * kz;
+        temp_virial_sum[3] -= HSS * kx * ky;
+        temp_virial_sum[4] -= HSS * ky * kz;
+        temp_virial_sum[5] -= HSS * kz * kx;
         temp_D_C6_sum += G * (S_real * cos_kr - S_imag * sin_kr);
         temp_force_sum[0] += kx * imag_term;
         temp_force_sum[1] += ky * imag_term;
         temp_force_sum[2] += kz * imag_term;
       }
-      // Remove the r=0 self interaction contained in the structure factor.
       g_pe[n] += temp_energy_sum / (N2 - N1) + double(alpha_sixth) * C6_1 * C6_1 / 12.0;
       for (int d = 0; d < 6; ++d) {
         g_virial[n + N * d] += temp_virial_sum[d] / (N2 - N1);

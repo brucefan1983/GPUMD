@@ -63,5 +63,5 @@ private:
   double delta_factor_;
   int num_points_;
   int deform_d_;
-  int deformation_type_; // 0 = cohesive, 1 = elastic
+  int deformation_type_;
 };

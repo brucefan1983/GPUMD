@@ -14,8 +14,8 @@
 */
 
 /*----------------------------------------------------------------------------80
-The tensorial neuroevolution potential (TNEP)
-Ref: Nan Xu, Petter Rosander, Christian Schäfer, Eric Lindgren,
+Reference:
+Nan Xu, Petter Rosander, Christian Schäfer, Eric Lindgren,
 Nicklas Österbacka, Mandi Fang, Wei Chen, Yi He, Zheyong Fan, Paul Erhart,
 Tensorial properties via the neuroevolution potential framework:
 Fast simulation of infrared and Raman spectra,
@@ -245,7 +245,7 @@ NEP_Compile_Config make_compile_config(const TNEP_Parameters& para)
   config.source_file = "main_nep/tnep/tnep_specialized.cu";
   return config;
 }
-} // namespace
+}
 
 TNEP::Compiled_Kernel::Compiled_Kernel(const NEP_Compile_Config& config) : library(config)
 {
@@ -407,12 +407,10 @@ static __global__ void apply_ann(
   if (n1 < N) {
     int type = g_type[n1];
 
-    // get descriptors
     float q[MAX_DIM] = {0.0f};
     for (int d = 0; d < annmb.dim; ++d) {
       q[d] = g_descriptors[n1 + d * N] * g_q_scaler[d];
     }
-    // get energy and energy gradient
     float F = 0.0f, Fp[MAX_DIM] = {0.0f};
 
     const int neu1 = annmb.num_neurons1;
@@ -448,15 +446,12 @@ static __global__ void apply_ann_pol(
   if (n1 < N) {
     int type = g_type[n1];
 
-    // get descriptors
     float q[MAX_DIM] = {0.0f};
     for (int d = 0; d < annmb.dim; ++d) {
       q[d] = g_descriptors[n1 + d * N] * g_q_scaler[d];
     }
-    // get energy and energy gradient
     float F = 0.0f, Fp[MAX_DIM] = {0.0f};
 
-    // scalar part
     const int neu1 = annmb.num_neurons1;
     const int neu1_dim = neu1 * annmb.dim;
     apply_ann_one_layer(
@@ -473,7 +468,6 @@ static __global__ void apply_ann_pol(
     g_virial[n1 + N] = F;
     g_virial[n1 + N * 2] = F;
 
-    // tensor part
     for (int d = 0; d < annmb.dim; ++d) {
       Fp[d] = 0.0f;
     }
@@ -1009,12 +1003,10 @@ private:
     labels_.emplace_back();
     auto& label = labels_.back();
     read_geometry(record, structure);
-    // Optional energy labels retain the existing ordering of mini-batches.
     read_energy(record, structure, false);
     const auto& tokens = record.tokens;
     const auto& xyz_filename = record.filename;
     int line_number = record.comment_line_number;
-    // use the virial variable to keep the dipole data
     if (model_parameters_.model_type == 1) {
       structure.has_virial = false;
       for (size_t n = 0; n < tokens.size(); ++n) {
@@ -1046,7 +1038,6 @@ private:
         }
       }
     }
-    // use the virial variable to keep the polarizability data
     if (model_parameters_.model_type == 2) {
       structure.has_virial = false;
       for (size_t n = 0; n < tokens.size(); ++n) {
@@ -1128,7 +1119,7 @@ private:
     }
   }
 };
-} // namespace
+}
 
 TNEP::TNEP(const ParameterInput& input) : model_parameters_(new TNEP_Parameters)
 {
