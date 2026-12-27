@@ -5,22 +5,21 @@
 ``correct_velocity``
 ========================
 
-This keyword allows one to enforce zero linear and angular momenta at regular intervals.
+Remove linear and angular momenta at regular intervals.
 
 Syntax
 ------
 
-This keyword takes a correction interval and an optional grouping method::
+::
 
   correct_velocity <interval> [<group_method>]
 
 Parameters
 ----------
 
-* ``interval`` is an integer number of MD steps and must be at least 10. A value between 10 and 100 should be good.
-
-* When ``group_method`` is omitted, the correction applies to the whole system.
-  When it is specified, the correction is performed independently for every group in that :ref:`grouping method <grouping_methods>` defined in ``model.xyz``.
+Use an integer interval of at least 10 MD steps. A typical range is 10 to 100.
+By default the correction applies to the whole system.
+Specify a :ref:`grouping method <grouping_methods>` to correct each group independently.
 
 Output
 ------
@@ -30,28 +29,16 @@ None.
 Examples
 --------
 
-Example 1
-^^^^^^^^^
+Correct the whole system before steps 1, 11, 21 and so on::
 
-The command::
+  correct_velocity 10
 
-    correct_velocity 10
+Correct each group of grouping method 3 every 50 steps::
 
-implies that the linear and angular momenta are set to zero every 10 steps.
-
-Example 2
-^^^^^^^^^
-
-The command::
-
-    correct_velocity 50 3
-
-implies that the linear and angular momenta for the individual groups in group method 3 are set to zero every 50 steps.
+  correct_velocity 50 3
 
 Notes
 -----
 
-The first correction is performed before the first integration step, and subsequent corrections occur every ``interval`` steps.
-For example, an interval of 10 gives corrections before steps 1, 11, 21, and so on.
-Periodic correction is disabled by default and only applies to the current :ref:`run <kw_run>` when enabled.
-Repeat this command before each subsequent run that needs it.
+The first correction precedes the first integration step.
+Repeat this command before each run that needs it.

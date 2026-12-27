@@ -6,7 +6,6 @@
 =================
 
 Add a position-dependent linear velocity profile to the current atomic velocities once.
-The existing velocities are preserved and the specified increment is added.
 
 Syntax
 ------
@@ -36,19 +35,19 @@ The increment added to the selected velocity component is
 Coordinates outside the interval use the corresponding endpoint increment.
 Other velocity components, unselected atoms, and all positions are unchanged.
 
+Output
+------
+
+None.
+
 Examples
 --------
 
-Add a shear-like initial velocity field to all atoms:
-
-::
+Add a shear velocity profile to all atoms::
 
   velocity_ramp vx -0.001 0.001 y 10 90
 
-For boundary-driven tensile loading, use grouping method 0 with group 0 fixed,
-group 1 moving, and group 2 containing the free atoms:
-
-::
+For tensile loading, fix group 0, move group 1 and add a ramp to group 2::
 
   fix 0
   move 1 0.0001 0 0
@@ -56,13 +55,7 @@ group 1 moving, and group 2 containing the free atoms:
   ensemble nvt_bdp 1 1 100
   run 100000
 
-Output
-------
-
-None.
-
 Notes
 -----
 
-The command executes immediately when read, including between successive runs.
-Each occurrence adds the velocity profile once.
+This command executes immediately, including between successive runs.
