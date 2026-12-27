@@ -55,6 +55,7 @@ htmlhelp_basename = 'GPUMDdoc'
 
 # Options for LaTeX output
 _PREAMBLE = r"""
+\setcounter{tocdepth}{2}
 \usepackage{amsmath,amssymb}
 \renewcommand{\vec}[1]{\boldsymbol{#1}}
 \DeclareMathOperator*{\argmin}{\arg\!\min}
