@@ -59,7 +59,6 @@ public:
     return cutoff <= request_.coverage ? request_.list : Candidate_List{};
   }
   bool can_stream_verlet() const;
-  MultiGPU* multigpu() const { return multigpu_; }
   Candidate_List requested_neighbors() const { return request_.list; }
 
   void parse_potential(

@@ -565,7 +565,7 @@ void Measure::pre_run(
   Box& box,
   Force& force)
 {
-  sample_.bind(force.multigpu());
+  sample_.bind(atom.partitions);
   check_compatibility(adaptive_time_step, integrate, group, force);
   samples_.reserve(actions_.size());
   for (auto& action : actions_) {

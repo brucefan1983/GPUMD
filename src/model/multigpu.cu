@@ -99,6 +99,52 @@ struct MultiGPU::Exchange {
   void assemble(Partition& part, bool rebuild, int first, int end, gpuStream_t stream);
 };
 
+template <typename T>
+void MultiGPU::Partition::begin_readback(GPU_Vector<T>& source)
+{
+  constexpr size_t limit = 32 * 1024 * 1024;
+  const size_t bytes = source.size() * sizeof(T);
+  if (bytes > limit)
+    return;
+  if (bytes > readback.size())
+    readback.resize(std::min(bytes + bytes / 8, limit));
+  source.copy_to_host_async(reinterpret_cast<T*>(readback.data()), stream.get());
+}
+
+template <typename T>
+const T* MultiGPU::Partition::finish_readback(GPU_Vector<T>& source, std::vector<T>& scratch)
+{
+  CHECK(gpuStreamSynchronize(stream.get()));
+  if (source.size() * sizeof(T) <= readback.size())
+    return reinterpret_cast<const T*>(readback.data());
+  scratch.resize(source.size());
+  source.copy_to_host(scratch.data());
+  return scratch.data();
+}
+
+Force_Domain MultiGPU::Partition::force_domain(const Box& box)
+{
+  return make_force_domain(
+    atom.number_of_atoms,
+    num_centers,
+    num_local,
+    box,
+    local_type,
+    local_position,
+    atom.potential_per_atom,
+    atom.force_per_atom,
+    atom.virial_per_atom,
+    stream.get());
+}
+
+void MultiGPU::Partition::check_neighbor_error(int p) const
+{
+  if (host_neighbor_error.size() && host_neighbor_error[0].kind) {
+    fprintf(stderr, "Partition %d, local index.\n", p);
+    host_neighbor_error[0].check();
+  }
+}
+
 MultiGPU::MultiGPU() = default;
 
 MultiGPU::~MultiGPU()
@@ -300,7 +346,7 @@ void MultiGPU::configure(
   if (partitions < 1 || partitions > max_partitions)
     PRINT_INPUT_ERROR("The number of GPU partitions must be between 1 and 8.");
   number_of_partitions_ = partitions;
-  atom.partitions = active();
+  atom.partitions = distributed() ? this : nullptr;
   for (int p = 0; p < number_of_partitions_; ++p)
     partitions_[p].device_id = partition_device(p);
   if (distributed()) {

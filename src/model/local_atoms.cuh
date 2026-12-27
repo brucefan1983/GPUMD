@@ -75,50 +75,14 @@ public:
     GPU_Pinned_Vector<unsigned char> readback;
 
     template <typename T>
-    void begin_readback(GPU_Vector<T>& source)
-    {
-      constexpr size_t limit = 32 * 1024 * 1024;
-      const size_t bytes = source.size() * sizeof(T);
-      if (bytes > limit)
-        return;
-      if (bytes > readback.size())
-        readback.resize(std::min(bytes + bytes / 8, limit));
-      source.copy_to_host_async(reinterpret_cast<T*>(readback.data()), stream.get());
-    }
+    void begin_readback(GPU_Vector<T>& source);
 
     template <typename T>
-    const T* finish_readback(GPU_Vector<T>& source, std::vector<T>& scratch)
-    {
-      CHECK(gpuStreamSynchronize(stream.get()));
-      if (source.size() * sizeof(T) <= readback.size())
-        return reinterpret_cast<const T*>(readback.data());
-      scratch.resize(source.size());
-      source.copy_to_host(scratch.data());
-      return scratch.data();
-    }
+    const T* finish_readback(GPU_Vector<T>& source, std::vector<T>& scratch);
 
-    Force_Domain force_domain(const Box& box)
-    {
-      return make_force_domain(
-        atom.number_of_atoms,
-        num_centers,
-        num_local,
-        box,
-        local_type,
-        local_position,
-        atom.potential_per_atom,
-        atom.force_per_atom,
-        atom.virial_per_atom,
-        stream.get());
-    }
+    Force_Domain force_domain(const Box& box);
 
-    void check_neighbor_error(int p) const
-    {
-      if (host_neighbor_error.size() && host_neighbor_error[0].kind) {
-        fprintf(stderr, "Partition %d, local index.\n", p);
-        host_neighbor_error[0].check();
-      }
-    }
+    void check_neighbor_error(int p) const;
   };
 
   MultiGPU();
@@ -132,9 +96,9 @@ public:
   size_t atom_generation() const { return atom_generation_; }
   bool initialized() const { return number_of_bins_ > 0; }
   bool distributed() const { return number_of_partitions_ > 1; }
-  MultiGPU* active() { return distributed() ? this : nullptr; }
   Atom& global_atom() const { return *atom_; }
   int number_of_atoms() const { return atom_->number_of_atoms; }
+  int global_id(int p, int i) const { return partitions_[p].cpu_global_id[i]; }
   int device_id(int p) const { return partitions_[p].device_id; }
   gpuStream_t stream(int p) const { return partitions_[p].stream.get(); }
   Atom& local_atom(int p) { return partitions_[p].atom; }
@@ -187,7 +151,6 @@ public:
   }
 
   void enable_unwrapped_position();
-  bool unwrapped_enabled() const { return unwrapped_enabled_; }
   void update_unwrapped_position(const Box& box);
   template <typename T>
   void gather(
@@ -358,27 +321,8 @@ public:
   Atom& global() const { return global_; }
   int number_of_atoms() const { return global_.number_of_atoms; }
   int size() const { return multi_ ? multi_->number_of_partitions() : 1; }
-  void gather(GPU_Vector<double> Atom::* field, std::vector<double>& values) const
-  {
-    if (multi_) {
-      multi_->gather(field, values);
-      return;
-    }
-    const auto& data = global().*field;
-    values.resize(data.size());
-    data.copy_to_host(values.data());
-  }
-  void scatter(GPU_Vector<double> Atom::* field, const std::vector<double>& values) const
-  {
-    if (multi_) {
-      multi_->scatter(field, values);
-      return;
-    }
-    auto& data = global().*field;
-    if (data.size() != values.size())
-      PRINT_INPUT_ERROR("Atom field size mismatch.");
-    data.copy_from_host(values.data());
-  }
+  void gather(GPU_Vector<double> Atom::* field, std::vector<double>& values) const;
+  void scatter(GPU_Vector<double> Atom::* field, const std::vector<double>& values) const;
   void update_unwrapped_position(const Box& box) const
   {
     if (multi_) {
@@ -398,29 +342,12 @@ public:
     const GPU_Vector<double>* partial,
     double* single,
     size_t width,
-    bool include_empty = false) const
-  {
-    if (multi_)
-      return multi_->read_partials(partial, width, include_empty);
-    if (include_empty || number_of_atoms()) {
-      if (stream_)
-        CHECK(gpuStreamSynchronize(stream_));
-      partial->copy_to_host(single, width);
-    } else
-      std::fill_n(single, width, 0.0);
-    return single;
-  }
+    bool include_empty = false) const;
   void reduce_sum(
     const GPU_Vector<double>* partial,
     double* totals,
     size_t width,
-    bool include_empty = false) const
-  {
-    if (multi_)
-      multi_->reduce_sum(partial, totals, width, include_empty);
-    else
-      read_partials(partial, totals, width, include_empty);
-  }
+    bool include_empty = false) const;
   Local_Atom_Range begin() const { return *this; }
   Local_Atom_Range end() const
   {

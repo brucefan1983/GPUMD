@@ -20,6 +20,7 @@ Major contributors:
 
 #include "atom.cuh"
 #include "box.cuh"
+#include "local_atoms.cuh"
 #include "utilities/error.cuh"
 #include "utilities/gpu_macro.cuh"
 #include <algorithm>
@@ -241,4 +242,51 @@ void Atom::update_unwrapped_position(const Box& box, gpuStream_t stream)
     position_image.data(),
     unwrapped_position.data());
   GPU_CHECK_KERNEL
+}
+
+void Local_Atom_Range::gather(GPU_Vector<double> Atom::* field, std::vector<double>& values) const
+{
+  if (multi_) {
+    multi_->gather(field, values);
+    return;
+  }
+  const auto& data = global().*field;
+  values.resize(data.size());
+  data.copy_to_host(values.data());
+}
+
+void Local_Atom_Range::scatter(
+  GPU_Vector<double> Atom::* field, const std::vector<double>& values) const
+{
+  if (multi_) {
+    multi_->scatter(field, values);
+    return;
+  }
+  auto& data = global().*field;
+  if (data.size() != values.size())
+    PRINT_INPUT_ERROR("Atom field size mismatch.");
+  data.copy_from_host(values.data());
+}
+
+const double* Local_Atom_Range::read_partials(
+  const GPU_Vector<double>* partial, double* single, size_t width, bool include_empty) const
+{
+  if (multi_)
+    return multi_->read_partials(partial, width, include_empty);
+  if (include_empty || number_of_atoms()) {
+    if (stream_)
+      CHECK(gpuStreamSynchronize(stream_));
+    partial->copy_to_host(single, width);
+  } else
+    std::fill_n(single, width, 0.0);
+  return single;
+}
+
+void Local_Atom_Range::reduce_sum(
+  const GPU_Vector<double>* partial, double* totals, size_t width, bool include_empty) const
+{
+  if (multi_)
+    multi_->reduce_sum(partial, totals, width, include_empty);
+  else
+    read_partials(partial, totals, width, include_empty);
 }

@@ -37,7 +37,7 @@ public:
         buffer.resize_reuse(size);
     }
   }
-  int global_id(int p, int i) const { return multi_ ? multi_->partition(p).cpu_global_id[i] : i; }
+  int global_id(int p, int i) const { return multi_ ? multi_->global_id(p, i) : i; }
 
   void gather(std::vector<T>& values)
   {
