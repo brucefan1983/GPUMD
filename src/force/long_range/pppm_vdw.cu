@@ -70,7 +70,7 @@ __global__ void find_mesh(
   const PPPM_VDW::Para para,
   const Box box,
   const float* g_charge,
-  const float* g_C6,
+  const float* g_sqrt_c6,
   const double* g_x,
   const double* g_y,
   const double* g_z,
@@ -83,7 +83,7 @@ __global__ void find_mesh(
     const double y = g_y[n];
     const double z = g_z[n];
     const float q = para.has_charge ? g_charge[n] : 0.0f;
-    const float C6 = g_C6[n];
+    const float sqrt_c6 = g_sqrt_c6[n];
     const float sx = (box.cpu_h[9] * x + box.cpu_h[10] * y + box.cpu_h[11] * z) * para.K[0];
     const float sy = (box.cpu_h[12] * x + box.cpu_h[13] * y + box.cpu_h[14] * z) * para.K[1];
     const float sz = (box.cpu_h[15] * x + box.cpu_h[16] * y + box.cpu_h[17] * z) * para.K[2];
@@ -103,7 +103,7 @@ __global__ void find_mesh(
           if (para.has_charge) {
             atomicAdd(&g_mesh_charge[neighbor012].x, q * W);
           }
-          atomicAdd(&g_mesh_vdw[neighbor012].x, C6 * W);
+          atomicAdd(&g_mesh_vdw[neighbor012].x, sqrt_c6 * W);
         }
       }
     }
@@ -408,15 +408,15 @@ void __global__ find_potential_and_virial(
 }
 
 __global__ void
-find_vdw_self_energy(const int N, const float alpha, const float* g_C6, float* g_D_C6, double* g_pe)
+find_vdw_self_energy(const int N, const float alpha, const float* g_sqrt_c6, float* g_D_sqrt_c6, double* g_pe)
 {
   const int n = blockIdx.x * blockDim.x + threadIdx.x;
   if (n < N) {
     const float alpha_squared = alpha * alpha;
     const float alpha_sixth = alpha_squared * alpha_squared * alpha_squared;
-    const float C6 = g_C6[n];
-    g_pe[n] += double(alpha_sixth) * C6 * C6 / 12.0;
-    g_D_C6[n] += alpha_sixth * C6 / 6.0f;
+    const float sqrt_c6 = g_sqrt_c6[n];
+    g_pe[n] += double(alpha_sixth) * sqrt_c6 * sqrt_c6 / 12.0;
+    g_D_sqrt_c6[n] += alpha_sixth * sqrt_c6 / 6.0f;
   }
 }
 
@@ -440,9 +440,9 @@ void PPPM_VDW::initialize(
 void PPPM_VDW::find_force(
   const Force_Domain& domain,
   const GPU_Vector<float>& charge,
-  const GPU_Vector<float>& C6,
+  const GPU_Vector<float>& sqrt_c6,
   GPU_Vector<float>& D_real,
-  GPU_Vector<float>& D_C6)
+  GPU_Vector<float>& D_sqrt_c6)
 {
   const int N = domain.num_owned;
   if (!N)
@@ -488,7 +488,7 @@ void PPPM_VDW::find_force(
     para_,
     box,
     para_.has_charge ? charge.data() : nullptr,
-    C6.data(),
+    sqrt_c6.data(),
     domain.position,
     domain.position + domain.position_stride,
     domain.position + domain.position_stride * 2,
@@ -498,10 +498,10 @@ void PPPM_VDW::find_force(
 
   if (para_.has_charge)
     find_force_channel(false, domain, charge, D_real);
-  find_force_channel(true, domain, C6, D_C6);
+  find_force_channel(true, domain, sqrt_c6, D_sqrt_c6);
 
   find_vdw_self_energy<<<(N - 1) / 64 + 1, 64, 0, domain.stream>>>(
-    N, para_.alpha, C6.data(), D_C6.data(), domain.potential);
+    N, para_.alpha, sqrt_c6.data(), D_sqrt_c6.data(), domain.potential);
   GPU_CHECK_KERNEL
 }
 

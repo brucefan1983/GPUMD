@@ -24,16 +24,15 @@ public:
     const bool has_charge_input,
     const bool need_peratom_virial_input,
     const double mesh_spacing_input);
-  // C6 stores the positive amplitude sqrt(C6), as in NEP_Charge_VDW.
   // Empty charge and D_real vectors are allowed when has_charge is false.
-  // Energy, force and virial are added; active D_real and D_C6 outputs are overwritten.
+  // Energy, force and virial are added; active D_real and D_sqrt_c6 outputs are overwritten.
   // Dispersion self corrections are included; charge self corrections remain in the caller.
   void find_force(
     const Force_Domain& domain,
     const GPU_Vector<float>& charge,
-    const GPU_Vector<float>& C6,
+    const GPU_Vector<float>& sqrt_c6,
     GPU_Vector<float>& D_real,
-    GPU_Vector<float>& D_C6);
+    GPU_Vector<float>& D_sqrt_c6);
   struct Para : PPPM::Para {
     bool has_charge;
   };

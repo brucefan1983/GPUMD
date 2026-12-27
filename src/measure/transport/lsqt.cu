@@ -688,7 +688,8 @@ void LSQT::pre_run(
 
   number_of_atoms_ = atom.number_of_atoms;
   number_of_orbitals_ = number_of_atoms_ * number_of_orbitals_per_atom;
-  this->time_step_ = time_step * 15.46692; // from GPUMD unit to hbar/eV
+  constexpr double gpumd_time_to_hbar_per_ev = 15.46692;
+  this->time_step_ = time_step * gpumd_time_to_hbar_per_ev;
 
   cell_count_.resize(number_of_atoms_);
   cell_count_sum_.resize(number_of_atoms_);

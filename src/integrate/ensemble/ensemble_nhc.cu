@@ -299,11 +299,8 @@ void Ensemble_NHC::integrate_heat_nhc_power_2(
   const double time_step, const std::vector<Group>& group, Atom& atom)
 {
   const double* ek2 = find_bath_kinetic_energies(group, atom);
-  // delta_temperature stores the heating power P in eV/fs (total for the whole
-  // group, not per atom) for this command; the energy exchanged per step is
-  // P * dt_fs, where dt_fs = time_step (in GPUMD natural time units) converted
-  // to fs via TIME_UNIT_CONVERSION
-  double dE = delta_temperature * time_step * TIME_UNIT_CONVERSION;
+  const double heating_power = delta_temperature;
+  double dE = heating_power * time_step * TIME_UNIT_CONVERSION;
 
   const double K_source = ek2[0] * 0.5; // COM-relative kinetic energy
   const double K_sink = ek2[1] * 0.5;
