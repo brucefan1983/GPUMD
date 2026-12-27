@@ -3,36 +3,28 @@
 ``restart.xyz`` (spin)
 ======================
 
-See :ref:`restart_xyz` for the general restart instructions.
+Follow the :ref:`general restart procedure <restart_xyz>` to resume from ``restart.xyz``.
+The file includes magnetic moments in addition to the cell and atomic data.
 
-Use ``dump_restart <interval>`` to save the current cell and per-atom state.
-To start another simulation, copy ``restart.xyz`` to ``model.xyz``, provide the
-potential and the desired ``run.in``, and run GPUMD normally. Do not generate
-new atomic velocities if you want to reuse the saved values. For example::
+Spin velocities
+---------------
+
+* :ref:`TSPIN <kw_ensemble_tspin>` saves and reuses initialized ``spin_vel:R:3`` values across restarts and successive runs.
+  Without these values it initializes spin velocities at the initial bath temperature, or at zero in NVE.
+* Starting :ref:`SIB <kw_ensemble_sib>` or :ref:`GLSD <kw_ensemble_glsd>` discards earlier TSPIN velocities.
+  Restart files written during these runs omit ``spin_vel``.
+
+Continuing a simulation
+-----------------------
+
+Set the initial temperature and pressure for the next stage.
+A restart restores the physical state. The clock, ramps, thermostat and barostat variables start anew.
+Each stochastic spin run starts its noise sequence from ``seed``. Change the seed for a different sequence.
+
+For example, after copying ``restart.xyz`` to ``model.xyz``, resume GLSD at 300 K and save the state every 1000 steps::
 
   potential nep.txt
   ensemble nvt_glsd 300 300 100 damping 0.01 seed 913
   time_step 0.1
   dump_restart 1000
   run 10000
-
-The file contains positions, masses, atomic velocities, groups and magnetic
-moments. When TSPIN spin velocities are initialized, it also contains
-``spin_vel:R:3``. TSPIN reuses these velocities; when they are absent, it
-starts them at zero in NVE or initializes them at the initial bath temperature.
-Starting SIB or GLSD discards previous TSPIN velocities. A restart written
-during either ensemble omits ``spin_vel``, and a subsequent TSPIN run initializes fresh velocities.
-
-As with ordinary GPUMD restart, this is a physical-state snapshot.
-NHC/MTTK internal variables, the execution clock, temperature/pressure ramp
-progress, and random-number state are not saved. Thermostats and barostats
-are initialized from the new input, and ramps span the newly requested run.
-Choose the initial temperature/pressure for the stage you want to simulate.
-The resulting trajectory need not match an uninterrupted simulation.
-
-Each stochastic spin ensemble starts its noise sequence from ``seed`` at each ``run``.
-Reusing the same seed repeats the sequence from its beginning; choose another
-seed when a different sequence is desired. Within the same GPUMD process,
-atomic and spin coordinates remain current across run boundaries, and TSPIN
-also reuses current spin velocities. Writing restart output does not update
-or control the integrator's physical state.

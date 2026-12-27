@@ -22,81 +22,46 @@ It preserves each vector's initial magnitude and uses
 Syntax
 ------
 
-For spin-only dynamics with a fixed lattice, use::
+::
 
-    ensemble nve_sib [alpha <value>] [gamma <value>] [stemp <-1|value>] [seed <value>]
+  ensemble nve_sib [lattice on|off] [options]
+  ensemble nvt_sib <T_1> <T_2> <T_coup> [lattice on|off] [options]
+  ensemble nvt_lan_sib <T_1> <T_2> <T_coup> [options]
+  ensemble npt_sib temp <T_1> <T_2> <pressure_control> [tperiod <tau_T>] [pperiod <tau_p>] [options]
 
-For fixed-cell dynamics, use::
+Append the desired SIB options on the same line, after any :ref:`MTTK pressure controls <kw_ensemble_mttk>`::
 
-    ensemble nvt_sib <T_1> <T_2> <T_coup> [lattice on|off] [alpha <value>] [gamma <value>] [stemp <-1|0|value>] [seed <value>]
-
-For pressure-controlled dynamics, use::
-
-    ensemble npt_sib temp <T_1> <T_2> <pressure_terms> [tperiod <tau_temp>] [pperiod <tau_press>] [alpha <value>] [gamma <value>] [stemp <-1|0|value>] [seed <value>]
-
-The MTTK portion of ``npt_sib`` has the same syntax as
-:ref:`npt_mttk <kw_ensemble_mttk>`. SIB options must follow all MTTK options.
-
-For coupled fixed-cell dynamics, use::
-
-    ensemble nve_sib lattice on [alpha 0] [gamma <value>] [stemp <-1|value>]
-    ensemble nvt_lan_sib <T_1> <T_2> <T_coup> [alpha <value>] [gamma <value>] [stemp <-1|0|value>] [seed <value>]
-
-With ``nve_sib lattice on``, velocity Verlet advances the atoms without a
-thermostat. Keep ``alpha`` at zero (the default). At zero damping, a positive
-``stemp`` has no effect on the trajectory.
-The conservative spin motion is precession and preserves each initial length.
-Monitor the sum of lattice kinetic and potential energies. The lattice kick
-uses forces evaluated at the corrected endpoint spins.
-
-With ``nvt_lan_sib``, the lattice uses Langevin half steps with the same
-coupling and center-of-mass treatment as
-:ref:`nvt_lan_tspin <kw_nvt_lan_tspin>`. Both temperature targets may be
-zero. The spin step retains its native Gilbert damping and rotational noise.
-``stemp 0`` follows the lattice target, ``stemp -1`` suppresses spin noise,
-and positive ``stemp`` selects a separate spin temperature. Setting
-``alpha 0`` turns off the spin bath while the lattice stays thermostatted.
-The lattice and spin noise use separate draws from ``seed``. See :ref:`spin_restart`.
+  [alpha <value>] [gamma <value>] [stemp <value>] [seed <value>]
 
 Parameters
 ----------
 
-``T_1``, ``T_2``
-  Initial and final temperatures in K. SIB uses the linearly ramped target
-  temperature for its thermal magnetic noise. With lattice dynamics enabled,
-  the same target also controls the lattice thermostat.
+Use one NEP-spin potential, ``spin:R:3`` for every atom and a positive time step.
+Only nonzero moments on elements in the model's ``spin_type`` evolve.
 
-``T_coup``
-  Lattice thermostat coupling period in time steps. It remains
-  required by ``nvt_sib`` when ``lattice off`` but then does not alter the
-  spin equation.
+* ``nve_sib`` keeps the lattice fixed by default.
+  With ``lattice on``, atoms evolve without a thermostat and ``alpha`` must be zero.
+* ``nvt_sib`` thermostats the lattice with a Nosé-Hoover chain by default.
+  Use ``lattice off`` to hold atomic positions and velocities fixed.
+* ``nvt_lan_sib`` uses a Langevin thermostat for the lattice, with the same center-of-mass treatment as :ref:`nvt_lan_tspin <kw_nvt_lan_tspin>`.
+* ``npt_sib`` evolves the atoms and cell with MTTK controls.
 
-``lattice on|off``
-  For ``nvt_sib``, defaults to ``on``. ``off`` keeps atomic
-  positions and velocities fixed.
+Temperature targets ramp linearly from ``T_1`` to ``T_2`` in K.
+Use positive values for Nosé-Hoover chains. Langevin also accepts zero.
+Both NVT forms require the lattice coupling period ``T_coup`` in steps (at least 1), even for a fixed lattice.
 
-``alpha <value>``
-  Dimensionless Gilbert damping coefficient. It must be finite and
-  non-negative. The default is ``0``; thermal noise is then also zero.
+``alpha``
+  Nonnegative dimensionless Gilbert damping (default 0). Zero disables both spin damping and spin noise.
 
-``gamma <value>``
-  Positive gyromagnetic factor :math:`\gamma/\hbar` in
-  :math:`(\mathrm{eV\,ps})^{-1}`. The default is
-  :math:`2/\hbar=3038.53\ (\mathrm{eV\,ps})^{-1}` in GPUMD's unit system.
+``gamma``
+  Positive gyromagnetic coefficient in :math:`(\mathrm{eV\,ps})^{-1}`, default :math:`2/\hbar\simeq3038.5`.
 
-``stemp <-1|0|value>``
-  Controls the thermal magnetic noise. ``-1`` disables it while retaining
-  deterministic damping, ``0`` follows the ensemble target temperature, and
-  a positive value fixes the spin-noise temperature in K. The default is
-  ``0``.
+``stemp``
+  Use ``-1`` to suppress noise while retaining damping, ``0`` to follow the ensemble target, or a positive temperature in K for a separate spin bath.
+  The default is ``0`` except in ``nve_sib``, where only ``-1`` (default) or a positive value is allowed.
 
-  For ``nve_sib``, the default is ``-1`` because there is no lattice target
-  temperature. A fixed positive spin temperature is accepted, while ``0`` is
-  rejected. Omit ``lattice on`` to retain fixed-lattice dynamics with these spin-bath options.
-
-``seed <value>``
-  Positive integer for counter-based Gaussian noise. The default is
-  ``12345``. A given atom, timestep, and seed always receive the same noise.
+``seed``
+  Positive integer random seed (default 12345). See :ref:`spin_restart`.
 
 Output
 ------
@@ -106,57 +71,20 @@ None.
 Examples
 --------
 
-Propagate spins deterministically while keeping the lattice fixed::
+Relax spins on a fixed lattice without thermal noise::
 
-    ensemble nve_sib alpha 0.1 stemp -1 seed 12345
+  ensemble nve_sib alpha 0.1
 
-Propagate only spins at 300 K::
+Thermostat only the spins at 300 K::
 
-    ensemble nvt_sib 300 300 100 lattice off alpha 0.1 seed 12345
+  ensemble nvt_sib 300 300 100 lattice off alpha 0.1
 
-Run coupled spin--lattice dynamics with the physical default gyromagnetic
-ratio::
+Run at 300 K with isotropic pressure control::
 
-    ensemble nvt_sib 300 300 100 lattice on alpha 0.1
-
-Run isotropic pressure-controlled spin--lattice dynamics::
-
-    ensemble npt_sib temp 300 300 iso 0 0 tperiod 100 pperiod 1000 alpha 0.1 seed 12345
+  ensemble npt_sib temp 300 300 iso 0 0 alpha 0.1
 
 Notes
 -----
 
-SIB requires one Spin potential, ``spin:R:3`` on every atom, a positive
-timestep, ``alpha >= 0``, ``gamma > 0``, and a
-positive seed. Target temperatures are only required by the NVT/NPT forms. A
-zero spin vector remains zero. ``npt_sib`` always includes
-lattice and cell dynamics and therefore does not accept ``lattice off``.
-SIB propagates nonzero moments of elements listed in ``spin_type``. Moments
-of other elements are masked to zero, receive no magnetic noise, and remain
-zero. The initial magnitude of each active moment is conserved.
-
-For variable-magnitude dynamics, use :ref:`GLSD <kw_ensemble_glsd>`.
-
-Method
-^^^^^^
-
-For a unit direction :math:`\boldsymbol e_n`, SIB forms
-
-.. math::
-
-   \boldsymbol\Omega =
-   \frac{\gamma\Delta t}{1+\alpha^2}
-   [\boldsymbol H+\alpha(\boldsymbol e\times\boldsymbol H)]
-   +\boldsymbol\Omega_\mathrm{th}.
-
-SIB uses a predictor and a corrected rotation, with the magnetic field evaluated at the midpoint.
-The same thermal increment is used in both stages.
-
-The angular-noise standard deviation for a spin magnitude :math:`\mu_s`
-follows from matching its variance to the damping mobility
-:math:`\gamma\alpha/(1+\alpha^2)` (fluctuation--dissipation):
-
-.. math::
-
-   \sigma_\Omega =
-   \sqrt{\frac{2\alpha\gamma k_B T\Delta t}{\mu_s(1+\alpha^2)}}.
+For coupled ``nve_sib lattice on`` dynamics, monitor the sum of lattice kinetic and potential energies.
+A zero spin remains zero. For variable magnitudes, see :ref:`GLSD <kw_ensemble_glsd>`.

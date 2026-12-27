@@ -16,62 +16,33 @@ Syntax
 Parameters
 ----------
 
-Grouping method and group ID select an existing group in ``model.xyz``. The three finite field components are in tesla (T). There is no
-separate magnitude or direction normalization.
-Group selection follows atom identities even when atoms move. Region selection
-instead follows current fractional coordinates along cell vectors a, b, and c.
+Supply a Spin potential and ``spin:R:3`` in :ref:`model.xyz <model_xyz>`.
+Enter the three components of magnetic induction in tesla. The field acts on selected atoms whose elements belong to the model's ``spin_type``.
 
-Bounds must be finite, in [0, 1], and satisfy min < max. Intervals are half-open:
-[min, max). Coordinates are evaluated after periodic boundary wrapping.
-No group labels are needed for region mode.
+* A group follows the selected atom identities as they move.
+* A region selects atoms by their current fractional coordinates along the cell vectors after periodic wrapping.
+  Each interval includes its lower bound and excludes its upper bound, with :math:`0\leq s_{\min}<s_{\max}\leq1`.
 
 Output
 ------
 
-None.
+The reported magnetic force includes :math:`\Delta\mathbf H=5.7883818060\times10^{-5}\mathbf B` in eV per :math:`\mu_B` for :math:`\mathbf B` in T.
+The energy includes the Zeeman term :math:`-\mathbf S\cdot\Delta\mathbf H` in eV for a spin in :math:`\mu_B`.
+There is no direct mechanical force or virial contribution.
 
 Examples
 --------
 
-Apply a 10 T field along z to group 0 in grouping method 0::
+Apply 10 T along z to group 0 of grouping method 0::
 
   add_mfield 0 0 0 0 10
 
-For a 10 T field along z in the first half of the cell along a::
+Apply the same field in the first half of the cell along a::
 
   add_mfield region 0 0.5 0 1 0 1 0 0 10
 
 Notes
 -----
 
-Membership is recomputed on every force evaluation: atoms entering the region
-receive the field, and atoms leaving it no longer do. The sharp boundary gives
-a discontinuous Zeeman energy. No mechanical boundary impulse is implemented;
-energy conservation is not guaranteed for atoms crossing this boundary. This
-is a local magnetic drive, not a smooth conservative gradient-field model.
-
-A Spin potential and spin:R:3 are required. The field acts
-only on selected atoms whose elements belong to the model's ``spin_type``.
-Other elements retain zero effective spin and zero magnetic force.
-
-Declare the field before each ``run`` that uses it. Multiple ``add_mfield``
-commands in the same run add their contributions, including overlapping groups
-or regions. Field actions are cleared after the run. To run without a field,
-omit ``add_mfield`` before the next ``run``; a zero-valued command contributes
-zero and does not cancel other field actions.
-
-Spin is in muB, magnetic force is in eV/muB, and energy is in eV. With
-c_B = 5.7883818060e-5, the added magnetic force is c_B times the field vector;
-the added per-atom Zeeman energy is minus spin dotted with this force.
-Both contributions are recomputed at every force evaluation using the actual
-stored moments and do not accumulate across evaluations.
-Output energies and magnetic forces include these contributions.
-No additional g factor is applied. There is no direct mechanical force or
-virial contribution. Time-dependent fields and linear gradients are not supported.
-
-The field is magnetic induction B, not H in A/m.
-For example, a 2 muB moment aligned with 1 T has Zeeman energy approximately
--1.1576e-4 eV and magnetic force +5.7884e-5 eV/muB along the field.
-
-Fields do not participate in ``minimize spin_fire``. A field declared before
-minimization applies to the next ``run`` and is cleared when that run finishes.
+* Declare fields before each ``run`` that uses them. Overlapping fields add. Fields apply during dynamics only, even when declared before ``minimize spin_fire``.
+* An atom crossing a region boundary experiences an abrupt change in Zeeman energy without a compensating impulse. This can change the total energy.
