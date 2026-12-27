@@ -380,6 +380,8 @@ class ToolTests(unittest.TestCase):
                                           'molecular_empty', 'molecular_missing')),
                 ('compute_gkma.', ('gkma', 'gkma_signed', 'gkma_signed_range')),
                 ('compute_hnema.', ('hnema', 'hnema_range')),
+                ('compute_msd.', ('correlations', 'history_migration', 'history_widths')),
+                ('compute_shc.', ('shc', 'shc_groups')),
                 ('compute_rdf.', ('wide_rdf', 'npt_ber_wide', 'npt_scr_wide', 'npt_ber_structure',
                                   'npt_scr_structure', 'mirror_structure', 'triclinic_structure')),
                 ('compute_adf.', ('shared_pairs',)),
@@ -402,7 +404,7 @@ class ToolTests(unittest.TestCase):
                 self.assertEqual((case.kind, case.reason), ('fallback', reason), name)
         for name in ('spin_zbl', 'pppm_slab', 'qnep_mixed',
                      'qnep3_pppm', 'nep_vdw_pppm', 'qnep3_vdw_pppm', 'spin_nvt_lan_glsd',
-                     'sd_migration', 'xrd', 'xrd_group', 'history_widths'):
+                     'sd_migration', 'xrd', 'xrd_group', 'migration_nvt'):
             self.assertEqual(catalogue[name].kind, 'distributed', name)
 
     def test_partition_neighborhoods(self):

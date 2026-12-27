@@ -187,8 +187,7 @@ def integrators(potential):
     yield md('velocity_before_minimize', model=silicon(seeded=True),
              prefix=('velocity 300 seed 987', 'change_box .04 .013 .06', 'minimize fire 1e-6 2'))
     yield md('migration_nvt', 'nvt_lan 300 310 100',
-             ('compute_cmass 1 group 0 1', 'compute_msd 1 4 all_groups 0'),
-             ('cmass.out', 'msd.out'), model=moving, steps=6, partitions=ALL)
+             ('compute_cmass 1 group 0 1',), ('cmass.out',), model=moving, steps=6, partitions=ALL)
     yield md('migration_npt', 'npt_ber 300 300 100 0 100 1000',
              ('compute_chunk 1 2 bin/1d x lower 10 temperature density/number density/mass vx fx',
               'compute_cmass 1 group 0 1'), ('compute_chunk.out', 'cmass.out'), model=moving)

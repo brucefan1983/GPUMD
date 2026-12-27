@@ -134,16 +134,8 @@ bool partition_action(const std::string& name, Action_Input* input)
     return !input || input->add<Dump_CG>(input->group);
   if (name == "dump_shock_nemd")
     return !input || input->add<Dump_Shock_NEMD>();
-  if (name == "compute_dos")
-    return !input || input->add<DOS>(input->group);
-  if (name == "compute_sdc")
-    return !input || input->add<SDC>(input->group);
-  if (name == "compute_msd")
-    return !input || input->add<MSD>(input->group, input->atom);
   if (name == "compute_cmass")
     return !input || input->add<ComputeCmass>(input->group, input->atom);
-  if (name == "compute_ic")
-    return !input || input->add<IC>(input->atom);
   if (name == "compute_xrd")
     return !input || input->add<XRD>(input->group);
   if (name == "compute_dpdt")
@@ -156,8 +148,6 @@ bool partition_action(const std::string& name, Action_Input* input)
     return !input || input->add<HNEMD>();
   if (name == "compute_hnemdec")
     return !input || input->add<HNEMDEC>();
-  if (name == "compute_shc")
-    return !input || input->add<SHC>(input->group);
   if (name == "deform") {
     if (!input)
       return true;
@@ -266,6 +256,14 @@ bool Measure::parse_action(
     action = std::make_unique<Active>(tokens, atom, run_input, get_potential_evaluator());
   } else if (name == "compute_extrapolation") {
     action = std::make_unique<Extrapolation>(tokens);
+  } else if (name == "compute_dos") {
+    action = std::make_unique<DOS>(tokens, group);
+  } else if (name == "compute_sdc") {
+    action = std::make_unique<SDC>(tokens, group);
+  } else if (name == "compute_msd") {
+    action = std::make_unique<MSD>(tokens, group, atom);
+  } else if (name == "compute_ic") {
+    action = std::make_unique<IC>(tokens, atom);
   } else if (name == "compute_rdf") {
     action = std::make_unique<RDF>(tokens, atom.cpu_type_size);
   } else if (name == "compute_sro") {
@@ -282,6 +280,8 @@ bool Measure::parse_action(
     action = std::make_unique<AngularRDF>(tokens, box, number_of_types);
   } else if (name == "compute_es") {
     action = std::make_unique<Compute_es>(tokens);
+  } else if (name == "compute_shc") {
+    action = std::make_unique<SHC>(tokens, group);
   } else if (name == "compute_gkma") {
     action = std::make_unique<MODAL_ANALYSIS>(tokens, number_of_types, 0);
   } else if (name == "compute_hnema") {

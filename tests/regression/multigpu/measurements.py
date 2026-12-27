@@ -74,7 +74,8 @@ def history_migration():
     files = {'model.xyz': '\n'.join(rows) + '\n', 'lj.txt': 'lj 1 Si\n0.1 2.1 4.5\n',
              'run.in': '\n'.join(commands) + '\n'}
     outputs = ('state.xyz', 'restart.xyz', 'group0.xyz', 'all.xyz', 'group1.xyz', 'msd.out', 'sdc.out')
-    return Case('history_migration', 'measurements', files, outputs, (2, 3, 8), verify=check_history)
+    return Case('history_migration', 'measurements', files, outputs, (2, 3, 8),
+                kind='fallback', reason='compute_msd.', verify=check_history)
 
 
 def check_snapshots(path, p):
@@ -215,7 +216,8 @@ def modal_cases():
     files = {'model.xyz': model, 'run.in': '\n'.join(commands) + '\n',
              'lj.txt': 'lj 2 Si C\n' + '.1 2.1 4.5\n' * 4}
     yield Case('history_widths', 'measurements', files,
-               ('msd.out', 'shc.out', 'sdc.out'), (2, 3), verify=check_history_widths)
+               ('msd.out', 'shc.out', 'sdc.out'), (2, 3),
+               kind='fallback', reason='compute_msd.', verify=check_history_widths)
 
 
 def check_history_widths(path, p):
@@ -307,16 +309,18 @@ def cases(repo, p):
                  'compute_hac 1 4 1', 'compute_viscosity 1 4', 'compute_ic 1 4 0 1']
     correlations = ('msd.out', 'sdc.out', 'mvac.out', 'dos.out', 'hac.out', 'viscosity.out', 'ic.out')
     yield case('correlations', transport, correlations, model=moving, steps=8, quick=True,
-               prefix=('time_step 1e-12', 'ensemble ' + NVT, 'run 1'), partitions=(2, 3, 8))
+               prefix=('time_step 1e-12', 'ensemble ' + NVT, 'run 1'), partitions=(2, 3, 8),
+               kind='fallback', reason='compute_msd.')
     yield history_migration()
     yield case('hnemd', ['compute_hnemd 2 .0001 0 0'], ['kappa.out'], ensemble=NVT, repeat=True,
                verify=partial(check_shape, 'kappa.out', 2, 5))
     yield case('hnemdec', ['compute_hnemdec 0 2 .0001 0 0'], ['onsager.out'], ensemble=NVT,
                model=silicon(uniform=True), verify=partial(check_shape, 'onsager.out', 2, 6))
     yield case('shc', ['compute_shc 1 100 0 8 100'], ['shc.out'], ensemble=NVT, steps=104,
-               dt='.02', verify=check_shc)
+               dt='.02', kind='fallback', reason='compute_shc.', verify=check_shc)
     yield case('shc_groups', ['compute_shc 1 100 2 8 100 group 0 -1'], ['shc.out'], ensemble=NVT,
-               model=silicon(nx=24, crossing=True), steps=104, dt='.02', verify=partial(check_shc, groups=2))
+               model=silicon(nx=24, crossing=True), steps=104, dt='.02',
+               kind='fallback', reason='compute_shc.', verify=partial(check_shc, groups=2))
 
     xrd = 'compute_xrd 1 1.54 spacing .3 .3 .3'
     yield case('xrd', [xrd], ['xrd.out'], dt='1e-10', steps=2)
