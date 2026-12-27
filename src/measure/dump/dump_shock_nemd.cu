@@ -24,6 +24,12 @@ Major contributors:
 
 namespace
 {
+static __device__ int shock_bin(double position, double bin_size, int bins)
+{
+  const double bin = position / bin_size;
+  return bin > -1.0 && bin < bins ? static_cast<int>(bin) : -1;
+}
+
 static __global__ void gpu_com(
   int N,
   int bins,
@@ -41,8 +47,8 @@ static __global__ void gpu_com(
   const int i = blockIdx.x * blockDim.x + threadIdx.x;
   double mass, vx, vy, vz;
   if (i < N) {
-    const int bin = static_cast<int>(g_x[i] / bin_size);
-    if (bin < 0 || bin >= bins)
+    const int bin = shock_bin(g_x[i], bin_size, bins);
+    if (bin < 0)
       return;
     mass = g_mass[i];
     vx = g_vx[i];
@@ -90,8 +96,8 @@ static __global__ void gpu_thermo(
   double mass, vx, vy, vz;
   const int i = blockIdx.x * blockDim.x + threadIdx.x;
   if (i < N) {
-    const int bin = static_cast<int>(g_x[i] / bin_size);
-    if (bin < 0 || bin >= bins)
+    const int bin = shock_bin(g_x[i], bin_size, bins);
+    if (bin < 0)
       return;
     mass = g_mass[i];
     vx = g_vx[i] - com_vx_data[bin];
@@ -195,9 +201,10 @@ void Dump_Shock_NEMD::pre_run(
   const int, const double, Integrate&, std::vector<Group>&, Atom& atom, Box& box, Force&)
 {
   sample_every(dump_interval_);
-  bins_ = static_cast<int>(box.cpu_h[direction_ * 4] / bin_size_) + 1;
-  if (atom.number_of_atoms < bins_)
+  const double extent = box.cpu_h[direction_ * 4] / bin_size_;
+  if (!(extent >= 0.0 && extent < atom.number_of_atoms))
     PRINT_INPUT_ERROR("Too few atoms!");
+  bins_ = static_cast<int>(extent) + 1;
   for (int i = 0; i < 3; i++)
     if (i != direction_)
       slice_vol_ *= box.cpu_h[i * 4];

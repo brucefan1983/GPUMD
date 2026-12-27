@@ -200,9 +200,10 @@ std::vector<float> TNEP_Atomic_Dataset::get_rmse(
     }
   }
 
+  const int num_components = atomic_virial_diag_only ? 3 : 6;
   for (int t = 0; t <= para.num_types; ++t) {
     if (count_array[t] > 0) {
-      rmse_array[t] = sqrt(rmse_array[t] / (count_array[t] * 6));
+      rmse_array[t] = sqrt(rmse_array[t] / (count_array[t] * num_components));
     }
   }
   return rmse_array;

@@ -15,12 +15,9 @@
 
 #pragma once
 
-#include "atom.cuh"
-#include "force/force_domain.cuh"
 #include "force/neighbor.cuh"
-#include "group.cuh"
 #include "utilities/gpu_scan.cuh"
-#include <memory>
+#include "utilities/gpu_vector.cuh"
 
 struct Pair_Search {
   Candidate_List list;
@@ -102,97 +99,4 @@ struct Structure_Cells {
     const GPU_Vector<double>& position,
     GPU_Vector<int>& NN,
     GPU_Vector<int>& NL);
-};
-
-struct Structure_Partition {
-  GPU_Vector<double> histogram;
-  Structure_Cells cells;
-  const std::vector<int>* global_ids = nullptr;
-  const std::vector<Group>* groups = nullptr;
-  std::vector<double> host;
-
-  GPU_Vector<double>& prepare_histogram(size_t size)
-  {
-    if (histogram.size() != size)
-      histogram.resize_reuse(size);
-    histogram.fill(0.0);
-    return histogram;
-  }
-};
-
-template <typename T>
-void add_structure_counts(
-  GPU_Vector<T>& gpu, std::vector<T>& counts, std::vector<T>* buffer, bool add = true)
-{
-  if (!add) {
-    gpu.copy_to_host(counts.data());
-    return;
-  }
-  auto& local = *buffer;
-  if (local.size() < counts.size())
-    local.resize(counts.size());
-  gpu.copy_to_host(local.data());
-  for (size_t i = 0; i < counts.size(); ++i) {
-    counts[i] += local[i];
-  }
-}
-
-struct Structure_Data {
-  enum Layout { Histogram, Indexed };
-  const GPU_Vector<int>& type;
-  const GPU_Vector<double>& position;
-  Structure_Cells& cells;
-  int count;
-  const int* centers;
-  Structure_Partition* part = nullptr;
-
-  GPU_Vector<double>& histogram(GPU_Vector<double>& single, size_t n) const
-  {
-    return part ? part->prepare_histogram(n) : single;
-  }
-  template <typename T>
-  void collect(GPU_Vector<T>& buffer, std::vector<T>& counts, std::vector<T>& partial) const
-  {
-    add_structure_counts(buffer, counts, &partial, part != nullptr);
-  }
-  void collect(GPU_Vector<double>& buffer, std::vector<double>& counts) const;
-
-  void
-  collect_rows(const GPU_Vector<double>& buffer, std::vector<double>& values, size_t columns) const
-  {
-    if (buffer.size() != type.size() * columns)
-      PRINT_INPUT_ERROR("Unexpected structure output size.");
-    if (part) {
-      const auto& ids = *part->global_ids;
-      part->host.resize(ids.size() * columns);
-      buffer.copy_to_host(part->host.data(), part->host.size());
-      for (size_t i = 0; i < ids.size(); ++i)
-        std::copy_n(
-          part->host.data() + i * columns, columns, values.data() + size_t(ids[i]) * columns);
-      return;
-    }
-    buffer.copy_to_host(values.data());
-  }
-
-  void select(const std::vector<Group>& groups, int method, int group)
-  {
-    if (method < 0)
-      return;
-    const auto& g = (part ? *part->groups : groups)[method];
-    count = g.cpu_size[group];
-    centers = count ? g.contents.data() + g.cpu_size_sum[group] : nullptr;
-  }
-};
-
-inline void Structure_Data::collect(GPU_Vector<double>& buffer, std::vector<double>& counts) const
-{
-  if (part)
-    add_structure_counts(buffer, counts, &part->host);
-}
-
-struct Spatial_Search {
-  std::unique_ptr<Structure_Cells> cells;
-  std::vector<Structure_Partition> parts;
-  void begin();
-  Structure_Data data(const Atom& atom, bool bead);
 };

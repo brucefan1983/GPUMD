@@ -7,6 +7,7 @@ from pathlib import Path
 import numpy as np
 import pytest
 
+from conftest import MODELS_DIR, STRUCTURES_DIR
 from input_validation_helpers import CU_INPUTS, POTENTIAL, assert_rejected_input
 
 
@@ -93,6 +94,18 @@ def test_adaptive_time_step_incompatible_measurement(tmp_path, gpumd_command, ac
     assert_rejected_input(
         tmp_path, gpumd_command, run,
         action.split()[0] + ' requires a fixed time step.', CU_INPUTS,
+    )
+
+
+def test_adaptive_time_step_rejects_dpdt(tmp_path, gpumd_command):
+    inputs = {
+        'model.xyz': STRUCTURES_DIR / 'BaTiO3-nat40-rattled.xyz',
+        'potential.txt': MODELS_DIR / 'qnep_mode1_BaTiO3.txt',
+    }
+    run = 'replicate 3 3 3\n' + POTENTIAL + 'kspace ewald\nvelocity 300 seed 20260918\n'
+    run += NVE + 'compute_dpdt 1\ntime_step 0.2 0.005\nrun 1\n'
+    assert_rejected_input(
+        tmp_path, gpumd_command, run, 'compute_dpdt requires a fixed time step.', inputs,
     )
 
 

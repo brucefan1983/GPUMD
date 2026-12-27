@@ -178,7 +178,6 @@ void NEP_Charge_VDW_Model::initialize(Workspace& work, int n, const RunInput& in
   if (paramb_.has_charge)
     work.slab.initialize(input, full_rc_radial_);
   work.data.reserve(n, paramb_, annmb_.dim, paramb_.has_charge, true, options_.need_bec, false);
-  work.neighbors.error.resize(1, {});
 }
 
 NEP_Charge_VDW::NEP_Charge_VDW(const char* file_potential, int n, const RunInput& input)
@@ -793,7 +792,8 @@ void NEP_Charge_VDW_Model::compute_large_box(
   const Force_Domain& domain, const Candidate_List& candidates, Workspace& work) const
 {
   auto& data = work.data;
-  find_neighbors(domain, candidates, data, work.neighbors.error.data());
+  find_neighbors(
+    domain, candidates, data, nep_neighbor_error_buffer(domain, work.neighbors.stream_error));
   work.neighbors.check(paramb_, domain, data);
   compute_descriptors(domain, annmb_, data);
   if (paramb_.has_charge) {

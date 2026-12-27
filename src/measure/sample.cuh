@@ -15,14 +15,89 @@
 
 #pragma once
 #include "dump/xyz_output.cuh"
+#include "model/atom.cuh"
+#include "model/group.cuh"
 #include "model/spatial.cuh"
 #include "multigpu/multigpu.cuh"
+#include <algorithm>
 #include <array>
 #include <memory>
 #include <vector>
 
 class Force;
 class Measure_Sample;
+
+struct Structure_Partition {
+  GPU_Vector<double> histogram;
+  Structure_Cells cells;
+  const MultiGPU::Partition* local = nullptr;
+  std::vector<double> host;
+};
+
+struct Structure_Data {
+  enum Layout { Histogram, Indexed };
+  const GPU_Vector<int>& type;
+  const GPU_Vector<double>& position;
+  Structure_Cells& cells;
+  int count;
+  const int* centers;
+  Structure_Partition* part = nullptr;
+
+  GPU_Vector<double>& histogram(GPU_Vector<double>& single, size_t n) const
+  {
+    if (!part)
+      return single;
+    auto& buffer = part->histogram;
+    if (buffer.size() != n)
+      buffer.resize_reuse(n);
+    buffer.fill(0.0);
+    return buffer;
+  }
+  template <typename T>
+  void collect(GPU_Vector<T>& buffer, std::vector<T>& counts, std::vector<T>& partial) const
+  {
+    if (!part) {
+      buffer.copy_to_host(counts.data());
+      return;
+    }
+    if (partial.size() < counts.size())
+      partial.resize(counts.size());
+    buffer.copy_to_host(partial.data());
+    for (size_t i = 0; i < counts.size(); ++i)
+      counts[i] += partial[i];
+  }
+  void collect(GPU_Vector<double>& buffer, std::vector<double>& counts) const
+  {
+    if (part)
+      collect(buffer, counts, part->host);
+  }
+
+  void
+  collect_rows(const GPU_Vector<double>& buffer, std::vector<double>& values, size_t columns) const
+  {
+    if (buffer.size() != type.size() * columns)
+      PRINT_INPUT_ERROR("Unexpected structure output size.");
+    if (part) {
+      const auto& ids = part->local->cpu_global_id;
+      part->host.resize(ids.size() * columns);
+      buffer.copy_to_host(part->host.data(), part->host.size());
+      for (size_t i = 0; i < ids.size(); ++i)
+        std::copy_n(
+          part->host.data() + i * columns, columns, values.data() + size_t(ids[i]) * columns);
+      return;
+    }
+    buffer.copy_to_host(values.data());
+  }
+
+  void select(const std::vector<Group>& groups, int method, int group)
+  {
+    if (method < 0)
+      return;
+    const auto& g = (part ? part->local->group : groups)[method];
+    count = g.cpu_size[group];
+    centers = g.ids(group);
+  }
+};
 
 class Sample_Field
 {
@@ -34,6 +109,7 @@ public:
   void bind(Measure_Sample* sample) { sample_ = sample; }
   void begin() { valid_ = false; }
   GPU_Vector<double>& source(Atom& atom) const { return atom.*source_; }
+  const std::vector<double>* cached(Atom& atom) { return sample_ || valid_ ? &get(atom) : nullptr; }
   const std::vector<double>& read(Atom& atom, std::vector<double>& scratch);
   const std::vector<double>& get(Atom& atom, bool enabled = true);
 
@@ -71,19 +147,22 @@ public:
   void begin();
   void invalidate_forces();
   void gather(GPU_Vector<double> Atom::* source, std::vector<double>& values);
+  void set_predicted_charge(bool predicted) { predicted_charge_ = predicted; }
   void copy_types(Atom& atom, std::vector<int>& values);
   const std::vector<float>& charge(Atom& atom, Force& force, bool enabled, bool predicted);
   const std::vector<float>& bec(Force& force, bool enabled);
-  GPU_Vector<float>& charge_source(Atom& atom, Force& force) const;
-  GPU_Vector<float>& bec_source(Force& force) const;
+  const std::vector<double>&
+  read(Atom& atom, Sample_Field& field, int components, const Group* group, int label);
+  const std::vector<float>& read_charge(Atom& atom, Force& force, const Group* group, int label);
+  const std::vector<float>& read_bec(Atom& atom, Force& force, const Group* group, int label);
 
   void prepare_cells(int n);
   void use_candidates(Candidate_List list)
   {
-    if (search_.cells)
-      search_.cells->candidates = list;
+    if (cells_)
+      cells_->candidates = list;
   }
-  Structure_Cells& cells() { return *search_.cells; }
+  Structure_Cells& cells() { return *cells_; }
 
   void prepare_virial(int components);
   const std::vector<double>& virial(GPU_Vector<double>& data, size_t components);
@@ -121,11 +200,16 @@ private:
       &atom_virial,
       &mass};
   }
+  GPU_Vector<float>& charge_source(Atom& atom, Force& force) const;
+  GPU_Vector<float>& bec_source(Force& force) const;
+  GPU_Vector<double> gathered_double_;
+  GPU_Vector<float> gathered_float_;
+  std::vector<double> scratch_double_;
+  std::vector<float> scratch_float_;
   std::unique_ptr<XYZ_Output> xyz_;
+  std::unique_ptr<Structure_Cells> cells_;
   MultiGPU* gpu_ = nullptr;
-  std::vector<double> host_double_;
-  std::vector<float> host_float_;
-  Spatial_Search search_;
+  std::vector<Structure_Partition> parts_;
   size_t virial_ready_ = 0;
   bool charge_ready_ = false;
   bool predicted_charge_ = false;

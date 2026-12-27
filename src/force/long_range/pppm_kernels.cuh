@@ -132,6 +132,41 @@ __device__ inline void pppm_weights(float dx, float dy, float dz, float* Wx, flo
   }
 }
 
+__device__ inline bool valid_mesh_center(float shifted, int size)
+{
+  return shifted > 1 - size && shifted < 2 * size - 2;
+}
+
+__device__ inline bool pppm_stencil(
+  const PPPM::Para& para,
+  const Box& box,
+  double x,
+  double y,
+  double z,
+  int& ix,
+  int& iy,
+  int& iz,
+  float* Wx,
+  float* Wy,
+  float* Wz)
+{
+  const float sx = (box.cpu_h[9] * x + box.cpu_h[10] * y + box.cpu_h[11] * z) * para.K[0];
+  const float sy = (box.cpu_h[12] * x + box.cpu_h[13] * y + box.cpu_h[14] * z) * para.K[1];
+  const float sz = (box.cpu_h[15] * x + box.cpu_h[16] * y + box.cpu_h[17] * z) * para.K[2];
+  const float tx = sx + 0.5f;
+  const float ty = sy + 0.5f;
+  const float tz = sz + 0.5f;
+  if (
+    !valid_mesh_center(tx, para.K[0]) || !valid_mesh_center(ty, para.K[1]) ||
+    !valid_mesh_center(tz, para.K[2]))
+    return false;
+  ix = int(tx);
+  iy = int(ty);
+  iz = int(tz);
+  pppm_weights(sx - ix, sy - iy, sz - iz, Wx, Wy, Wz);
+  return true;
+}
+
 __device__ inline int get_index_within_mesh(const int K, const int n)
 {
   int y = n;

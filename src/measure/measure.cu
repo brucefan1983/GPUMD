@@ -107,8 +107,9 @@ bool Measure::parse_action(
                       "Use dump_xyz <interval> <filename> instead.");
   } else if (name == "dump_netcdf") {
 #ifdef USE_NETCDF
-    action = std::make_unique<DUMP_NETCDF>(
-      tokens, group, atom, is_nep_charge_potential(first_potential_filename));
+    const bool predicted = is_nep_charge_potential(first_potential_filename);
+    sample_.set_predicted_charge(predicted);
+    action = std::make_unique<DUMP_NETCDF>(tokens, group, atom, predicted);
 #else
     PRINT_INPUT_ERROR("dump_netcdf is available only when USE_NETCDF flag is set.\n");
 #endif
@@ -420,7 +421,7 @@ void Measure::check_compatibility(
                              action_name == "compute_hac" || action_name == "compute_viscosity" ||
                              action_name == "compute_shc" || action_name == "compute_gkma" ||
                              action_name == "compute_hnema" || action_name == "compute_hnemd" ||
-                             action_name == "compute_hnemdec")) {
+                             action_name == "compute_hnemdec" || action_name == "compute_dpdt")) {
       PRINT_INPUT_ERROR((action_name + " requires a fixed time step.").c_str());
     }
     if (

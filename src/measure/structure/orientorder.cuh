@@ -16,13 +16,13 @@
 #pragma once
 #include "measure/action.cuh"
 #include "model/box.cuh"
-#include "model/spatial.cuh"
 #include "utilities/gpu_vector.cuh"
 #include <string>
 #include <vector>
 
 class Group;
 class Atom;
+struct Structure_Data;
 
 class OrientOrder : public Action
 {

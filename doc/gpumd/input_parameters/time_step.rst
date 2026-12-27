@@ -48,5 +48,5 @@ Notes
 * Adaptive stepping is not supported by MTTK, NPT-QTB, NPHug, or MSST.
 * The transport and time-correlation commands ``compute_msd``, ``compute_sdc``,
   ``compute_dos``, ``compute_ic``, ``compute_hac``, ``compute_viscosity``,
-  ``compute_shc``, ``compute_gkma``, ``compute_hnema``, ``compute_hnemd``, and
-  ``compute_hnemdec`` require a fixed time step.
+  ``compute_shc``, ``compute_gkma``, ``compute_hnema``, ``compute_hnemd``,
+  ``compute_hnemdec``, and ``compute_dpdt`` require a fixed time step.

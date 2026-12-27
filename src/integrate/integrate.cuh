@@ -35,7 +35,6 @@ private:
   bool scales_after_thermo_ = false;
   bool thermo_after_step_ = false;
   bool sample_on_host_ = false;
-  double host_thermo_[8];
 
   EnsembleType type_ = EnsembleType::UNKNOWN;
   int fixed_group_ = -1;

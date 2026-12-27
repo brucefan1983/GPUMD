@@ -26,11 +26,11 @@
 
 void Measure_Sample::prepare_cells(int n)
 {
-  if (!search_.cells) {
-    search_.cells = std::make_unique<Structure_Cells>();
-    search_.cells->counts.resize(n);
-    search_.cells->offsets.resize(n);
-    search_.cells->contents.resize(n);
+  if (!cells_) {
+    cells_ = std::make_unique<Structure_Cells>();
+    cells_->counts.resize(n);
+    cells_->offsets.resize(n);
+    cells_->contents.resize(n);
   }
 }
 
@@ -48,8 +48,10 @@ void Measure_Sample::begin()
   bec_ready_ = false;
   for (auto* field : fields())
     field->begin();
-  if (structure_cutoff > 0 || search_.cells)
-    search_.begin();
+  if (cells_) {
+    cells_->source = nullptr;
+    cells_->candidates = {};
+  }
 }
 
 void Measure_Sample::invalidate_forces()
@@ -61,7 +63,7 @@ void Measure_Sample::invalidate_forces()
 
 void Measure_Sample::gather(GPU_Vector<double> Atom::* source, std::vector<double>& values)
 {
-  gpu_->gather<double>(source, values, nullptr, &host_double_, true);
+  gpu_->gather<double>(source, values, nullptr, &scratch_double_, true);
 }
 
 void Measure_Sample::copy_types(Atom& atom, std::vector<int>& values)
@@ -90,7 +92,7 @@ Measure_Sample::charge(Atom& atom, Force& force, bool enabled, bool predicted)
   if (enabled && (!charge_ready_ || predicted_charge_ != predicted)) {
     if (gpu_) {
       const auto source = predicted ? &Atom::model_charge : &Atom::charge;
-      gpu_->gather<float>(source, charge_, nullptr, &host_float_, true);
+      gpu_->gather<float>(source, charge_, nullptr, &scratch_float_, true);
     } else {
       charge_source(atom, force).copy_to_host(atom.cpu_charge.data());
     }
@@ -104,7 +106,7 @@ const std::vector<float>& Measure_Sample::bec(Force& force, bool enabled)
 {
   if (enabled && !bec_ready_) {
     if (gpu_) {
-      gpu_->gather<float>(&Atom::model_bec, bec_, nullptr, &host_float_, true);
+      gpu_->gather<float>(&Atom::model_bec, bec_, nullptr, &scratch_float_, true);
     } else {
       auto& field = bec_source(force);
       bec_.resize(field.size());
@@ -157,15 +159,19 @@ Structure_Data Measure_Sample::structure_data(
   const Atom& atom, const Box&, int p, Structure_Data::Layout, bool bead)
 {
   if (!gpu_)
-    return search_.data(atom, bead);
+    return {
+      atom.type,
+      bead ? atom.position_beads[0] : atom.position_per_atom,
+      *cells_,
+      atom.number_of_atoms,
+      nullptr};
   if (structure_cutoff > gpu_->cutoff())
     PRINT_INPUT_ERROR("Structure cutoff exceeds the partition neighbor radius.");
-  if (search_.parts.empty())
-    search_.parts = std::vector<Structure_Partition>(gpu_->number_of_partitions());
-  auto& part = search_.parts[p];
+  if (parts_.empty())
+    parts_ = std::vector<Structure_Partition>(gpu_->number_of_partitions());
+  auto& part = parts_[p];
   auto& local = gpu_->partition(p);
-  part.global_ids = &local.cpu_global_id;
-  part.groups = &local.group;
+  part.local = &local;
   part.cells.candidates = candidate_list(local.neighbor_manager, local.num_centers);
   part.cells.global_id = local.local_id.data();
   return {
@@ -197,4 +203,106 @@ const std::vector<double>& Sample_Field::read(Atom& atom, std::vector<double>& s
     scratch.resize(field.size());
   field.copy_to_host(scratch.data());
   return scratch;
+}
+
+template <typename T>
+static __global__ void gather_dumped_atoms(
+  const int number_to_dump,
+  const int number_of_atoms,
+  const int components,
+  const int* indices,
+  const T* source,
+  T* destination)
+{
+  const int n = blockIdx.x * blockDim.x + threadIdx.x;
+  if (n < number_to_dump) {
+    const int m = indices[n];
+    for (int d = 0; d < components; ++d) {
+      destination[n + number_to_dump * d] = source[m + number_of_atoms * d];
+    }
+  }
+}
+
+template <typename T>
+static const std::vector<T>& read_sample(
+  const GPU_Vector<T>* source,
+  const std::vector<T>* cached,
+  int n,
+  int components,
+  const Group* group,
+  int label,
+  GPU_Vector<T>& gathered,
+  std::vector<T>& host)
+{
+  if (cached && cached->size() != size_t(n) * components)
+    PRINT_INPUT_ERROR("Invalid NetCDF field size.");
+  if (!group && cached)
+    return *cached;
+  const int count = group ? group->cpu_size[label] : n;
+  const size_t size = size_t(count) * components;
+  if (host.size() < size)
+    host.resize(size);
+  if (!group) {
+    source->copy_to_host(host.data(), size);
+  } else if (cached) {
+    const int* ids = group->cpu_contents.data() + group->cpu_size_sum[label];
+    for (int d = 0; d < components; ++d)
+      for (int i = 0; i < count; ++i)
+        host[i + d * count] = (*cached)[ids[i] + d * n];
+  } else {
+    if (gathered.size() < size)
+      gathered.resize(size);
+    gather_dumped_atoms<<<(count - 1) / 128 + 1, 128>>>(
+      count, n, components, group->ids(label), source->data(), gathered.data());
+    GPU_CHECK_KERNEL
+    gathered.copy_to_host(host.data(), size);
+  }
+  return host;
+}
+
+const std::vector<double>&
+Measure_Sample::read(Atom& atom, Sample_Field& field, int components, const Group* group, int label)
+{
+  return read_sample(
+    &field.source(atom),
+    field.cached(atom),
+    atom.number_of_atoms,
+    components,
+    group,
+    label,
+    gathered_double_,
+    scratch_double_);
+}
+
+const std::vector<float>&
+Measure_Sample::read_charge(Atom& atom, Force& force, const Group* group, int label)
+{
+  const auto* cached = charge_ready_ ? &atom.cpu_charge : nullptr;
+  if (gpu_)
+    cached = &charge(atom, force, true, predicted_charge_);
+  return read_sample(
+    cached ? nullptr : &charge_source(atom, force),
+    cached,
+    atom.number_of_atoms,
+    1,
+    group,
+    label,
+    gathered_float_,
+    scratch_float_);
+}
+
+const std::vector<float>&
+Measure_Sample::read_bec(Atom& atom, Force& force, const Group* group, int label)
+{
+  if (gpu_)
+    bec(force, true);
+  return read_sample(
+    bec_ready_ ? nullptr : &bec_source(force),
+    bec_ready_ ? &bec_ : nullptr,
+    atom.number_of_atoms,
+    9,
+    group,
+    label,
+    gathered_float_,
+    scratch_float_);
 }

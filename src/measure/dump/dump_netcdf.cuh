@@ -24,7 +24,6 @@
 class Atom;
 class Box;
 class Group;
-class Sample_Field;
 
 class DUMP_NETCDF : public Action
 {
@@ -71,23 +70,12 @@ private:
   bool use_unwrapped_position_ = false;
   int compression_level_ = -1;
   int number_of_atoms_to_dump_ = 0;
-  int number_of_atoms_ = 0;
   int number_of_grouping_methods_ = 0;
   DumpQuantities quantities_;
   std::string filename_;
   std::string quantity_list_;
 
-  std::vector<int> dump_indices_;
-
   std::vector<int> cpu_type_to_dump_;
-  std::vector<int> cpu_group_labels_;
-
-  GPU_Vector<int> gpu_dump_indices_;
-  GPU_Vector<double> gather_double_;
-  GPU_Vector<float> gather_float_;
-  std::vector<double> host_double_;
-  std::vector<float> host_float_;
-
   std::vector<float> pack_float_;
   std::vector<double> pack_double_;
 
@@ -130,14 +118,13 @@ private:
   void validate_file_definition();
   void append_mismatch(const char* what);
   void put_packed(const int var, const size_t* start, const size_t* count);
-  const std::vector<double>& stage(Atom& atom, Sample_Field& field, int components);
-  const std::vector<float>& stage_charge(Atom& atom, Force& force, bool bec);
-  template <typename T>
-  const std::vector<T>& stage(const std::vector<T>& values, int components, std::vector<T>& host);
-  template <typename T>
-  void
-  stage(GPU_Vector<T>& source, const int components, GPU_Vector<T>& scratch, std::vector<T>& host);
-  void write(const double global_time, const Box& box, Atom& atom, Force& force);
+  const int* selected_ids(const std::vector<Group>& groups) const;
+  void write(
+    const double global_time,
+    const Box& box,
+    const std::vector<Group>& groups,
+    Atom& atom,
+    Force& force);
 };
 
 #endif

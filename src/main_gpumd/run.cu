@@ -19,21 +19,29 @@ Major contributors:
 ------------------------------------------------------------------------------*/
 
 #include "cohesive.cuh"
+#include "deposition.cuh"
 #include "force/force.cuh"
 #include "integrate/ensemble.cuh"
 #include "integrate/integrate.cuh"
+#include "integrate/replica/replica.cuh"
+#include "mc/gcmc_driver.cuh"
 #include "measure/measure.cuh"
 #include "measure/modify/deform.cuh"
 #include "minimize/minimize.cuh"
+#include "model/atom.cuh"
 #include "model/box.cuh"
+#include "model/group.cuh"
 #include "model/local_atoms.cuh"
 #include "model/read_xyz.cuh"
+#include "multigpu/multigpu.cuh"
 #include "phonon/hessian.cuh"
 #include "phonon/nep_hessian_command.cuh"
 #include "replicate.cuh"
 #include "run.cuh"
+#include "utilities/common.cuh"
 #include "utilities/error.cuh"
 #include "utilities/gpu_macro.cuh"
+#include "utilities/gpu_vector.cuh"
 #include "utilities/nep_io/compact_nep.cuh"
 #include "utilities/read_file.cuh"
 #include "utilities/run_input.cuh"
@@ -41,6 +49,50 @@ Major contributors:
 #include <algorithm>
 #include <chrono>
 #include <cmath>
+#include <string>
+#include <vector>
+
+namespace
+{
+
+class Run
+{
+public:
+  explicit Run(const RunInput& run_input, int partitions = 1);
+
+private:
+  void execute_run_in(const RunInput& run_input, size_t first);
+  void perform_a_run(const int number_of_steps);
+  void compute_force();
+  void parse_one_keyword(const std::vector<std::string>& tokens, const RunInput& run_input);
+
+  void parse_velocity_ramp(const std::vector<std::string>& tokens);
+  void parse_change_box(const std::vector<std::string>& tokens);
+  void
+  parse_correct_velocity(const std::vector<std::string>& tokens, const std::vector<Group>& group);
+  void parse_time_step(const std::vector<std::string>& tokens);
+  void parse_run(const std::vector<std::string>& tokens);
+
+  bool has_seen_dftd3_command_ = false;
+  bool has_seen_kspace_command_ = false;
+  bool has_replicate_ = false;
+  int replicate_size_[3] = {1, 1, 1};
+  std::string first_potential_filename_;
+  double global_time_ = 0.0;
+  double time_step_ = 1.0 / TIME_UNIT_CONVERSION;
+  double max_distance_per_step_ = -1.0;
+  std::vector<GPU_Vector<double>> max_v2_;
+  Atom atom_;
+  GPU_Vector<double> thermo_;
+  Velocity velocity_;
+  Box box_;
+  std::vector<Group> group_;
+
+  MultiGPU multigpu_;
+  Force force_;
+  Integrate integrate_;
+  Measure measure_;
+};
 
 static __global__ void find_max_speed_squared(int n, const double* velocity, double* result)
 {
@@ -237,7 +289,6 @@ void Run::perform_a_run(const int number_of_steps)
   compute_force();
   atoms.update_unwrapped_position(box_);
   measure_.setup_force(time_step_, integrate_, group_, atom_, box_, force_);
-  check_gpu_errors();
 
   const bool stream_verlet = multi && type == EnsembleType::NVE && !atom_.has_spin &&
                              !measure_.has_updates() && force_.can_stream_verlet();
@@ -302,8 +353,13 @@ void Run::perform_a_run(const int number_of_steps)
     }
   }
 
-  multigpu_.synchronize();
+  if (multi)
+    multi->synchronize();
   measure_.finish_output();
+  if (!multi && gpu_error_check()) {
+    CHECK(gpuStreamSynchronize(nullptr));
+    check_gpu_errors();
+  }
   print_line_1();
   const auto time_finish = std::chrono::high_resolution_clock::now();
   const std::chrono::duration<double> time_used = time_finish - time_begin;
@@ -690,5 +746,69 @@ void Run::parse_change_box(const std::vector<std::string>& tokens)
       printf("%g ", box_.cpu_h[d1 * 3 + d2]);
     }
     printf("\n");
+  }
+}
+
+static void check_initialization_order(const RunInput& run_input)
+{
+  bool has_velocity = false;
+  bool velocity_closed = false;
+  bool potential_closed = false;
+  for (const auto& line : run_input.lines()) {
+    if (line.tokens.empty())
+      continue;
+    const auto& key = line.tokens[0];
+    if (key == "run" || key == "minimize") {
+      velocity_closed = true;
+      potential_closed = true;
+    } else if (
+      key == "change_box" || key == "velocity_ramp" || key == "correct_velocity" ||
+      key == "add_random_force" || key == "ensemble") {
+      velocity_closed = true;
+    } else if (key == "velocity") {
+      if (has_velocity)
+        PRINT_INPUT_ERROR("velocity can only appear once.");
+      if (velocity_closed)
+        PRINT_INPUT_ERROR(("run.in line " + std::to_string(line.line_number) +
+                           ": velocity must appear before velocity_ramp, correct_velocity, "
+                           "change_box, add_random_force, minimize, ensemble or run.")
+                            .c_str());
+      has_velocity = true;
+    } else if (key == "potential" && potential_closed) {
+      PRINT_INPUT_ERROR(("run.in line " + std::to_string(line.line_number) +
+                         ": all potential commands must appear before the first minimize or run.")
+                          .c_str());
+    }
+  }
+}
+
+}
+
+void run_subrun(const RunInput& run_input) { Run run(run_input); }
+
+void run_gpumd(const RunInput& run_input)
+{
+  if (has_multi_replica(run_input)) {
+    run_replica(run_input);
+    return;
+  }
+  check_initialization_order(run_input);
+  if (has_gcmc(run_input)) {
+    if (MultiGPU::requested_partitions() > 1)
+      printf("Using GPU 0 only: mc gcmc.\n");
+    run_gcmc(run_input);
+  } else if (!run_input.contains("deposit")) {
+    Run run(run_input, MultiGPU::requested_partitions());
+  } else {
+    if (run_input.contains("add_indenter")) {
+      PRINT_INPUT_ERROR("add_indenter is not supported with deposit.");
+    }
+    if (MultiGPU::requested_partitions() > 1)
+      printf("Using GPU 0 only: deposit.\n");
+    Deposition deposition;
+    deposition.initialize(run_input);
+    for (int i = 0; i < deposition.num_subruns; ++i) {
+      run_subrun(deposition.prepare_subrun(run_input, i));
+    }
   }
 }

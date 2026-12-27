@@ -53,7 +53,10 @@ static void __global__ find_stopping_force(
     double v2 = vx * vx + vy * vy + vz * vz;
     double energy = 0.5 * mass * v2;
 
-    if (energy < energy_min + 1.0e-6 || energy > energy_max - 1.0e-6) {
+    const double fractional_energy = (energy - energy_min) * energy_interval_inverse;
+    if (
+      energy < energy_min + 1.0e-6 || energy > energy_max - 1.0e-6 ||
+      !(fractional_energy >= 0.0 && fractional_energy < num_points - 1)) {
       g_force[0 * num_atoms + i] = 0.0;
       g_force[1 * num_atoms + i] = 0.0;
       g_force[2 * num_atoms + i] = 0.0;
@@ -61,7 +64,6 @@ static void __global__ find_stopping_force(
       return;
     }
 
-    double fractional_energy = (energy - energy_min) * energy_interval_inverse;
     int index_left = static_cast<int>(fractional_energy);
     int index_right = index_left + 1;
     double weight_right = fractional_energy - index_left;

@@ -206,9 +206,8 @@ void QTB_Bath::initialize(
   N_f_ = N_f_input;
   nfreq2_ = 2 * N_f_;
 
-  f_max_natural_ = f_max_input * TIME_UNIT_CONVERSION / 1000.0;
-
-  int alpha_estimate = int(1.0 / (2.0 * f_max_natural_ * dt_));
+  const double f_max_natural = f_max_input * TIME_UNIT_CONVERSION / 1000.0;
+  const int alpha_estimate = int(1.0 / (2.0 * f_max_natural * dt_));
   if (alpha_estimate < 1) {
     alpha_ = 1;
   } else {
@@ -217,6 +216,7 @@ void QTB_Bath::initialize(
 
   h_timestep_ = alpha_ * dt_;
   fric_coef_ = 1.0 / (Tc * dt_);
+  gamma3_prefactor_ = sqrt(2.0 * fric_coef_ * 12.0 / h_timestep_);
   counter_mu_ = 0;
   last_filter_temperature_ = -1.0;
 
@@ -295,7 +295,6 @@ void QTB_Bath::update_time_filter(Local_Atom_Range atoms, const double target_te
 
 void QTB_Bath::refresh_colored_random_force(Local_Atom_Range atoms)
 {
-  const double gamma3_prefactor = sqrt(2.0 * fric_coef_ * 12.0 / h_timestep_);
   fran_.initialize(atoms, 3);
   for (auto local_atoms : atoms) {
     const int p = local_atoms.index;
@@ -309,7 +308,7 @@ void QTB_Bath::refresh_colored_random_force(Local_Atom_Range atoms)
       n,
       nfreq2_,
       time_H_device_[p].data(),
-      gamma3_prefactor,
+      gamma3_prefactor_,
       local_atoms.atom.mass.data(),
       history_[0].data(p),
       history_[1].data(p),

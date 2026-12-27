@@ -58,6 +58,24 @@ inline void check_nep_neighbors(GPU_Vector<NEP_Neighbor_Error>& error, gpuStream
   result.check();
 }
 
+inline NEP_Neighbor_Error*
+nep_neighbor_error_buffer(const Force_Domain& domain, GPU_Vector<NEP_Neighbor_Error>& local)
+{
+  if (domain.pending_error || !domain.stream)
+    return neighbor_error_buffer(domain);
+  if (!local.size()) {
+    local.resize(1);
+    local.fill_async({}, domain.stream);
+  }
+  return local.data();
+}
+
+inline void check_nep_stream(const Force_Domain& domain, GPU_Vector<NEP_Neighbor_Error>& local)
+{
+  if (domain.stream && !domain.pending_error)
+    check_nep_neighbors(local, domain.stream);
+}
+
 inline size_t get_nep_plane_size(int atoms, int radial, int angular)
 {
   const size_t size = static_cast<size_t>(atoms) * std::max(radial, angular);
@@ -207,6 +225,7 @@ static __global__ void gpu_find_nep_neighbors_small_box(
     const int t1 = g_type[n1];
     if (!isfinite(float(x1)) || !isfinite(float(y1)) || !isfinite(float(z1))) {
       error->record(NEP_Neighbor_Error::Position, n1, 0, 0);
+      g_NN_radial[n1] = g_NN_angular[n1] = 0;
       return;
     }
     int count_radial = 0;
@@ -251,7 +270,10 @@ static __global__ void gpu_find_nep_neighbors_small_box(
         }
       }
     }
-    error->check_counts(n1, count_radial, count_angular, paramb.MN_radial, paramb.MN_angular);
+    if (count_radial > paramb.MN_radial || count_angular > paramb.MN_angular) {
+      error->check_counts(n1, count_radial, count_angular, paramb.MN_radial, paramb.MN_angular);
+      count_radial = count_angular = 0;
+    }
     g_NN_radial[n1] = count_radial;
     g_NN_angular[n1] = count_angular;
   }
