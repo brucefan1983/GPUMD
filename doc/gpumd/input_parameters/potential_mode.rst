@@ -36,23 +36,13 @@ Use :ref:`dump_thermo <kw_dump_thermo>` and :ref:`dump_xyz <kw_dump_xyz>` to wri
 Examples
 --------
 
-Run MD with the average of two NEP models::
+Average two NEP models::
 
    potential A.txt
    potential B.txt
    potential_mode average
-   velocity 300
-   time_step 1
-   ensemble nve
-   dump_thermo 100
-   dump_xyz 1000 trajectory.xyz velocity force
-   run 10000
 
-To add two contributions to the potential energy, use::
-
-   potential A.txt
-   potential B.txt
-   potential_mode sum
+For additive contributions, replace the last line with ``potential_mode sum``.
 
 Notes
 -----

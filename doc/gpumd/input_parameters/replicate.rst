@@ -34,6 +34,6 @@ Build a :math:`1 \times 2 \times 4` supercell::
 Notes
 -----
 
-* Use this command before loading the potential.
-* The group information and velocities of atoms are also replicated.
-* Do not replicate along nonperiodic directions.
+* Make ``replicate`` the first command in ``run.in``.
+* Each copy retains the group assignments and any velocities supplied in ``model.xyz``.
+* Use a replication factor of 1 in each nonperiodic direction.

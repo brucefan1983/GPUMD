@@ -41,11 +41,11 @@ Use a time step of at most 2 fs with a displacement limit of 0.05 Å per step::
 Notes
 -----
 
-* The current time-step value is retained from one run to the next unless a new ``time_step`` command is given.
-* The displacement limit applies only to the current run.
-  Repeat the full two-parameter command before each run that needs adaptive time stepping.
+* The next run uses the last time step of the preceding run unless you specify a new ``time_step``.
+* Repeat the displacement limit for each run that needs adaptive time stepping.
 * A one-parameter ``time_step`` command disables the displacement limit.
-* Adaptive stepping is not supported by MTTK, NPT-QTB, NPHug, or MSST.
+* Use a fixed time step for all MTTK ensembles, ``nvt_qtb``, ``npt_qtb``, ``nphug``, ``msst``, ``ti_as``, and ``ti_rs``.
+* A fixed time step is also required for the ``table`` option of :ref:`add_force <kw_add_force>`, the ``path_integral`` mode of :ref:`plumed <kw_plumed>`, and :ref:`replica dynamics <replica_kw_time_step>`.
 * The transport and time-correlation commands ``compute_msd``, ``compute_sdc``,
   ``compute_dos``, ``compute_ic``, ``compute_hac``, ``compute_viscosity``,
   ``compute_shc``, ``compute_gkma``, ``compute_hnema``, ``compute_hnemd``,
