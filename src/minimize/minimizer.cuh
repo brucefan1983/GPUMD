@@ -23,7 +23,6 @@ class Box;
 class Group;
 class Force;
 class Atom;
-class MultiGPU;
 
 struct FIRE_Strain {
   double h[9];
@@ -66,7 +65,7 @@ protected:
 
   Local_Atom_Range get_local_atoms(Atom& atom, gpuStream_t stream = nullptr) const
   {
-    return make_atom_range(multi_, atom, stream);
+    return make_atom_range(atom, stream);
   }
   void initialize_reduction(int width, bool pinned = false);
   Properties evaluate(
@@ -91,7 +90,6 @@ protected:
   int number_of_steps_ = 1000;
   int number_of_atoms_ = 0;
   double force_tolerance_ = 1.0e-6;
-  MultiGPU* multi_ = nullptr;
   std::vector<GPU_Vector<double>> totals_;
 
 private:

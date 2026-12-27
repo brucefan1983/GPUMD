@@ -58,24 +58,27 @@ static __global__ void reduce_properties(
 
 void Minimizer::run(Force& force, Box& box, Atom& atom, std::vector<Group>& group)
 {
-  multi_ = force.multigpu();
-  if (multi_)
-    multi_->synchronize();
+  auto* multi = atom.partitions;
+  if (multi) {
+    multi->synchronize();
+    totals_.resize(multi->number_of_partitions());
+  }
   compute(force, box, atom, atom.position_per_atom, group);
-  if (multi_) {
-    multi_->check_box(box);
-    multi_->synchronize();
+  if (multi) {
+    multi->check_box(box);
+    multi->synchronize();
   }
 }
 
 void Minimizer::initialize_reduction(int width, bool pinned)
 {
-  const int count = multi_ ? multi_->number_of_partitions() : 1;
-  totals_.resize(count);
-  if (multi_ || pinned)
+  if (totals_.empty())
+    totals_.resize(1);
+  const int count = static_cast<int>(totals_.size());
+  if (count > 1 || pinned)
     partial_.resize(width * count);
   for (int p = 0; p < count; ++p) {
-    gpu_detail::Device_Guard guard(multi_ ? multi_->device_id(p) : 0, multi_ != nullptr);
+    gpu_detail::Device_Guard guard(MultiGPU::partition_device(p), count > 1);
     totals_[p].resize(width);
   }
 }
@@ -90,7 +93,7 @@ void Minimizer::combine(
   Atom& atom, int width, double* result, gpuStream_t stream, std::initializer_list<int> maxima)
 {
   std::fill_n(result, width, 0.0);
-  if (!multi_ && !stream) {
+  if (!atom.partitions && !stream) {
     if (atom.number_of_atoms)
       totals_[0].copy_to_host(result, width);
     return;
@@ -142,7 +145,7 @@ Minimizer::Properties Minimizer::evaluate(
   std::vector<Group>& group,
   bool cell)
 {
-  if (multi_) {
+  if (atom.partitions) {
     force.compute(box, atom, group);
     return measure(atom, cell);
   }

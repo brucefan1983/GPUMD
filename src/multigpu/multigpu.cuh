@@ -123,6 +123,7 @@ public:
 
   ~MultiGPU();
   static int requested_partitions();
+  static int partition_device(int p);
   void configure(int partitions, Atom& atom, std::vector<Group>& group, GPU_Vector<double>& thermo);
   void initialize(const Box& box, double rc, bool check_neighbors);
   static double neighbor_cells(const Box& box, double cutoff);

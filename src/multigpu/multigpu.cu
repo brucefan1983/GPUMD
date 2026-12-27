@@ -209,6 +209,16 @@ int MultiGPU::requested_partitions()
   return count;
 }
 
+int MultiGPU::partition_device(int p)
+{
+#ifdef ZHEYONG
+  (void)p;
+  return 0;
+#else
+  return p;
+#endif
+}
+
 void MultiGPU::configure(
   int partitions, Atom& atom, std::vector<Group>& group, GPU_Vector<double>& thermo)
 {
@@ -218,13 +228,8 @@ void MultiGPU::configure(
     PRINT_INPUT_ERROR("The number of GPU partitions must be between 1 and 8.");
   number_of_partitions_ = partitions;
   atom.partitions = active();
-  for (int p = 0; p < number_of_partitions_; ++p) {
-#ifdef ZHEYONG
-    partitions_[p].device_id = 0;
-#else
-    partitions_[p].device_id = p;
-#endif
-  }
+  for (int p = 0; p < number_of_partitions_; ++p)
+    partitions_[p].device_id = partition_device(p);
   if (distributed()) {
     host_counts_.resize(max_partitions * partitions);
     neighbor_status_.resize(partitions);
