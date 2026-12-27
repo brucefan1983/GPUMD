@@ -23,6 +23,7 @@ Major contributors:
 #include "force_constant.cuh"
 #include "hessian.cuh"
 #include "model/atom.cuh"
+#include "model/local_atoms.cuh"
 #include "utilities/common.cuh"
 #include "utilities/cusolver_wrapper.cuh"
 #include "utilities/error.cuh"
@@ -68,6 +69,7 @@ void Hessian::compute(
     cxyz_[i] = replicate_size[i];
   }
   initialize(atom.cpu_mass, box, force, atom.number_of_atoms);
+  make_atom_range(atom).gather(&Atom::position_per_atom, atom.cpu_position_per_atom);
   find_H(force, box, atom, group);
 
   if (num_kpoints_ == 1) {
