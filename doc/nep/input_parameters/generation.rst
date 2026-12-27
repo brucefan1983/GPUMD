@@ -5,7 +5,7 @@
 ``generation``
 ==================
 
-This keyword sets the number of generations :math:`N_\mathrm{gen}` for the :term:`SNES` algorithm [Schaul2011]_.
+Set the number of :term:`SNES` generations [Schaul2011]_.
 
 Syntax
 ------
@@ -17,7 +17,7 @@ Syntax
 Parameters
 ----------
 
-Here, ``<number_of_generations>`` sets :math:`N_\mathrm{gen}`, which must satisfy :math:`0 \leq N_\mathrm{gen}\leq 10^7` and defaults to :math:`N_\mathrm{gen}=10^5`.
+Give an integer from 0 to 10,000,000 (default 100,000).
 
 Output
 ------
@@ -34,5 +34,4 @@ Examples
 Notes
 -----
 
-For simple systems, :math:`N_\mathrm{gen}= 10^4 \sim 10^5` is enough.
-For more complicated systems, values in the range :math:`N_\mathrm{gen} = 10^5\sim10^6` can be required to obtain a well converged model.
+Check convergence in :ref:`loss.out <loss_out>`. Complex systems may require up to a million generations.

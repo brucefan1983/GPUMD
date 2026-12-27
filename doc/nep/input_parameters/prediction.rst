@@ -5,8 +5,7 @@
 ``prediction``
 ==================
 
-Evaluate an existing ``nep.txt`` model on the structures in ``train.xyz``.
-This mode requires ``nep.in``, ``nep.txt``, and ``train.xyz``; it does not optimize the model or evaluate ``test.xyz``.
+Evaluate a saved :ref:`nep.txt <nep_txt>` model on ``train.xyz``.
 
 Syntax
 ------
@@ -18,14 +17,9 @@ Syntax
 Parameters
 ----------
 
-``<mode>`` must be an integer that can assume one of the following values.
-
-=====  ===========================
-Value  Mode
------  ---------------------------
-0      optimization mode (default)
-1      prediction mode
-=====  ===========================
+Use ``0`` for training (default) or ``1`` for prediction.
+For prediction, match the model settings and element order in ``nep.in`` to ``nep.txt``.
+Only ``train.xyz`` is evaluated.
 
 Output
 ------

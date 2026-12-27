@@ -14,35 +14,21 @@ Write one keyword per line::
 
   keyword parameter_1 parameter_2 ...
 
-Blank lines are ignored, and ``#`` starts a comment that extends to the end of the line.
-Put the required :ref:`type <kw_type>` keyword first, followed by the settings to change from their defaults.
-In particular, ``type`` must precede :ref:`cutoff <kw_cutoff>` and :ref:`spin_cutoff <kw_spin_cutoff>`.
-All other keywords have defaults for ordinary NEP training.
-
-Use :ref:`model <kw_model>` to select a model family.
-The :ref:`keyword reference <nep_input_parameters>` lists the available settings by purpose.
+Blank lines and text following ``#`` are ignored.
+Start with :ref:`type <kw_type>`, which must precede :ref:`cutoff <kw_cutoff>` and :ref:`spin_cutoff <kw_spin_cutoff>`.
+For ordinary NEP training, all other :ref:`keywords <nep_input_parameters>` have defaults.
+Use :ref:`model <kw_model>` to change the model family.
 
 Example
 -------
 
-The following input lists common settings for an ordinary Te-Pb NEP model explicitly.
-Apart from the required species list, the values shown are the defaults::
+Train a Te–Pb model with 6 and 4 Å cutoffs, 50 hidden neurons and the remaining defaults::
 
-  type        2 Te Pb
-  version     4
-  cutoff      8 4
-  n_max       6 6
-  basis_size  8 8
-  l_max       4 1
-  neuron      30
-  lambda_e    1.0
-  lambda_f    2.0
-  lambda_v    0.2
-  batch       1000
-  population  50
-  generation  100000
+  type    2 Te Pb
+  cutoff  6 4
+  neuron  50
 
-For a magnetic system, see the :ref:`NEP-spin training example <spin_training_example>`.
+For a magnetic system, see the :ref:`NEP-spin example <spin_training_example>`.
 
 .. _nep_optimization_procedure:
 .. _nep_loss_function:
@@ -72,6 +58,5 @@ See :ref:`loss.out <loss_out>` for the reported errors.
 Model files
 -----------
 
-Training writes :ref:`nep.txt <nep_txt>` and :ref:`nep.restart <nep_restart>` every :ref:`output_interval <kw_output_interval>` generations.
-For :ref:`prediction <kw_prediction>` or :ref:`scaler import <kw_import_q_scaler>`, match the model settings and element order in ``nep.txt``.
-Check any reported mismatches against both explicit settings and defaults.
+Training updates :ref:`nep.txt <nep_txt>` and :ref:`nep.restart <nep_restart>` every :ref:`output_interval <kw_output_interval>` generations.
+For :ref:`prediction <kw_prediction>` or :ref:`scaler import <kw_import_q_scaler>`, match the element order and model settings in ``nep.txt``, including any settings left at their defaults.

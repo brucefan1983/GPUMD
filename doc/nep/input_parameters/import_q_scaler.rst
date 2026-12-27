@@ -5,9 +5,7 @@
 ``import_q_scaler``
 ========================
 
-For ordinary structural NEP, when training or resuming without ``fine_tune``, :program:`nep` computes ``q_scaler``, the per-descriptor-component normalization used by the neural network, from the training structures of the current run at generation 0.
-This keyword instead tells :program:`nep` to read ``q_scaler`` from the ``nep.txt`` file present in the run directory, skipping that computation.
-This naturally requires such a file to be present.
+Select the normalization factors for the descriptor components.
 
 Syntax
 ------
@@ -19,7 +17,11 @@ Syntax
 Parameters
 ----------
 
-The flag is 0 (default) or 1. A value of 1 imports the descriptor normalization from ``nep.txt``.
+For ordinary NEP training or restart without :ref:`fine_tune <kw_fine_tune>`, use either option.
+
+* ``0`` (default) computes the factors from the current training structures at generation 0.
+* ``1`` reads the factors from :ref:`nep.txt <nep_txt>`. Match the architecture and element order.
+  This preserves the normalization when the training data change.
 
 Output
 ------
@@ -36,10 +38,7 @@ Examples
 Notes
 -----
 
-Use this option to retain a model's descriptor normalization when continuing training on different data.
-Provide ``nep.txt`` with exactly the same architecture and species as the current run.
-This option does not extract species or change the search state read from ``nep.restart``.
-For extraction from a foundation model, see :ref:`fine_tune <kw_fine_tune>`.
+Importing the scaler leaves the search state in :ref:`nep.restart <nep_restart>` unchanged.
 
 .. _nep_spin_scaling:
 .. _nep_spin_restart:

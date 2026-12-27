@@ -5,8 +5,7 @@
 ``zbl``
 ===========
 
-This keyword adds the universal :term:`ZBL` potential [Ziegler1985]_ to the :term:`NEP` energy at short distances.
-This is useful, for example, for models to be used in simulations of ion irradiation or extreme compression, when the interatomic distances can become very short.
+Add short-range :term:`ZBL` repulsion [Ziegler1985]_ to the energy, e.g., for ion irradiation or extreme compression.
 
 Syntax
 ------
@@ -18,31 +17,28 @@ Syntax
 Parameters
 ----------
 
-Here, ``<cutoff>`` is a real number that specifies the "outer" cutoff :math:`r_\mathrm{c}^\mathrm{ZBL-outer}`, beyond which the :term:`ZBL` potential is zero.
-The "inner" cutoff, below which the :term:`ZBL` contribution is applied in full, is fixed to half of the outer cutoff, :math:`r_\mathrm{c}^\mathrm{ZBL-inner} = r_\mathrm{c}^\mathrm{ZBL-outer} /2`, which we have empirically found to be a reasonable choice.
-Between the inner and outer cutoffs, the :term:`ZBL` contribution is smoothly switched off.
+Give the outer cutoff in Å (1 to 4).
+Universal ZBL applies in full up to half this distance and switches smoothly to zero at the outer cutoff.
+For element-dependent cutoffs, see :ref:`use_typewise_cutoff_zbl <kw_use_typewise_cutoff_zbl>`.
+Omit ``zbl`` to disable the correction.
 
-When this keyword is absent, the :term:`ZBL` potential will not be enabled and the value of :math:`r_\mathrm{c}^\mathrm{ZBL-outer}` is irrelevant.
+ZBL applies to energy models only.
+For NEP-spin, use universal ZBL and remove ``zbl.in``.
+The correction contributes to energy, forces and virial only.
 
-The ``nep_dipole`` and ``nep_polarizability`` models reject this keyword and
-:ref:`use_typewise_cutoff_zbl <kw_use_typewise_cutoff_zbl>`.
+Flexible ZBL
+^^^^^^^^^^^^
 
-NEP-spin supports universal ZBL but not flexible ZBL. With ZBL enabled,
-remove ``zbl.in`` when training with ``model nep_spin``.
-ZBL contributes to energy, force, and virial, but not magnetic force or torque.
+For ``model nep`` with up to 10 elements, supply ``zbl.in`` alongside the ``zbl`` keyword.
+The file overrides the required cutoff argument.
+Prediction reads ZBL parameters from :ref:`nep.txt <nep_txt>`.
 
-Permissible values are 1 Å :math:`\leq r_\mathrm{c}^\mathrm{ZBL-outer} \leq` 4 Å.
-
-Only ordinary NEP (``model nep``, including its default selection) supports
-flexible ZBL parameters. To use them, enable this keyword
-and provide a ``zbl.in`` file in the working directory; the ``<cutoff>``
-parameter is still needed but will not be used. Other models reject flexible
-ZBL. Without this keyword, a ``zbl.in`` file is ignored. In prediction mode,
-ZBL parameters are read from ``nep.txt`` rather than ``zbl.in``.
-For a :math:`n`-species system, there should be :math:`n(n+1)/2` lines in the `zbl.in` files.
-Each line represents a unique pair of species.
-Counting from 1, the order of the lines is 1-1, 1-2, ..., 1-:math:`n`, 2-2, 2-3, ..., 2-:math:`n`, :math:`n`-:math:`n`.
-For each pair of species, there are 10 parameters to be listed from left to right: the first two are the inner and outer cutoff radii, respectively; the next 8 are the parameters :math:`a_1` to :math:`a_8` in the ZBL function :math:`\phi(x)=a_1e^{-a_2x}+a_3e^{-a_4x}+a_5e^{-a_6x}+a_7e^{-a_8x}`.
+For :math:`n` elements, write :math:`n(n+1)/2` lines in pair order
+:math:`(1,1),(1,2),\ldots,(1,n),(2,2),\ldots,(n,n)` following :ref:`type <kw_type>`.
+Each line gives the inner and outer cutoffs in Å
+(:math:`0 \le r_\mathrm{inner} < r_\mathrm{outer}`), followed by the eight coefficients
+:math:`a_1,\ldots,a_8` of
+:math:`\phi(x)=\sum_{k=1}^4 a_{2k-1}\exp(-a_{2k}x)`.
 
 Output
 ------
@@ -59,7 +55,4 @@ Examples
 Notes
 -----
 
-During training, the effective outer ZBL cutoff for each pair of elements must not exceed the pair's :ref:`angular cutoff <kw_cutoff>`.
-This check uses the reduced cutoff for :ref:`use_typewise_cutoff_zbl <kw_use_typewise_cutoff_zbl>` or the outer cutoff in ``zbl.in`` for flexible ZBL.
-
-Flexible ZBL supports up to 10 elements and requires :math:`0 \leq r_\mathrm{inner} < r_\mathrm{outer}` for each pair.
+During training, each effective outer ZBL cutoff, including any pair-specific value, must be at most the corresponding :ref:`angular cutoff <kw_cutoff>`.
