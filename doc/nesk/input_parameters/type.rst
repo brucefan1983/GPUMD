@@ -12,7 +12,7 @@ Syntax
 
 ::
 
-  type <number_of_types> <symbol_1> <symbol_2> ...
+  type <number_of_types> <symbol_1> ... <symbol_N>
 
 Parameters
 ----------
@@ -24,7 +24,7 @@ The order fixes the type indices used by the model.
 Default
 -------
 
-This keyword is required and must occur exactly once.
+Required exactly once for training. Prediction reads the species from :ref:`nesk.txt <nesk_txt>`.
 
 Examples
 --------

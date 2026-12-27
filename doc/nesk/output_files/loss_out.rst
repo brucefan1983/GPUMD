@@ -22,9 +22,8 @@ Each row has five columns, in this order:
 Interpretation
 --------------
 
-The training RMSE (``RMSE-Train`` on the screen) is the arithmetic mean of the batch band RMSEs evaluated before each update.
-It uses the successive models during the epoch, rather than a single final model.
+``RMSE-Train`` on the screen averages the batch band RMSEs before each update.
+It excludes the dispersion term.
+``mean_abs_parameter`` tracks the size of the parameters.
 
-``mean_abs_parameter`` is a diagnostic, not a regularization term.
-
-The final full-data RMSE and MAE are printed to the screen (see :ref:`nesk_model`).
+For accuracy of the final model, use the :ref:`full-data RMSE and MAE <nesk_model>` printed at the end of training.
