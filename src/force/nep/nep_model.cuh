@@ -241,11 +241,8 @@ static __device__ __forceinline__ void find_nep_zbl_pair(
     const int t1 = min(type1, type2);
     const int t2 = max(type1, type2);
     int zbl_index = t1 * zbl.num_types - (t1 * (t1 - 1)) / 2 + (t2 - t1);
-    float ZBL_para[10];
-    for (int i = 0; i < 10; ++i) {
-      ZBL_para[i] = zbl.para[10 * zbl_index + i];
-    }
-    find_f_and_fp_zbl(ZBL_para, zizj, a_inv, d12, d12inv, f, fp, paramb.smooth_cutoff);
+    find_f_and_fp_zbl(
+      zbl.para + 10 * zbl_index, zizj, a_inv, d12, d12inv, f, fp, paramb.smooth_cutoff);
   } else {
     float rc_inner = zbl.rc_inner;
     float rc_outer = zbl.rc_outer;
