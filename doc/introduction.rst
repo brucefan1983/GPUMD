@@ -2,19 +2,15 @@ Introduction
 ============
 
 :program:`GPUMD` stands for *Graphics Processing Units Molecular Dynamics*.
-It is a general-purpose molecular dynamics (:term:`MD`) package fully implemented on graphics processing units (:term:`GPU`).
-Use the :ref:`potential keyword <kw_potential>` to load an empirical force field or a trained neuroevolution potential (:term:`NEP`) model.
-The :ref:`nep executable <nep_executable>` trains and evaluates NEP models.
-The :ref:`nesk executable <nesk_executable>` trains Neural Slater-Koster (:term:`NeSK`) tight-binding models and predicts electronic bands.
-NeSK combines NEP descriptors of local atomic environments with the Slater-Koster representation of an electronic Hamiltonian.
+Use :ref:`gpumd <gpumd_executable>` for molecular dynamics (:term:`MD`), heat transport and static calculations with empirical or machine-learned :ref:`potentials <kw_potential>`.
+Train or evaluate neuroevolution potential (:term:`NEP`) models with :ref:`nep <nep_executable>`.
+For Neural Slater-Koster (:term:`NeSK`) tight-binding models and electronic band predictions, use :ref:`nesk <nesk_executable>`.
 
-:program:`GPUMD` is also highly efficient for conducting :term:`MD` simulations with many-body potentials such as the Tersoff potential and is particularly good for heat transport applications.
-It is written in CUDA C++ for NVIDIA GPUs and also supports AMD GPUs through ROCm/HIP.
-See the :ref:`installation instructions <installation>` for build requirements.
+See :ref:`installation <installation>` for NVIDIA (CUDA) and AMD (ROCm/HIP) GPU builds.
 
 Python interfaces
 -----------------
-There are several packages that provide Python interfaces to :program:`GPUMD` functionality, including `calorine <https://calorine.materialsmodeling.org>`_, `gpyumd <https://github.com/AlexGabourie/gpyumd>`_, and `pyNEP <https://github.com/bigd4/PyNEP>`_.
+Python interfaces include `calorine <https://calorine.materialsmodeling.org>`_, `gpyumd <https://github.com/AlexGabourie/gpyumd>`_, and `pyNEP <https://github.com/bigd4/PyNEP>`_.
 
 GitHub discussions
 ------------------
@@ -23,4 +19,4 @@ GitHub discussions
 
 Discussion groups
 -----------------
-There is a Chinese discussion group based on the following QQ number: 778083814
+For discussions in Chinese, join QQ group 778083814.
