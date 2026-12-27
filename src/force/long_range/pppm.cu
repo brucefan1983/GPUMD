@@ -23,6 +23,7 @@ Major contributors:
   Paul Erhart: Electrostatic force-error estimates.
 ------------------------------------------------------------------------------*/
 
+#include "force/neighbor.cuh"
 #include "pppm.cuh"
 #include "pppm_kernels.cuh"
 #include "utilities/common.cuh"
@@ -97,7 +98,8 @@ __global__ void find_mesh(
   const double* g_x,
   const double* g_y,
   const double* g_z,
-  gpufftComplex* g_mesh)
+  gpufftComplex* g_mesh,
+  Neighbor_Error* error)
 {
   const int n = blockIdx.x * blockDim.x + threadIdx.x;
   if (n < N) {
@@ -105,14 +107,12 @@ __global__ void find_mesh(
     const double y = g_y[n];
     const double z = g_z[n];
     const float q = g_charge[n];
-    const float sx = (box.cpu_h[9] * x + box.cpu_h[10] * y + box.cpu_h[11] * z) * para.K[0];
-    const float sy = (box.cpu_h[12] * x + box.cpu_h[13] * y + box.cpu_h[14] * z) * para.K[1];
-    const float sz = (box.cpu_h[15] * x + box.cpu_h[16] * y + box.cpu_h[17] * z) * para.K[2];
-    const int ix = int(sx + 0.5f);
-    const int iy = int(sy + 0.5f);
-    const int iz = int(sz + 0.5f);
+    int ix, iy, iz;
     float Wx[5], Wy[5], Wz[5];
-    pppm_weights(sx - ix, sy - iy, sz - iz, Wx, Wy, Wz);
+    if (!pppm_stencil(para, box, x, y, z, ix, iy, iz, Wx, Wy, Wz)) {
+      error->record(Neighbor_Error::Mesh, n, 0, 0);
+      return;
+    }
     for (int n0 = -2; n0 <= 2; ++n0) {
       const int neighbor0 = get_index_within_mesh(para.K[0], ix + n0);
       for (int n1 = -2; n1 <= 2; ++n1) {
@@ -200,14 +200,12 @@ __global__ void find_force_from_field(
     const double y = g_y[n];
     const double z = g_z[n];
     const float q = K_C_SP * g_charge[n] * 2.0f;
-    const float sx = (box.cpu_h[9] * x + box.cpu_h[10] * y + box.cpu_h[11] * z) * para.K[0];
-    const float sy = (box.cpu_h[12] * x + box.cpu_h[13] * y + box.cpu_h[14] * z) * para.K[1];
-    const float sz = (box.cpu_h[15] * x + box.cpu_h[16] * y + box.cpu_h[17] * z) * para.K[2];
-    const int ix = int(sx + 0.5f);
-    const int iy = int(sy + 0.5f);
-    const int iz = int(sz + 0.5f);
+    int ix, iy, iz;
     float Wx[5], Wy[5], Wz[5];
-    pppm_weights(sx - ix, sy - iy, sz - iz, Wx, Wy, Wz);
+    if (!pppm_stencil(para, box, x, y, z, ix, iy, iz, Wx, Wy, Wz)) {
+      g_D_real[n] = 0.0f;
+      return;
+    }
     float D_real = 0.0f;
     float E[3] = {0.0f, 0.0f, 0.0f};
     for (int n0 = -2; n0 <= 2; ++n0) {
@@ -263,14 +261,12 @@ __global__ void find_force_virial_potential_from_field(
     const double y = g_y[n];
     const double z = g_z[n];
     const float q = K_C_SP * g_charge[n];
-    const float sx = (box.cpu_h[9] * x + box.cpu_h[10] * y + box.cpu_h[11] * z) * para.K[0];
-    const float sy = (box.cpu_h[12] * x + box.cpu_h[13] * y + box.cpu_h[14] * z) * para.K[1];
-    const float sz = (box.cpu_h[15] * x + box.cpu_h[16] * y + box.cpu_h[17] * z) * para.K[2];
-    const int ix = int(sx + 0.5f);
-    const int iy = int(sy + 0.5f);
-    const int iz = int(sz + 0.5f);
+    int ix, iy, iz;
     float Wx[5], Wy[5], Wz[5];
-    pppm_weights(sx - ix, sy - iy, sz - iz, Wx, Wy, Wz);
+    if (!pppm_stencil(para, box, x, y, z, ix, iy, iz, Wx, Wy, Wz)) {
+      g_D_real[n] = 0.0f;
+      return;
+    }
     float D_real = 0.0f;
     float E[3] = {0.0f, 0.0f, 0.0f};
     float V[6] = {0.0f, 0.0f, 0.0f, 0.0f, 0.0f, 0.0f};
@@ -571,6 +567,7 @@ void PPPM::Para::print_force_error(
   } else {
     CHECK(gpuMemcpy(q.data(), charge.data(), bytes, gpuMemcpyDeviceToHost));
   }
+  check_gpu_errors();
   double sum_of_squared_charges = 0.0;
   for (const float q_i : q) {
     sum_of_squared_charges += double(q_i) * q_i;
@@ -640,7 +637,8 @@ void PPPM::find_force(
     domain.position,
     domain.position + domain.position_stride,
     domain.position + domain.position_stride * 2,
-    mesh_.data());
+    mesh_.data(),
+    neighbor_error_buffer(domain));
   GPU_CHECK_KERNEL
 
   work_.forward(para_, G_, mesh_);

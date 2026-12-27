@@ -316,7 +316,6 @@ void NEP_Charge_Model::initialize(Workspace& work, int n, gpuStream_t stream, bo
   else
     work.ewald.initialize(charge_para_.alpha);
   work.data.reserve(n, paramb_, annmb_.dim, true, false, options_.need_bec, false);
-  work.neighbors.error.resize(1, {});
 }
 
 NEP_Charge::NEP_Charge(const char* file_potential, int n, const RunInput& input)
@@ -966,7 +965,8 @@ void NEP_Charge_Model::compute_large_box(
   const Force_Domain& domain, const Candidate_List& candidates, Workspace& work) const
 {
   auto& data = work.data;
-  find_neighbors(domain, candidates, data, work.neighbors.error.data());
+  find_neighbors(
+    domain, candidates, data, nep_neighbor_error_buffer(domain, work.neighbors.stream_error));
   work.neighbors.check(paramb_, domain, data);
   compute_descriptors(domain, annmb_, data);
   zero_total_charge<<<1, 1024, 0, domain.stream>>>(domain.num_owned, data.charge.data());

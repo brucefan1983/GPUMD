@@ -133,7 +133,7 @@ struct NEP_Charge_Data : NEP_Force_Data {
 
 struct Charge_Neighbors {
   NEP_Small_Box_Data small;
-  GPU_Vector<NEP_Neighbor_Error> error;
+  GPU_Vector<NEP_Neighbor_Error> stream_error;
   NEP_Neighbor_Report report;
   int calls[2] = {};
 
@@ -141,7 +141,7 @@ struct Charge_Neighbors {
   void check(const ParaMB& paramb, const Force_Domain& domain, NEP_Charge_Data& data)
   {
     static int num_calls = 0;
-    check_nep_neighbors(error, domain.stream);
+    check_nep_stream(domain, stream_error);
     report.write(
       domain,
       data.NN_radial,
@@ -157,8 +157,9 @@ struct Charge_Neighbors {
     static int num_calls = 0;
     const int n = domain.num_owned;
     small.resize(n, paramb.MN_radial, paramb.MN_angular);
-    find_nep_neighbors_small_box(paramb, domain, ebox, small, error.data());
-    check_nep_neighbors(error, domain.stream);
+    find_nep_neighbors_small_box(
+      paramb, domain, ebox, small, nep_neighbor_error_buffer(domain, stream_error));
+    check_nep_stream(domain, stream_error);
     report.write(
       domain,
       small.NN_radial,
