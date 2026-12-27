@@ -34,7 +34,6 @@ Major contributors:
 #include <algorithm>
 #include <cstring>
 #include <fstream>
-#include <iostream>
 #include <limits>
 #include <string>
 
@@ -1740,31 +1739,6 @@ void ILP_NEP::compute_forces(
   const int BLOCK_SIZE_NEP = 64;
   const int grid_size_nep = (domain.num_centers - 1) / BLOCK_SIZE_NEP + 1;
   const int owned_grid_size_nep = (domain.num_owned - 1) / BLOCK_SIZE_NEP + 1;
-
-  if (
-    !context.global_id && !domain.stream && domain.num_owned == domain.num_local &&
-    neighbor_calls_++ % 1000 == 0) {
-    nep_data_.cpu_NN_radial.resize(domain.num_centers);
-    nep_data_.cpu_NN_angular.resize(domain.num_centers);
-    nep_data_.NN_radial.copy_to_host(nep_data_.cpu_NN_radial.data());
-    nep_data_.NN_angular.copy_to_host(nep_data_.cpu_NN_angular.data());
-    int radial_actual = 0;
-    int angular_actual = 0;
-    for (int n = 0; n < domain.num_owned; ++n) {
-      if (radial_actual < nep_data_.cpu_NN_radial[n]) {
-        radial_actual = nep_data_.cpu_NN_radial[n];
-      }
-      if (angular_actual < nep_data_.cpu_NN_angular[n]) {
-        angular_actual = nep_data_.cpu_NN_angular[n];
-      }
-    }
-    std::ofstream output_file("neighbor.out", std::ios_base::app);
-    output_file << "Neighbor info at step " << neighbor_calls_ - 1 << ": "
-                << "radial(max=" << max_MN_radial_ << ",actual=" << radial_actual
-                << "), angular(max=" << max_MN_angular_ << ",actual=" << angular_actual << ")."
-                << std::endl;
-    output_file.close();
-  }
 
   find_descriptor<<<grid_size_nep, BLOCK_SIZE_NEP, 0, domain.stream>>>(
     g_nep_map,

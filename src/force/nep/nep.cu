@@ -41,10 +41,7 @@ Major contributors:
 #include <algorithm>
 #include <cstddef>
 #include <fstream>
-#include <iostream>
-#include <mutex>
 #include <string>
-#include <vector>
 
 void NEP::initialize_dftd3(const RunInput& run_input)
 {
@@ -862,50 +859,6 @@ void NEP_Model::compute_small_box_forces(
   }
 }
 
-void NEP_Neighbor_Report::write(
-  const Force_Domain& domain,
-  GPU_Vector<int>& radial,
-  GPU_Vector<int>& angular,
-  int radial_limit,
-  int angular_limit,
-  int& calls,
-  int replicas)
-{
-  const int call = calls++;
-  if (call % 1000)
-    return;
-  const size_t n = domain.num_owned;
-  int* counts;
-  if (domain.stream) {
-    if (pinned_.size() < n * 2)
-      pinned_.resize(n * 2);
-    counts = pinned_.data();
-    radial.copy_to_host_async(counts, n, domain.stream);
-    angular.copy_to_host_async(counts + n, n, domain.stream);
-    Neighbor_Error error{};
-    if (domain.pending_error)
-      CHECK(gpuMemcpyAsync(
-        &error, domain.pending_error, sizeof(error), gpuMemcpyDeviceToHost, domain.stream));
-    CHECK(gpuStreamSynchronize(domain.stream));
-    error.check();
-  } else {
-    counts_.resize(n * 2);
-    counts = counts_.data();
-    radial.copy_to_host(counts, n);
-    angular.copy_to_host(counts + n, n);
-  }
-  const int radial_max = *std::max_element(counts, counts + n);
-  const int angular_max = *std::max_element(counts + n, counts + n * 2);
-  static std::mutex mutex;
-  std::lock_guard<std::mutex> lock(mutex);
-  std::ofstream output("neighbor.out", std::ios_base::app);
-  output << "Neighbor info at step " << call;
-  if (replicas > 1)
-    output << " (batch of " << replicas << " replicas)";
-  output << ": radial(max=" << radial_limit << ",actual=" << radial_max
-         << "), angular(max=" << angular_limit << ",actual=" << angular_max << ")." << std::endl;
-}
-
 void NEP::compute_forces(
   const Force_Domain& domain, const Candidate_List& candidates, const Force_Context& context)
 {
@@ -928,15 +881,6 @@ void NEP::compute(const Force_Input& input)
   } else {
     compute_forces(domain, input.neighbors(neighbor_manager_), {input.group, input.temperature});
   }
-  static int counts[2][2] = {};
-  report_.write(
-    domain,
-    small ? workspace_.small_box.NN_radial : workspace_.NN_radial,
-    small ? workspace_.small_box.NN_angular : workspace_.NN_angular,
-    model_.paramb.MN_radial,
-    model_.paramb.MN_angular,
-    domain.stream ? calls_[small] : counts[is_temperature_dependent()][small],
-    input.atoms_per_system ? N / input.atoms_per_system : 1);
   if (has_dftd3_) {
     dftd3_.compute(domain);
   }

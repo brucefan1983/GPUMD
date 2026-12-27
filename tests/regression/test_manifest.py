@@ -216,26 +216,12 @@ def test_package_fixture_hashes_are_pinned():
         assert digest == expected_digest, relative_path
 
 
-def test_successful_nep_cases_declare_neighbor_output():
+def test_no_force_cases_only_require_stdout():
     manifest = runner.read_manifest_data()
-    nep_tags = {
-        "potential:nep",
-        "potential:qnep",
-        "potential:multiple-nep",
-        "potential:nep89",
-        "potential:nep4-temperature",
-        "potential:nep-ilp",
-    }
-    for case in manifest["cases"]:
-        if case.get("program", "gpumd") != "gpumd":
-            continue
-        if not nep_tags.intersection(case.get("covers", [])):
-            continue
-        if case["id"] in {"pppm_no_force", "ewald_no_force"}:
-            assert case["outputs"] == []
-            assert case["stdout_contains"]
-        elif case["expect"] == "success":
-            assert "neighbor.out" in case["outputs"], case["id"]
+    cases = {case["id"]: case for case in manifest["cases"]}
+    for case_id in ("pppm_no_force", "ewald_no_force"):
+        assert cases[case_id]["outputs"] == []
+        assert cases[case_id]["stdout_contains"]
 
 
 def test_training_cases_use_nep_program_and_minimal_inputs():
@@ -532,7 +518,7 @@ if __name__ == "__main__":
         test_runner_exposes_explicit_external_paths,
         test_manifest_accounts_for_every_case_input,
         test_package_fixture_hashes_are_pinned,
-        test_successful_nep_cases_declare_neighbor_output,
+        test_no_force_cases_only_require_stdout,
         test_training_cases_use_nep_program_and_minimal_inputs,
         test_energy_difference_fixture_preserves_pbte_data,
         test_behavior_contract_cases_are_full_differential_cases,
