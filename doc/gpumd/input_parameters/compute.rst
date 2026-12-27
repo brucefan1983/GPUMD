@@ -18,8 +18,9 @@ Parameters
 ----------
 
 * ``grouping_method`` selects a grouping method in :ref:`model.xyz <model_xyz>`, counting from 0.
-* ``sample_interval`` gives the number of MD steps between samples.
-* ``output_interval`` gives the number of samples averaged per output row.
+* ``sample_interval`` is the positive number of MD steps between samples.
+* ``output_interval`` is the positive number of samples per output row.
+  An incomplete final block is discarded.
 * List one or more quantities in any order: ``temperature``, ``potential``, ``force``, ``virial``,
   ``jp`` (potential heat current), ``jk`` (convective heat current) or ``momentum``.
 

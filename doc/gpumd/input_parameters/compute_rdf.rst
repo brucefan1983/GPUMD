@@ -5,64 +5,52 @@
 ``compute_rdf``
 ===================
 
-This keyword is used to compute the radial distribution function (:term:`RDF`) for all atoms or pairs of species.
-It works for both classical :term:`MD` and :term:`PIMD`.
-This keyword requires fixed species populations within a run and is incompatible with SGC and VCSGC :ref:`mc <kw_mc>`.
+Calculate the total radial distribution function (:term:`RDF`) and partial RDFs for all species pairs.
 
 Syntax
 ------
 
-This keyword is used as follows::
+::
 
   compute_rdf <cutoff> <num_bins> <interval>
 
 Parameters
 ----------
 
-This means that the :term:`RDF` calculations will be performed every ``interval`` steps, with ``num_bins`` data points evenly distributed from 0 to ``cutoff`` (in units of Ångstrom) in terms of the distance between atom pairs.
+* ``cutoff`` is a positive radius in Å.
+  Each periodic box thickness must exceed twice this radius.
+* ``num_bins`` sets the number of equal radial bins (21–500).
+* ``interval`` gives the MD steps between samples, from 1 to the run length.
 
-Partial RDFs for all element pairs are computed automatically.
+Keep species populations fixed during the run.
+This excludes SGC and VCSGC :ref:`MC <kw_mc>`.
+Path-integral runs use bead 0.
 
 Output
 ------
 
-The results will be written to the :ref:`rdf.out <rdf_out>` file.
+:ref:`rdf.out <rdf_out>` gives the average of the individually normalized samples.
 
 Examples
 --------
 
-::
+Sample every 1000 steps using 400 bins up to 8 Å::
 
-   compute_rdf 8.0 400 1000 # Calculate all RDFs every 1000 MD steps with 400 data up to 8 Angstrom
+   compute_rdf 8.0 400 1000
 
 Notes
 -----
 
-Method
-^^^^^^
-
-The :term:`RDF` is proportional to the relative probability of finding atomic pairs at a distance around :math:`r` in the system, and to a large extent, reflects the local structural information of the system. It is defined as
+For width :math:`\Delta r=\mathtt{cutoff}/\mathtt{num\_bins}`, bin :math:`k` covers :math:`k\Delta r<r\le(k+1)\Delta r` and has center :math:`r_k=(k+1/2)\Delta r`.
+For each sample of volume :math:`V`, let :math:`H` count ordered pairs of distinct atoms in the bin and :math:`H_{ab}` count those directed from type :math:`a` to type :math:`b`.
 
 .. math::
 
-   g (r) = \frac{V}{N^2}\frac{dN(r, dr)}{4\pi r^2 dr},
+   g(r_k)=\frac{VH}{4\pi r_k^2\Delta r\,N^2},
+   \qquad
+   g_{ab}(r_k)=\frac{VH_{ab}}{4\pi r_k^2\Delta r\,N_aN_b}.
 
-where :math:`dN(r,dr)` counts ordered center-neighbor pairs of distinct atoms in the radial interval, :math:`V` is the volume of the system, and :math:`N` is the total number of particles in the system.
-
-Thus each unordered geometric pair contributes twice to the total count.
-Self pairs are excluded, while the normalization uses :math:`N^2`.
-
-It is also possible to calculate the :term:`RDF` between different element types. In a system with :math:`N_a` atoms of type :math:`a` and :math:`N_b` atoms of type :math:`b`,  :math:`g_{ab}(r)` and :math:`g_{ba}(r)` are defined as
-
-.. math::
-
-   g_{ab}(r) = g_{ba}(r) = \frac{V}{N_a N_b} \frac{dN_{ab}(r, dr)}{4\pi r^2 dr},
-
-Here, :math:`dN_{ab}` counts ordered pairs with the center of type :math:`a` and the neighbor of type :math:`b`.
-For different types, each geometric :math:`a`-:math:`b` pair contributes once to :math:`dN_{ab}` and once to :math:`dN_{ba}`.
-For the same type, both directions are included in :math:`dN_{aa}`, and the denominator is :math:`N_a^2`; self pairs remain excluded.
-
-In the discrete histogram, :math:`\Delta r=\mathtt{cutoff}/\mathtt{num\_bins}` and the output radius is the bin center :math:`r_b=(b+1/2)\Delta r`.
-Pairs with :math:`b\Delta r < r \le (b+1)\Delta r` enter bin :math:`b`, including the outer cutoff in the last bin.
-The normalization uses the shell-volume approximation :math:`4\pi r_b^2\Delta r`.
-Each sampled configuration is normalized using its own volume, and the reported RDF is the arithmetic mean over the samples.
+Here :math:`N` is the total atom count and :math:`N_a,N_b` are the type populations.
+Each pair contributes twice to :math:`H`.
+For unlike types, :math:`g_{ab}=g_{ba}`.
+For like types both directions count, with denominator proportional to :math:`N_a^2` even though self pairs are excluded.
