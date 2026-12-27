@@ -415,11 +415,11 @@ static __global__ void gpu_update_ttm_force(
 
     double gfactor = sqrt(Te * 24.0 * K_B * gamma_p / time_step);
 
-    gpurandState state = g_state[m];
+    gpurandState state = g_state[n];
     double fx = -gamma * vx + gfactor * (gpurand_uniform(&state) - 0.5);
     double fy = -gamma * vy + gfactor * (gpurand_uniform(&state) - 0.5);
     double fz = -gamma * vz + gfactor * (gpurand_uniform(&state) - 0.5);
-    g_state[m] = state;
+    g_state[n] = state;
 
     g_ttm_force[m] = fx;
     g_ttm_force[m + N_metal] = fy;

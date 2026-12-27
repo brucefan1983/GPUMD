@@ -25,12 +25,12 @@ Some CUDA kernels for Langevin thermostats.
 #define CURAND_NORMAL(a) gpurand_normal_double(a)
 
 // initialize curand states
-static __global__ void
-initialize_curand_states(gpurandState* state, int N, int seed, const int* sequence = nullptr)
+static __global__ void initialize_curand_states(
+  gpurandState* state, int N, int seed, const int* sequence = nullptr, const int* ids = nullptr)
 {
   int n = blockIdx.x * blockDim.x + threadIdx.x;
   if (n < N) {
-    gpurand_init(seed, sequence ? sequence[n] : n, 0, &state[n]);
+    gpurand_init(seed, sequence ? sequence[n] : n, 0, &state[ids ? ids[n] : n]);
   }
 }
 
@@ -159,7 +159,7 @@ static __global__ void gpu_langevin(
   int m = blockIdx.x * blockDim.x + threadIdx.x;
   if (m < N) {
     int n = g_group_contents[m];
-    apply_langevin(g_state[m], c1, c2, g_mass[n], g_vx[n], g_vy[n], g_vz[n]);
+    apply_langevin(g_state[n], c1, c2, g_mass[n], g_vx[n], g_vy[n], g_vz[n]);
   }
 }
 

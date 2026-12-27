@@ -21,14 +21,11 @@ class Atom_State
 public:
   void initialize(Local_Atom_Range atoms, size_t width = 1)
   {
-    initialize(atoms.number_of_atoms(), width);
-  }
-  void initialize(int count, size_t width = 1)
-  {
+    const size_t size = width * atoms.number_of_atoms();
     width_ = width;
     fields_.resize(1);
-    if (fields_[0].size() != width * count)
-      fields_[0].resize_reuse(width * count);
+    if (fields_[0].size() != size)
+      fields_[0].resize_reuse(size);
   }
   void gather(std::vector<T>& values)
   {
@@ -44,10 +41,6 @@ public:
     fields_[0].copy_from_host(values.data(), values.size());
   }
   void update() {}
-  void initialize_group(Local_Atom_Range, const Group& group, int label, int)
-  {
-    initialize(group.cpu_size[label]);
-  }
   int global_id(int, int i) const { return i; }
   Local_Atom_Range get_local_atoms(Atom& atom) const { return make_atom_range(atom); }
   std::vector<GPU_Vector<T>>& fields() { return fields_; }
