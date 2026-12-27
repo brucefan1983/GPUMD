@@ -45,7 +45,7 @@ static __global__ void gpu_add_nep2_force(
   }
 }
 
-} // namespace
+}
 
 Ensemble_TI_Nep::Ensemble_TI_Nep(
   const std::vector<std::string>& tokens, const Atom& atom, const RunInput& run_input)

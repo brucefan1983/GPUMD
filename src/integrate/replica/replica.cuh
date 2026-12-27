@@ -36,9 +36,8 @@ struct Replica_Input {
   std::vector<std::string> ensemble_command;
   std::vector<std::string> multi_replica_command;
   std::vector<std::string> dump_xyz_command;
-  // "ewald", "pppm" (default spacing) or "pppm <spacing>"
   std::string kspace_method = "pppm";
-  double time_step = 0.0; // in natural units
+  double time_step = 0.0;
   int number_of_steps = -1;
 };
 
@@ -56,4 +55,4 @@ void run_prd(
   Box& source_box,
   std::vector<Group>& source_group);
 
-} // namespace replica
+}

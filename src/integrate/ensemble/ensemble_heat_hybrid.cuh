@@ -57,7 +57,6 @@ protected:
   bool has_lan_ = false;
   std::vector<double> nhc_factors_;
 
-  // Flattened NHC arrays: [thermostat_index * NOSE_HOOVER_CHAIN_LENGTH + chain_index]
   std::vector<double> pos_nhc_;
   std::vector<double> vel_nhc_;
   std::vector<double> mas_nhc_;

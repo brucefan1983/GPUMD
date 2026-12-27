@@ -23,14 +23,12 @@ class Ensemble_BDP_Replica : public Ensemble_BDP
 public:
   Ensemble_BDP_Replica(const double temperature, const double temperature_coupling);
 
-  // The overloads below run on the stream of the replica.
   using Ensemble_BDP::compute1;
   using Ensemble_BDP::compute2;
   using Ensemble_BDP::find_thermo;
 
   int removed_degrees_of_freedom = 0;
 
-  // 3 N minus the removed degrees of freedom.
   int get_degrees_of_freedom(const int number_of_atoms) const;
 
   void compute1(const double time_step, Atom& atom, const gpuStream_t stream);
@@ -42,13 +40,9 @@ public:
     GPU_Vector<double>& thermo,
     const gpuStream_t stream);
 
-  // thermo[0] = temperature, thermo[1] = potential energy, thermo[2..7] = pressure
-  // components xx, yy, zz, xy, xz, yz.
   void find_thermo(
     const double volume, const Atom& atom, GPU_Vector<double>& thermo, const gpuStream_t stream);
 
-  // Draws the random numbers of one rescaling exactly as compute2 does, so that
-  // batched integration (all replicas of a GPU in one system) keeps each sequence.
   SVR_Noise draw_svr_noise(const int ndeg);
 
   void seed_rng(const unsigned int seed);

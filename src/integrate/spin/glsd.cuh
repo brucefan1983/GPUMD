@@ -40,9 +40,9 @@ public:
   void report_iterations() const;
 
 private:
-  double gamma_;            // numerical magnetic-moment precession factor, g / hbar
-  double mobility_;         // muB^2 / (eV ps); g^2 times the paper's gamma_s_prime
-  double spin_temperature_; // -1: no noise, 0: follow ensemble, >0: fixed K
+  double gamma_;
+  double mobility_;
+  double spin_temperature_;
   double midpoint_tolerance_;
   double total_iterations_ = 0.0;
   int iterations_ = 0, max_iterations_ = 0;

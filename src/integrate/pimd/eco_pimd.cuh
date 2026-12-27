@@ -17,12 +17,8 @@
 #include <vector>
 
 struct Eco_PIMD_Result {
-  // omega_k / omega_P for k = 0, ..., P - 1.
   std::vector<double> mode_factors;
 
-  // Independent dimensionless frequencies y_k = beta * hbar * omega_k.
-  // Keeping these allows a temperature-dependent calculation to use the
-  // previous solution as the next Newton starting point.
   std::vector<double> independent_frequencies;
 
   double rmse_trotter = 0.0;

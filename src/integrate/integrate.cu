@@ -190,7 +190,7 @@ void Integrate::finalize(const Atom& atom, const Box& box)
   }
   ensemble_.reset();
   type_ = EnsembleType::UNKNOWN;
-  fixed_group_ = -1; // no group has an index of -1
+  fixed_group_ = -1;
   move_group_ = -1;
   fixed_grouping_method_ = 0;
   move_grouping_method_ = 0;
@@ -321,7 +321,6 @@ void Integrate::parse_ensemble(
 
   temperature1_ = temperature2_;
 
-  // 1. Determine the integration method
   const bool spin = Spin_Ensemble::supports(tokens[1]);
   const auto method = parse_ensemble_type(tokens[1]);
   if (method == EnsembleType::NVE) {
@@ -464,7 +463,6 @@ void Integrate::parse_ensemble(
   }
   ensemble_->temperature = temperature1_;
 
-  // NVE and ring-polymer dynamics retain the last established reference temperature.
   if (type_ != EnsembleType::NVE && type_ != EnsembleType::RPMD && type_ != EnsembleType::TRPMD) {
     has_reference_temperature_ =
       (is_standard_nvt(type_) || is_standard_npt(type_) || type_ == EnsembleType::NPT_QTB ||
@@ -485,7 +483,6 @@ void Integrate::parse_fix(const std::vector<std::string>& tokens, const std::vec
   }
 
   if (num_param == 3) {
-    // fix grouping_method group_id
     if (!is_valid_int(tokens[1], &fixed_grouping_method_)) {
       PRINT_INPUT_ERROR("Grouping method for 'fix' should be an integer.");
     }
@@ -499,7 +496,6 @@ void Integrate::parse_fix(const std::vector<std::string>& tokens, const std::vec
       PRINT_INPUT_ERROR("Fixed group ID should be an integer.");
     }
   } else {
-    // fix group_id (default grouping_method = 0)
     fixed_grouping_method_ = 0;
     if (!is_valid_int(tokens[1], &fixed_group_)) {
       PRINT_INPUT_ERROR("Fixed group ID should be an integer.");
@@ -528,9 +524,8 @@ void Integrate::parse_move(const std::vector<std::string>& tokens, const std::ve
     PRINT_INPUT_ERROR("Cannot use 'move' without grouping method.");
   }
 
-  int vid; // index where vx starts
+  int vid;
   if (num_param == 6) {
-    // move grouping_method group_id vx vy vz
     if (!is_valid_int(tokens[1], &move_grouping_method_)) {
       PRINT_INPUT_ERROR("Grouping method for 'move' should be an integer.");
     }
@@ -545,7 +540,6 @@ void Integrate::parse_move(const std::vector<std::string>& tokens, const std::ve
     }
     vid = 3;
   } else {
-    // move group_id vx vy vz (default grouping_method = 0)
     move_grouping_method_ = 0;
     if (!is_valid_int(tokens[1], &move_group_)) {
       PRINT_INPUT_ERROR("Moving group ID should be an integer.");
@@ -580,6 +574,6 @@ void Integrate::parse_move(const std::vector<std::string>& tokens, const std::ve
     move_velocity_[2]);
 
   for (int d = 0; d < 3; ++d) {
-    move_velocity_[d] *= TIME_UNIT_CONVERSION; // natural to A/fs
+    move_velocity_[d] *= TIME_UNIT_CONVERSION;
   }
 }

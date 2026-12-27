@@ -129,4 +129,4 @@ static __global__ void find_descriptors(
     g_Fp[size_t(N) * d + n1] = Fp[d] * annmb.q_scaler[d];
 }
 
-} // namespace nep_hessian
+}

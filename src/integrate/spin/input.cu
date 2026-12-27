@@ -79,7 +79,7 @@ void print_spin_mass_factors(const Atom& atom, const std::vector<double>& mass_f
     }
   }
 }
-} // namespace
+}
 
 bool Spin_Ensemble::supports(const std::string& name)
 {
@@ -327,8 +327,6 @@ Spin_Ensemble::Spin_Ensemble(
     if (use_spin_glsd_) {
       if (!has_damping)
         PRINT_INPUT_ERROR("GLSD requires explicit dimensionless damping.");
-      // gamma = g_L / hbar, eta = hbar * gamma_s_prime, hence lambda = eta * gamma^2 * hbar.
-      // Convert after parsing all options so keyword order cannot affect the model.
       const double hbar_ps = HBAR * TIME_UNIT_CONVERSION / 1000.0;
       spin_glsd_mobility_ =
         spin_glsd_damping_ * spin_dynamics_gamma_ * (spin_dynamics_gamma_ * hbar_ps);

@@ -153,7 +153,6 @@ void PRD_Config::parse(
     PRINT_INPUT_ERROR("PRD requires replicas, event, dephase, correlate, and distance.");
 
   if (!dump_command.empty()) {
-    // The interval is ignored: the event trajectory has the quenched basins.
     int dump_interval = 0;
     bool dump_velocity = false;
     parse_dump_xyz(dump_command, "PRD", false, dump_interval, dump_prefix, dump_velocity);
@@ -398,8 +397,6 @@ void PRD_Driver::validate_input()
     }
   } else {
     dephase_rng_.seed(config_.internal_seed + 2003U);
-    // A fresh reference trajectory must decorrelate before its first
-    // accelerated exit, just as it does after every subsequent exit.
     if (config_.correlation_steps > 0) {
       phase_ = PRD_Phase::correlation;
       correlation_winner_ = 0;
@@ -461,8 +458,6 @@ void PRD_Driver::initialize_slot(Replica_Slot& slot)
   }
   slot.atom.velocity_per_atom.copy_from_host_async(
     slot.atom.cpu_velocity_per_atom.data(), slot.stream.get());
-  // Finish reading the host buffer before initialization returns, for both
-  // freshly sampled velocities and velocities restored from a restart.
   slot.stream.synchronize();
 
   slot.thermostat.reset(new Ensemble_BDP_Replica(temperature_, temperature_coupling_));
@@ -673,8 +668,6 @@ void PRD_Driver::randomize_velocities(const std::vector<int>& replica_ids)
     slot.atom.velocity_per_atom.copy_from_host_async(
       slot.atom.cpu_velocity_per_atom.data(), slot.stream.get());
   }
-  // Each slot owns its host buffer. Complete all uploads before returning so
-  // later sampling or restart output can safely overwrite those buffers.
   for (const int replica_id : replica_ids)
     runtime_.slots()[replica_id]->stream.synchronize();
 }
@@ -697,8 +690,6 @@ void PRD_Driver::dephase()
   while (!pending.empty()) {
     if (++retries > config_.maximum_dephase_retries)
       PRINT_INPUT_ERROR("PRD dephasing exceeded max_dephase_retries.");
-    // Refresh velocities once per attempt, then evolve continuously through
-    // the event checks. Only escaped replicas restart from dephase_start.
     randomize_velocities(pending);
     std::vector<int> active = pending;
     std::vector<int> retry;
@@ -752,7 +743,6 @@ Search_Result PRD_Driver::search_block(const std::vector<int>& replica_ids, cons
     return result;
   }
 
-  // Serialize the block in replica-ID order: the lowest escaped index wins.
   result.event = true;
   result.winner = *std::min_element(candidates.begin(), candidates.end());
   result.coincident = static_cast<int>(candidates.size());
@@ -1025,7 +1015,6 @@ void PRD_Driver::read_restart_metadata()
   read_restart_value(input, "PRD", "potential_hash", stored_hash);
   if (stored_hash != potential_hash_)
     PRINT_INPUT_ERROR("PRD restart potential file does not match the input.");
-  // The method, followed by the PPPM spacing when it is given in run.in.
   if (read_restart_line(input, "PRD", "kspace") != kspace_method_)
     PRINT_INPUT_ERROR("PRD restart kspace does not match the input.");
 
@@ -1149,7 +1138,7 @@ void PRD_Driver::run()
   close_output();
 }
 
-} // namespace
+}
 
 namespace replica
 {
@@ -1165,4 +1154,4 @@ void run_prd(
   driver.run();
 }
 
-} // namespace replica
+}

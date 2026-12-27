@@ -20,7 +20,6 @@
 class Replica_Velocity
 {
 public:
-  // Canonical velocities conditioned on zero total linear momentum (3N - 3 DOF).
   static void generate_canonical(
     double temperature,
     const std::vector<double>& mass,

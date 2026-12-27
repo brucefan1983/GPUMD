@@ -25,7 +25,6 @@ namespace
 {
 static __global__ void gpu_get_vsum(const int N, const double* g_vector, double* g_scalar)
 {
-  //<<<1, 1024>>>
   int tid = threadIdx.x;
   int batch, n;
   int number_of_batches = (N - 1) / 1024 + 1;
@@ -98,12 +97,11 @@ gpu_remap(const int N, const double dilation, double* g_position, double* g_velo
     g_velocity[n] = g_velocity[n] * dilation;
   }
 }
-} // namespace
+}
 
 Ensemble_MSST::Ensemble_MSST(const std::vector<std::string>& tokens)
 {
   const int num_params = tokens.size();
-  // the first 2 keywords must be <direction> <vs>
   if (num_params < 4) {
     PRINT_INPUT_ERROR("ensemble msst requires a direction and a shock velocity.");
   }
@@ -222,7 +220,6 @@ void Ensemble_MSST::init(
     p0 = p_current;
   printf("    MSST V0: %g A^3, E0: %g eV, P0: %g GPa\n", v0, e0, p0 * PRESSURE_UNIT_CONVERSION);
 
-  // compute total mass
   for (const double mass : atom.cpu_mass)
     total_mass += mass;
 
@@ -270,12 +267,10 @@ void Ensemble_MSST::get_conserved(
 {
   find_thermo(box, group, atom, thermo);
 
-  // compute msst energy
   e_msst = 0.5 * qmass * omega * omega / total_mass;
   e_msst -= 0.5 * total_mass * vs * vs * (1.0 - vol / v0) * (1.0 - vol / v0);
   e_msst -= p0 * (v0 - vol);
 
-  // conserved quantity
   e_conserved = etotal + e_msst;
 
   dhugo = (0.5 * (p_current + p0) * (v0 - vol)) + e0 - etotal;
@@ -288,16 +283,13 @@ void Ensemble_MSST::get_conserved(
 
 void Ensemble_MSST::get_omega()
 {
-  // propagate the time derivative of the volume 1/2 step at fixed vol, r, rdot
   double p_msst = vs * vs * total_mass * (v0 - vol) / (v0 * v0);
   double A = total_mass * (p_current - p0 - p_msst) / qmass;
   double B = total_mass * mu / (qmass * vol);
 
-  // prevent blow-up of the volume
   if (vol > v0 && A > 0.0)
     A = -A;
 
-  // use Taylor expansion to avoid singularity at B = 0
   if (B * dthalf > 1.0e-06)
     omega = (omega + A * (exp(B * dthalf) - 1.0) / B) * exp(-B * dthalf);
   else
@@ -306,7 +298,6 @@ void Ensemble_MSST::get_omega()
 
 void Ensemble_MSST::msst_v(Atom& atom)
 {
-  // propagate particle velocities 1/2 step
   for (auto local_atoms : get_local_atoms(atom)) {
     const int p = local_atoms.index;
     const int n = local_atoms.atom.number_of_atoms;
@@ -377,28 +368,21 @@ void Ensemble_MSST::compute1(
   get_vsum(atom);
   save_velocity(atom, false);
 
-  // propagate velocity sum 1/2 step by temporarily propagating the velocities
   msst_v(atom);
   get_vsum(atom);
 
-  // reset the velocities
   save_velocity(atom, true);
 
-  // propagate velocities 1/2 step using the new velocity sum
   msst_v(atom);
 
-  // propagate the volume 1/2 step
   double vol1 = vol + omega * dthalf;
 
-  // rescale positions and change box size
   remap(vol1 / vol, box, atom);
 
   velocity_verlet_x(initial_time_step, group, atom);
 
-  // propagate the volume 1/2 step
   double vol2 = vol1 + omega * dthalf;
 
-  // rescale positions and change box size
   remap(vol2 / vol1, box, atom);
 
   int output_interval = number_of_steps / 10;

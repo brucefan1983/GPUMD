@@ -32,8 +32,6 @@ Major contributors:
 namespace
 {
 
-// gpu_resamplekin_and_scale of ensemble_bdp_replica.cu with per-replica target
-// temperature, noise and thermo.
 __global__ void gpu_resamplekin_and_scale_batched(
   const int number_of_atoms,
   const int atoms_per_replica,
@@ -61,8 +59,6 @@ __global__ void gpu_resamplekin_and_scale_batched(
     velocity_z[atom]);
 }
 
-// Copy `components` blocks of `count` doubles between arrays whose component
-// strides differ (one replica's arrays and the concatenated batch arrays).
 void copy_components(
   double* destination,
   const int destination_stride,
@@ -83,7 +79,7 @@ void copy_components(
     stream));
 }
 
-} // namespace
+}
 
 namespace replica
 {
@@ -218,7 +214,6 @@ void Replica_Batch::advance(
     host_target_temperature_.data()[i] = slot.thermostat->temperature;
   }
 
-  // Order the batch after any pending work on the slot streams.
   for (Replica_Slot* slot : slots) {
     slot->complete.record(slot->stream);
     stream_.wait(slot->complete);
@@ -253,7 +248,7 @@ void Replica_Batch::advance(
     const int b = chunk % 2;
     const int count = std::min(chunk_steps_, steps - done);
     if (chunk >= 2)
-      chunk_done_[b].synchronize(); // host_noise_[b] is reused
+      chunk_done_[b].synchronize();
     SVR_Noise* host_noise = host_noise_[b].data();
     for (int s = 0; s < count; ++s) {
       for (int i = 0; i < replicas; ++i) {
@@ -303,4 +298,4 @@ void Replica_Batch::advance(
   }
 }
 
-} // namespace replica
+}

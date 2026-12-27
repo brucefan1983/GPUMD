@@ -139,13 +139,11 @@ void Ensemble_Heat_Hybrid::initialize_run(
     size_[i] = group[0].cpu_size[label_[i]];
   }
 
-  // Resize vectors
   c1_.resize(num_thermostats_);
   c2_.resize(num_thermostats_);
   std::vector<int> nhc_labels;
   energy_transferred_n.resize(num_thermostats_, 0.0);
 
-  // Resize NHC arrays
   pos_nhc_.resize(num_thermostats_ * NOSE_HOOVER_CHAIN_LENGTH);
   vel_nhc_.resize(num_thermostats_ * NOSE_HOOVER_CHAIN_LENGTH);
   mas_nhc_.resize(num_thermostats_ * NOSE_HOOVER_CHAIN_LENGTH);

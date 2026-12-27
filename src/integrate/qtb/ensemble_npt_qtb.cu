@@ -29,18 +29,14 @@ Major contributors:
 Ensemble_NPT_QTB::Ensemble_NPT_QTB(const std::vector<std::string>& tokens)
 {
   const int num_params = tokens.size();
-  // NPT-QTB: barostat on, NHC thermostat off (QTB replaces it)
   ensemble_type_ = NPH;
-  use_barostat_ = false; // will be set true only when a pressure direction is parsed
+  use_barostat_ = false;
   use_thermostat_ = false;
 
-  // QTB defaults
   qtb_f_max_ = 200.0;
   int qtb_n_f_input = 100;
 
-  // Parse parameters: npt_qtb <pressure_args> temp <T1> <T2> tperiod <tp> [f_max ...] [N_f ...]
-  // [seed ...]
-  int i = 2; // skip "ensemble" and "npt_qtb"
+  int i = 2;
   while (i < num_params) {
     if (tokens[i] == "iso" || tokens[i] == "aniso" || tokens[i] == "tri") {
       if (i + 2 >= num_params)
@@ -159,7 +155,6 @@ Ensemble_NPT_QTB::Ensemble_NPT_QTB(const std::vector<std::string>& tokens)
 
   qtb_N_f_ = qtb_n_f_input;
 
-  // Print summary
   printf("Use NPT-QTB ensemble for this run.\n");
   printf("    Parrinello-Rahman barostat + quantum thermal bath thermostat.\n");
   printf("    QTB temperature: t_start=%g K, t_stop=%g K\n", t_start, t_stop);
@@ -186,9 +181,7 @@ void Ensemble_NPT_QTB::initialize_before_first_step(
   Atom& atom,
   GPU_Vector<double>& thermo)
 {
-  // Call parent init for barostat setup
   Ensemble_MTTK::initialize_before_first_step(time_step, steps, group, box, atom, thermo);
-  // Then initialize QTB
   bath_.initialize(get_local_atoms(atom), t_period_, dt_, qtb_f_max_, qtb_N_f_);
 }
 
@@ -203,10 +196,6 @@ void Ensemble_NPT_QTB::get_target_temp(
   t_target = t_start + (t_stop - t_start) * get_delta(step, number_of_steps);
 }
 
-// Integration scheme:
-// compute1: press_chain -> QTB_half_kick -> barostat_v -> verlet_v -> box -> verlet_x -> box
-// compute2: verlet_v -> barostat_v -> omega_dot -> QTB_half_kick -> press_chain -> thermo
-
 void Ensemble_NPT_QTB::compute1(
   const double,
   const int step,
@@ -216,29 +205,22 @@ void Ensemble_NPT_QTB::compute1(
   Atom& atom,
   GPU_Vector<double>& thermo)
 {
-  // 1. Pressure chain thermostat (for barostat DOF)
   nhc_press_integrate(atom);
 
-  // 2. QTB thermostat half-kick (replaces nhc_temp_integrate)
   get_target_temp(step, number_of_steps, group, box, atom, thermo);
   bath_.compute1(get_local_atoms(atom), t_target);
 
-  // 3. Barostat: update omega_dot and scale velocities
   get_h_matrix_from_box(box);
   get_target_pressure(step, number_of_steps, group, box, atom, thermo);
   nh_omega_dot(group, box, atom, thermo);
   nh_v_press(atom);
 
-  // 4. Velocity Verlet half-step (velocity)
   velocity_verlet_v(dt_, group, atom);
 
-  // 5. Propagate box
   propagate_box(box, atom);
 
-  // 6. Velocity Verlet (position)
   velocity_verlet_x(dt_, group, atom);
 
-  // 7. Propagate box again
   propagate_box(box, atom);
 }
 
@@ -252,20 +234,15 @@ void Ensemble_NPT_QTB::compute2(
   GPU_Vector<double>& thermo,
   Force&)
 {
-  // 1. Velocity Verlet half-step (velocity)
   velocity_verlet_v(dt_, group, atom);
 
-  // 2. Barostat: scale velocities and update omega_dot
   get_h_matrix_from_box(box);
   nh_v_press(atom);
   nh_omega_dot(group, box, atom, thermo);
 
-  // 3. QTB thermostat half-kick (replaces nhc_temp_integrate)
   bath_.compute2(get_local_atoms(atom));
 
-  // 4. Pressure chain thermostat
   nhc_press_integrate(atom);
 
-  // 5. Compute thermodynamic quantities
   find_thermo(group, box, atom, thermo);
 }

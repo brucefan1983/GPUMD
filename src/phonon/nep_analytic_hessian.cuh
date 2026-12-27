@@ -27,8 +27,8 @@ bool compute_nep_analytic_hessian(
   const NEP_Hessian_Model& model,
   const Box& box,
   const Atom& atom,
-  std::vector<double>& hessian_soa, // 3N x 3N, row-major SoA
-  std::vector<double>& force_soa,   // 3N, component * N + atom
+  std::vector<double>& hessian_soa,
+  std::vector<double>& force_soa,
   double& pe_out,
   nep_hessian::Diagnostics& diagnostics,
   std::string& error,

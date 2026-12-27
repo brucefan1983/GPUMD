@@ -752,10 +752,6 @@ void Ensemble_TTM::initialize_ttm_common(
   energy_transferred[0] = 0.0;
   energy_transferred[1] = 0.0;
 
-  // Input units are converted to internal GPUMD units:
-  //   kappa_e : eV / (ps * K * A)
-  //   gamma_* : mass / ps
-  //   v_0     : A / ps
   Ce_ = ttm_parameters.Ce;
   rho_e_ = ttm_parameters.rho_e;
   kappa_e_ = ttm_parameters.kappa_e / 1000.0;

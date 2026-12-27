@@ -149,8 +149,6 @@ gpu_find_thermo_partial(const int N, const Thermo_Inputs input, double* g_partia
     g_partial[quantity * gridDim.x + partial_index] = s_data[0];
 }
 
-// Second stage for large systems. The reduction order is fixed and no atomics
-// are used, so repeated runs of the same executable remain deterministic.
 static __global__ void gpu_reduce_thermo_partial(
   const int number_of_partial_blocks,
   const int N_temperature,
@@ -221,14 +219,11 @@ void Thermo::compute(
   const Thermo_Inputs input(
     number_of_atoms, mass, potential_per_atom, velocity_per_atom, virial_per_atom);
 
-  // Use the smallest power-of-two block that covers small systems.
   int block_size = 32;
   while (block_size < number_of_atoms && block_size < 1024) {
     block_size <<= 1;
   }
 
-  // Use a two-stage reduction once 16 or more 256-thread partial blocks are
-  // available. Smaller systems avoid the extra kernel launch.
   int number_of_partial_blocks = (number_of_atoms + 255) / 256;
   if (number_of_partial_blocks < 16) {
     launch_thermo(

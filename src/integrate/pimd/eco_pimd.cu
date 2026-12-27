@@ -254,7 +254,7 @@ void validate_initial_frequencies(const std::vector<double>& frequencies, const 
     }
   }
 }
-} // namespace
+}
 
 Eco_PIMD_Result find_eco_pimd_frequencies(
   const int number_of_beads, const double x_max, const std::vector<double>& initial_frequencies)

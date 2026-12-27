@@ -65,7 +65,7 @@ static double gamdev(const int ia, std::mt19937& rng)
   double am, e, s, v1, v2, x, y;
 
   if (ia < 1) {
-  }; // FATAL ERROR
+  };
   if (ia < 6) {
     x = 1.0;
     for (j = 1; j <= ia; j++)
@@ -91,10 +91,6 @@ static double gamdev(const int ia, std::mt19937& rng)
 
 static double resamplekin_sumnoises(int nn, std::mt19937& rng, SVR_Gaussian_Cache& cache)
 {
-  /*
-    returns the sum of n independent gaussian noises squared
-     (i.e. equivalent to summing the square of the return values of nn calls to gasdev)
-  */
   double rr;
   if (nn == 0) {
     return 0.0;
@@ -155,12 +151,6 @@ static __device__ __forceinline__ void svr_scale_velocity(
 static double resamplekin(
   double kk, double sigma, int ndeg, double taut, std::mt19937& rng, SVR_Gaussian_Cache& cache)
 {
-  /*
-    kk:    present value of the kinetic energy of the atoms to be thermalized (in arbitrary units)
-    sigma: target average value of the kinetic energy (ndeg k_b T/2)  (in the same units as kk)
-    ndeg:  number of degrees of freedom of the atoms to be thermalized
-    taut:  relaxation time of the thermostat, in units of 'how often this routine is called'
-  */
   const SVR_Noise noise = draw_resamplekin_noise(ndeg, rng, cache);
   return resampled_kinetic_energy(kk, sigma, ndeg, taut, noise);
 }

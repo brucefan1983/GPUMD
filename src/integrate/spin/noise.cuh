@@ -57,4 +57,4 @@ __device__ inline double gaussian(
   return sqrt(-2.0 * log(u1)) * cos(2.0 * PI * u2);
 }
 
-} // namespace
+}

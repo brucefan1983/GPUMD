@@ -75,7 +75,6 @@ Ensemble_TI_AS::Ensemble_TI_AS(const std::vector<std::string>& tokens)
       if (tokens[i] == "iso")
         couple_type_ = XYZ;
 
-      // when tri, enable pstat on three off-diagonal elements, and set target stress to zero.
       if (tokens[i] == "tri") {
         for (int i = 0; i < 3; i++) {
           for (int j = 0; j < 3; j++) {
@@ -114,7 +113,6 @@ Ensemble_TI_AS::Ensemble_TI_AS(const std::vector<std::string>& tokens)
   if (!auto_switch_ && (t_switch_ < 0 || t_equil_ < 0)) {
     PRINT_INPUT_ERROR("Specify both tswitch and tequil, or omit both.");
   }
-  // print summary
   if (!(use_barostat_ && use_thermostat_))
     PRINT_INPUT_ERROR("For NPT ensemble, you need to specify thermostat and barostat parameters");
   printf("Use Nose-Hoover thermostat and Parrinello-Rahman barostat.\n");

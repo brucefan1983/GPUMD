@@ -313,4 +313,4 @@ static void compute_forces(
   }
 }
 
-} // namespace nep_hessian
+}

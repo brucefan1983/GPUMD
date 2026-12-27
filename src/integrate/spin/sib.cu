@@ -50,7 +50,7 @@ __device__ void cayley_direction(
   out_y = ((1.0 - a2) * ey + 2.0 * (az * ex - ax * ez) + 2.0 * ay * adot) / denominator;
   out_z = ((1.0 - a2) * ez + 2.0 * (ax * ey - ay * ex) + 2.0 * az * adot) / denominator;
 }
-} // namespace
+}
 
 static __global__ void gpu_sib_predictor_midpoint(
   const int number_of_atoms,
@@ -112,8 +112,6 @@ static __global__ void gpu_sib_predictor_midpoint(
   double px, py, pz;
   cayley_direction(ex, ey, ez, ox, oy, oz, px, py, pz);
 
-  // SIB evaluates the second magnetic field on the arithmetic chord midpoint.
-  // This midpoint is intentionally not normalized.
   spin[atom] = magnitude * 0.5 * (ex + px);
   spin[number_of_atoms + atom] = magnitude * 0.5 * (ey + py);
   spin[2 * number_of_atoms + atom] = magnitude * 0.5 * (ez + pz);
@@ -189,11 +187,6 @@ void Spin_SIB::compute1(const double time_step)
   const double drift = gamma_ * dt_ps / denominator;
   const double noise_temperature =
     spin_temperature_ < 0.0 ? 0.0 : (spin_temperature_ == 0.0 ? temperature : spin_temperature_);
-  // The thermal increment enters the rotation vector directly, without the
-  // Gilbert cross term, so its variance must match the damping mobility:
-  // sigma^2 = 2 alpha gamma k_B T dt / (mu_s (1 + alpha^2)). The drift already
-  // carries one 1 / (1 + alpha^2) factor; applying it twice here would make the
-  // bath equilibrate at T / (1 + alpha^2).
   const double noise_prefactor =
     (alpha_ > 0.0 && noise_temperature > 0.0)
       ? 2.0 * alpha_ * gamma_ * K_B * noise_temperature * dt_ps / denominator

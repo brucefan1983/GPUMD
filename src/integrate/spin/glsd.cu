@@ -77,7 +77,6 @@ static __global__ void gpu_glsd_midpoint(
     qs += q[d] * s[d];
     qxi += q[d] * xi[d];
   }
-  // Solve the linear spin dependence exactly; only H(S_mid) needs fixed-point iteration.
   for (int d = 0; d < 3; ++d) {
     const int k = d * n + i, a = (d + 1) % 3, b = (d + 2) % 3;
     const double value = ((1.0 - q2) * s[d] + 2.0 * (q[a] * s[b] - q[b] * s[a]) + 2.0 * q[d] * qs +
@@ -87,7 +86,6 @@ static __global__ void gpu_glsd_midpoint(
     const double midpoint = 0.5 * (start[k] + value);
     if (!isfinite(value))
       atomicMax(status, 2);
-    // The potential evaluates spin descriptors in float precision.
     else if (!initialize && fabs(midpoint - spin[k]) > tolerance * (1.0 + fabs(midpoint)))
       atomicMax(status, 1);
     endpoint[k] = value;

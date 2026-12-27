@@ -89,7 +89,7 @@ private:
 
   double Ce_;
   double rho_e_;
-  double kappa_e_; // internal conductivity [eV/(fs*K*A)]
+  double kappa_e_;
   double gamma_p_;
   double gamma_s_;
   double gamma_p_nat_;

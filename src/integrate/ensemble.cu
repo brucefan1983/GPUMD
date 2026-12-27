@@ -550,7 +550,6 @@ int Ensemble::get_number_of_atoms_for_temperature(
   return number_of_atoms_for_temperature;
 }
 
-// Find some thermodynamic properties.
 void Ensemble::find_thermo(
   const double volume,
   const std::vector<Group>& group,
@@ -596,7 +595,6 @@ void Ensemble::find_thermo(
     properties);
 }
 
-// Scale the velocity of every particle in the systems by a factor
 static void __global__
 gpu_scale_velocity(const int N, const double factor, double* g_vx, double* g_vy, double* g_vz)
 {
@@ -655,7 +653,6 @@ static __global__ void gpu_find_vc_and_ke(
   double* g_mass_sum,
   const int* labels)
 {
-  //<<<number_of_groups, 512>>>
 
   int tid = threadIdx.x;
   int bid = blockIdx.x;
@@ -665,11 +662,11 @@ static __global__ void gpu_find_vc_and_ke(
   int offset = g_group_size_sum[label];
   int number_of_batches = (group_size - 1) / 512 + 1;
 
-  __shared__ double s_mc[512]; // center of mass
-  __shared__ double s_vx[512]; // center of mass velocity
+  __shared__ double s_mc[512];
+  __shared__ double s_vx[512];
   __shared__ double s_vy[512];
   __shared__ double s_vz[512];
-  __shared__ double s_ke[512]; // relative kinetic energy
+  __shared__ double s_ke[512];
 
   s_mc[tid] = 0.0;
   s_vx[tid] = 0.0;
@@ -719,11 +716,10 @@ static __global__ void gpu_find_vc_and_ke(
     double vx = s_vx[0] / mc;
     double vy = s_vy[0] / mc;
     double vz = s_vz[0] / mc;
-    g_vcx[bid] = vx; // center of mass velocity
+    g_vcx[bid] = vx;
     g_vcy[bid] = vy;
     g_vcz[bid] = vz;
 
-    // relative kinetic energy times 2
     g_ke[bid] = (s_ke[0] - mc * (vx * vx + vy * vy + vz * vz));
   }
 }

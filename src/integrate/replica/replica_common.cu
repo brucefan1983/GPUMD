@@ -136,7 +136,6 @@ const char RESTART_XYZ_PROPERTIES[] = "species:S:1:pos:R:3:mass:R:1:vel:R:3";
 
 bool parse_restart_xyz_properties(const std::string& properties, bool& natural_velocity)
 {
-  // Older checkpoints also stored velocities in the internal unit.
   natural_velocity = properties == "species:S:1:pos:R:3:mass:R:1:vel:R:3:vel_natural:R:3";
   return natural_velocity || properties == RESTART_XYZ_PROPERTIES;
 }
@@ -165,7 +164,7 @@ void mode_error(const char* mode, const std::string& text)
   PRINT_INPUT_ERROR(message.c_str());
 }
 
-} // namespace
+}
 
 void parse_replicas_option(
   const std::vector<std::string>& command,
@@ -500,11 +499,7 @@ Replica_State::Replica_State(
     velocity_.resize(static_cast<size_t>(number_of_atoms) * 3);
 }
 
-Replica_State::~Replica_State()
-{
-  // GPU_Vector releases its storage after this destructor body.
-  CHECK(gpuSetDevice(device_id_));
-}
+Replica_State::~Replica_State() { CHECK(gpuSetDevice(device_id_)); }
 
 void Replica_State::save(Replica_Slot& slot)
 {
@@ -682,8 +677,6 @@ void Replica_Runtime::initialize(
       run_input_,
       slot->stream.get(),
       replica_id == 0);
-    // Public atom allocation enqueues initialization on the default stream.
-    // Complete it before computing forces on the slot's non-blocking stream.
     CHECK(gpuStreamSynchronize(nullptr));
     compute_force(*slot);
     replica_slots_[replica_id] = slot.get();
@@ -701,11 +694,6 @@ void Replica_Runtime::initialize(
   fflush(stdout);
 }
 
-// Batched integration pays off while the per-replica path is limited by kernel launches. Measured
-// on an RTX 4090 (Cu, NEP, 55 to 32000 atoms per replica, 2 to 64 replicas), it is faster for any
-// number of replicas up to about 5000 atoms per replica, and for larger replicas while the GPU
-// holds at most about 30000 atoms in total; otherwise it is up to 20% slower. GPUMD_REPLICA_BATCH=0
-// or 1 overrides the choice, e.g. for tests.
 constexpr long long max_batched_atoms_per_replica = 5000;
 constexpr long long max_batched_atoms_per_gpu = 30000;
 
@@ -715,7 +703,6 @@ void Replica_Runtime::initialize_batches()
   const bool is_forced = forced != nullptr && forced[0] != '\0';
   if (is_forced && std::string(forced) != "0" && std::string(forced) != "1")
     PRINT_INPUT_ERROR("GPUMD_REPLICA_BATCH should be 0 or 1.");
-  // Batched kernels currently share one box; NPT replicas have independent boxes.
   for (const Replica_Slot* slot : replica_slots_) {
     if (slot->barostat) {
       printf("    batched integration: off (independent NPT replica boxes).\n");
@@ -951,4 +938,4 @@ void Replica_Runtime::compute_forces_selected(const std::vector<int>& replica_id
   compute_forces();
 }
 
-} // namespace replica
+}

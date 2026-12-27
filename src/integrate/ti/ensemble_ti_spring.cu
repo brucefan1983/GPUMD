@@ -46,7 +46,7 @@ static __global__ void gpu_add_msd(
   }
 }
 
-} // namespace
+}
 
 Ensemble_TI_Spring::Ensemble_TI_Spring(const std::vector<std::string>& tokens)
 {
@@ -246,7 +246,6 @@ bool Ensemble_TI_Spring::find_lambda(const int step, const Box& box, Atom& atom)
     }
   }
 
-  // calculate MSD and spring constants
   if ((step == t_equil_ - 1) && auto_k_) {
     collect_spring_constants();
     for (int i = 0; i < N; i++) {

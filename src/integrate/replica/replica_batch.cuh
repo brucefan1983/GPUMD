@@ -51,9 +51,6 @@ public:
   Replica_Batch(const Replica_Batch&) = delete;
   Replica_Batch& operator=(const Replica_Batch&) = delete;
 
-  // Advance the given slots (all on this device) by steps nvt_bdp steps and
-  // update their positions, velocities, forces, potentials, virials, thermo
-  // and host_thermo / potential_energy, as the per-slot path does.
   void advance(const std::vector<Replica_Slot*>& slots, int steps, double time_step);
 
   void invalidate() { reset_ = true; }
@@ -92,4 +89,4 @@ private:
   void scatter(const std::vector<Replica_Slot*>& slots, int stride);
 };
 
-} // namespace replica
+}

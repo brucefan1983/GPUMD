@@ -91,7 +91,6 @@ void Ensemble_BDP::initialize_run(const double, Atom& atom, Box&, const std::vec
 {
   initialize_rng();
   if (type == EnsembleType::HEAT_BDP) {
-    // initialize the energies transferred from the system to the baths
     energy_transferred[0] = 0.0;
     energy_transferred[1] = 0.0;
     initialize_baths(atom, {source, sink});
@@ -117,7 +116,6 @@ void Ensemble_BDP::integrate_nvt_bdp_2(
   scale_velocity_global(factor, atom);
 }
 
-// integrate by one step, with heating and cooling, using the BDP method
 void Ensemble_BDP::integrate_heat_bdp_2(
   const double time_step, const std::vector<Group>& group, Atom& atom)
 {
@@ -133,13 +131,11 @@ void Ensemble_BDP::integrate_heat_bdp_2(
   const double ek1 = 0.5 * ek[0];
   const double ek2 = 0.5 * ek[1];
 
-  // get the re-scaling factors
   double factor_1 = resamplekin(ek1, sigma_1, dN1, temperature_coupling, rng_);
   double factor_2 = resamplekin(ek2, sigma_2, dN2, temperature_coupling, rng_);
   factor_1 = sqrt(factor_1 / ek1);
   factor_2 = sqrt(factor_2 / ek2);
 
-  // accumulate the energies transferred from the system to the baths
   energy_transferred[0] += ek1 * (1.0 - factor_1 * factor_1);
   energy_transferred[1] += ek2 * (1.0 - factor_2 * factor_2);
 

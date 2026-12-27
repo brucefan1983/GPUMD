@@ -54,7 +54,6 @@ MC_Ensemble_SGC::MC_Ensemble_SGC(
 
 MC_Ensemble_SGC::~MC_Ensemble_SGC(void) { mc_output_.close(); }
 
-// a kernel with a single thread <<<1, 1>>>
 static __global__ void gpu_flip(
   const int i,
   const int type_j,
@@ -68,7 +67,7 @@ static __global__ void gpu_flip(
 {
   g_type[i] = type_j;
   g_mass[i] = mass_j;
-  g_vx[i] *= mass_scaler; // preserve the transmuted atom's kinetic energy
+  g_vx[i] *= mass_scaler;
   g_vy[i] *= mass_scaler;
   g_vz[i] *= mass_scaler;
 }

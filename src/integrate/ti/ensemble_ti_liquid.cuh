@@ -62,7 +62,6 @@ protected:
   double beta_;
   double cutoff_sq_;
   double V_;
-  // The input pressure is only used when reporting the Gibbs free energy.
   double target_pressure_ = 0;
   double E_diff_ = 0, E_ref_ = 0;
   bool auto_switch_ = true;

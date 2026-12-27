@@ -63,7 +63,7 @@ struct Replica_Slot {
   Replica_Force force;
   GPU_Vector<double> thermo;
   std::unique_ptr<Ensemble_BDP_Replica> thermostat;
-  std::unique_ptr<SCR_Barostat> barostat; // only for NPT replica modes
+  std::unique_ptr<SCR_Barostat> barostat;
   GPU_Pinned_Vector<double> host_thermo;
 };
 
@@ -74,8 +74,6 @@ bool extract_quoted_value(const std::string& line, const std::string& key, std::
 bool extract_token_value(const std::string& line, const std::string& key, std::string& value);
 void validate_xyz_box(const std::string& comment, const Box& reference, const char* mode);
 
-// Replica restart xyz files store velocities as vel in A/fs. Older files with
-// an additional vel_natural property are accepted, using that internal-unit value.
 extern const char RESTART_XYZ_PROPERTIES[];
 bool parse_restart_xyz_properties(const std::string& properties, bool& natural_velocity);
 bool read_restart_xyz_velocity(
@@ -89,10 +87,6 @@ bool parse_scalar(const std::string& text, T& value)
   return (input >> value) && !(input >> trailing);
 }
 
-// Input handling shared by the REMD and PRD drivers. `mode` ("REMD" or "PRD") starts the error
-// messages.
-
-// replicas N [replicas_per_gpu] of multi_replica, with command[i] = "replicas".
 void parse_replicas_option(
   const std::vector<std::string>& command,
   size_t& i,
@@ -107,7 +101,6 @@ struct Replica_XYZ_Fields {
   bool virial = false;
 };
 
-// dump_xyz -1 group interval filename [velocity], the velocity only if allowed.
 void parse_dump_xyz(
   const std::vector<std::string>& dump_command,
   const char* mode,
@@ -117,14 +110,12 @@ void parse_dump_xyz(
   bool& dump_velocity,
   Replica_XYZ_Fields* fields = nullptr);
 unsigned int draw_internal_seed();
-// ensemble nvt_bdp T1 T2 tau_T
 void parse_nvt_bdp(
   const std::vector<std::string>& ensemble_command,
   const char* mode,
   double& temperature_1,
   double& temperature_2,
   double& temperature_coupling);
-// The default is ceil(replicas / GPUs).
 int resolve_replicas_per_gpu(int replicas, int replicas_per_gpu, const char* mode);
 void initialize_thermostat_rng(
   Replica_Slot& slot,
@@ -133,23 +124,15 @@ void initialize_thermostat_rng(
   unsigned int internal_seed,
   const char* mode);
 
-// Output files: append when resuming, otherwise start a new file. `fresh` tells whether the file
-// is new, in which case the marker line has been written and the caller adds its header.
 void validate_append_marker(const std::string& filename, const char* marker, const char* mode);
 FILE* open_output_file(const std::string& filename, bool resume, const char* marker, bool& fresh);
 
-// pbc="..." Lattice="..." of an extended xyz comment line, each followed by a space.
 void write_xyz_box(FILE* file, const Box& box, int precision);
-// A replica restart xyz with the positions and velocities of the slot; `fields` follow
-// Properties on the comment line.
 void write_restart_xyz(
   const std::string& filename,
   Replica_Slot& slot,
   const Atom& source_atom,
   const std::string& fields);
-// Checks the atom count and the box of a restart xyz and returns its comment line.
-// With restored_box (NPT), the orthogonal box is read from the file instead of
-// being required to match model.xyz.
 std::string read_restart_xyz_header(
   std::ifstream& input,
   const std::string& filename,
@@ -157,7 +140,6 @@ std::string read_restart_xyz_header(
   const Box& source_box,
   const char* what,
   Box* restored_box = nullptr);
-// The atoms of a replica restart xyz, into atom.cpu_position_per_atom and cpu_velocity_per_atom.
 void read_restart_xyz_atoms(
   std::istream& input,
   const std::string& comment,
@@ -165,7 +147,6 @@ void read_restart_xyz_atoms(
   Atom& atom,
   const char* mode);
 
-// Restart metadata: keys in the order in which the drivers write them.
 void read_restart_metadata_header(
   std::istream& input, const char* mode, const char* mode_key, int format_version);
 void read_restart_key(std::istream& input, const char* mode, const char* expected_key);
@@ -179,9 +160,7 @@ void read_restart_value(std::istream& input, const char* mode, const char* expec
     PRINT_INPUT_ERROR(message.c_str());
   }
 }
-// The rest of the line after the key, without surrounding white space.
 std::string read_restart_line(std::istream& input, const char* mode, const char* expected_key);
-// bdp_rng lines of replicas 0 to replicas - 1, then the end of the file.
 void read_restart_bdp_states(
   std::istream& input, const char* mode, int replicas, std::vector<std::string>& states);
 
@@ -218,7 +197,7 @@ struct Device_Context {
 
   int device_id;
   Replica_Model model;
-  std::unique_ptr<Replica_Batch> batch; // set when batched integration is enabled
+  std::unique_ptr<Replica_Batch> batch;
   std::vector<std::unique_ptr<Replica_Slot>> slots;
   std::thread worker;
   std::mutex mutex;
@@ -251,9 +230,6 @@ public:
   Replica_Runtime(const Replica_Runtime&) = delete;
   Replica_Runtime& operator=(const Replica_Runtime&) = delete;
 
-  // Batched integration (one concatenated system per GPU) is chosen in initialize: on when a GPU
-  // holds at least two replicas and either at most 5000 atoms per replica or at most 30000 atoms in
-  // total.
   void initialize(int replicas, int replicas_per_gpu, Slot_Initializer& initializer);
   void start_workers();
   void stop_workers();
@@ -288,4 +264,4 @@ private:
   void compute_forces();
 };
 
-} // namespace replica
+}

@@ -57,8 +57,8 @@ private:
   int spin_seed_ = 12345;
   double spin_sib_alpha_ = 0.0, spin_dynamics_gamma_ = 0.0, spin_dynamics_temperature_ = 0.0;
   int spin_dynamics_seed_ = 12345;
-  double spin_glsd_damping_ = 0.0;  // dimensionless hbar * gamma_s_prime
-  double spin_glsd_mobility_ = 0.0; // converted muB^2 / (eV ps), internal only
+  double spin_glsd_damping_ = 0.0;
+  double spin_glsd_mobility_ = 0.0;
   double spin_glsd_midpoint_tol_ = 1.0e-7;
   int spin_glsd_midpoint_max_iter_ = 4;
   bool use_spin_tspin_ = false, use_spin_sib_ = false, use_spin_glsd_ = false,

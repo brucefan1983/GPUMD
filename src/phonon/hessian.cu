@@ -59,7 +59,7 @@ Mat3 build_reciprocal_lattice(const Box& box, const int cxyz[3])
   }
   return rec;
 }
-} // namespace
+}
 
 void Hessian::compute(
   Force& force, Box& box, Atom& atom, std::vector<Group>& group, const int replicate_size[3])
@@ -70,8 +70,7 @@ void Hessian::compute(
   initialize(atom.cpu_mass, box, force, atom.number_of_atoms);
   find_H(force, box, atom, group);
 
-  if (num_kpoints_ == 1) // currently for Alex's GKMA calculations
-  {
+  if (num_kpoints_ == 1) {
     find_D(box, atom);
     find_eigenvectors();
   } else {
@@ -231,8 +230,7 @@ void Hessian::initialize(const std::vector<double>& cpu_mass, Box& box, Force& f
   size_t num_D = num_basis_ * num_basis_ * 9 * num_kpoints_;
   H_.resize(num_H, 0.0);
   DR_.resize(num_D, 0.0);
-  if (num_kpoints_ > 1) // for dispersion calculation
-  {
+  if (num_kpoints_ > 1) {
     DI_.resize(num_D, 0.0);
   }
 }
@@ -311,12 +309,10 @@ void Hessian::output_D()
     size_t offset = nk * num_basis_ * num_basis_ * 9;
     for (size_t n1 = 0; n1 < num_basis_ * 3; ++n1) {
       for (size_t n2 = 0; n2 < num_basis_ * 3; ++n2) {
-        // cuSOLVER requires column-major
         fprintf(fid, "%g ", DR_[offset + n1 + n2 * num_basis_ * 3]);
       }
       if (num_kpoints_ > 1) {
         for (size_t n2 = 0; n2 < num_basis_ * 3; ++n2) {
-          // cuSOLVER requires column-major
           fprintf(fid, "%g ", DI_[offset + n1 + n2 * num_basis_ * 3]);
         }
       }
@@ -392,7 +388,6 @@ void Hessian::find_dispersion(const Box& box, Atom& atom)
             size_t a3b = a * 3 + b;
             size_t row = label_1 * 3 + a;
             size_t col = label_2 * 3 + b;
-            // cuSOLVER requires column-major
             size_t index = offset + col * num_basis_ * 3 + row;
             DR_[index] += H12[a3b] * cos_kr * mass_factor;
             DI_[index] += H12[a3b] * sin_kr * mass_factor;
@@ -402,12 +397,12 @@ void Hessian::find_dispersion(const Box& box, Atom& atom)
     }
     if (num_basis_ > 10) {
       find_omega(fid_omega2, offset, nk);
-    } // > 32x32
+    }
   }
   output_D();
   if (num_basis_ <= 10) {
     find_omega_batch(fid_omega2);
-  } // <= 32x32
+  }
   fclose(fid_omega2);
 }
 
@@ -431,7 +426,6 @@ void Hessian::find_D(const Box& box, Atom& atom)
           size_t a3b = a * 3 + b;
           size_t row = label_1 * 3 + a;
           size_t col = label_2 * 3 + b;
-          // cuSOLVER requires column-major
           size_t index = col * num_basis_ * 3 + row;
           DR_[index] += H12[a3b] * mass_factor;
         }
@@ -452,20 +446,17 @@ void Hessian::find_eigenvectors()
 
   double natural_to_THz = 1.0e6 / (TIME_UNIT_CONVERSION * TIME_UNIT_CONVERSION);
 
-  // output eigenvalues
   float om2;
   for (size_t n = 0; n < dim; n++) {
     om2 = (float)(W[n] * natural_to_THz);
     eigfile.write((char*)&om2, sizeof(float));
   }
 
-  // output eigenvectors
   float eig;
   for (size_t col = 0; col < dim; col++) {
     for (size_t a = 0; a < 3; a++) {
       for (size_t b = 0; b < num_basis_; b++) {
         size_t row = a + b * 3;
-        // column-major order from cuSolver
         eig = (float)eigenvectors[row + col * dim];
         eigfile.write((char*)&eig, sizeof(float));
       }

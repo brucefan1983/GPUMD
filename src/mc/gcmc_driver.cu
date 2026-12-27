@@ -690,7 +690,7 @@ void GCMC_Driver::mc_step(const RunInput& run_input, int run_idx)
   write_model("model.xyz", num_original_atoms, atom, box, groups, grouping_method_, group_id_);
 }
 
-} // namespace
+}
 
 bool has_gcmc(const RunInput& run_input)
 {
