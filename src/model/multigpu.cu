@@ -2795,7 +2795,9 @@ void Force::Collective::Mesh::locate(
 
 void Force::Collective::Mesh::exchange(MultiGPU& devices, bool reverse)
 {
-  devices.order_partition_streams();
+  if (reverse || !use_transfer_events)
+    devices.order_partition_streams();
+  unsigned sources[MultiGPU::max_partitions] = {};
   const int count = devices.number_of_partitions();
   for (int p = 0; p < count; ++p) {
     const auto& layout = fft->layout(p);
@@ -2820,6 +2822,7 @@ void Force::Collective::Mesh::exchange(MultiGPU& devices, bool reverse)
         for (int m = 0; m < fields; ++m)
           devices.receive(q, p, grid + m * owner.grid_size(), halo + m * layers * plane, bytes);
       } else {
+        wait_for_source(devices, p, q, sources);
         auto* incoming = fft->spectrum(q);
         devices.receive(p, q, halo, incoming, bytes);
         add_planes<<<(n - 1) / 128 + 1, 128, 0, devices.stream(q)>>>(n, incoming, grid);
@@ -2857,6 +2860,8 @@ void Force::Collective::Mesh::channel(MultiGPU& devices, const Reciprocal_Atoms*
         Mesh_Average{});
       GPU_CHECK_KERNEL
     }
+    if (use_transfer_events && halo)
+      devices.partition(p).send_ready.record_on_current_device(stream);
   }
   exchange(devices, false);
   fft->forward();
