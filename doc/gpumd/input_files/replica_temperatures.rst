@@ -6,14 +6,14 @@ Replica temperature file
 ========================
 
 REMD can read a temperature ladder using ``temp <filename>`` in :ref:`replica_remd`.
-The file must contain exactly one positive temperature in K per replica, in strictly increasing order.
-Values are separated by whitespace; ``#`` introduces a comment.
-No header or initial temperature count is required.
+Supply positive temperatures in K in strictly increasing order, separated by whitespace.
+Use one value per replica in NVT or one per temperature level in NPT.
+Omit any initial count and start comments with ``#``.
 
 Example
 -------
 
-For four replicas::
+For four NVT replicas::
 
   # Temperatures in K
   300

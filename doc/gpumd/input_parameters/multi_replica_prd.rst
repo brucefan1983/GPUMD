@@ -6,40 +6,41 @@
 ``multi_replica`` (PRD)
 ===========================
 
-The ``prd`` mode of :ref:`multi_replica <kw_multi_replica>` selects parallel replica dynamics (PRD) [Voter1998]_.
-The discrete-time clock update follows [Aristoff2014]_; see :ref:`replica_prd_events`.
+Use parallel replica dynamics (PRD) [Voter1998]_ to accelerate transitions between basins.
 
 Syntax
 ------
 
 ::
 
-  multi_replica prd replicas <number> [<per_gpu>] event <interval> dephase <steps> correlate <steps> distance <threshold> [quench <force_tolerance> <max_steps>] [max_dephase_retries <number>] [resume <prefix>]
+  multi_replica prd replicas <number> [<per_gpu>] event <interval> dephase <steps> correlate <steps> distance <threshold> [options]
 
 Parameters
 ----------
 
-* ``replicas``: positive replica count; see :ref:`replica_kw_multi_replica` for GPU allocation.
-* ``event``: positive interval in MD steps between event checks.
-* ``dephase``: nonnegative number of consecutive MD steps required in the basin.
-  Velocities are randomized once at the start of each attempt, not between event checks.
-  Escaping replicas return to their dephasing starting configuration and retry with new velocities.
-  Zero disables dephasing.
-* ``correlate``: nonnegative number of consecutive steps without an escape required before dephasing and parallel dynamics.
-* ``distance``: positive maximum atomic displacement threshold in Angstrom between quenched configurations, using periodic minimum images.
-  Must be smaller than half the shortest periodic box thickness when periodic directions are present.
-* ``quench``: positive FIRE force tolerance in eV/Angstrom and positive step limit; defaults are ``1e-4 1000``.
-  Convergence requires the largest absolute force component among the :math:`3N` force components to be smaller than the tolerance.
-  Unconverged quenches stop the run.
-* ``max_dephase_retries``: positive limit on dephasing trial rounds, including the first attempt; default 1000.
-* ``resume``: :ref:`restart prefix <replica_restart>`.
+Use a positive replica count and a fixed-temperature :ref:`nvt_bdp <replica_kw_ensemble>` ensemble.
 
-See :ref:`kw_multi_replica` for supported input commands and GPU allocation.
+* ``event`` sets the positive interval in MD steps between basin checks.
+* ``dephase`` sets the nonnegative number of consecutive steps required in the basin before parallel dynamics.
+  Escaping replicas return to their starting configuration and retry with new velocities.
+  Velocities are randomized once per attempt.
+* ``correlate`` sets the nonnegative number of consecutive steps without escape required before dephasing, initially and after each transition.
+  A zero count disables the corresponding correlation or dephasing stage.
+* ``distance`` sets the positive escape threshold in Å.
+  An escape occurs when the largest atomic displacement between quenched configurations reaches this threshold.
+  Minimum images apply, so use less than half the smallest periodic box thickness.
+
+The same line can include the following options.
+
+* ``quench <force_tolerance> <max_steps>`` sets the FIRE tolerance in eV/Å and step limit (both positive, default ``1e-4 1000``).
+  The largest absolute force component must drop below the tolerance or the run stops.
+* ``max_dephase_retries <number>`` limits dephasing rounds, including the first attempt (positive, default 1000).
+* ``resume <prefix>`` restores the :ref:`restart files <replica_restart>`.
 
 Output
 ------
 
-See :ref:`PRD event records <replica_prd_events>` and the :ref:`replica output files <replica_output_files>` for diagnostics, trajectories, and restart files.
+See :ref:`prd_events.out <replica_prd_events>` for transition times and the discrete-time clock [Aristoff2014]_, and :ref:`replica_trajectory` for quenched configurations.
 
 Examples
 --------
@@ -56,9 +57,7 @@ Examples
 Notes
 -----
 
-* Choose the basin threshold, dephasing, and correlation times for the system of interest.
-  The displacement test does not align translations, rotations, or atom permutations.
-* Escapes are detected only at block ends, for every replica alike: an escape followed by a return within a block is not an event.
-  Simultaneous escapes select the lowest replica index, and the physical clock has a resolution of ``event`` steps.
-  Use ``event 1`` to check every step; a larger interval saves quenches and should be much shorter than the mean escape time.
-* ``run`` counts correlation and parallel MD steps, not accelerated physical time; see :ref:`replica_kw_run`.
+The displacement test uses the supplied atom order and coordinates without fitting rotations or translations.
+Escapes followed by a return within one block can be missed.
+Use ``event 1`` for step resolution or choose a longer interval well below the mean escape time to reduce quenches.
+The :ref:`run length <replica_kw_run>` counts correlation and parallel MD steps.
