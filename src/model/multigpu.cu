@@ -1291,21 +1291,12 @@ bool MultiGPU::update_partitions(Box& box)
 
 void MultiGPU::build_neighbors(Box& box)
 {
-  const double cells = neighbor_cells(box, rc_);
-  const bool check_memory =
-    cells > 16777216 && (!partitions_valid_ || cells > neighbor_cells(box_at_build_, rc_));
   NeighborBuild pending[max_partitions];
   for (int p = 0; p < number_of_partitions_; ++p) {
     auto& part = partitions_[p];
     if (!part.num_local)
       continue;
     gpu_detail::Device_Guard guard(part.device_id);
-    if (check_memory) {
-      size_t available, total;
-      CHECK(gpuMemGetInfo(&available, &total));
-      if (cells * 2 * sizeof(int) > available)
-        PRINT_INPUT_ERROR("Neighbor grid exceeds available memory. Reduce the box or use one GPU.");
-    }
     const int rows = part.num_centers;
     pending[p].status = neighbor_status_.data() + p;
     part.neighbor_manager.build(
