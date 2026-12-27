@@ -33,7 +33,7 @@ public:
   void begin() { valid_ = false; }
   GPU_Vector<double>& source(Atom& atom) const { return atom.*source_; }
   const std::vector<double>& read(Atom& atom, std::vector<double>& scratch);
-  const std::vector<double>& get(Atom& atom, bool enabled = true, int method = -1, int group = -1);
+  const std::vector<double>& get(Atom& atom, bool enabled = true);
 
 private:
   using Source = GPU_Vector<double> Atom::*;
@@ -60,11 +60,9 @@ public:
   }
   void begin();
   void invalidate_forces();
-  bool packed(int) const { return false; }
   void copy_types(Atom& atom, std::vector<int>& values);
-  const std::vector<float>&
-  charge(Atom& atom, Force& force, bool enabled, bool predicted, int method, int group);
-  const std::vector<float>& bec(Force& force, bool enabled, int method, int group);
+  const std::vector<float>& charge(Atom& atom, Force& force, bool enabled, bool predicted);
+  const std::vector<float>& bec(Force& force, bool enabled);
   GPU_Vector<float>& charge_source(Atom& atom, Force& force) const;
   GPU_Vector<float>& bec_source(Force& force) const;
 

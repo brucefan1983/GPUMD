@@ -33,11 +33,10 @@ public:
     const std::vector<std::string>& symbols,
     const std::vector<int>& types,
     int precision,
-    const int* ids = nullptr,
-    bool packed = false);
+    const int* ids = nullptr);
   void add(const double* values, int width = 1);
   void add(const float* values, int width = 1);
-  void mass(const double* values);
+  void mass(const double* values) { add(values); }
   void velocity(const double* values, bool replica = false);
   void virial(const double* values, const int* order);
   void group(const int* labels) { groups_.push_back(labels); }
@@ -49,8 +48,7 @@ private:
     const double* number;
     const float* scalar;
     Unit unit;
-    bool global;
-    double get(int row, int id) const;
+    double get(int i) const;
   };
   static constexpr int max_threads = 8;
   int limit_ = 1;
@@ -73,7 +71,6 @@ private:
   const std::vector<std::string>* symbols_ = nullptr;
   const int* types_ = nullptr;
   const int* ids_ = nullptr;
-  bool packed_ = false;
   std::vector<Column> columns_;
   std::vector<const int*> groups_;
 };

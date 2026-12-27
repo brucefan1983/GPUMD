@@ -68,8 +68,7 @@ GPU_Vector<float>& Measure_Sample::bec_source(Force& force) const
   return force.get_potential(0).get_bec_reference();
 }
 
-const std::vector<float>&
-Measure_Sample::charge(Atom& atom, Force& force, bool enabled, bool, int, int)
+const std::vector<float>& Measure_Sample::charge(Atom& atom, Force& force, bool enabled, bool)
 {
   if (enabled && !charge_ready_) {
     charge_source(atom, force).copy_to_host(atom.cpu_charge.data());
@@ -78,7 +77,7 @@ Measure_Sample::charge(Atom& atom, Force& force, bool enabled, bool, int, int)
   return atom.cpu_charge;
 }
 
-const std::vector<float>& Measure_Sample::bec(Force& force, bool enabled, int, int)
+const std::vector<float>& Measure_Sample::bec(Force& force, bool enabled)
 {
   if (enabled && !bec_ready_) {
     auto& field = bec_source(force);
@@ -123,7 +122,7 @@ Measure_Sample::structure_data(const Atom& atom, const Box&, int, Structure_Data
   return search_.data(atom, bead);
 }
 
-const std::vector<double>& Sample_Field::get(Atom& atom, bool enabled, int, int)
+const std::vector<double>& Sample_Field::get(Atom& atom, bool enabled)
 {
   auto& host = host_ ? atom.*host_ : data_;
   if (enabled && !valid_) {

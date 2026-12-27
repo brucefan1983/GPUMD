@@ -463,11 +463,9 @@ void DUMP_NETCDF::pre_run(
   // across the bus is the size of the group rather than of the system.
   const size_t staged_doubles = size_t(number_of_atoms_to_dump_) * double_components;
   const size_t staged_floats = size_t(number_of_atoms_to_dump_) * float_components;
-  if (!distributed()) {
-    host_double_.resize(staged_doubles);
-    host_float_.resize(staged_floats);
-  }
-  if (grouping_method_ >= 0 && !distributed()) {
+  host_double_.resize(staged_doubles);
+  host_float_.resize(staged_floats);
+  if (grouping_method_ >= 0) {
     gather_double_.resize(staged_doubles);
     if (staged_floats > 0) {
       gather_float_.resize(staged_floats);
@@ -707,12 +705,6 @@ void DUMP_NETCDF::stage(
 
 const std::vector<double>& DUMP_NETCDF::stage(Atom& atom, Sample_Field& field, int components)
 {
-  if (distributed()) {
-    const auto& values = field.get(atom, true, grouping_method_, group_id_);
-    if (values.size() != size_t(components) * number_of_atoms_to_dump_)
-      PRINT_INPUT_ERROR("Invalid NetCDF field size.");
-    return values;
-  }
   if (grouping_method_ < 0)
     return field.read(atom, host_double_);
   stage(field.source(atom), components, gather_double_, host_double_);
@@ -722,14 +714,6 @@ const std::vector<double>& DUMP_NETCDF::stage(Atom& atom, Sample_Field& field, i
 const std::vector<float>& DUMP_NETCDF::stage_charge(Atom& atom, Force& force, bool bec)
 {
   const int components = bec ? 9 : 1;
-  if (distributed()) {
-    const auto& values =
-      bec ? sample_->bec(force, true, grouping_method_, group_id_)
-          : sample_->charge(atom, force, true, is_nep_charge_, grouping_method_, group_id_);
-    if (values.size() != size_t(components) * number_of_atoms_to_dump_)
-      PRINT_INPUT_ERROR("Invalid NetCDF field size.");
-    return values;
-  }
   auto& source = bec ? sample_->bec_source(force) : sample_->charge_source(atom, force);
   stage(source, components, gather_float_, host_float_);
   return host_float_;

@@ -55,12 +55,11 @@ void XYZ_Output::begin(
   const std::vector<std::string>& symbols,
   const std::vector<int>& types,
   int precision,
-  const int* ids,
-  bool packed)
+  const int* ids)
 {
   wait();
   rows_ = rows;
-  stride_ = packed ? size_t(rows) : types.size();
+  stride_ = types.size();
   if (precision == 8)
     format_ = " %.8f";
   else
@@ -68,7 +67,6 @@ void XYZ_Output::begin(
   symbols_ = &symbols;
   types_ = types.data();
   ids_ = ids;
-  packed_ = packed;
   columns_.clear();
   groups_.clear();
 }
@@ -76,25 +74,20 @@ void XYZ_Output::begin(
 void XYZ_Output::add(const double* values, int width)
 {
   for (int d = 0; d < width && rows_; ++d)
-    columns_.push_back({values + d * stride_, nullptr, Unit::Raw, false});
+    columns_.push_back({values + d * stride_, nullptr, Unit::Raw});
 }
 
 void XYZ_Output::add(const float* values, int width)
 {
   for (int d = 0; d < width && rows_; ++d)
-    columns_.push_back({nullptr, values + d * stride_, Unit::Raw, false});
-}
-
-void XYZ_Output::mass(const double* values)
-{
-  columns_.push_back({values, nullptr, Unit::Raw, true});
+    columns_.push_back({nullptr, values + d * stride_, Unit::Raw});
 }
 
 void XYZ_Output::velocity(const double* values, bool replica)
 {
   const Unit unit = replica ? Unit::ReplicaVelocity : Unit::Velocity;
   for (int d = 0; d < 3 && rows_; ++d)
-    columns_.push_back({values + d * stride_, nullptr, unit, false});
+    columns_.push_back({values + d * stride_, nullptr, unit});
 }
 
 void XYZ_Output::virial(const double* values, const int* order)
@@ -103,9 +96,8 @@ void XYZ_Output::virial(const double* values, const int* order)
     add(values + order[d] * stride_);
 }
 
-double XYZ_Output::Column::get(int row, int id) const
+double XYZ_Output::Column::get(int i) const
 {
-  const int i = global ? id : row;
   if (scalar)
     return scalar[i];
   if (unit == Unit::Velocity)
@@ -127,8 +119,7 @@ try {
     const int id = ids_ ? ids_[n] : n;
     text += (*symbols_)[types_[id]];
     for (const auto& column : columns_) {
-      const int length =
-        std::snprintf(value, sizeof(value), format_, column.get(packed_ ? n : id, id));
+      const int length = std::snprintf(value, sizeof(value), format_, column.get(id));
       if (length < 0 || size_t(length) >= sizeof(value)) {
         text.clear();
         return;
@@ -205,15 +196,15 @@ bool XYZ_Output::snapshot()
   for (size_t d = 0; d < columns_.size(); ++d) {
     auto& column = columns_[d];
     double* data = saved_values_.data() + d * rows_;
-    if (column.number && (!ids_ || (packed_ && !column.global))) {
+    if (column.number && !ids_) {
       std::copy_n(column.number, rows_, data);
       column.number = data;
     } else {
       for (int n = 0; n < rows_; ++n) {
         const int id = ids_ ? ids_[n] : n;
-        data[n] = column.get(packed_ ? n : id, id);
+        data[n] = column.get(id);
       }
-      column = {data, nullptr, Unit::Raw, false};
+      column = {data, nullptr, Unit::Raw};
     }
   }
   ids_ = nullptr;
@@ -277,7 +268,7 @@ void XYZ_Output::write(FILE* file, bool restart)
       const int id = ids_ ? ids_[n] : n;
       fprintf(file, "%s", (*symbols_)[types_[id]].c_str());
       for (const auto& column : columns_)
-        fprintf(file, format_, column.get(packed_ ? n : id, id));
+        fprintf(file, format_, column.get(id));
       for (const int* group : groups_)
         fprintf(file, " %d", group[id]);
       fputs(restart ? " \n" : "\n", file);
