@@ -27,6 +27,7 @@ Major contributors:
 #include "utilities/gpu_pinned_vector.cuh"
 #include "utilities/gpu_stream.cuh"
 #include <algorithm>
+#include <limits>
 #include <memory>
 #include <string>
 #include <vector>
@@ -129,6 +130,20 @@ public:
     bool feedback_only,
     double* sample);
   template <typename T>
+  static void resize_field(GPU_Vector<T>& buffer, size_t n)
+  {
+    if (n > buffer.size() && buffer.size()) {
+      size_t step = 1;
+      while (step <= n / 16)
+        step *= 2;
+      const size_t extra = (step - n % step) % step;
+      if (extra && n <= std::numeric_limits<size_t>::max() / sizeof(T) - extra)
+        buffer.resize_reuse(n + extra);
+    }
+    buffer.resize_reuse(n);
+  }
+
+  template <typename T>
   void migrate_state(std::vector<GPU_Vector<T>>& fields, size_t width, bool component_major)
   {
     const auto* route = migration_;
@@ -144,7 +159,7 @@ public:
       if (size * width != fields[p].size())
         PRINT_INPUT_ERROR("Per-atom state has an unexpected size.");
       pack_state(p, route[p], size, bytes, planes, fields[p].data());
-      fields[p].resize_reuse(route[p].count * width);
+      resize_field(fields[p], route[p].count * width);
       target[p] = fields[p].data();
     }
     transfer_state(route, bytes, target, planes);

@@ -536,7 +536,7 @@ template <typename T>
 static void ensure_capacity(GPU_Vector<T>& buffer, size_t n)
 {
   if (buffer.size() < n)
-    buffer.resize_reuse(n);
+    MultiGPU::resize_field(buffer, n);
 }
 
 static __global__ void classify_atoms(
@@ -656,7 +656,7 @@ void MultiGPU::Exchange::prepare_indices(int n, int buckets, bool keep_local, gp
 {
   ensure_capacity(index, n);
   ensure_capacity(offset, n);
-  order.resize_reuse(n);
+  MultiGPU::resize_field(order, n);
   for (int k = 0; k < buckets; ++k) {
     if (size(k) != 0) {
       select_atoms(n, k, starts[k], stream);
@@ -744,20 +744,20 @@ static void resize_owned(MultiGPU::Partition& part, int n)
   auto& atom = part.atom;
   if (atom.number_of_atoms != n) {
     atom.number_of_atoms = n;
-    part.global_id.resize_reuse(n);
-    atom.type.resize_reuse(n);
-    atom.mass.resize_reuse(n);
-    atom.charge.resize_reuse(n);
-    atom.position_per_atom.resize_reuse(3 * n);
-    atom.velocity_per_atom.resize_reuse(3 * n);
-    atom.position_image.resize_reuse(3 * n);
-    atom.potential_per_atom.resize_reuse(n);
-    atom.force_per_atom.resize_reuse(3 * n);
-    atom.virial_per_atom.resize_reuse(9 * n);
+    MultiGPU::resize_field(part.global_id, n);
+    MultiGPU::resize_field(atom.type, n);
+    MultiGPU::resize_field(atom.mass, n);
+    MultiGPU::resize_field(atom.charge, n);
+    MultiGPU::resize_field(atom.position_per_atom, 3 * n);
+    MultiGPU::resize_field(atom.velocity_per_atom, 3 * n);
+    MultiGPU::resize_field(atom.position_image, 3 * n);
+    MultiGPU::resize_field(atom.potential_per_atom, n);
+    MultiGPU::resize_field(atom.force_per_atom, 3 * n);
+    MultiGPU::resize_field(atom.virial_per_atom, 9 * n);
     if (atom.has_spin) {
-      atom.spin_per_atom.resize_reuse(3 * n);
-      atom.spin_velocity_per_atom.resize_reuse(3 * n);
-      atom.mforce_per_atom.resize_reuse(3 * n);
+      MultiGPU::resize_field(atom.spin_per_atom, 3 * n);
+      MultiGPU::resize_field(atom.spin_velocity_per_atom, 3 * n);
+      MultiGPU::resize_field(atom.mforce_per_atom, 3 * n);
     }
   }
 }
@@ -794,8 +794,8 @@ void MultiGPU::update_metadata()
     update_partition_groups(part, *group_);
     gpu_detail::Device_Guard guard(part.device_id);
     for (auto& g : part.group) {
-      g.label.resize_reuse(g.cpu_label.size());
-      g.contents.resize_reuse(g.cpu_contents.size());
+      MultiGPU::resize_field(g.label, g.cpu_label.size());
+      MultiGPU::resize_field(g.contents, g.cpu_contents.size());
       g.label.copy_from_host_async(g.cpu_label.data(), part.stream.get());
       g.size.copy_from_host_async(g.cpu_size.data(), part.stream.get());
       g.size_sum.copy_from_host_async(g.cpu_size_sum.data(), part.stream.get());
@@ -1082,11 +1082,11 @@ static void resize_local(MultiGPU::Partition& part)
   if (n > INT_MAX / 3)
     PRINT_INPUT_ERROR("Too many local and ghost atoms.");
   if (part.local_type.size() != n) {
-    part.local_type.resize_reuse(n);
-    part.local_id.resize_reuse(n);
-    part.local_position.resize_reuse(3 * n);
+    MultiGPU::resize_field(part.local_type, n);
+    MultiGPU::resize_field(part.local_id, n);
+    MultiGPU::resize_field(part.local_position, 3 * n);
     if (part.atom.has_spin)
-      part.local_spin.resize_reuse(3 * n);
+      MultiGPU::resize_field(part.local_spin, 3 * n);
   }
 }
 
@@ -1274,7 +1274,7 @@ bool MultiGPU::update_partitions(Box& box)
     }
     data.assemble(part, rebuild, 0, rebuild ? part.num_local : n, stream);
     if (rebuild && n) {
-      data.reference.resize_reuse(part.atom.position_per_atom.size());
+      MultiGPU::resize_field(data.reference, part.atom.position_per_atom.size());
       data.reference.copy_from_device_async(part.atom.position_per_atom.data(), stream);
       if (!data.changed.size())
         data.changed.resize(1);
@@ -1386,7 +1386,7 @@ void MultiGPU::update_unwrapped_position(const Box& box)
     gpu_detail::Device_Guard guard(device_id(p));
     const size_t size = atom.position_per_atom.size();
     if (atom.unwrapped_position.size() != size)
-      atom.unwrapped_position.resize_reuse(size);
+      MultiGPU::resize_field(atom.unwrapped_position, size);
     if (size)
       atom.update_unwrapped_position(box, stream(p));
   }
@@ -1509,8 +1509,8 @@ void MultiGPU::build_routes(State_Route* routes, const std::vector<std::vector<i
   for (int p = 0; p < count; ++p) {
     auto& route = routes[p];
     gpu_detail::Device_Guard guard(device_id(p));
-    route.pack.resize_reuse(send[p].size());
-    route.unpack.resize_reuse(receive[p].size());
+    MultiGPU::resize_field(route.pack, send[p].size());
+    MultiGPU::resize_field(route.unpack, receive[p].size());
     route.pack.copy_from_host_async(send[p].data(), stream(p));
     route.unpack.copy_from_host_async(receive[p].data(), stream(p));
   }
@@ -1521,7 +1521,7 @@ void MultiGPU::build_routes(State_Route* routes, const std::vector<std::vector<i
 static unsigned char* state_buffer(GPU_Vector<unsigned char>& buffer, size_t bytes)
 {
   if (buffer.size() != bytes)
-    buffer.resize_reuse(bytes);
+    MultiGPU::resize_field(buffer, bytes);
   return buffer.data();
 }
 
@@ -2814,9 +2814,9 @@ public:
       const int n = atom.number_of_atoms;
       if (batch.publish && has_charge) {
         if (atom.model_charge.size() != size_t(n))
-          atom.model_charge.resize_reuse(n);
+          MultiGPU::resize_field(atom.model_charge, n);
         if (model.options().need_bec && atom.model_bec.size() != size_t(9) * n)
-          atom.model_bec.resize_reuse(size_t(9) * n);
+          MultiGPU::resize_field(atom.model_bec, size_t(9) * n);
       }
       if (!n)
         continue;
