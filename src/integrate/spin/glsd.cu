@@ -135,10 +135,6 @@ Spin_GLSD::Spin_GLSD(
 
 int Spin_GLSD::midpoint(double dt_ps, double sigma, bool initialize)
 {
-  if (initialize)
-    initial_.initialize(atoms_, 6);
-  else
-    initial_.update();
   int status = 0;
   for (auto local_atoms : atoms_) {
     const int p = local_atoms.index;

@@ -246,6 +246,8 @@ void Spin_Ensemble::compute1(
       langevin_half(true, step, group, atom);
     velocity_verlet(true, dt, group, atom);
   }
+  if (!use_spin_tspin_)
+    spin_integrator_->initialize_midpoint();
   spin_integrator_->compute1(dt);
   if (!use_spin_tspin_)
     potential_->request_force_snapshot(modifiers_.fields());

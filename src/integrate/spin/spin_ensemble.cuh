@@ -76,6 +76,7 @@ private:
   Atom_State<double, true> start_position_, endpoint_position_;
   Atom_State<int, true> endpoint_images_;
   void evaluate(Force& force, Box& box, Atom& atom, const std::vector<Group>& group);
+  void evaluate_midpoint(Force& force, Box& box, Atom& atom, const std::vector<Group>& group);
   void
   refresh_endpoint(double, Force&, Box&, Atom&, const std::vector<Group>&, GPU_Vector<double>&);
 };
