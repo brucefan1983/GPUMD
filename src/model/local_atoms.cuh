@@ -28,10 +28,10 @@ Major contributors:
 #include "utilities/gpu_stream.cuh"
 #include <algorithm>
 #include <memory>
+#include <string>
 #include <vector>
 
 class Box;
-enum class EnsembleType;
 class RunInput;
 
 class MultiGPU
@@ -147,7 +147,10 @@ public:
   read_partials(const GPU_Vector<double>* partial, size_t width, bool include_empty = false);
   void reduce_sum(
     const GPU_Vector<double>* partial, double* totals, size_t width, bool include_empty = false);
-  void configure_integration(EnsembleType type, bool spin, bool thermo_after_step);
+  enum class Integration { Single, Synchronized, HostThermo, Streams, ScaleAfterThermo };
+  static bool supports_ensemble(const std::string& name);
+  static void structure_options(const std::string& name, bool& scale, bool& mirror);
+  void configure_integration(Integration mode);
   void prepare_thermo(bool last_step = false, bool sample = false);
   void synchronize_mixed_streams();
   void finish_integration(const Box& box, bool read_atoms, bool unwrapped);
@@ -257,9 +260,8 @@ private:
     const State_Route* route, size_t bytes, void* const* target = nullptr, size_t planes = 1);
   void validate_order();
   bool same_periodicity(const Box& box) const;
-  bool scales_after_thermo_ = false;
-  bool partition_streams_ = false;
-  bool sample_on_host_ = false;
+  bool uses_partition_streams() const;
+  Integration integration_ = Integration::Single;
   bool publish_thermo_ = true;
   bool sample_thermo_ = false;
   size_t validated_generation_ = size_t(-1);

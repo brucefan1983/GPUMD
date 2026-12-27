@@ -31,8 +31,6 @@ Major contributors:
 #include "force/nep_spin/nep_spin.cuh"
 #include "force/nep_spin/runtime.cuh"
 #include "force/single_potential.cuh"
-#include "integrate/integrate.cuh"
-#include "integrate/spin/spin_ensemble.cuh"
 #include "measure/action.cuh"
 #include "measure/sample.cuh"
 #include "measure/transport/correlation.cuh"
@@ -1886,28 +1884,27 @@ bool MultiGPU::find_thermo(
   return sample != nullptr;
 }
 
-void MultiGPU::configure_integration(EnsembleType type, bool spin, bool thermo_after_step)
+void MultiGPU::configure_integration(Integration mode)
 {
-  scales_after_thermo_ = !spin && (type == EnsembleType::NVT_BER || type == EnsembleType::NPT_BER ||
-                                   type == EnsembleType::NPT_SCR || type == EnsembleType::NVT_BDP ||
-                                   type == EnsembleType::NVT_NHC);
-  partition_streams_ = !spin && (scales_after_thermo_ || type == EnsembleType::NVE ||
-                                 type == EnsembleType::NVT_LAN || type == EnsembleType::NVT_BAO);
-  sample_on_host_ =
-    partition_streams_ || (!spin && (type == EnsembleType::MTTK || thermo_after_step));
-  publish_thermo_ = true;
-  sample_thermo_ = false;
+  integration_ = mode;
+  prepare_thermo(true);
+}
+
+bool MultiGPU::uses_partition_streams() const
+{
+  return integration_ == Integration::Streams || integration_ == Integration::ScaleAfterThermo;
 }
 
 void MultiGPU::prepare_thermo(bool last_step, bool sample)
 {
-  publish_thermo_ = !sample_on_host_ || last_step;
-  sample_thermo_ = sample_on_host_ && sample;
+  const bool on_host = uses_partition_streams() || integration_ == Integration::HostThermo;
+  publish_thermo_ = !on_host || last_step;
+  sample_thermo_ = on_host && sample;
 }
 
 void MultiGPU::synchronize_mixed_streams()
 {
-  if (!partition_streams_)
+  if (!uses_partition_streams())
     synchronize();
 }
 
@@ -1917,8 +1914,8 @@ void MultiGPU::finish_integration(const Box& box, bool read_atoms, bool unwrappe
   if (unwrapped_enabled_ && (unwrapped || atom_->has_spin))
     update_unwrapped_position(box);
   else if (
-    partition_streams_ && read_atoms &&
-    (scales_after_thermo_ || (!sample_thermo_ && !publish_thermo_)))
+    uses_partition_streams() && read_atoms &&
+    (integration_ == Integration::ScaleAfterThermo || (!sample_thermo_ && !publish_thermo_)))
     synchronize();
   check_box(box);
 }
@@ -1945,14 +1942,6 @@ bool MultiGPU::scale_ghosts_for_sampling(int components, const double* factors) 
 }
 
 #ifndef GPUMD_WPE_ENABLED
-static bool supports_ensemble(const std::string& name)
-{
-  const auto method = parse_ensemble_type(name);
-  return method == EnsembleType::UNKNOWN
-           ? Spin_Ensemble::supports(name)
-           : method != EnsembleType::TI_NEP && method != EnsembleType::TI_LIQUID;
-}
-
 static double required_cutoff(const RunInput& input)
 {
   double required = 0.0, cutoff = 0.0;
@@ -1970,8 +1959,7 @@ static double required_cutoff(const RunInput& input)
       scale = mirror = false;
     } else if (t.size() > 1) {
       if (key == "ensemble") {
-        scale = t[1] == "npt_ber" || t[1] == "npt_scr";
-        mirror = t[1] == "wall_mirror";
+        MultiGPU::structure_options(t[1], scale, mirror);
       } else if (key == "compute_rdf" || key == "compute_angular_rdf")
         cutoff = std::max(cutoff, std::atof(t[1].c_str()));
       else if (key == "compute_sro")
@@ -2050,7 +2038,7 @@ std::string Force::single_gpu_reason(const RunInput& run_input, const Box& box, 
       continue;
     const auto& key = tokens[0];
     if (key == "ensemble") {
-      if (tokens.size() > 1 && !supports_ensemble(tokens[1]))
+      if (tokens.size() > 1 && !MultiGPU::supports_ensemble(tokens[1]))
         return "ensemble " + tokens[1];
       continue;
     }

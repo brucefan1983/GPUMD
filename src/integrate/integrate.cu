@@ -162,10 +162,6 @@ void Integrate::initialize(double time_step, Atom& atom, Box& box, const std::ve
   thermo_after_step_ = (is_heat_ensemble(type_) && type_ != EnsembleType::HEAT_TTM) ||
                        type_ == EnsembleType::WALL_MIRROR || type_ == EnsembleType::WALL_HARMONIC ||
                        type_ == EnsembleType::WALL_PISTON;
-  if (atom.partitions) {
-    const bool spin = dynamic_cast<Spin_Ensemble*>(ensemble_.get()) != nullptr;
-    atom.partitions->configure_integration(type_, spin, thermo_after_step_);
-  }
   Ensemble& ensemble = *ensemble_;
   ensemble.fixed_group = fixed_group_;
   ensemble.fixed_grouping_method = fixed_grouping_method_;
@@ -258,49 +254,72 @@ void Integrate::compute2(
   }
 }
 
-EnsembleType parse_ensemble_type(const std::string& name)
+namespace
 {
-  struct Entry {
-    const char* name;
-    EnsembleType type;
-  };
-  static const Entry entries[] = {
-    {"nve", EnsembleType::NVE},
-    {"nvt_ber", EnsembleType::NVT_BER},
-    {"nvt_bdp", EnsembleType::NVT_BDP},
-    {"nvt_nhc", EnsembleType::NVT_NHC},
-    {"nvt_lan", EnsembleType::NVT_LAN},
-    {"nvt_bao", EnsembleType::NVT_BAO},
-    {"npt_ber", EnsembleType::NPT_BER},
-    {"npt_scr", EnsembleType::NPT_SCR},
-    {"nvt_mttk", EnsembleType::MTTK},
-    {"npt_mttk", EnsembleType::MTTK},
-    {"nph_mttk", EnsembleType::MTTK},
-    {"heat_lan", EnsembleType::HEAT_LAN},
-    {"heat_bdp", EnsembleType::HEAT_BDP},
-    {"heat_nhc", EnsembleType::HEAT_NHC},
-    {"heat_nhc_power", EnsembleType::HEAT_NHC_POWER},
-    {"heat_hybrid", EnsembleType::HEAT_HYBRID},
-    {"msst", EnsembleType::MSST},
-    {"nphug", EnsembleType::NPHUG},
-    {"wall_piston", EnsembleType::WALL_PISTON},
-    {"wall_harmonic", EnsembleType::WALL_HARMONIC},
-    {"wall_mirror", EnsembleType::WALL_MIRROR},
-    {"ti", EnsembleType::TI},
-    {"ti_spring", EnsembleType::TI_SPRING},
-    {"ti_as", EnsembleType::TI_AS},
-    {"ti_rs", EnsembleType::TI_RS},
-    {"ti_liquid", EnsembleType::TI_LIQUID},
-    {"ti_nep", EnsembleType::TI_NEP},
-    {"nvt_qtb", EnsembleType::NVT_QTB},
-    {"npt_qtb", EnsembleType::NPT_QTB},
-    {"ttm", EnsembleType::TTM},
-    {"heat_ttm", EnsembleType::HEAT_TTM},
+using Mode = MultiGPU::Integration;
+struct Ensemble_Entry {
+  const char* name;
+  EnsembleType type;
+  Mode mode = Mode::Single;
+  enum Structure { Fixed, Scale, Mirror } structure = Fixed;
+};
+
+Ensemble_Entry find_ensemble(const std::string& name)
+{
+  static const Ensemble_Entry entries[] = {
+    {"nve", EnsembleType::NVE, Mode::Streams},
+    {"nvt_ber", EnsembleType::NVT_BER, Mode::ScaleAfterThermo},
+    {"nvt_bdp", EnsembleType::NVT_BDP, Mode::ScaleAfterThermo},
+    {"nvt_nhc", EnsembleType::NVT_NHC, Mode::ScaleAfterThermo},
+    {"nvt_lan", EnsembleType::NVT_LAN, Mode::Streams},
+    {"nvt_bao", EnsembleType::NVT_BAO, Mode::Streams},
+    {"npt_ber", EnsembleType::NPT_BER, Mode::ScaleAfterThermo, Ensemble_Entry::Scale},
+    {"npt_scr", EnsembleType::NPT_SCR, Mode::ScaleAfterThermo, Ensemble_Entry::Scale},
+    {"nvt_mttk", EnsembleType::MTTK, Mode::HostThermo},
+    {"npt_mttk", EnsembleType::MTTK, Mode::HostThermo},
+    {"nph_mttk", EnsembleType::MTTK, Mode::HostThermo},
+    {"heat_lan", EnsembleType::HEAT_LAN, Mode::HostThermo},
+    {"heat_bdp", EnsembleType::HEAT_BDP, Mode::HostThermo},
+    {"heat_nhc", EnsembleType::HEAT_NHC, Mode::HostThermo},
+    {"heat_nhc_power", EnsembleType::HEAT_NHC_POWER, Mode::HostThermo},
+    {"heat_hybrid", EnsembleType::HEAT_HYBRID, Mode::HostThermo},
+    {"msst", EnsembleType::MSST, Mode::Synchronized},
+    {"nphug", EnsembleType::NPHUG, Mode::Synchronized},
+    {"wall_piston", EnsembleType::WALL_PISTON, Mode::HostThermo},
+    {"wall_harmonic", EnsembleType::WALL_HARMONIC, Mode::HostThermo},
+    {"wall_mirror", EnsembleType::WALL_MIRROR, Mode::HostThermo, Ensemble_Entry::Mirror},
+    {"ti", EnsembleType::TI, Mode::Synchronized},
+    {"ti_spring", EnsembleType::TI_SPRING, Mode::Synchronized},
+    {"ti_as", EnsembleType::TI_AS, Mode::Synchronized},
+    {"ti_rs", EnsembleType::TI_RS, Mode::Synchronized},
+    {"ti_liquid", EnsembleType::TI_LIQUID, Mode::Single},
+    {"ti_nep", EnsembleType::TI_NEP, Mode::Single},
+    {"nvt_qtb", EnsembleType::NVT_QTB, Mode::Synchronized},
+    {"npt_qtb", EnsembleType::NPT_QTB, Mode::Synchronized},
+    {"ttm", EnsembleType::TTM, Mode::Synchronized},
+    {"heat_ttm", EnsembleType::HEAT_TTM, Mode::Synchronized},
   };
   for (const auto& entry : entries)
     if (name == entry.name)
-      return entry.type;
-  return EnsembleType::UNKNOWN;
+      return entry;
+  return {nullptr, EnsembleType::UNKNOWN};
+}
+}
+
+EnsembleType parse_ensemble_type(const std::string& name) { return find_ensemble(name).type; }
+
+bool MultiGPU::supports_ensemble(const std::string& name)
+{
+  const auto entry = find_ensemble(name);
+  return entry.type == EnsembleType::UNKNOWN ? Spin_Ensemble::supports(name)
+                                             : entry.mode != Integration::Single;
+}
+
+void MultiGPU::structure_options(const std::string& name, bool& scale, bool& mirror)
+{
+  const auto structure = find_ensemble(name).structure;
+  scale = structure == Ensemble_Entry::Scale;
+  mirror = structure == Ensemble_Entry::Mirror;
 }
 
 void Integrate::parse_ensemble(
@@ -322,7 +341,8 @@ void Integrate::parse_ensemble(
   temperature1_ = temperature2_;
 
   const bool spin = Spin_Ensemble::supports(tokens[1]);
-  const auto method = parse_ensemble_type(tokens[1]);
+  const auto entry = find_ensemble(tokens[1]);
+  const auto method = entry.type;
   if (method == EnsembleType::NVE) {
     ensemble_ = std::make_unique<Ensemble_NVE>(tokens);
     type_ = method;
@@ -456,6 +476,8 @@ void Integrate::parse_ensemble(
     PRINT_INPUT_ERROR("Invalid ensemble type.");
   }
 
+  if (atom.partitions)
+    atom.partitions->configure_integration(spin ? Mode::Synchronized : entry.mode);
   if (
     is_heat_ensemble(type_) || type_ == EnsembleType::TI || type_ == EnsembleType::TI_SPRING ||
     type_ == EnsembleType::TI_LIQUID || type_ == EnsembleType::TI_NEP) {
