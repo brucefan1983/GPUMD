@@ -1353,8 +1353,11 @@ bool MultiGPU::update_partitions(Box& box)
         data.send_values.data(),
         data.send_metadata.data());
       GPU_CHECK_KERNEL
+      if (use_transfer_events)
+        part.send_ready.record_on_current_device(stream);
     }
-    synchronize();
+    if (!use_transfer_events)
+      synchronize();
   } else {
     stage_ghosts(width);
   }
@@ -1373,6 +1376,8 @@ bool MultiGPU::update_partitions(Box& box)
       const size_t start = width * block.start;
       const size_t bytes = sizeof(double) * width * block.size;
       auto* dst = data.receive_values.data() + width * block.offset;
+      if (use_transfer_events && rebuild && block.first)
+        part.stream.wait_on_current_device(partitions_[block.from].send_ready);
       if (!rebuild && block.staged) {
         if (block.first)
           part.communication.wait_on_current_device(src.host_ready);
