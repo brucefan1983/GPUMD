@@ -202,12 +202,13 @@ void Force::parse_potential(
     PRINT_INPUT_ERROR("All potential commands must precede potential_mode.");
   }
   const auto model = read_potential_model(tokens[1], atom);
+  const auto mode = partition_mode(model);
   if (multigpu_)
     partitioned_.emplace_back();
-  if (model.type == Potential_Model::Spin || (multigpu_ && model.is_nep))
+  if (mode == Partition_Mode::Spin || (multigpu_ && model.is_nep))
     check_nep_parameters(tokens);
   std::unique_ptr<Potential> potential;
-  if (model.type == Potential_Model::Spin) {
+  if (mode == Partition_Mode::Spin) {
     if (!potentials_.empty())
       PRINT_INPUT_ERROR("NEP_Spin must be the only potential in a run.");
     spin_runtime_.reset(new Spin_Runtime(run_input));
@@ -215,12 +216,12 @@ void Force::parse_potential(
     potential = multigpu_ ? create_spin_partitions(file)
                           : spin_runtime_->create_potential(file, atom.number_of_atoms);
   } else if (
-    model.type == Potential_Model::Molecular && molecular_input_ && tokens.size() == 3 &&
+    mode == Partition_Mode::Molecular && molecular_input_ && tokens.size() == 3 &&
     !run_input.contains("dftd3")) {
     potential = create_cached_molecular(atom);
     molecular_input_.reset();
   } else if (multigpu_) {
-    potential = create_partitioned_potential(model, tokens, box, atom, run_input);
+    potential = create_partitioned_potential(mode, model, tokens, box, atom, run_input);
   } else {
     potential = create_single_potential(model, tokens, box, atom, run_input);
   }

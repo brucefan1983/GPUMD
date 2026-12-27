@@ -102,6 +102,9 @@ public:
   Potential& get_potential(const int index);
 
 private:
+  enum class Partition_Mode { Single, Domain, Spin, Reciprocal, Molecular };
+  static Partition_Mode partition_mode(const Potential_Model& model);
+  std::string single_gpu_reason(const RunInput& input, const Box& box, Atom& atom);
   class Collective;
   struct Potential_Partitions {
     std::vector<std::unique_ptr<Potential>> copies;
@@ -111,6 +114,7 @@ private:
   class Charge_Partitions;
   class Molecular_Partitions;
   std::unique_ptr<Potential> create_partitioned_potential(
+    Partition_Mode mode,
     const Potential_Model& model,
     const std::vector<std::string>& tokens,
     const Box& box,

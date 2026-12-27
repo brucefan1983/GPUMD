@@ -2020,8 +2020,21 @@ static bool supports_command(const std::string& key)
 }
 #endif
 
-static std::string single_gpu_reason(
-  const RunInput& run_input, const Box& box, Atom& atom, std::unique_ptr<MolecularInput>& molecular)
+Force::Partition_Mode Force::partition_mode(const Potential_Model& model)
+{
+  using Model = Potential_Model;
+  if (model.layout == Model::Domain || model.type == Model::Nep || model.type == Model::Temperature)
+    return Partition_Mode::Domain;
+  if (model.type == Model::Spin)
+    return Partition_Mode::Spin;
+  if (model.uses_reciprocal_space())
+    return Partition_Mode::Reciprocal;
+  if (model.type == Model::Molecular)
+    return Partition_Mode::Molecular;
+  return Partition_Mode::Single;
+}
+
+std::string Force::single_gpu_reason(const RunInput& run_input, const Box& box, Atom& atom)
 {
 #ifdef GPUMD_WPE_ENABLED
   return "WPE";
@@ -2054,10 +2067,12 @@ static std::string single_gpu_reason(
       continue;
     const auto filename = get_compact_nep_filename(tokens[1]);
     const auto model = read_potential_model(filename, atom);
-    using Model = Potential_Model;
-    if (model.layout == Model::Domain || (model.layout == Model::Collective && model.is_nep)) {
+    const auto mode = partition_mode(model);
+    if (mode == Partition_Mode::Single)
+      return "potential " + model.name;
+    if (mode != Partition_Mode::Molecular) {
       if (required > cutoff) {
-        if (model.type == Model::Spin) {
+        if (mode == Partition_Mode::Spin) {
           const auto file = Spin_Runtime::read_model(filename);
           cutoff = std::max<double>(
             cutoff,
@@ -2080,19 +2095,17 @@ static std::string single_gpu_reason(
       }
       continue;
     }
-    if (model.type != Model::Molecular)
-      return "potential " + model.name;
     if (tokens.size() != 3)
       continue;
-    molecular = std::make_unique<MolecularInput>(
+    molecular_input_ = std::make_unique<MolecularInput>(
       read_molecular_input(tokens[1].c_str(), tokens[2].c_str(), atom));
-    cutoff = std::max<double>(cutoff, molecular->cutoff_);
-    if (!molecular->pppm_spacing_)
-      for (float charge : molecular->charges_)
+    cutoff = std::max<double>(cutoff, molecular_input_->cutoff_);
+    if (!molecular_input_->pppm_spacing_)
+      for (float charge : molecular_input_->charges_)
         if (charge != 0.0f)
           return "molecular Ewald";
     if (
-      MultiGPU::neighbor_cells(box, molecular->cutoff_) >
+      MultiGPU::neighbor_cells(box, molecular_input_->cutoff_) >
       std::max(1048576.0, 64.0 * atom.number_of_atoms))
       return "sparse molecular grid";
   }
@@ -2110,7 +2123,7 @@ int Force::select_partitions(int partitions, const RunInput& run_input, const Bo
 {
   if (partitions <= 1)
     return partitions;
-  const auto reason = single_gpu_reason(run_input, box, atom, molecular_input_);
+  const auto reason = single_gpu_reason(run_input, box, atom);
   if (reason.empty())
     return partitions;
   printf("Using GPU 0 only: %s.\n", reason.c_str());
@@ -3425,7 +3438,7 @@ void Force::compute_on_partition_streams(Box& box, bool stream_verlet)
       model.compute_domain(
         domain,
         candidate_list(part.neighbor_manager, part.num_centers),
-        {part.group, static_cast<float>(temperature_)});
+        {part.group, static_cast<float>(temperature_), part.local_id.data(), rebuilt});
       if (domain.pending_error && i + 1 == potentials_.size())
         part.neighbor_error.copy_to_host_async(part.host_neighbor_error.data(), local_atoms.stream);
     }
@@ -3449,13 +3462,14 @@ void Force::compute_on_partition_streams(Box& box, bool stream_verlet)
 }
 
 std::unique_ptr<Potential> Force::create_partitioned_potential(
+  Partition_Mode mode,
   const Potential_Model& model,
   const std::vector<std::string>& tokens,
   const Box& box,
   Atom& atom,
   const RunInput& input)
 {
-  if (model.uses_reciprocal_space()) {
+  if (mode == Partition_Mode::Reciprocal) {
     const char* filename = tokens[1].c_str();
     if (model.type == Potential_Model::Charge)
       return bind_collective(std::make_unique<Charge_Partitions<NEP_Charge_Model>>(
@@ -3463,9 +3477,7 @@ std::unique_ptr<Potential> Force::create_partitioned_potential(
     return bind_collective(
       std::make_unique<Charge_Partitions<NEP_Charge_VDW_Model>>(filename, input, false));
   }
-  if (
-    model.layout != Potential_Model::Domain && model.type != Potential_Model::Nep &&
-    model.type != Potential_Model::Temperature)
+  if (mode != Partition_Mode::Domain)
     PRINT_INPUT_ERROR(("MultiGPU does not support potential " + model.name + ".").c_str());
 
   NEP_Model_File file;
