@@ -25,7 +25,8 @@ Parameters
 * A positive index :math:`i` drives the momentum current of the :math:`i`-th element. Enter the field in eV/Å.
   Count from 1 in the potential file's element list. For a compacted NEP model, use the active type order printed at initialization.
 
-Use one mass per element. Set ``output_interval`` to the number of MD steps per output block.
+Include each element in the system and use one mass per element.
+Set ``output_interval`` to a positive number of MD steps per output block.
 
 Output
 ------
@@ -48,4 +49,4 @@ Notes
 -----
 
 For :math:`M` components, combine one thermal drive with :math:`M-1` independent diffusive drives per direction.
-Use a weak field and a global thermostat such as ``nvt_nhc`` at constant target temperature.
+Use a fixed time step, a weak field and a global thermostat such as ``nvt_nhc`` at constant target temperature.

@@ -5,62 +5,40 @@
 ``compute_dos``
 ===================
 
-This keyword computes the phonon density of states (:term:`PDOS`) using the mass-weighted velocity autocorrelation (:term:`VAC`) function.
-The output is normalized such that the integral of the :term:`PDOS` over all frequencies equals :math:`3N`, where :math:`N` is the number of atoms.
-If this keyword appears in a run, the mass-weighted :term:`VAC` function will be computed and directly used to compute the :term:`PDOS`.
+Calculate the phonon density of states (:term:`PDOS`) from the mass-weighted velocity autocorrelation (:term:`VAC`).
 
 Syntax
 ------
 
 ::
 
-  compute_dos <sample_interval> <Nc> <omega_max> [{<optional_arg>}]
+  compute_dos <sample_interval> <Nc> <omega_max> [group <group_method> <group>] [num_dos_points <points>]
 
 Parameters
 ----------
 
-* ``sample_interval``: Sampling interval of the velocity data
-* ``Nc``: Maximum number of correlation steps
-* ``omega_max``: Maximum angular frequency :math:`\omega_{max}=2\pi\nu_{max}` used in the :term:`PDOS` calculation
+* ``sample_interval`` is the positive number of MD steps between velocity samples.
+* ``Nc`` sets the number of correlation points, from 1 to the number of samples.
+* ``omega_max`` is the maximum angular frequency in rad/ps.
+  Use a fixed :ref:`time step <kw_time_step>`. For a velocity sampling interval :math:`\delta t` in ps, require :math:`0<\omega_{\max}\le\pi/\delta t`.
+* ``group`` selects one group (default all atoms).
+  Set the group ID to ``-1`` for separate results for every group, including group 0.
+* ``num_dos_points`` sets the positive number of frequency points (default ``Nc``).
 
-The optional arguments (``optional_arg``) provide additional functionality by allowing special keywords.
-The keywords for this function are ``group`` and ``num_dos_points``.
-These keywords can be used in any order but the parameters associated with each must follow directly.
-
-The option ``group`` has two parameters::
-
-  group <group_method> <group>
-
-where ``group_method`` is the grouping method to use for computation and ``group`` is the index of the group to use.
-If ``group`` is -1, it means to calculate the DOS for every group in the ``group_method``. If each atom is in one group, one can get the per-atom DOS and then calculate the phonon participation ratio.
-
-The option ``num_dos_points`` has one parameter::
-
-  num_dos_points <points>
-
-where ``points`` is the number of frequency points to be used in the DOS calculation.
-It defaults to ``Nc`` if the ``num_dos_points`` option is not specified.
+The two options may appear in either order.
 
 Output
 ------
 
-The results of these calculations will be written to :ref:`mvac.out <mvac_out>` (for the normalized mass-weighted :term:`VAC` function) and :ref:`dos.out <dos_out>` (for the :term:`DOS`).
+See :ref:`mvac.out <mvac_out>` for the normalized VAC and :ref:`dos.out <dos_out>` for the spectrum and its normalization.
 
 Examples
 --------
 
-An example for the use of this keyword is::
+Sample group 2 of grouping method 1 every five steps.
+Use 200 correlation points and 300 frequency points up to 400 rad/ps::
 
   compute_dos 5 200 400.0 group 1 2 num_dos_points 300
-
-This means that you
-
-* want to calculate the :term:`PDOS`
-* the velocity data will be recorded every 5 steps
-* the maximum number of correlation steps is 200
-* the maximum angular frequency you want to consider is :math:`\omega_{max} = 2\pi\nu_{max} =` 400 THz
-* you would like to compute only over group 2 in group method 1
-* you would like the maximum angular frequency to be evenly divided into 300 points for output.
 
 Notes
 -----

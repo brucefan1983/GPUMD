@@ -5,30 +5,28 @@
 ``compute_lsqt``
 ====================
 
-This keyword is used to compute the electronic transport properties using the linear-scaling quantum transport (:term:`LSQT`) [Fan2021b]_ approach.
-:term:`LSQT` and :term:`MD` are coupled to account for electron-phonon scattering.
-Only a tight-binding model for carbon is supported.
-This feature is preliminary.
+Calculate electronic transport in carbon with a tight-binding model using linear-scaling quantum transport (:term:`LSQT`) coupled to MD [Fan2021b]_.
 
 Syntax
 ------
 
-This keyword is used as follows::
+::
 
   compute_lsqt <transport_direction> <num_moments> <num_energies> <E_1> <E_2> <E_max>
 
 Parameters
 ----------
 
-* ``transport_direction`` is the transport direction, which can take values ``x``, ``y``, and ``z``.
-* ``num_moments`` is the number of the Chebyshev moments for the energy resolution operator.
-* The ``num_energies`` energy points increase linearly from ``E_1`` (eV) to ``E_2`` (eV).
-* ``E_max`` (eV) is an energy value that should be (slightly) larger than the maximum of the absolute energy of the tight-binding model. This can be determined by trial and error.
+* ``transport_direction`` selects ``x``, ``y`` or ``z``.
+* ``num_moments`` sets the number of Chebyshev moments (100–10000).
+* ``num_energies`` sets the number of equally spaced energy points (100–10001) from ``E_1`` to ``E_2`` in eV, with ``E_1 < E_2``.
+* ``E_max`` in eV must exceed both endpoint magnitudes.
+  Choose it slightly above the largest absolute tight-binding eigenvalue.
 
 Output
 ------
 
-The results will be written into the files lsqt_dos.out, lsqt_velocity.out, and lsqt_sigma.out.
+Each MD step appends one row to :ref:`lsqt_dos.out <lsqt_dos_out>`, :ref:`lsqt_velocity.out <lsqt_velocity_out>` and :ref:`lsqt_sigma.out <lsqt_sigma_out>`.
 
 Examples
 --------
@@ -40,4 +38,4 @@ Examples
 Notes
 -----
 
-None.
+Use an equilibrium trajectory with a fixed time step.

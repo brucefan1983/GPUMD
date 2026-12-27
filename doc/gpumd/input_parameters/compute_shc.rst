@@ -19,6 +19,7 @@ Parameters
 ----------
 
 * ``sample_interval`` is the number of MD steps between samples (1 to 50).
+  Use a fixed :ref:`time step <kw_time_step>`.
 * ``Nc`` is the number of correlation points at nonnegative times (100 to 1000).
   The run must contain at least ``Nc`` samples.
 * ``transport_direction`` selects the measured component (0, 1 or 2 for :math:`x,y,z`).
@@ -40,10 +41,6 @@ Examples
 Sample the whole system along :math:`x` every two steps::
 
   compute_shc 2 250 0 1000 400.0
-
-Sample group 4 of grouping method 0 along :math:`y` every step::
-
-  compute_shc 1 500 1 500 200.0 group 0 4
 
 To sample all groups except group 0 of grouping method 1, use::
 

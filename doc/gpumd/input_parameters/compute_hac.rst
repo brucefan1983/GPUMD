@@ -28,9 +28,9 @@ All three arguments are positive integers.
 * ``output_interval`` is the number of consecutive correlation points averaged per output row.
   Only complete blocks are written.
 
-Use a fixed time step and establish a positive reference temperature with a thermostatted ensemble.
-For NVE production, first run a thermostatted ensemble in the same GPUMD execution.
-The final target temperature is retained for subsequent NVE runs.
+Use a fixed time step and a positive reference temperature.
+For NVE production, first run a thermostat in the same execution.
+Its final target temperature is retained.
 
 Output
 ------

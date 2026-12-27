@@ -19,11 +19,12 @@ Syntax
 Parameters
 ----------
 
-* ``sample_interval`` is the number of MD steps between heat current samples.
+* ``sample_interval`` is the positive number of MD steps between heat current samples.
+  Use a fixed :ref:`time step <kw_time_step>`.
 * ``first_mode`` and ``last_mode`` select an inclusive range in :ref:`eigenvector.in <eigenvector_in>`, counting from 1.
 * Use ``bin_size <size>`` for a fixed number of consecutive modes per bin, or ``f_bin_size <size>`` for a frequency width in THz.
 * By default all atoms participate. ``atom_range`` selects an inclusive range of type indices, counting from 0.
-  Match the eigenvectors to the participating atoms in input order.
+  For :math:`N` participating atoms, match the eigenvectors to their input order and select modes within 1 to :math:`3N`.
 
 Output
 ------
@@ -60,4 +61,7 @@ with mass :math:`m_i`, velocity :math:`\boldsymbol v_i` and virial :math:`\mathb
 The in-plane and out-of-plane currents use the same :math:`\dot X_n`, projected from all three velocity components.
 
 Choose one modal analysis per run, either ``compute_gkma`` or ``compute_hnema``.
-Selecting fewer modes reduces eigenvector storage. Larger bins reduce the output file size.
+For ``f_bin_size`` of width :math:`\Delta f`, the bin index is :math:`\lfloor\sqrt{|\omega^2|}/(2\pi\Delta f)\rfloor`.
+The output spans the lowest through highest occupied bins, including empty bins between them.
+Selecting fewer modes reduces eigenvector storage.
+Larger bins reduce the output file size.
