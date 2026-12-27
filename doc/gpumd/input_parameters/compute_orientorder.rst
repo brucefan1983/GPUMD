@@ -46,10 +46,6 @@ Compute degrees 4, 6, and 8 every 100 steps using a 4 Å cutoff::
 
   compute_orientorder 100 cutoff 4.0 3 4 6 8
 
-Compute degrees 4 and 6 and their unnormalized :math:`w_l` values using 12 nearest neighbors::
-
-  compute_orientorder 50 nnn 12 2 4 6 0 1
-
 Use the averaged definition and output both forms of :math:`w_l`::
 
   compute_orientorder 100 nnn 12 2 4 6 1 1 1
@@ -57,51 +53,15 @@ Use the averaged definition and output both forms of :math:`w_l`::
 Notes
 -----
 
-Definitions
-^^^^^^^^^^^
-
-For an atom :math:`i`, the parameter :math:`q_l(i)` is defined as:
+In each periodic direction the box thickness must exceed twice the cutoff (12 Å for ``nnn``).
+For a center :math:`i` with :math:`N_b` neighbors, the bond coefficients and second-order invariant are
 
 .. math::
 
-   q_l(i) = \sqrt{\frac{4\pi}{2l+1}\sum_{m=-l}^{l}{|q_{lm}(i)|}^2}
+    q_{lm}(i) = \frac{1}{N_b}\sum_{j=1}^{N_b}Y_{lm}(\hat{\mathbf r}_{ij}),
+    \qquad
+    q_l(i) = \sqrt{\frac{4\pi}{2l+1}\sum_m |q_{lm}(i)|^2}.
 
-where the quantity :math:`q_{lm}(i)` is obtained by summing the spherical harmonics
-over the neighbors :math:`j` of atom :math:`i`:
-
-.. math::
-
-    q_{lm}(i)=\frac{1}{N_b}\sum_{j=1}^{N_b}Y_{lm}(\theta({\vec{r}_{ij}}), \phi({\vec{r}_{ij}})).
-
-If ``wl`` is set to ``1``, the quantity :math:`w_l` is computed. This is a weighted
-average of the :math:`q_{lm}(i)` values using `Wigner 3-j symbols <https://en.wikipedia.org/wiki/3-j_symbol>`_,
-yielding a **rotationally invariant combination**:
-
-.. math::
-
-   w_l(i) = \sum \limits_{m_1 + m_2 + m_3 = 0} \begin{pmatrix}
-            l & l & l \\
-            m_1 & m_2 & m_3
-        \end{pmatrix}
-        q_{lm_1}(i) q_{lm_2}(i) q_{lm_3}(i).
-
-If the ``wlhat`` parameter is ``1``, the :math:`w_l` order parameter is normalized as:
-
-.. math::
-
-   w_l(i) = \frac{
-            \sum \limits_{m_1 + m_2 + m_3 = 0} \begin{pmatrix}
-                l & l & l \\
-                m_1 & m_2 & m_3
-            \end{pmatrix}
-            q_{lm_1}(i) q_{lm_2}(i) q_{lm_3}(i)}
-            {\left(\sum \limits_{m=-l}^{l} |q_{lm}(i)|^2 \right)^{3/2}}.
-
-If ``average`` is ``1``, the averaging procedure replaces :math:`q_{lm}(i)`
-with :math:`\overline{q}_{lm}(i)`, which is the mean value of :math:`q_{lm}(k)` over all
-neighbors :math:`k` of particle :math:`i`, including atom :math:`i` itself:
-
-.. math::
-
-   \overline{q}_{lm}(i) = \frac{1}{N_b+1} \sum \limits_{k=0}^{N_b}
-   q_{lm}(k).
+With the first optional flag set to 1, the coefficients are averaged over the center and its neighbors before computing the invariants.
+The normalized third-order invariant is :math:`\hat{w}_l = w_l / (\sum_m |q_{lm}|^2)^{3/2}`.
+See [Steinhardt1983]_ for the definition of :math:`w_l`.

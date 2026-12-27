@@ -69,6 +69,10 @@ A file page describes its columns, units, and any headers or blocks needed to se
      - :ref:`compute_chunk <kw_compute_chunk>`
      - Time-averaged quantities in dynamic spatial bins
      - Append
+   * - :ref:`Reaction statistics <react_count_out>`
+     - :ref:`compute_react_count <kw_compute_react_count>`
+     - Species, bonds, coordination and optional events
+     - Append
    * - :ref:`cmass.out <cmass_out>`
      - :ref:`compute_cmass <kw_compute_cmass>`
      - Center of mass
