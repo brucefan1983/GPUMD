@@ -55,7 +55,7 @@ void Velocity::scale(
 static __host__ __device__ void
 get_angular_velocity(const double I[3][3], const double L[3], double w[3])
 {
-  double inverse[3][3]; // inverse of I
+  double inverse[3][3];
   inverse[0][0] = I[1][1] * I[2][2] - I[1][2] * I[2][1];
   inverse[0][1] = -(I[0][1] * I[2][2] - I[0][2] * I[2][1]);
   inverse[0][2] = I[0][1] * I[1][2] - I[0][2] * I[1][1];
@@ -77,7 +77,6 @@ get_angular_velocity(const double I[3][3], const double L[3], double w[3])
       inverse[i][j] /= determinant;
     }
   }
-  // w = inv(I) * L, because L = I * w
   w[0] = inverse[0][0] * L[0] + inverse[0][1] * L[1] + inverse[0][2] * L[2];
   w[1] = inverse[1][0] * L[0] + inverse[1][1] * L[1] + inverse[1][2] * L[2];
   w[2] = inverse[2][0] * L[0] + inverse[2][1] * L[1] + inverse[2][2] * L[2];
@@ -169,7 +168,6 @@ static __global__ void find_center_sums(
   const double* velocity,
   double* sums)
 {
-  // Total mass, mass-weighted position, and linear momentum.
   double values[7] = {0.0};
   for (int k = blockIdx.x * blockDim.x + threadIdx.x; k < selection.count;
        k += blockDim.x * gridDim.x) {
@@ -225,7 +223,6 @@ static __global__ void find_rotation_sums(
   const double* parameters,
   double* sums)
 {
-  // Six independent inertia components followed by angular momentum.
   double values[9] = {0.0};
   for (int k = blockIdx.x * blockDim.x + threadIdx.x; k < selection.count;
        k += blockDim.x * gridDim.x) {

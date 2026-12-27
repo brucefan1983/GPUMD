@@ -49,7 +49,6 @@ struct ProjectionView {
     return entry;
   }
 
-  // Paired rows share one adjoint input between the center and neighbor couplings.
   template <bool CandidateWeights, class Real>
   __device__ __forceinline__ void add_pair(
     int index,
@@ -133,7 +132,6 @@ struct ProjectionStorage {
 
   ProjectionView view() const
   {
-    // Equally sized one-term rows stay in their original order and need no index table.
     return {
       single_term_rows ? nullptr : rows.data(),
       terms.data(),
@@ -174,7 +172,6 @@ struct Storage {
     terms.resize(layout.terms.size());
     terms.copy_from_host(layout.terms.data());
     if (!paired && adjoint_lanes > 1 && adjoint_lanes != SpinProjection::width) {
-      // Offsets followed by term indices. Each geometry row has one writer, in model order.
       std::vector<int> order(adjoint_lanes + 1);
       for (int lane = 0; lane < adjoint_lanes; ++lane) {
         order[lane] = static_cast<int>(order.size());
@@ -218,4 +215,4 @@ struct Storage {
   }
 };
 #endif
-} // namespace nep_spin
+}

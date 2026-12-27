@@ -375,7 +375,7 @@ bool canonical_bond(int i, int j, int sx, int sy, int sz)
   }
   return j > i;
 }
-} // namespace
+}
 
 DatasetCollection::DatasetCollection(const Parameters& para, const std::string& filename)
 {

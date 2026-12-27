@@ -237,7 +237,7 @@ NEP_Compile_Config make_compile_config(const NEP_Energy_Parameters& para, const 
     make_nep_compile_array(std::vector<float>(c6_ref_sqrt, c6_ref_sqrt + para.num_types)) + ";\n";
   return config;
 }
-} // namespace
+}
 
 NEP_VDW::Compiled_Kernel::Compiled_Kernel(const NEP_Compile_Config& config) : library(config)
 {
@@ -383,12 +383,10 @@ static __global__ void apply_ann_vdw(
   if (n1 < N) {
     int type = g_type[n1];
 
-    // get descriptors
     float q[MAX_DIM] = {0.0f};
     for (int d = 0; d < annmb.dim; ++d) {
       q[d] = g_descriptors[n1 + d * N] * g_q_scaler[d];
     }
-    // get energy, C6, and their gradients
     float F = 0.0f, Fp[MAX_DIM] = {0.0f};
     float C6 = 0.0f;
     float C6_derivative[MAX_DIM] = {0.0f};
@@ -644,7 +642,7 @@ static __global__ void find_k_and_G(
   float* g_G_vdw,
   float* g_G_vdw_virial)
 {
-  int nc = threadIdx.x + blockIdx.x * blockDim.x; // structure index
+  int nc = threadIdx.x + blockIdx.x * blockDim.x;
   if (nc < Nc) {
     if (!g_pbc[nc]) {
       if (g_kpoint_count != nullptr) {
@@ -698,7 +696,6 @@ static __global__ void find_k_and_G(
               g_kz[nc_nk] = kz;
               const float sqrt_pi = 1.77245385f;
               if (ksq == 0.0f) {
-                // k=0 occurs once, unlike each nonzero +/-k pair.
                 g_G_vdw[nc_nk] = -abs(two_pi_over_det) * sqrt_pi * alpha * alpha * alpha / 12.0f;
                 g_G_vdw_virial[nc_nk] = 0.0f;
               } else {
@@ -729,7 +726,6 @@ void NEP_VDW::prepare_kpoints(Dataset& dataset, int device_id)
 {
   NEP_VDW_Data& data = nep_data_[device_id];
 
-  // Training datasets and their boxes are immutable after construction.
   if (data.kpoint_dataset == &dataset) {
     return;
   }
@@ -1014,7 +1010,6 @@ void NEP_VDW::find_force(
 
     evaluate_ann(ann, data, storage, para.q_scaler_gpu[device_id].data());
 
-    // Long range: reciprocal-space Ewald for PPP and direct summation for FFF.
     prepare_kpoints(data, device_id);
 
     compute_nep_structure_factor(
@@ -1107,7 +1102,7 @@ private:
     print_nep_boundaries(structures);
   }
 };
-} // namespace
+}
 
 NEP_VDW::NEP_VDW(const ParameterInput& input) : model_parameters_(new NEP_Energy_Parameters)
 {
@@ -1187,7 +1182,6 @@ void NEP_VDW::report_error(const TrainingReport& report)
   Dataset& train_data = training_->train_set[report.batch][0];
   NEP_Energy_Error train =
     energy_loss_.get_error(para, train_data, energy_difference_, true, report.batch);
-  // Correct the last bias parameter in the energy network before evaluating the test set.
   report.parameters[para.number_of_variables_ann - 1] += train.energy_shift;
   NEP_Energy_Error test;
   if (training_->has_test_set) {

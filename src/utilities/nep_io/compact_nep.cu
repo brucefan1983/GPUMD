@@ -250,7 +250,6 @@ std::string prepare_auxiliary_nep_file(
   return compact_files.back().compact;
 }
 
-// Long-range parameters must retain the cutoff of the full, uncompressed model.
 float get_original_nep_radial_cutoff(const std::string& filename, float fallback)
 {
   for (const auto& file : compact_files) {

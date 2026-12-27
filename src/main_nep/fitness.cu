@@ -108,7 +108,7 @@ void Fitness::regularize(
 {
   const int population_size = para.population_size;
   const int number_of_variables = para.number_of_variables;
-  gpuSetDevice(0); // normally use GPU-0
+  gpuSetDevice(0);
 
   for (int t = 0; t <= para.num_types; ++t) {
     float num_variables = float(para.number_of_variables) / para.num_types;

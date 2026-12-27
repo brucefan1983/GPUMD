@@ -142,4 +142,4 @@ static __device__ void apply_ann_one_layer(
   }
   energy -= b1[0];
 }
-} // namespace nep_spin
+}

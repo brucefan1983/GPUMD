@@ -105,7 +105,6 @@ void write_literal(std::ostream& out, const std::string& data, size_t begin, siz
         if (c >= 32 && c < 127) {
           out << static_cast<char>(c);
         } else {
-          // Fixed-width octal escapes preserve non-ASCII bytes.
           out << '\\' << (c >> 6) << ((c >> 3) & 7) << (c & 7);
         }
     }
@@ -150,7 +149,7 @@ void generate(std::ostream& out, const std::string& source_dir, const std::strin
   }
   out << "};\n}\n";
 }
-} // namespace
+}
 
 int main(int argc, char** argv)
 {
@@ -170,7 +169,6 @@ int main(int argc, char** argv)
     if (!out) {
       throw std::runtime_error("Cannot write " + temporary);
     }
-    // Publish the generated header only after it has been completely written.
 #ifdef _WIN32
     if (!MoveFileExA(temporary.c_str(), output.c_str(), MOVEFILE_REPLACE_EXISTING)) {
 #else

@@ -146,8 +146,8 @@ void Cohesive::parse_cohesive(const std::vector<std::string>& tokens)
   const char* deform_dir[] = {"x", "y", "z", "xy", "yz", "xz", "xyz"};
   printf("    deform mode = %s - %s .\n", deform_mode[deform_d_], deform_dir[deform_d_]);
 
-  delta_factor_ = 0.001; // (end_factor_ - start_factor_) / (num_points_ - 1);
-  deformation_type_ = 0; // deformation for cohesive
+  delta_factor_ = 0.001;
+  deformation_type_ = 0;
 }
 
 void Cohesive::parse_elastic(const std::vector<std::string>& tokens)

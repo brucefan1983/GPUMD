@@ -30,8 +30,6 @@ Major contributors:
 #include <algorithm>
 #include <cmath>
 
-// Number of structures in one mini-batch. The first n_total % num_batches batches take one
-// structure more than the rest, so the batches differ in size by at most one.
 static int get_batch_size(const int batch_id, const int n_total, const int num_batches)
 {
   const int batch_size_minimal = n_total / num_batches;

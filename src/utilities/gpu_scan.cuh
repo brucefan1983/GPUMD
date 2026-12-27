@@ -17,8 +17,6 @@
 
 #include "gpu_vector.cuh"
 
-// Persistent temporary storage avoids an allocation and device synchronization
-// for every scan. A workspace may only be used by one stream at a time.
 class GPU_Exclusive_Scan
 {
 public:

@@ -166,7 +166,6 @@ std::vector<std::string> get_tokens_without_comments(const std::string& line)
 {
   std::vector<std::string> tokens = get_tokens(line);
   for (size_t n = 0; n < tokens.size(); ++n) {
-    // A token beginning with '#' starts a comment.
     if (tokens[n][0] == '#') {
       tokens.resize(n);
       break;

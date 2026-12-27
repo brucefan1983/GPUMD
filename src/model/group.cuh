@@ -20,13 +20,11 @@
 class Group
 {
 public:
-  int number; // number of groups
-  // GPU data
-  GPU_Vector<int> label;    // atom label
-  GPU_Vector<int> size;     // # atoms in each group
-  GPU_Vector<int> size_sum; // # atoms in all previous groups
-  GPU_Vector<int> contents; // atom indices sorted based on groups
-  // CPU data corresponding to the above GPU data
+  int number;
+  GPU_Vector<int> label;
+  GPU_Vector<int> size;
+  GPU_Vector<int> size_sum;
+  GPU_Vector<int> contents;
   std::vector<int> cpu_label;
   std::vector<int> cpu_size;
   std::vector<int> cpu_size_sum;

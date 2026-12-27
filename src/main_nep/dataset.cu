@@ -205,7 +205,7 @@ static __global__ void gpu_find_neighbor_number(
         for (int ib = 0; ib < num_cell[1]; ++ib) {
           for (int ic = 0; ic < num_cell[2]; ++ic) {
             if (ia == 0 && ib == 0 && ic == 0 && n1 == n2) {
-              continue; // exclude self
+              continue;
             }
             float delta_x = box_original[0] * ia + box_original[1] * ib + box_original[2] * ic;
             float delta_y = box_original[3] * ia + box_original[4] * ib + box_original[5] * ic;
@@ -279,7 +279,7 @@ static __global__ void gpu_find_neighbor_list(
         for (int ib = 0; ib < num_cell[1]; ++ib) {
           for (int ic = 0; ic < num_cell[2]; ++ic) {
             if (ia == 0 && ib == 0 && ic == 0 && n1 == n2) {
-              continue; // exclude self
+              continue;
             }
             float delta_x = box_original[0] * ia + box_original[1] * ib + box_original[2] * ic;
             float delta_y = box_original[3] * ia + box_original[4] * ib + box_original[5] * ic;
@@ -321,7 +321,6 @@ static __global__ void gpu_find_neighbor_list(
 
 void NEP_Neighbor::prepare(NEP_Parameters& para, Dataset& dataset, int device_id)
 {
-  // Training datasets and their positions are immutable after construction.
   if (neighbor_dataset_ == &dataset) {
     return;
   }

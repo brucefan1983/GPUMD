@@ -202,7 +202,7 @@ void NEP_Charge::initialize_model(const NEP_Charge_Parameters& para)
 
   initialize_nep_zbl(para, zbl_);
 
-  charge_para_.alpha = float(PI) / paramb_.rc_radial; // a good value
+  charge_para_.alpha = float(PI) / paramb_.rc_radial;
   charge_para_.two_alpha_over_sqrt_pi = 2.0f * charge_para_.alpha / sqrt(float(PI));
   charge_para_.alpha_factor = 0.25f / (charge_para_.alpha * charge_para_.alpha);
 }
@@ -236,7 +236,7 @@ NEP_Compile_Config make_compile_config(const NEP_Charge_Parameters& para)
   }
   return config;
 }
-} // namespace
+}
 
 NEP_Charge::Compiled_Kernel::Compiled_Kernel(const NEP_Compile_Config& config) : library(config)
 {
@@ -389,12 +389,10 @@ static __global__ void apply_ann(
   if (n1 < N) {
     int type = g_type[n1];
 
-    // get descriptors
     float q[MAX_DIM] = {0.0f};
     for (int d = 0; d < annmb.dim; ++d) {
       q[d] = g_descriptors[n1 + d * N] * g_q_scaler[d];
     }
-    // get energy and energy gradient
     float F = 0.0f, Fp[MAX_DIM] = {0.0f};
     float charge = 0.0f;
     float charge_derivative[MAX_DIM] = {0.0f};
@@ -868,12 +866,12 @@ static __global__ void find_force_charge_long_range(
           const float GSS = G * (S_real * S_real + S_imag * S_imag);
           temp_energy_sum += GSS;
           const float alpha_k_factor = 2.0f * alpha_factor + 2.0f / (kx * kx + ky * ky + kz * kz);
-          temp_virial_sum[0] += GSS * (1.0f - alpha_k_factor * kx * kx); // xx
-          temp_virial_sum[1] += GSS * (1.0f - alpha_k_factor * ky * ky); // yy
-          temp_virial_sum[2] += GSS * (1.0f - alpha_k_factor * kz * kz); // zz
-          temp_virial_sum[3] -= GSS * (alpha_k_factor * kx * ky);        // xy
-          temp_virial_sum[4] -= GSS * (alpha_k_factor * ky * kz);        // yz
-          temp_virial_sum[5] -= GSS * (alpha_k_factor * kz * kx);        // zx
+          temp_virial_sum[0] += GSS * (1.0f - alpha_k_factor * kx * kx);
+          temp_virial_sum[1] += GSS * (1.0f - alpha_k_factor * ky * ky);
+          temp_virial_sum[2] += GSS * (1.0f - alpha_k_factor * kz * kz);
+          temp_virial_sum[3] -= GSS * (alpha_k_factor * kx * ky);
+          temp_virial_sum[4] -= GSS * (alpha_k_factor * ky * kz);
+          temp_virial_sum[5] -= GSS * (alpha_k_factor * kz * kx);
           temp_D_real_sum += G * (S_real * cos_kr - S_imag * sin_kr);
           temp_force_sum[0] += kx * imag_term;
           temp_force_sum[1] += ky * imag_term;
@@ -891,7 +889,6 @@ static __global__ void find_force_charge_long_range(
       } else {
         const float q1 = g_charge[n];
         const float alpha_squared = alpha * alpha;
-        // The r=0 limit of erf(alpha*r)/r gives the positive self term.
         double temp_energy_sum = 0.5 * q1 * q1 * two_alpha_over_sqrt_pi;
         float temp_D_real_sum = q1 * two_alpha_over_sqrt_pi;
         float temp_force_sum[3] = {0.0f};
@@ -965,8 +962,8 @@ static __global__ void find_force_charge_real_space(
     float s_virial_yz = 0.0f;
     float s_virial_zx = 0.0f;
     float q1 = g_charge[n1];
-    double s_pe = -two_alpha_over_sqrt_pi * 0.5 * q1 * q1; // self energy part
-    float D_real = -q1 * two_alpha_over_sqrt_pi;           // self energy part
+    double s_pe = -two_alpha_over_sqrt_pi * 0.5 * q1 * q1;
+    float D_real = -q1 * two_alpha_over_sqrt_pi;
 
     int neighbor_number = g_NN[n1];
     for (int i1 = 0; i1 < neighbor_number; ++i1) {
@@ -1054,7 +1051,7 @@ static __global__ void find_k_and_G(
   float* g_kz,
   float* g_G)
 {
-  int nc = threadIdx.x + blockIdx.x * blockDim.x; // structure index
+  int nc = threadIdx.x + blockIdx.x * blockDim.x;
   if (nc < Nc) {
     if (!g_pbc[nc]) {
       if (g_kpoint_count != nullptr) {
@@ -1123,7 +1120,6 @@ void NEP_Charge::prepare_kpoints(Dataset& dataset, int device_id)
 {
   NEP_Charge_Data& data = nep_data_[device_id];
 
-  // Training datasets and their boxes are immutable after construction.
   if (data.kpoint_dataset == &dataset) {
     return;
   }
@@ -1276,10 +1272,8 @@ void NEP_Charge::compute_bec(
   const int block_size = 32;
   const int grid_size = (data.N - 1) / block_size + 1;
 
-  // get BEC (the diagonal part)
   initialize_nep_bec(data, charge_dataset);
 
-  // get BEC (radial descriptor part)
   if (compiled_kernel_) {
     compiled_kernel_->bec.launch_bec_radial(
       data.N,
@@ -1310,7 +1304,6 @@ void NEP_Charge::compute_bec(
     GPU_CHECK_KERNEL
   }
 
-  // get BEC (angular descriptor part)
   if (compiled_kernel_) {
     compiled_kernel_->bec.launch_bec_angular(
       data.N,
@@ -1343,7 +1336,6 @@ void NEP_Charge::compute_bec(
     GPU_CHECK_KERNEL
   }
 
-  // scale q to q * sqrt(epsilon_inf)
   scale_nep_bec(data, charge_dataset, ann.sqrt_epsilon_inf);
 }
 
@@ -1542,14 +1534,12 @@ void NEP_Charge::find_force(
 
     evaluate_ann(ann, data, storage, para.q_scaler_gpu[device_id].data());
 
-    // enforce total charge is the target
     enforce_nep_total_charge(data, charge_dataset);
 
     if (para.has_bec) {
       compute_bec(ann, data, neighbors, storage);
     }
 
-    // Use 3D reciprocal-space Ewald for PPP/PPF and direct summation for FFF.
     prepare_kpoints(data, device_id);
 
     compute_nep_structure_factor(
@@ -1564,7 +1554,6 @@ void NEP_Charge::find_force(
 
     compute_charge_long_range(data, storage);
 
-    // mode 1 has real space; mode 3 only adds the self-energy correction
     if (paramb_.charge_mode == 1) {
       compute_charge_real_space(data, neighbors, storage);
     } else if (paramb_.charge_mode == 3) {
@@ -1579,7 +1568,6 @@ void NEP_Charge::find_force(
 
     add_nep_slab_correction(data, charge_dataset, storage.D_real.data());
 
-    // Chain rule correction: D_real -= mean(D_real) per structure
     subtract_nep_charge_derivative_mean(data, storage.D_real.data());
 
     compute_forces(ann, data, neighbors, storage);
@@ -1608,7 +1596,6 @@ void NEP_Charge::initialize_parameters(
   NEP_Charge_Parameters& para = *model_parameters_;
   NEP_Initialization initialization = initialize_nep_mu_and_sigma(para, rng, mu, sigma, 2);
   if (initialization == NEP_Initialization::RANDOM) {
-    // make sure the initial charges are zero
     for (int t = 0; t < para.num_types; ++t) {
       int charge_begin = para.number_of_variables_ann_1 * t + (para.dim + 2) * para.num_neurons1;
       int charge_end = charge_begin + para.num_neurons1;
@@ -1616,7 +1603,7 @@ void NEP_Charge::initialize_parameters(
         mu[n] = 0.0f;
       }
     }
-    mu[para.number_of_variables_ann_1 * para.num_types] = 2.0f; // initial sqrt(epsilon_inf)
+    mu[para.number_of_variables_ann_1 * para.num_types] = 2.0f;
   } else if (initialization == NEP_Initialization::RESTART && para.flip_charge) {
     for (int t = 0; t < para.num_types; ++t) {
       int charge_begin = para.number_of_variables_ann_1 * t + (para.dim + 2) * para.num_neurons1;
@@ -1756,7 +1743,6 @@ void NEP_Charge::report_error(const TrainingReport& report)
   float bec_train = charge_data_.get(train_data).get_rmse_bec(para, train_data, 0).back();
   float charge_test = 0.0f;
   float bec_test = 0.0f;
-  // Correct the last bias parameter in the energy network before evaluating the test set.
   report.parameters[para.number_of_variables_ann - 1] += train.energy_shift;
   NEP_Energy_Error test;
   if (training_->has_test_set) {

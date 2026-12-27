@@ -691,7 +691,7 @@ void copy_to_gpu(const std::vector<double>& source, GPU_Vector<float>& target)
   target.copy_from_host(buffer.data());
 }
 
-} // namespace
+}
 
 void NeSK::NeighborList::initialize(
   const int num_atoms, const std::vector<Dataset::Neighbor>& neighbors)
@@ -1081,7 +1081,7 @@ void make_block(
   }
 }
 
-} // namespace
+}
 
 struct NeSK::Eigensolver {
   std::size_t N_;

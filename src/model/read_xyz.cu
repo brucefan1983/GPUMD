@@ -70,7 +70,7 @@ static void read_xyz_line_2(
     convert_to_lowercase(token);
   }
 
-  box.pbc_x = box.pbc_y = box.pbc_z = 1; // default is periodic
+  box.pbc_x = box.pbc_y = box.pbc_z = 1;
   bool has_pbc = false;
   for (size_t n = 0; n < tokens.size(); ++n) {
     const std::string tmp_string = "pbc=";
@@ -95,7 +95,6 @@ static void read_xyz_line_2(
   printf("Use %s boundary conditions along y.\n", (box.pbc_y == 1) ? "periodic" : "free");
   printf("Use %s boundary conditions along z.\n", (box.pbc_z == 1) ? "periodic" : "free");
 
-  // box matrix
   bool has_lattice_in_exyz = false;
   for (size_t n = 0; n < tokens.size(); ++n) {
     const std::string lattice_string = "lattice=";
@@ -157,7 +156,6 @@ static void read_xyz_line_2(
     }
   }
 
-  // properties
   const int num_properties = 8;
   std::string property_name[num_properties] = {
     "species", "pos", "mass", "charge", "vel", "group", "spin", "spin_vel"};

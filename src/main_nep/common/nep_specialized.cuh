@@ -321,13 +321,10 @@ extern "C" __global__ void force_radial_jit(
   virial[n1 + 2 * N] += szz;
 
 #if INITIALIZE_RADIAL_SHEAR_JIT
-  // These paths zero only the diagonal virial before radial force,
-  // so radial force initializes the shear components.
   virial[n1 + 3 * N] = sxy;
   virial[n1 + 4 * N] = syz;
   virial[n1 + 5 * N] = szx;
 #else
-  // qNEP/vdW paths can already contain long-range virial contributions.
   virial[n1 + 3 * N] += sxy;
   virial[n1 + 4 * N] += syz;
   virial[n1 + 5 * N] += szx;

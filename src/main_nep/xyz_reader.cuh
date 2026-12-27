@@ -18,7 +18,6 @@
 #include <string>
 #include <vector>
 
-// One frame as written in an extended XYZ file, before model-specific interpretation.
 struct XYZ_Record {
   int index;
   int num_atoms;
