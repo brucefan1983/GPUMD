@@ -102,6 +102,11 @@ public:
   Potential& get_potential(const int index);
 
 private:
+  class Collective;
+  struct Potential_Partitions {
+    std::vector<std::unique_ptr<Potential>> copies;
+    Collective* collective = nullptr;
+  };
   template <class Model>
   class Charge_Partitions;
   class Molecular_Partitions;
@@ -111,15 +116,14 @@ private:
     const Box& box,
     Atom& atom,
     const RunInput& input);
-  static std::unique_ptr<Potential> create_charge_partitions(
-    const Potential_Model& model, const char* filename, const RunInput& input);
+  std::unique_ptr<Potential> bind_collective(std::unique_ptr<Collective> potential);
   std::unique_ptr<Potential> create_cached_molecular(Atom& atom);
   std::unique_ptr<Potential> create_spin_partitions(const NEP_Spin_Model_File& file);
   void compute_spin_partitions(Box& box);
   std::unique_ptr<MolecularInput> molecular_input_;
   MultiGPU* multigpu_ = nullptr;
   std::vector<std::unique_ptr<NEP_Model>> nep_models_;
-  std::vector<std::vector<std::unique_ptr<Potential>>> domain_potentials_;
+  std::vector<Potential_Partitions> partitioned_;
   Neighbor_Request request_;
   std::unique_ptr<NeighborManager> fallback_;
   void complete_neighbors(Box& box, int n, const GPU_Vector<double>& position);

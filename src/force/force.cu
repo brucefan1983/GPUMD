@@ -203,7 +203,7 @@ void Force::parse_potential(
   }
   const auto model = read_potential_model(tokens[1], atom);
   if (multigpu_)
-    domain_potentials_.emplace_back();
+    partitioned_.emplace_back();
   if (model.type == Potential_Model::Spin || (multigpu_ && model.is_nep))
     check_nep_parameters(tokens);
   std::unique_ptr<Potential> potential;

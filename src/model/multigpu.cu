@@ -2149,46 +2149,79 @@ int Force::select_partitions(int partitions, const RunInput& run_input, const Bo
   return 1;
 }
 
-struct Force_Batch {
-  MultiGPU& devices;
-  Box& box;
-  bool publish;
-  bool rebuilt = false;
-
-  Force_Domain domain(int p) const { return devices.partition(p).force_domain(box); }
-
-  Candidate_List candidates(int p) const
-  {
-    auto& part = devices.partition(p);
-    return candidate_list(part.neighbor_manager, part.num_centers);
-  }
+struct Reciprocal_Atoms {
+  int stride;
+  const float* charge;
+  const float* C6;
+  float* D_real;
+  float* D_C6;
+  double* potential;
+  double* force;
+  double* virial;
 };
 
-class Distributed_FFT
+class Force::Collective : public Potential
 {
 public:
+  struct Batch {
+    MultiGPU& devices;
+    Box& box;
+    bool publish;
+    bool rebuilt = false;
+
+    Force_Domain domain(int p) const { return devices.partition(p).force_domain(box); }
+
+    Candidate_List candidates(int p) const
+    {
+      auto& part = devices.partition(p);
+      return candidate_list(part.neighbor_manager, part.num_centers);
+    }
+  };
+
+  virtual void compute_partitions(const Batch& batch) = 0;
+
+protected:
+  void compute_pppm(
+    MultiGPU& devices,
+    const Box& box,
+    const Reciprocal_Atoms* atoms,
+    float alpha,
+    bool need_peratom_virial,
+    double mesh_spacing,
+    bool has_charge,
+    bool has_vdw);
+
+private:
+  class FFT;
+  struct Mesh;
+  std::unique_ptr<Mesh> mesh_;
+};
+
+struct FFT_Layout {
   struct Range {
     int begin;
     int count;
   };
 
-  struct Layout {
-    int axis;
-    int nx;
-    int ny;
-    int nz;
-    Range planes;
-    Range lines;
+  int axis;
+  int nx;
+  int ny;
+  int nz;
+  Range planes;
+  Range lines;
 
-    __host__ __device__ int plane_size() const { return nx * ny; }
-    __host__ __device__ int grid_size() const { return planes.count * plane_size(); }
-    __host__ __device__ int spectrum_size() const { return lines.count * nz; }
-  };
+  __host__ __device__ int plane_size() const { return nx * ny; }
+  __host__ __device__ int grid_size() const { return planes.count * plane_size(); }
+  __host__ __device__ int spectrum_size() const { return lines.count * nz; }
+};
 
-  Distributed_FFT(MultiGPU& devices, const int* dimensions, int fields);
-  ~Distributed_FFT();
+class Force::Collective::FFT
+{
+public:
+  FFT(MultiGPU& devices, const int* dimensions, int fields);
+  ~FFT();
 
-  const Layout& layout(int p) const;
+  const FFT_Layout& layout(int p) const;
   gpufftComplex* grid(int p);
   gpufftComplex* spectrum(int p);
   void forward();
@@ -2202,7 +2235,7 @@ private:
   void transform(bool inverse);
 };
 
-static Distributed_FFT::Range split_range(int size, int p, int partitions)
+static FFT_Layout::Range split_range(int size, int p, int partitions)
 {
   const int begin = static_cast<size_t>(size) * p / partitions;
   const int end = static_cast<size_t>(size) * (p + 1) / partitions;
@@ -2230,8 +2263,8 @@ static void transform_data(gpufftHandle plan, gpufftComplex* values, int directi
     PRINT_INPUT_ERROR("Distributed FFT failed.");
 }
 
-struct Distributed_FFT::Workspace {
-  Layout layout;
+struct Force::Collective::FFT::Workspace {
+  FFT_Layout layout;
   GPU_Vector<gpufftComplex> grid;
   GPU_Vector<gpufftComplex> spectrum;
   gpufftHandle forward_planes, forward_lines, inverse_planes, inverse_lines;
@@ -2246,7 +2279,7 @@ struct Distributed_FFT::Workspace {
   }
 };
 
-Distributed_FFT::Distributed_FFT(MultiGPU& devices, const int* dimensions, int fields)
+Force::Collective::FFT::FFT(MultiGPU& devices, const int* dimensions, int fields)
   : work_(new Workspace[devices.number_of_partitions()]), devices_(devices), fields_(fields)
 {
   const int count = devices.number_of_partitions();
@@ -2281,13 +2314,13 @@ Distributed_FFT::Distributed_FFT(MultiGPU& devices, const int* dimensions, int f
   }
 }
 
-Distributed_FFT::~Distributed_FFT() = default;
+Force::Collective::FFT::~FFT() = default;
 
-const Distributed_FFT::Layout& Distributed_FFT::layout(int p) const { return work_[p].layout; }
+const FFT_Layout& Force::Collective::FFT::layout(int p) const { return work_[p].layout; }
 
-gpufftComplex* Distributed_FFT::grid(int p) { return work_[p].grid.data(); }
+gpufftComplex* Force::Collective::FFT::grid(int p) { return work_[p].grid.data(); }
 
-gpufftComplex* Distributed_FFT::spectrum(int p) { return work_[p].spectrum.data(); }
+gpufftComplex* Force::Collective::FFT::spectrum(int p) { return work_[p].spectrum.data(); }
 
 static __global__ void unpack_transpose(
   const gpufftComplex* input,
@@ -2317,7 +2350,7 @@ static __global__ void unpack_transpose(
   }
 }
 
-void Distributed_FFT::transform(bool inverse)
+void Force::Collective::FFT::transform(bool inverse)
 {
   const int batch = inverse ? fields_ : 1;
   const int direction = inverse ? GPUFFT_INVERSE : GPUFFT_FORWARD;
@@ -2325,8 +2358,8 @@ void Distributed_FFT::transform(bool inverse)
   const int rows = inverse ? layout(0).plane_size() : layout(0).nz;
   const int columns = inverse ? layout(0).nz : layout(0).plane_size();
   const size_t bytes = sizeof(gpufftComplex);
-  Range source[MultiGPU::max_partitions];
-  Range target[MultiGPU::max_partitions];
+  FFT_Layout::Range source[MultiGPU::max_partitions];
+  FFT_Layout::Range target[MultiGPU::max_partitions];
   for (int p = 0; p < count; ++p) {
     source[p] = inverse ? layout(p).lines : layout(p).planes;
     target[p] = inverse ? layout(p).planes : layout(p).lines;
@@ -2394,40 +2427,9 @@ void Distributed_FFT::transform(bool inverse)
   }
 }
 
-void Distributed_FFT::forward() { transform(false); }
+void Force::Collective::FFT::forward() { transform(false); }
 
-void Distributed_FFT::inverse() { transform(true); }
-
-struct Reciprocal_Atoms {
-  int stride;
-  const float* charge;
-  const float* C6;
-  float* D_real;
-  float* D_C6;
-  double* potential;
-  double* force;
-  double* virial;
-};
-
-class Distributed_PPPM
-{
-public:
-  Distributed_PPPM();
-  ~Distributed_PPPM();
-  void compute(
-    MultiGPU& devices,
-    const Box& box,
-    const Reciprocal_Atoms* atoms,
-    float alpha,
-    bool need_peratom_virial,
-    double mesh_spacing,
-    bool has_charge,
-    bool has_vdw);
-
-private:
-  struct Mesh;
-  std::unique_ptr<Mesh> mesh_;
-};
+void Force::Collective::FFT::inverse() { transform(true); }
 
 struct Mesh_Point {
   int center[3];
@@ -2447,7 +2449,7 @@ struct Mesh_Average {
 static __global__ void locate_points(
   int n,
   Box box,
-  Distributed_FFT::Layout layout,
+  FFT_Layout layout,
   const double* position,
   const float* charge,
   Mesh_Point* points,
@@ -2499,7 +2501,7 @@ static __global__ void add_planes(int n, const gpufftComplex* incoming, gpufftCo
 template <int fields>
 static __global__ void mesh_values(
   int n,
-  Distributed_FFT::Layout layout,
+  FFT_Layout layout,
   Mesh_Bounds bounds,
   const Mesh_Point* points,
   gpufftComplex* grid,
@@ -2574,8 +2576,8 @@ static __global__ void mesh_values(
 }
 
 template <bool per_atom>
-static __global__ void evaluate_modes(
-  PPPM::Para para, Distributed_FFT::Layout layout, bool vdw, gpufftComplex* mesh, double* totals)
+static __global__ void
+evaluate_modes(PPPM::Para para, FFT_Layout layout, bool vdw, gpufftComplex* mesh, double* totals)
 {
   const int i = blockIdx.x * blockDim.x + threadIdx.x;
   const int n = layout.spectrum_size();
@@ -2631,7 +2633,7 @@ static __global__ void evaluate_modes(
   }
 }
 
-struct Distributed_PPPM::Mesh {
+struct Force::Collective::Mesh {
   struct Workspace {
     GPU_Vector<Mesh_Point> points;
     GPU_Vector<Mesh_Bounds> bounds;
@@ -2641,7 +2643,7 @@ struct Distributed_PPPM::Mesh {
   };
 
   PPPM::Para para = {};
-  std::unique_ptr<Distributed_FFT> fft;
+  std::unique_ptr<FFT> fft;
   Workspace work[MultiGPU::max_partitions];
   GPU_Pinned_Vector<Mesh_Bounds> extent;
   GPU_Pinned_Vector<double> host_totals;
@@ -2652,7 +2654,7 @@ struct Distributed_PPPM::Mesh {
   void channel(MultiGPU& devices, const Reciprocal_Atoms* atoms, bool vdw);
 };
 
-void Distributed_PPPM::Mesh::locate(
+void Force::Collective::Mesh::locate(
   MultiGPU& devices, const Box& box, const Reciprocal_Atoms* atoms, const char* label)
 {
   const int count = devices.number_of_partitions();
@@ -2704,7 +2706,7 @@ void Distributed_PPPM::Mesh::locate(
     para.print_force_error(devices.number_of_atoms(), box, squared_charge, label);
 }
 
-void Distributed_PPPM::Mesh::exchange(MultiGPU& devices, bool reverse)
+void Force::Collective::Mesh::exchange(MultiGPU& devices, bool reverse)
 {
   devices.order_partition_streams();
   const int count = devices.number_of_partitions();
@@ -2741,7 +2743,7 @@ void Distributed_PPPM::Mesh::exchange(MultiGPU& devices, bool reverse)
   }
 }
 
-void Distributed_PPPM::Mesh::channel(MultiGPU& devices, const Reciprocal_Atoms* atoms, bool vdw)
+void Force::Collective::Mesh::channel(MultiGPU& devices, const Reciprocal_Atoms* atoms, bool vdw)
 {
   const int count = devices.number_of_partitions();
   for (auto local : make_atom_range(&devices)) {
@@ -2843,10 +2845,7 @@ void Distributed_PPPM::Mesh::channel(MultiGPU& devices, const Reciprocal_Atoms* 
   devices.order_partition_streams();
 }
 
-Distributed_PPPM::Distributed_PPPM() = default;
-Distributed_PPPM::~Distributed_PPPM() = default;
-
-void Distributed_PPPM::compute(
+void Force::Collective::compute_pppm(
   MultiGPU& devices,
   const Box& box,
   const Reciprocal_Atoms* atoms,
@@ -2869,7 +2868,7 @@ void Distributed_PPPM::compute(
         devices.partition(p).stream.synchronize();
       mesh.fft.reset();
     }
-    mesh.fft.reset(new Distributed_FFT(devices, mesh.para.K, fields));
+    mesh.fft.reset(new FFT(devices, mesh.para.K, fields));
     mesh.fields = fields;
   }
   if (first)
@@ -2909,7 +2908,7 @@ static __global__ void subtract_charge_mean(int n, float mean, float* field)
 }
 
 template <class Model>
-class Force::Charge_Partitions : public Potential
+class Force::Charge_Partitions : public Collective
 {
 public:
   Charge_Partitions(const char* filename, const RunInput& input, bool needs_ghost_charge)
@@ -2920,7 +2919,7 @@ public:
       slab_.initialize(input, model_.slab_cutoff());
   }
 
-  void compute_partitions(const Force_Batch& batch) override
+  void compute_partitions(const Batch& batch) override
   {
     const auto& model = model_;
     const bool dispersion = model.has_dispersion();
@@ -2974,7 +2973,7 @@ public:
         devices.exchange_inner(field);
     }
 
-    pppm_.compute(
+    compute_pppm(
       devices,
       box,
       atoms,
@@ -3033,7 +3032,6 @@ private:
     NEP_Charge_Data data;
     Charge_Weights weights;
   };
-  Distributed_PPPM pppm_;
   std::vector<Partition> partitions_;
   GPU_Vector<double> sums_[MultiGPU::max_partitions];
 
@@ -3071,7 +3069,7 @@ private:
 
   double slab_origin_ = 0.0;
 
-  void prepare_slab(const Force_Batch& batch)
+  void prepare_slab(const Batch& batch)
   {
     auto& devices = batch.devices;
     slab_.check_box(batch.box);
@@ -3093,7 +3091,7 @@ private:
     slab_origin_ = bounds[0];
   }
 
-  void correct_slab(const Force_Batch& batch, const Reciprocal_Atoms* atoms)
+  void correct_slab(const Batch& batch, const Reciprocal_Atoms* atoms)
   {
     auto& devices = batch.devices;
     const auto range = make_atom_range(&devices);
@@ -3143,16 +3141,13 @@ private:
   }
 };
 
-std::unique_ptr<Potential> Force::create_charge_partitions(
-  const Potential_Model& model, const char* filename, const RunInput& input)
+std::unique_ptr<Potential> Force::bind_collective(std::unique_ptr<Collective> potential)
 {
-  if (model.type == Potential_Model::Charge)
-    return std::make_unique<Charge_Partitions<NEP_Charge_Model>>(
-      filename, input, model.name == "qnep1");
-  return std::make_unique<Charge_Partitions<NEP_Charge_VDW_Model>>(filename, input, false);
+  partitioned_.back().collective = potential.get();
+  return potential;
 }
 
-class Force::Molecular_Partitions : public Potential
+class Force::Molecular_Partitions : public Collective
 {
 public:
   Molecular_Partitions(MolecularInput input, Atom& atom) : input_(std::move(input))
@@ -3163,7 +3158,7 @@ public:
     mapped_.resize(
       std::max({input_.angles_.size(), input_.dihedrals_.size(), input_.impropers_.size()}), -1);
   }
-  void compute_partitions(const Force_Batch& batch) override;
+  void compute_partitions(const Batch& batch) override;
 
 private:
   struct Partition {
@@ -3173,7 +3168,6 @@ private:
   };
   MolecularInput input_;
   float alpha_;
-  Distributed_PPPM pppm_;
   std::unique_ptr<Partition[]> partitions_;
   std::vector<int> index_, mapped_, ghosts_;
   void update(MultiGPU& devices, int p);
@@ -3182,7 +3176,8 @@ private:
 std::unique_ptr<Potential> Force::create_cached_molecular(Atom& atom)
 {
   if (multigpu_)
-    return std::make_unique<Molecular_Partitions>(std::move(*molecular_input_), atom);
+    return bind_collective(
+      std::make_unique<Molecular_Partitions>(std::move(*molecular_input_), atom));
   return std::make_unique<Molecular>(std::move(*molecular_input_), atom);
 }
 
@@ -3345,7 +3340,7 @@ void Force::Molecular_Partitions::update(MultiGPU& devices, int p)
   CHECK(gpuStreamSynchronize(nullptr));
 }
 
-void Force::Molecular_Partitions::compute_partitions(const Force_Batch& batch)
+void Force::Molecular_Partitions::compute_partitions(const Batch& batch)
 {
   auto& devices = batch.devices;
   const bool has_charge = !input_.charges_.empty();
@@ -3382,12 +3377,7 @@ void Force::Molecular_Partitions::compute_partitions(const Force_Batch& batch)
       domain.virial};
   }
   if (has_charge)
-    pppm_.compute(devices, batch.box, atoms, alpha_, true, input_.pppm_spacing_, true, false);
-}
-
-void Potential::compute_partitions(const Force_Batch&)
-{
-  PRINT_INPUT_ERROR("Missing partitioned potential implementation.");
+    compute_pppm(devices, batch.box, atoms, alpha_, true, input_.pppm_spacing_, true, false);
 }
 
 void Force::initialize_partitions(const Box& box)
@@ -3405,7 +3395,7 @@ void Force::initialize_partitions(const Box& box)
 bool Force::can_stream_verlet() const
 {
   return is_short_range_nep_ ||
-         (has_non_nep_ && !domain_potentials_.empty() && !domain_potentials_.front().empty());
+         (has_non_nep_ && !partitioned_.empty() && !partitioned_.front().copies.empty());
 }
 
 void Force::compute_on_partition_streams(Box& box, bool stream_verlet)
@@ -3447,11 +3437,14 @@ void Force::compute_on_partition_streams(Box& box, bool stream_verlet)
     return;
   }
   for (size_t i = 0; i < potentials_.size(); ++i) {
-    auto& copies = domain_potentials_[i];
-    if (copies.empty()) {
-      potentials_[i]->compute_partitions({multigpu, box, i == 0, rebuilt});
+    auto& model_parts = partitioned_[i];
+    if (model_parts.collective) {
+      model_parts.collective->compute_partitions({multigpu, box, i == 0, rebuilt});
       continue;
     }
+    auto& copies = model_parts.copies;
+    if (copies.empty())
+      PRINT_INPUT_ERROR("Missing partitioned potential implementation.");
     for (auto local_atoms : make_atom_range(multigpu_)) {
       if (!local_atoms.atom.number_of_atoms)
         continue;
@@ -3494,8 +3487,14 @@ std::unique_ptr<Potential> Force::create_partitioned_potential(
   Atom& atom,
   const RunInput& input)
 {
-  if (model.uses_reciprocal_space())
-    return create_charge_partitions(model, tokens[1].c_str(), input);
+  if (model.uses_reciprocal_space()) {
+    const char* filename = tokens[1].c_str();
+    if (model.type == Potential_Model::Charge)
+      return bind_collective(std::make_unique<Charge_Partitions<NEP_Charge_Model>>(
+        filename, input, model.name == "qnep1"));
+    return bind_collective(
+      std::make_unique<Charge_Partitions<NEP_Charge_VDW_Model>>(filename, input, false));
+  }
   if (
     model.layout != Potential_Model::Domain && model.type != Potential_Model::Nep &&
     model.type != Potential_Model::Temperature)
@@ -3527,7 +3526,7 @@ std::unique_ptr<Potential> Force::create_partitioned_potential(
     } else {
       if (cutoff != primary->domain_cutoff() || local->rc != primary->rc)
         PRINT_INPUT_ERROR("Potential cutoffs differ between partitions.");
-      domain_potentials_.back().push_back(std::move(local));
+      partitioned_.back().copies.push_back(std::move(local));
     }
   }
   return primary;
@@ -3538,7 +3537,7 @@ std::unique_ptr<Potential> Force::create_spin_partitions(const NEP_Spin_Model_Fi
   auto potential = spin_runtime_->create_potential(file, 0);
   for (int p = 1; p < multigpu_->number_of_partitions(); ++p) {
     gpu_detail::Device_Guard guard(multigpu_->device_id(p));
-    domain_potentials_.back().push_back(std::make_unique<NEP_Spin>(file, 0, false));
+    partitioned_.back().copies.push_back(std::make_unique<NEP_Spin>(file, 0, false));
   }
   return potential;
 }
@@ -3546,7 +3545,7 @@ std::unique_ptr<Potential> Force::create_spin_partitions(const NEP_Spin_Model_Fi
 void Force::compute_spin_partitions(Box& box)
 {
   auto& primary = static_cast<NEP_Spin&>(*potentials_.front());
-  auto& copies = domain_potentials_.front();
+  auto& copies = partitioned_.front().copies;
   for (auto local_atoms : make_atom_range(multigpu_)) {
     const int p = local_atoms.index;
     auto& part = multigpu_->partition(p);
