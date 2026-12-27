@@ -158,24 +158,14 @@ const std::vector<double>& Measure_Sample::virial(GPU_Vector<double>& data, size
 Structure_Data Measure_Sample::structure_data(
   const Atom& atom, const Box&, int p, Structure_Data::Layout, bool bead)
 {
-  if (!gpu_)
-    return {
-      atom.type,
-      bead ? atom.position_beads[0] : atom.position_per_atom,
-      *cells_,
-      atom.number_of_atoms,
-      nullptr};
-  if (structure_cutoff > gpu_->cutoff())
-    PRINT_INPUT_ERROR("Structure cutoff exceeds the partition neighbor radius.");
-  if (parts_.empty())
-    parts_ = std::vector<Structure_Partition>(gpu_->number_of_partitions());
-  auto& part = parts_[p];
-  auto& local = gpu_->partition(p);
-  part.local = &local;
-  part.cells.candidates = candidate_list(local.neighbor_manager, local.num_centers);
-  part.cells.global_id = local.local_id.data();
+  if (gpu_)
+    return partition_data(p);
   return {
-    local.local_type, local.local_position, part.cells, local.atom.number_of_atoms, nullptr, &part};
+    atom.type,
+    bead ? atom.position_beads[0] : atom.position_per_atom,
+    *cells_,
+    atom.number_of_atoms,
+    nullptr};
 }
 
 const std::vector<double>& Sample_Field::get(Atom& atom, bool enabled)

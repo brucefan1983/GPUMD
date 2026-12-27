@@ -27,31 +27,27 @@
 class Force;
 class Measure_Sample;
 
-struct Structure_Partition {
-  GPU_Vector<double> histogram;
-  Structure_Cells cells;
-  const MultiGPU::Partition* local = nullptr;
-  std::vector<double> host;
-};
-
 struct Structure_Data {
+  struct Partition {
+    GPU_Vector<double> histogram;
+    Structure_Cells cells;
+    const MultiGPU::Partition* local = nullptr;
+    std::vector<double> host;
+    GPU_Vector<double>& clear_histogram(size_t n);
+    void
+    collect_rows(const GPU_Vector<double>& buffer, std::vector<double>& values, size_t columns);
+  };
   enum Layout { Histogram, Indexed };
   const GPU_Vector<int>& type;
   const GPU_Vector<double>& position;
   Structure_Cells& cells;
   int count;
   const int* centers;
-  Structure_Partition* part = nullptr;
+  Partition* part = nullptr;
 
   GPU_Vector<double>& histogram(GPU_Vector<double>& single, size_t n) const
   {
-    if (!part)
-      return single;
-    auto& buffer = part->histogram;
-    if (buffer.size() != n)
-      buffer.resize_reuse(n);
-    buffer.fill(0.0);
-    return buffer;
+    return part ? part->clear_histogram(n) : single;
   }
   template <typename T>
   void collect(GPU_Vector<T>& buffer, std::vector<T>& counts, std::vector<T>& partial) const
@@ -77,16 +73,10 @@ struct Structure_Data {
   {
     if (buffer.size() != type.size() * columns)
       PRINT_INPUT_ERROR("Unexpected structure output size.");
-    if (part) {
-      const auto& ids = part->local->cpu_global_id;
-      part->host.resize(ids.size() * columns);
-      buffer.copy_to_host(part->host.data(), part->host.size());
-      for (size_t i = 0; i < ids.size(); ++i)
-        std::copy_n(
-          part->host.data() + i * columns, columns, values.data() + size_t(ids[i]) * columns);
-      return;
-    }
-    buffer.copy_to_host(values.data());
+    if (part)
+      part->collect_rows(buffer, values, columns);
+    else
+      buffer.copy_to_host(values.data());
   }
 
   void select(const std::vector<Group>& groups, int method, int group)
@@ -200,6 +190,7 @@ private:
       &atom_virial,
       &mass};
   }
+  Structure_Data partition_data(int p);
   GPU_Vector<float>& charge_source(Atom& atom, Force& force) const;
   GPU_Vector<float>& bec_source(Force& force) const;
   GPU_Vector<double> gathered_double_;
@@ -209,7 +200,7 @@ private:
   std::unique_ptr<XYZ_Output> xyz_;
   std::unique_ptr<Structure_Cells> cells_;
   MultiGPU* gpu_ = nullptr;
-  std::vector<Structure_Partition> parts_;
+  std::vector<Structure_Data::Partition> parts_;
   size_t virial_ready_ = 0;
   bool charge_ready_ = false;
   bool predicted_charge_ = false;

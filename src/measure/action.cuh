@@ -92,15 +92,14 @@ public:
   virtual void post_run(const int, const double, Integrate&, Atom&, Box&) {}
 
 protected:
-  Local_Atom_Range get_local_atoms(Atom& atom) const { return make_atom_range(multigpu_, atom); }
-  int local_count() const { return multigpu_ ? multigpu_->number_of_partitions() : 1; }
-  bool distributed() const { return multigpu_ != nullptr; }
+  Local_Atom_Range get_local_atoms(Atom& atom) const { return make_atom_range(atom); }
+  int local_count() const;
+  bool distributed() const;
   void accumulate_locals(std::vector<GPU_Vector<double>>& partial, double* total, int width);
   void share_sum(std::vector<GPU_Vector<double>>& partial, size_t width, bool broadcast = true);
   const GPU_Vector<float>& model_bec(Atom& atom, Force& force) const;
   const GPU_Vector<float>& model_charge(Atom& atom, Force& force) const;
   Measure_Sample* sample_ = nullptr;
-  MultiGPU* multigpu_ = nullptr;
   bool sync_after_end_of_step_ = true;
   enum class Sample { Atoms, Thermo, Both };
   void sample_every(int interval, Sample data = Sample::Atoms, int other = 0)
