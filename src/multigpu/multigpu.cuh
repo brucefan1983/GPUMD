@@ -37,10 +37,12 @@ class MultiGPU
 {
 public:
   static constexpr int max_partitions = 8;
-  struct Transfer {
-    int start, offset, size;
-  };
+
+private:
   struct State_Route {
+    struct Transfer {
+      int start, offset, size;
+    };
     bool active = false;
     int kept = 0;
     int count = 0;
@@ -48,6 +50,7 @@ public:
     GPU_Vector<int> pack, unpack;
   };
 
+public:
   struct Partition {
     int device_id = -1;
     GPU_Stream stream;
@@ -150,6 +153,28 @@ public:
     int count = 8,
     bool publish = true,
     double* sample = nullptr);
+  template <typename T>
+  void migrate_state(std::vector<GPU_Vector<T>>& fields, size_t width, bool component_major)
+  {
+    const auto* route = migration_;
+    const int count = number_of_partitions();
+    const size_t bytes = width * sizeof(T);
+    const size_t planes = component_major ? width : 1;
+    void* target[MultiGPU::max_partitions] = {};
+    for (int p = 0; p < count; ++p) {
+      if (!route[p].active)
+        continue;
+      gpu_detail::Device_Guard guard(device_id(p));
+      const size_t size = route[p].pack.size() ? route[p].pack.size() : route[p].kept;
+      if (size * width != fields[p].size())
+        PRINT_INPUT_ERROR("Per-atom state has an unexpected size.");
+      pack_state(p, route[p], size, bytes, planes, fields[p].data());
+      fields[p].resize_reuse(route[p].count * width);
+      target[p] = fields[p].data();
+    }
+    transfer_state(route, bytes, target, planes);
+  }
+
   void enable_unwrapped_position();
   bool unwrapped_enabled() const { return unwrapped_enabled_; }
   void update_unwrapped_position(const Box& box);
@@ -194,7 +219,7 @@ public:
   double cutoff() const { return rc_; }
   void exchange_inner(float* const* field);
   void wait_for_ghost_reads();
-  void order_partition_streams(const State_Route* routes = nullptr);
+  void order_partition_streams() { order_partition_streams(nullptr); }
   void synchronize();
 
   int number_of_partitions() const { return number_of_partitions_; }
@@ -256,8 +281,7 @@ public:
   };
 
 private:
-  template <typename T, bool component_major>
-  friend class Atom_State;
+  void order_partition_streams(const State_Route* routes);
   void build_routes(State_Route* routes, const std::vector<std::vector<int>>& target);
   void pack_state(
     int p, const State_Route& route, size_t n, size_t bytes, size_t planes, const void* field);

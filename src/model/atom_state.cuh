@@ -63,30 +63,13 @@ public:
   {
     if (!multi_ || generation_ == multi_->atom_generation())
       return;
-    auto& multi = *multi_;
-    if (generation_ + 1 != multi.atom_generation())
+    if (generation_ + 1 != multi_->atom_generation())
       PRINT_INPUT_ERROR("Per-atom state missed a migration.");
-    const auto* route = multi.migration_;
-    const int count = multi.number_of_partitions();
-    const size_t bytes = width_ * sizeof(T);
-    const size_t planes = component_major ? width_ : 1;
-    void* target[MultiGPU::max_partitions] = {};
-    for (int p = 0; p < count; ++p) {
-      if (!route[p].active)
-        continue;
-      gpu_detail::Device_Guard guard(multi.device_id(p));
-      const size_t size = route[p].pack.size() ? route[p].pack.size() : route[p].kept;
-      if (size * width_ != fields_[p].size())
-        PRINT_INPUT_ERROR("Per-atom state has an unexpected size.");
-      multi.pack_state(p, route[p], size, bytes, planes, data(p));
-      fields_[p].resize_reuse(route[p].count * width_);
-      target[p] = data(p);
-    }
-    multi.transfer_state(route, bytes, target, planes);
-    generation_ = multi.atom_generation();
+    multi_->migrate_state(fields_, width_, component_major);
+    generation_ = multi_->atom_generation();
   }
 
-  Local_Atom_Range get_local_atoms(Atom& atom) const { return make_atom_range(multi_, atom); }
+  Local_Atom_Range get_local_atoms(Atom& atom) const { return make_atom_range(atom); }
   std::vector<GPU_Vector<T>>& fields() { return fields_; }
   GPU_Vector<T>& field(const Local_Atoms& local_atoms) { return fields_[local_atoms.index]; }
   T* data(int p) { return fields_[p].data(); }

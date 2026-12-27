@@ -28,7 +28,12 @@ Major contributors:
 #include <cmath>
 #include <cstdlib>
 
-MultiGPU::~MultiGPU() { synchronize(); }
+MultiGPU::~MultiGPU()
+{
+  synchronize();
+  if (atom_ && atom_->partitions == this)
+    atom_->partitions = nullptr;
+}
 
 void MultiGPU::synchronize()
 {
@@ -212,6 +217,7 @@ void MultiGPU::configure(
   if (partitions < 1 || partitions > max_partitions)
     PRINT_INPUT_ERROR("The number of GPU partitions must be between 1 and 8.");
   number_of_partitions_ = partitions;
+  atom.partitions = active();
   for (int p = 0; p < number_of_partitions_; ++p) {
 #ifdef ZHEYONG
     partitions_[p].device_id = 0;

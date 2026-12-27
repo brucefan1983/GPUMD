@@ -149,7 +149,7 @@ private:
 
 inline Local_Atom_Range make_atom_range(Atom& atom, gpuStream_t stream = nullptr)
 {
-  return {nullptr, atom, stream};
+  return {atom.partitions, atom, stream};
 }
 
 inline Local_Atom_Range make_atom_range(MultiGPU* multi, Atom& global, gpuStream_t stream = nullptr)
