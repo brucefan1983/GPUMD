@@ -2738,7 +2738,7 @@ struct Force::Collective::Mesh {
   int fields = 0;
 
   void locate(MultiGPU& devices, const Box& box, const Reciprocal_Atoms* atoms, const char* label);
-  void exchange(MultiGPU& devices, bool reverse);
+  void exchange(MultiGPU& devices, bool reverse, unsigned* sources);
   void channel(MultiGPU& devices, const Reciprocal_Atoms* atoms, bool vdw);
 };
 
@@ -2794,12 +2794,15 @@ void Force::Collective::Mesh::locate(
     para.print_force_error(devices.number_of_atoms(), box, squared_charge, label);
 }
 
-void Force::Collective::Mesh::exchange(MultiGPU& devices, bool reverse)
+void Force::Collective::Mesh::exchange(MultiGPU& devices, bool reverse, unsigned* sources)
 {
-  if (reverse || !use_transfer_events)
-    devices.order_partition_streams();
-  unsigned sources[MultiGPU::max_partitions] = {};
   const int count = devices.number_of_partitions();
+  std::fill_n(sources, count, 0u);
+  if (!use_transfer_events)
+    devices.order_partition_streams();
+  else if (reverse)
+    for (int p = 0; p < count; ++p)
+      devices.partition(p).send_ready.record(devices.stream(p));
   for (int p = 0; p < count; ++p) {
     const auto& layout = fft->layout(p);
     const auto& bounds = extent[p];
@@ -2820,6 +2823,7 @@ void Force::Collective::Mesh::exchange(MultiGPU& devices, bool reverse)
       const size_t bytes = sizeof(gpufftComplex) * n;
       gpu_detail::Device_Guard guard(devices.device_id(reverse ? p : q));
       if (reverse) {
+        wait_for_source(devices, q, p, sources);
         for (int m = 0; m < fields; ++m)
           devices.receive(q, p, grid + m * owner.grid_size(), halo + m * layers * plane, bytes);
       } else {
@@ -2864,7 +2868,8 @@ void Force::Collective::Mesh::channel(MultiGPU& devices, const Reciprocal_Atoms*
     if (use_transfer_events && halo)
       devices.partition(p).send_ready.record_on_current_device(stream);
   }
-  exchange(devices, false);
+  unsigned sources[MultiGPU::max_partitions];
+  exchange(devices, false, sources);
   fft->forward();
   for (auto local : make_atom_range(&devices)) {
     const int p = local.index;
@@ -2887,7 +2892,8 @@ void Force::Collective::Mesh::channel(MultiGPU& devices, const Reciprocal_Atoms*
     }
   }
   fft->inverse();
-  exchange(devices, true);
+  exchange(devices, true, sources);
+  record_receives(devices, sources);
   Mesh_Average average = {};
   if (fields == 4) {
     double sum[7] = {};
@@ -2935,7 +2941,7 @@ void Force::Collective::Mesh::channel(MultiGPU& devices, const Reciprocal_Atoms*
     }
     GPU_CHECK_KERNEL
   }
-  devices.order_partition_streams();
+  wait_for_receivers(devices, sources);
 }
 
 void Force::Collective::compute_pppm(
