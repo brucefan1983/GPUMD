@@ -17,6 +17,7 @@
 #include "force/neighbor.cuh"
 #include "measure/transport/reduction.cuh"
 #include "model/box.cuh"
+#include "model/group.cuh"
 #include "model/local_atoms.cuh"
 #include "sample.cuh"
 #include "utilities/error.cuh"
@@ -143,4 +144,99 @@ const std::vector<double>& Sample_Field::read(Atom& atom, std::vector<double>& s
     scratch.resize(field.size());
   field.copy_to_host(scratch.data());
   return scratch;
+}
+
+template <typename T>
+static __global__ void gather_dumped_atoms(
+  const int number_to_dump,
+  const int number_of_atoms,
+  const int components,
+  const int* indices,
+  const T* source,
+  T* destination)
+{
+  const int n = blockIdx.x * blockDim.x + threadIdx.x;
+  if (n < number_to_dump) {
+    const int m = indices[n];
+    for (int d = 0; d < components; ++d) {
+      destination[n + number_to_dump * d] = source[m + number_of_atoms * d];
+    }
+  }
+}
+
+template <typename T>
+static const std::vector<T>& read_sample(
+  const GPU_Vector<T>& source,
+  const std::vector<T>* cached,
+  int n,
+  int components,
+  const Group* group,
+  int label,
+  GPU_Vector<T>& gathered,
+  std::vector<T>& host)
+{
+  if (!group && cached)
+    return *cached;
+  const int count = group ? group->cpu_size[label] : n;
+  const size_t size = size_t(count) * components;
+  if (host.size() < size)
+    host.resize(size);
+  if (!group) {
+    source.copy_to_host(host.data(), size);
+  } else if (cached) {
+    const int* ids = group->cpu_contents.data() + group->cpu_size_sum[label];
+    for (int d = 0; d < components; ++d)
+      for (int i = 0; i < count; ++i)
+        host[i + d * count] = (*cached)[ids[i] + d * n];
+  } else {
+    if (gathered.size() < size)
+      gathered.resize(size);
+    gather_dumped_atoms<<<(count - 1) / 128 + 1, 128>>>(
+      count, n, components, group->ids(label), source.data(), gathered.data());
+    GPU_CHECK_KERNEL
+    gathered.copy_to_host(host.data(), size);
+  }
+  return host;
+}
+
+const std::vector<double>&
+Measure_Sample::read(Atom& atom, Sample_Field& field, int components, const Group* group, int label)
+{
+  return read_sample(
+    field.source(atom),
+    field.cached(atom),
+    atom.number_of_atoms,
+    components,
+    group,
+    label,
+    gathered_double_,
+    scratch_double_);
+}
+
+const std::vector<float>&
+Measure_Sample::read_charge(Atom& atom, Force& force, const Group* group, int label)
+{
+  return read_sample(
+    charge_source(atom, force),
+    charge_ready_ ? &atom.cpu_charge : nullptr,
+    atom.number_of_atoms,
+    1,
+    group,
+    label,
+    gathered_float_,
+    scratch_float_);
+}
+
+const std::vector<float>&
+Measure_Sample::read_bec(Atom& atom, Force& force, const Group* group, int label)
+{
+  return read_sample(
+    bec_source(force),
+    bec_ready_ ? &bec_ : nullptr,
+    atom.number_of_atoms,
+    9,
+    group,
+    label,
+    gathered_float_,
+    scratch_float_);
 }

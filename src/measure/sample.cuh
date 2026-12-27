@@ -32,6 +32,7 @@ public:
   }
   void begin() { valid_ = false; }
   GPU_Vector<double>& source(Atom& atom) const { return atom.*source_; }
+  const std::vector<double>* cached(Atom& atom) { return valid_ ? &get(atom) : nullptr; }
   const std::vector<double>& read(Atom& atom, std::vector<double>& scratch);
   const std::vector<double>& get(Atom& atom, bool enabled = true);
 
@@ -63,8 +64,10 @@ public:
   void copy_types(Atom& atom, std::vector<int>& values);
   const std::vector<float>& charge(Atom& atom, Force& force, bool enabled, bool predicted);
   const std::vector<float>& bec(Force& force, bool enabled);
-  GPU_Vector<float>& charge_source(Atom& atom, Force& force) const;
-  GPU_Vector<float>& bec_source(Force& force) const;
+  const std::vector<double>&
+  read(Atom& atom, Sample_Field& field, int components, const Group* group, int label);
+  const std::vector<float>& read_charge(Atom& atom, Force& force, const Group* group, int label);
+  const std::vector<float>& read_bec(Atom& atom, Force& force, const Group* group, int label);
 
   void prepare_cells(int n);
   void use_candidates(Candidate_List list)
@@ -110,6 +113,12 @@ private:
       &atom_virial,
       &mass};
   }
+  GPU_Vector<float>& charge_source(Atom& atom, Force& force) const;
+  GPU_Vector<float>& bec_source(Force& force) const;
+  GPU_Vector<double> gathered_double_;
+  GPU_Vector<float> gathered_float_;
+  std::vector<double> scratch_double_;
+  std::vector<float> scratch_float_;
   std::unique_ptr<XYZ_Output> xyz_;
   Spatial_Search search_;
   size_t virial_ready_ = 0;
