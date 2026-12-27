@@ -30,12 +30,10 @@ public:
     const GPU_Vector<float>& sqrt_c6,
     GPU_Vector<float>& D_real,
     GPU_Vector<float>& D_sqrt_c6);
-  struct Para : PPPM::Para {
-    bool has_charge;
-  };
 
 private:
-  Para para_ = {};
+  PPPM::Para para_ = {};
+  bool has_charge_ = false;
   double mesh_spacing_ = 1.0;
   bool need_peratom_virial_ = false;
   GPU_Vector<float> G_charge_;

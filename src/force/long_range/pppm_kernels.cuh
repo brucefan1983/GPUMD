@@ -225,39 +225,13 @@ __device__ inline void pppm_add_fields(
   }
 }
 
-void __global__ ik_times_mesh_times_G(
-  const PPPM::Para para,
-  const float* g_kx,
-  const float* g_ky,
-  const float* g_kz,
-  const float* g_G,
-  const gpufftComplex* g_mesh_fft,
-  gpufftComplex* g_mesh_fft_x,
-  gpufftComplex* g_mesh_fft_y,
-  gpufftComplex* g_mesh_fft_z)
+__device__ inline void
+pppm_add_vdw_self(float alpha, float sqrt_c6, float& derivative, double& potential)
 {
-  const int n = blockIdx.x * blockDim.x + threadIdx.x;
-  if (n < para.K0K1K2) {
-    const float kx = g_kx[n];
-    const float ky = g_ky[n];
-    const float kz = g_kz[n];
-    const float G = g_G[n];
-    gpufftComplex mesh_fft = g_mesh_fft[n];
-    g_mesh_fft_x[n] = {mesh_fft.y * kx * G, -mesh_fft.x * kx * G};
-    g_mesh_fft_y[n] = {mesh_fft.y * ky * G, -mesh_fft.x * ky * G};
-    g_mesh_fft_z[n] = {mesh_fft.y * kz * G, -mesh_fft.x * kz * G};
-  }
-}
-
-void __global__ find_mesh_G(
-  const PPPM::Para para, const float* g_G, const gpufftComplex* g_mesh, gpufftComplex* g_mesh_G)
-{
-  const int n = blockIdx.x * blockDim.x + threadIdx.x;
-  if (n < para.K0K1K2) {
-    const float G = g_G[n];
-    gpufftComplex mesh = g_mesh[n];
-    g_mesh_G[n] = {mesh.x * G, mesh.y * G};
-  }
+  const float alpha_squared = alpha * alpha;
+  const float alpha_sixth = alpha_squared * alpha_squared * alpha_squared;
+  potential += double(alpha_sixth) * sqrt_c6 * sqrt_c6 / 12.0;
+  derivative += alpha_sixth * sqrt_c6 / 6.0f;
 }
 
 }

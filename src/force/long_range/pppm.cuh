@@ -58,21 +58,22 @@ public:
     float* derivative;
     float* G;
     gpufftComplex* mesh;
-    float* H = nullptr;
+    float* vdw_H = nullptr;
   };
 
   struct Workspace {
-    GPU_Vector<float> kx, ky, kz;
-    GPU_Vector<gpufftComplex> mesh_G, mesh_x, mesh_y, mesh_z, mesh_virial;
-
     ~Workspace();
     void destroy_plans();
     bool prepare(Para& para, const Force_Domain& domain, double spacing, bool peratom_virial);
-    bool box_changed() const { return box_changed_; }
-    void assign(const Para& para, const Force_Domain& domain, Channel charge, Channel vdw);
-    void solve(const Para& para, const Force_Domain& domain, Channel channel, bool charge_only);
+    void compute(const Para& para, const Force_Domain& domain, Channel charge, Channel vdw);
 
   private:
+    GPU_Vector<float> kx_, ky_, kz_;
+    GPU_Vector<gpufftComplex> mesh_G_, mesh_x_, mesh_y_, mesh_z_, mesh_virial_;
+    template <bool has_charge, bool has_vdw>
+    void assign_mesh(const Para& para, const Force_Domain& domain, Channel charge, Channel vdw);
+    template <bool per_atom>
+    void interpolate(const Para& para, const Force_Domain& domain, Channel channel);
     template <bool charge_only>
     void solve_channel(const Para& para, const Force_Domain& domain, Channel channel);
     void forward(const Para& para, Channel channel);

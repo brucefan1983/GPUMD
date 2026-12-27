@@ -18,6 +18,7 @@ Major contributors:
   Zheyong Fan: Initial implementation.
 ------------------------------------------------------------------------------*/
 
+#include "pppm_kernels.cuh"
 #include "pppm_vdw.cuh"
 #include "utilities/error.cuh"
 #include "utilities/gpu_macro.cuh"
@@ -30,11 +31,7 @@ __global__ void find_vdw_self_energy(
 {
   const int n = blockIdx.x * blockDim.x + threadIdx.x;
   if (n < N) {
-    const float alpha_squared = alpha * alpha;
-    const float alpha_sixth = alpha_squared * alpha_squared * alpha_squared;
-    const float sqrt_c6 = g_sqrt_c6[n];
-    g_pe[n] += double(alpha_sixth) * sqrt_c6 * sqrt_c6 / 12.0;
-    g_D_sqrt_c6[n] += alpha_sixth * sqrt_c6 / 6.0f;
+    pppm_add_vdw_self(alpha, g_sqrt_c6[n], g_D_sqrt_c6[n], g_pe[n]);
   }
 }
 
@@ -48,7 +45,7 @@ void PPPM_VDW::initialize(
 {
   work_.destroy_plans();
   para_ = {};
-  para_.has_charge = has_charge_input;
+  has_charge_ = has_charge_input;
   mesh_spacing_ = mesh_spacing_input;
   need_peratom_virial_ = need_peratom_virial_input;
   para_.alpha = alpha_input;
@@ -68,7 +65,7 @@ void PPPM_VDW::find_force(
   const auto& box = domain.box;
   const bool first_mesh = para_.K0K1K2 == 0;
   if (work_.prepare(para_, domain, mesh_spacing_, need_peratom_virial_)) {
-    if (para_.has_charge) {
+    if (has_charge_) {
       G_charge_.resize(para_.K0K1K2);
       mesh_charge_.resize(para_.K0K1K2);
     }
@@ -77,22 +74,18 @@ void PPPM_VDW::find_force(
     mesh_vdw_.resize(para_.K0K1K2);
   }
   if (first_mesh) {
-    para_.print_mesh(box, mesh_spacing_, para_.has_charge ? "PPPM charge-vdW" : "PPPM vdW");
-    if (para_.has_charge) {
+    para_.print_mesh(box, mesh_spacing_, has_charge_ ? "PPPM charge-vdW" : "PPPM vdW");
+    if (has_charge_) {
       para_.print_force_error(N, box, charge, "PPPM charge", domain.stream);
     }
   }
 
   PPPM::Channel electrostatic{};
-  if (para_.has_charge)
+  if (has_charge_)
     electrostatic = {charge.data(), D_real.data(), G_charge_.data(), mesh_charge_.data()};
   const PPPM::Channel dispersion{
     sqrt_c6.data(), D_sqrt_c6.data(), G_vdw_.data(), mesh_vdw_.data(), G_vdw_virial_.data()};
-  work_.assign(para_, domain, electrostatic, dispersion);
-
-  if (para_.has_charge)
-    work_.solve(para_, domain, electrostatic, false);
-  work_.solve(para_, domain, dispersion, false);
+  work_.compute(para_, domain, electrostatic, dispersion);
 
   find_vdw_self_energy<<<(N - 1) / 64 + 1, 64, 0, domain.stream>>>(
     N, para_.alpha, sqrt_c6.data(), D_sqrt_c6.data(), domain.potential);
