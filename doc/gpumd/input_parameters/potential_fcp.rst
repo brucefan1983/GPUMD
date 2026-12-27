@@ -6,7 +6,7 @@ Force constant potential
 ========================
 
 A force constant potential (FCP) [Brorsson2021]_ uses atomic displacements from a reference structure.
-Pass a driver file to :ref:`potential <kw_potential>` and prepare the reference positions and force constants in one directory.
+Pass the driver file to :ref:`potential <kw_potential>`.
 
 File format
 -----------
@@ -19,13 +19,12 @@ The driver file has three lines.
    <highest_force_order> <highest_heat_current_order>
    <data_directory>
 
-* ``highest_force_order`` selects all force constants from order 2 through the specified order (2 to 6).
-* ``highest_heat_current_order`` selects second-order terms (``2``) or second- and third-order terms (``3``) for the heat current.
-  To include third-order terms, supply at least third-order force constants.
-* ``data_directory`` is an absolute path or a path relative to the working directory.
-  Use a path without whitespace.
+* ``highest_force_order`` (2 to 6) includes force constants from order 2 through the chosen order.
+* Set ``highest_heat_current_order`` to ``2`` for the second-order heat current or ``3`` to include third-order terms.
+  The latter requires third-order force constants.
+* Give ``data_directory`` as a path without whitespace, either absolute or relative to the working directory.
 
-The data directory must contain the following files.
+In that directory, supply the following files.
 
 * ``r0.in`` gives one reference position ``x y z`` in Å per atom, in :ref:`model.xyz <model_xyz>` order.
 * ``fcs_order<n>.in`` and ``clusters_order<n>.in`` give the force constant tensors and associated atom clusters for each order ``n`` from 2 through ``highest_force_order``.
@@ -33,7 +32,7 @@ The data directory must contain the following files.
 Examples
 --------
 
-For silicon with forces through fourth order and heat current through third order, write the following lines in ``fcp.txt``.
+For silicon, this ``fcp.txt`` uses orders 2–4 for forces and 2–3 for heat current.
 
 ::
 

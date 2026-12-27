@@ -5,7 +5,7 @@
 MEAM and 2NN-MEAM potentials
 ============================
 
-Pass a single descriptor file to :ref:`potential <kw_potential>` for the modified embedded-atom method (MEAM) [Baskes1992]_ or its second-nearest-neighbor extension (2NN-MEAM) [Lee2000]_.
+The modified embedded-atom method (MEAM) [Baskes1992]_ and its second-nearest-neighbor extension (2NN-MEAM) [Lee2000]_ use the same descriptor format.
 
 File format
 -----------
@@ -21,9 +21,8 @@ List 1 to 32 distinct elements in the header.
 Supply the library and parameter files in `LAMMPS MEAM format <https://docs.lammps.org/pair_meam.html>`_ with energies in eV and lengths in Å.
 Use ``NULL`` on the third line to apply the library defaults.
 
-The fourth line is optional.
 By default, GPUMD looks up each element symbol in the library.
-To select different entries, supply one library name per element in header order.
+To select other entries, give one name per element in header order on the optional fourth line.
 
 Relative paths are resolved from the descriptor's directory.
 Quote a path that starts with ``#`` or contains whitespace followed by ``#``, which otherwise starts a comment.
@@ -36,7 +35,7 @@ A zero or omitted setting selects standard MEAM for that pair.
 Examples
 --------
 
-For Ga and In at indices 1 and 2, respectively, use this descriptor in ``meam.txt``.
+This ``meam.txt`` assigns indices 1 and 2 to Ga and In, respectively.
 
 ::
 
@@ -50,7 +49,7 @@ Load the descriptor in ``run.in``.
 
    potential meam.txt
 
-If the library contains an entry named ``Ni4``, select it for Ni with default parameters as follows.
+This descriptor uses the library entry ``Ni4`` for Ni with default parameters.
 
 ::
 
@@ -62,7 +61,6 @@ If the library contains an entry named ``Ni4``, select it for Ni with default pa
 Notes
 -----
 
-Atoms beyond the radial cutoff can contribute to screening.
-In each periodic direction the perpendicular cell thickness must remain greater than
-:math:`2.5(R_{\mathrm{screen}}+1\,\text{\AA})`, where :math:`R_{\mathrm{screen}}` is the screening radius determined by the potential parameters.
-Use :ref:`replicate <kw_replicate>` to expand a smaller cell.
+Screening can extend beyond the radial cutoff.
+If a periodic cell is too small, GPUMD reports the required thickness.
+Use :ref:`replicate <kw_replicate>` before ``potential`` to expand the cell.

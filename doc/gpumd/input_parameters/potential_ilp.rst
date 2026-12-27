@@ -8,9 +8,8 @@
 Interlayer potentials
 =====================
 
-Use an interlayer potential (ILP) [Ouyang2018]_ [Ouyang2020]_ between layers
-and NEP, Stillinger-Weber or Tersoff within each layer.
-Give the ILP file first and the intralayer parameter or mapping file second.
+Combine an interlayer potential (ILP) [Ouyang2018]_ [Ouyang2020]_ with NEP, Stillinger-Weber or Tersoff within each layer.
+Give the ILP file first.
 
 File format
 -----------
@@ -20,7 +19,9 @@ File format
 ILP parameters
 ^^^^^^^^^^^^^^
 
-Choose one of the following headers for the ILP file::
+Choose the ILP header that matches the intralayer potential.
+
+::
 
    nep_ilp <N> <elements>
    <layer_method> <sublayer_method>
@@ -34,23 +35,21 @@ Choose one of the following headers for the ILP file::
    tersoff_ilp <N> <elements>
    <layer_method>
 
-The first line lists the number of atom types ``N`` and their symbols.
-The other integers select :ref:`grouping methods <grouping_methods>` in ``model.xyz``.
-Assign the same layer ID to atoms in one sheet.
-Use a separate sublayer ID for each atomic plane within a sheet, for example
-the three S, Mo and S planes of a MoS\ :sub:`2` layer.
+Use :ref:`grouping methods <grouping_methods>` in ``model.xyz`` to label sheets (layers) and their atomic planes (sublayers).
+For example, a MoS\ :sub:`2` sheet has three sublayers (S, Mo, S).
 For ``sw_ilp``, grouping methods 0 and 1 identify layers and sublayers, respectively.
 
-After the header, supply :math:`N^2` rows for ordered pairs of types in the listed order,
-with the second index changing fastest. Each row contains::
+Supply :math:`N^2` ordered pair rows in header order, varying the second index fastest.
+
+::
 
    beta alpha delta epsilon C d sR reff C6 S rcut1 rcut2
 
 Give ``beta``, ``delta``, ``reff``, ``rcut1`` and ``rcut2`` in Å.
 Use meV for ``epsilon`` and ``C`` and meV Å\ :sup:`6` for ``C6``.
 ``S`` scales all three energy parameters.
-``rcut1`` sets the neighborhood for local surface normals and ``rcut2`` the interlayer cutoff.
-The largest ``rcut2`` must cover all ``rcut1`` values and intralayer cutoffs.
+Use nonnegative cutoffs ``rcut1`` for local surface normals and ``rcut2`` for interlayer interactions.
+The largest ``rcut2`` must be positive and cover all ``rcut1`` values and intralayer cutoffs.
 In each periodic direction the cell thickness must exceed twice the largest ``rcut2``.
 
 .. _nep_ilp:
@@ -59,17 +58,20 @@ NEP+ILP
 ^^^^^^^
 
 For ``nep_ilp`` [Bu2026]_, use up to seven atom types.
-Supply a mapping file with the layer grouping method, the number of NEP files and their names,
-followed by the number of layers and one model index per layer::
+The mapping file assigns one model per NEP group.
 
-   <layer_method> <number_of_models> <model_files>
-   <number_of_layers>
-   <model_for_layer_0>
-   <model_for_layer_1>
+::
+
+   <nep_group_method> <number_of_models> <model_files...>
+   <number_of_groups>
+   <model_for_group_0>
+   <model_for_group_1>
    ...
 
-Number models and layers from zero. Each :ref:`NEP file <nep_txt>` must cover the elements
-in its assigned layers and use ``model nep``, one hidden layer, uniform cutoffs and no ZBL.
+Number groups and models from zero.
+The NEP grouping can differ from the layer grouping, but all atoms in a layer must use the same model.
+Use paths without whitespace. Relative paths start in the working directory.
+Each :ref:`NEP file <nep_txt>` must cover its assigned elements and use ``model nep``, one hidden layer, uniform cutoffs and no ZBL.
 
 .. _sw_ilp:
 
@@ -101,16 +103,23 @@ Omit the Tersoff header. Up to three atom types are supported.
 Examples
 --------
 
-For an h-BN layer (group 0) and a MoS\ :sub:`2` layer (group 1), load the two files with::
+For an h-BN layer and a MoS\ :sub:`2` layer, load the ILP and mapping files together.
+
+::
 
    potential BNMoS.ilp map.nep
 
-Start ``BNMoS.ilp`` with the following lines, followed by 16 pair rows::
+Start ``BNMoS.ilp`` with this header and append 16 pair rows.
+
+::
 
    nep_ilp 4 B N Mo S
    0 1
 
-Use grouping method 0 for layers and 1 for sublayers. Assign a model to each layer in ``map.nep``::
+Method 0 identifies layers and NEP groups. Method 1 identifies sublayers.
+In ``map.nep``, group 0 uses ``BN.nep`` and group 1 uses ``MoS.nep``.
+
+::
 
    0 2 BN.nep MoS.nep
    2
@@ -120,6 +129,5 @@ Use grouping method 0 for layers and 1 for sublayers. Assign a model to each lay
 Notes
 -----
 
-For a stack of single-plane sheets such as graphene, ``nep_ilp`` can use the same
-grouping method for layers and sublayers. To reuse one NEP model for every layer,
-list its filename once and assign model index 0 to each layer.
+For graphene, ``nep_ilp`` can use one grouping method for both layers and sublayers.
+To share one model, list its file once and assign model 0 to every NEP group.

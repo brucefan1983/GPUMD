@@ -19,18 +19,18 @@ Syntax
 Parameters
 ----------
 
-Give a relative or absolute path to the potential file.
-Its first line specifies the model family, the number of atom types and the element symbols.
-For NEP files, the ``model`` field selects the particular model.
-Supply a second filename on the same line where indicated below.
+Use absolute paths or paths relative to the working directory.
+The first line of ``potential_file`` lists the model family, the atom type count :math:`N` and :math:`N` distinct symbols.
+Include all species in :ref:`model.xyz <model_xyz>`.
+Give both files on the same line when a second file is required.
 
 .. list-table::
    :header-rows: 1
    :widths: 38 32 30
 
    * - Model
-     - Potential file
-     - Additional file
+     - First file
+     - Second file
    * - :ref:`NEP family <potential_nep>`
      - NEP model
      - —
@@ -78,37 +78,47 @@ None.
 Examples
 --------
 
-Load a trained NEP model::
+Load a trained NEP model.
+
+::
 
    potential nep.txt
 
-Load a molecular force field and its topology::
+Load a molecular force field and its topology.
 
-   potential forcefield.in topology.in
+::
+
+   potential chain.ff chain.top
 
 Notes
 -----
 
-To combine NEP models, give one ``potential`` command per model followed by :ref:`potential_mode <kw_potential_mode>`.
-Supply auxiliary models directly to :ref:`active <kw_active>` or :ref:`dump_observer <kw_dump_observer>`.
+Load potentials after :ref:`replicate <kw_replicate>` (if used) and before the first static calculation, minimization or run.
+To combine NEP models, use one ``potential`` per model followed by :ref:`potential_mode <kw_potential_mode>`.
+List auxiliary models directly in :ref:`active <kw_active>` or :ref:`dump_observer <kw_dump_observer>`.
 
 .. _external_potential_files:
 
-For external models, list the elements in the settings file in the order used by the model.
+For Deep Potential and NNAP, enable the interface at build time and list elements in model order.
 
-* For Deep Potential with the type map ``O H``, write ``dp 2 O H`` in ``dp_settings.txt`` and use::
+* For an O–H Deep Potential model, put ``dp 2 O H`` in ``dp_settings.txt``.
+
+  ::
 
      potential dp_settings.txt frozen_model.pb
 
-* For NNAP with the type map ``Cu Zr``, write ``nnap 2 Cu Zr`` in ``nnap.txt`` and use::
+* For a Cu–Zr NNAP model, put ``nnap 2 Cu Zr`` in ``nnap.txt``.
+
+  ::
 
      potential nnap.txt CuZr-sphs.json
 
-  To add universal ZBL, start the settings file with ``nnap_zbl`` in place of ``nnap``.
-  On the next line give ``zbl <rc_inner> <rc_outer> [<zbl_factor>]`` with cutoffs in Å.
-  For fixed cutoffs, use ``0 <= rc_inner < rc_outer``.
-  With a positive ``zbl_factor``, the inner cutoff is zero and the outer cutoff is the smaller of
-  ``rc_outer`` and the sum of the two covalent radii multiplied by ``zbl_factor``.
+  For universal ZBL, replace ``nnap`` with ``nnap_zbl`` and add ``zbl <rc_inner> <rc_outer> [<zbl_factor>]`` on the next line.
+  For fixed cutoffs in Å, use ``0 <= rc_inner < rc_outer``.
+  With a positive ``zbl_factor``, the inner cutoff is zero.
+  The outer cutoff is the sum of the covalent radii times ``zbl_factor``, capped at ``rc_outer``.
+
+  Optionally append ``nn_max <count>`` to set the expected maximum neighbors per atom (1 to 819).
 
 .. toctree::
    :maxdepth: 1

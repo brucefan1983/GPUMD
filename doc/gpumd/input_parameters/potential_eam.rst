@@ -6,8 +6,7 @@
 EAM and ADP potentials
 ======================
 
-Pass one file to :ref:`potential <kw_potential>`.
-Use an analytical or tabulated file for the embedded atom method (EAM) and a tabulated file for the angular-dependent potential (ADP).
+Use analytical parameters or tables for the embedded atom method (EAM) and tables for the angular-dependent potential (ADP).
 
 File format
 -----------
@@ -17,10 +16,7 @@ File format
 Analytical EAM
 ^^^^^^^^^^^^^^
 
-For the Zhou model [Zhou2004]_, list up to 18 elements.
-Give 21 parameters per element in the order of the header.
-The last parameter sets the cutoff in Å.
-GPUMD uses the largest cutoff for all elements.
+For the Zhou model [Zhou2004]_, give 21 parameters per element in header order (up to 18 elements).
 
 ::
 
@@ -28,8 +24,9 @@ GPUMD uses the largest cutoff for all elements.
    r_e f_e rho_e rho_s alpha beta A B kappa lambda
    F_n0 F_n1 F_n2 F_n3 F_0 F_1 F_2 F_3 eta F_e cutoff
 
-The two lines following the header form one parameter set.
-Use the units of Table III in [Zhou2004]_, with ``r_e`` in Å and energies in eV.
+The two lines below the header form one set.
+Use the units of Table III in [Zhou2004]_, with ``r_e`` and ``cutoff`` in Å and energies in eV.
+GPUMD uses the largest cutoff for all elements.
 
 For the single-element Dai model [Dai2006]_, supply nine parameters.
 
@@ -56,14 +53,14 @@ Keep the order of the symbols and leave all other lines unchanged.
 Examples
 --------
 
-Copy ``potentials/eam/CuNi.eam.alloy`` to the working directory and load it in ``run.in``.
+Copy ``CuNi.eam.alloy`` from ``potentials/eam/`` to the working directory and load it in ``run.in``.
 
 ::
 
    potential CuNi.eam.alloy
 
-The ``potentials/adp/`` directory includes Cu–Ta [Pun2015]_ and U–Mo [Starikov2018]_ tables.
-Load the Cu–Ta table in the same way.
+For ADP, copy the Cu–Ta [Pun2015]_ or U–Mo [Starikov2018]_ table from ``potentials/adp/``.
+The following command loads the Cu–Ta table.
 
 ::
 
@@ -72,5 +69,4 @@ Load the Cu–Ta table in the same way.
 Notes
 -----
 
-Include all species in ``model.xyz`` in the potential file. Additional elements are allowed.
 Follow the periodic cell size requirement in :ref:`model_xyz`.

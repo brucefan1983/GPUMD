@@ -5,21 +5,20 @@
 Fixed-topology molecular force field
 ====================================
 
-Use the ``molecular`` model for Lennard-Jones (LJ) interactions, fixed charges and explicit bonded interactions.
-Pass the force-field file first and the topology file second to :ref:`potential <kw_potential>`.
+Use ``molecular`` for Lennard-Jones (LJ) interactions, fixed charges and explicit bonded interactions.
+Pass the force-field file before the topology file in :ref:`potential <kw_potential>`.
 
 File format
 -----------
 
-Start each table with its name and number of records.
-Number atoms from zero in ``model.xyz`` order.
-Use consecutive type IDs starting at zero in each table.
+Start each table with its name and record count. Include each table once.
+Number types consecutively from zero within each table.
 Blank lines and whitespace-separated ``#`` comments are allowed below the force-field header and throughout the topology file.
 
 Force-field file
 ^^^^^^^^^^^^^^^^
 
-Start with the following records in order.
+Start with these records in order.
 
 ::
 
@@ -35,12 +34,10 @@ Start with the following records in order.
 * Give the positive real-space cutoff ``r_c`` in Å.
 * Each type maps to one element. Several types can share an element.
 * List each pair :math:`i\le j` once, including all cross terms.
-  Give ``sigma`` in Å and ``epsilon`` in eV.
-  Set ``epsilon`` to zero to disable LJ interactions for a pair.
-  For positive ``epsilon`` use positive ``sigma``.
+  Give nonnegative values for ``sigma`` in Å and ``epsilon`` in eV.
+  Zero ``epsilon`` disables LJ interactions for the pair. Positive ``epsilon`` requires positive ``sigma``.
 
-After ``pairs``, add the bonded parameter tables needed by the topology in any order.
-Each table defines its own type IDs.
+After ``pairs``, add the required bonded parameter tables in any order.
 
 .. list-table::
    :header-rows: 1
@@ -81,18 +78,16 @@ Angular differences in the harmonic energies are in radians.
   Measure the signed angle from J→I to K→L about J→K as for a proper dihedral.
   Use the shortest angular displacement :math:`\Delta` from ``chi0``.
 
-For charged sites, the default electrostatic solver uses three-dimensional Ewald summation with conducting boundaries and :math:`\alpha=3.5/r_c`.
-To use particle-particle particle-mesh (PPPM), add ``pppm <spacing>`` after the ``pairs`` table.
-The target mesh spacing is in Å and can range from 0.2 to 2.0 inclusive.
+For charged sites, the default is three-dimensional Ewald summation with conducting boundaries.
+To use PPPM, add ``pppm <spacing>`` after the ``pairs`` table with a mesh spacing of 0.2 to 2.0 Å.
 
 Topology file
 ^^^^^^^^^^^^^
 
-Begin with ``atoms <number_of_atoms>`` followed by one ``type_id charge`` row per atom in :ref:`model.xyz <model_xyz>` order.
-For :ref:`replicated structures <kw_replicate>`, use the expanded atom order.
-Each type must match the atom's element.
+Begin with ``atoms <number_of_atoms>`` followed by one ``type_id charge`` row per atom.
+Number atoms from zero in :ref:`model.xyz <model_xyz>` order, using the expanded order after :ref:`replicate <kw_replicate>`.
+Match each atom's element and any nonzero charge in ``model.xyz``.
 Give charges in units of the elementary charge.
-Any nonzero charge in ``model.xyz`` must match the topology.
 
 Add the bonded tables and ``special_pairs`` in any order.
 Use distinct atom indices within a record.
@@ -102,63 +97,22 @@ For a proper dihedral, reversing the chain gives the same term.
 To sum Fourier terms, repeat the quartet with different type IDs.
 For an improper, preserve the order of the four indices. Exchanging J and K reverses the sign of the angle.
 
-Use ``special_pairs`` to list exclusions and scaled interactions explicitly.
-Each row gives ``atom_i atom_j LJ_weight Coulomb_weight``.
-List each unordered pair once, with both weights between 0 and 1 inclusive.
-Other pairs retain ordinary nonbonded interactions.
+List each excluded or scaled pair once in ``special_pairs`` as ``atom_i atom_j LJ_weight Coulomb_weight``.
+Both weights range from 0 to 1 inclusive. Unlisted pairs retain full nonbonded interactions.
 
 Examples
 --------
 
-For a four-site carbon chain, use the following ``forcefield.in``.
+Copy ``chain.xyz``, ``chain.ff`` and ``chain.top`` from the
+`four-site carbon chain example <https://github.com/brucefan1983/GPUMD/tree/master/tests/regression/gpumd/fixtures/molecular>`_.
+Rename ``chain.xyz`` to ``model.xyz`` and load the force field and topology in ``run.in``.
 
 ::
 
-   molecular 1 C
-   cutoff 9
-   types 1
-   0 C
-   pairs 1
-   0 0 3.5 0.00286203
-   bond_types 1
-   0 23.24316 1.529
-   angle_types 1
-   0 5.06059 112.7
-   dihedral_types 1
-   0 0.02819 3 0
+   potential chain.ff chain.top
 
-In ``topology.in``, exclude LJ and primary-image Coulomb interactions for atoms one or two bonds apart.
-Give both interactions half weight for atoms 0 and 3.
-
-::
-
-   atoms 4
-   0 -0.10
-   0 0.10
-   0 0.10
-   0 -0.10
-   bonds 3
-   0 1 0
-   1 2 0
-   2 3 0
-   angles 2
-   0 1 2 0
-   1 2 3 0
-   dihedrals 1
-   0 1 2 3 0
-   special_pairs 6
-   0 1 0 0
-   1 2 0 0
-   2 3 0 0
-   0 2 0 0
-   1 3 0 0
-   0 3 0.5 0.5
-
-Load the two files in ``run.in``.
-
-::
-
-   potential forcefield.in topology.in
+In ``chain.top``, the ``special_pairs`` table excludes LJ and primary-image Coulomb interactions
+for atoms one or two bonds apart. The row ``0 3 0.5 0.5`` gives both interactions half weight for the end atoms.
 
 Notes
 -----
