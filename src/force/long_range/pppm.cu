@@ -14,7 +14,8 @@
 */
 
 /*----------------------------------------------------------------------------80
-The k-space part of the PPPM method.
+Reference for the PPPM force error estimate:
+  M. Deserno and C. Holm, J. Chem. Phys. 109, 7694 (1998), Eq. (38) and Table II.
 
 Major contributors:
   Zheyong Fan: Initial implementation.
@@ -593,12 +594,6 @@ void PPPM::Para::print_force_error(
   int number_of_charges, const Box& box, double sum_of_squared_charges, const char* label) const
 {
   const double volume = box.get_volume();
-  // Root-mean-square force error for ik differentiation and five-point charge assignment
-  // with the optimal influence function, Eq. (38) of M. Deserno and C. Holm, JCP 109, 7694 (1998).
-  // The coefficients are a_m^(5) of Table II therein.
-  // Eq. (38) holds for a cubic box. Here it is evaluated per direction with the thickness of the
-  // cell as L and the mesh spacing along the cell vector as h, and the root mean square of the
-  // three values is reported.
   const double coefficients[5] = {
     1.0 / 23232.0,
     7601.0 / 13628160.0,

@@ -13,15 +13,17 @@
     along with GPUMD.  If not, see <https://www.gnu.org/licenses/>.
 */
 
+/*----------------------------------------------------------------------------80
+Source of the free-atom sqrt(C6) values in sqrt(eV Angstrom^6):
+  Tkatchenko-Scheffler parameter set distributed with libMBD.
+  A. Tkatchenko and M. Scheffler, Phys. Rev. Lett. 102, 073005 (2009).
+------------------------------------------------------------------------------*/
+
 #pragma once
 
 namespace
 {
 const int max_elem_vdw = 94;
-
-// Free-atom C6 reference values are based on the TS parameter set distributed with libMBD.
-// See also: A. Tkatchenko and M. Scheffler, Phys. Rev. Lett. 102, 073005 (2009).
-// Values are converted and stored as sqrt(C6) in sqrt(eV * Angstrom^6).
 
 const float c6_ref_sqrt[max_elem_vdw] = {
   1.97076845f,  0.93401822f,  28.78837510f, 11.30800023f, 7.71064063f,  5.27681515f,  3.80265220f,

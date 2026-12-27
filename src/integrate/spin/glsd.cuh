@@ -13,13 +13,6 @@
     along with GPUMD.  If not, see <https://www.gnu.org/licenses/>.
 */
 
-/*
-Spin glsd implementation.
-
-References:
-  P. W. Ma and S. L. Dudarev, Phys. Rev. B 86, 054416 (2012).
-*/
-
 #pragma once
 #include "integrator.cuh"
 #include "utilities/gpu_pinned_vector.cuh"
@@ -29,7 +22,6 @@ References:
 
 class Atom;
 
-// Ma and Dudarev, PRB 86, 054416 (2012), Eqs. (19), (33), in magnetic-moment units.
 class Spin_GLSD : public Spin_Integrator
 {
 public:

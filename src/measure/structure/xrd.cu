@@ -14,6 +14,15 @@
 */
 
 /*----------------------------------------------------------------------------80
+References:
+  Atomic form factors: D. Waasmaier and A. Kirfel, Acta Cryst. A 51, 416 (1995).
+  Reciprocal mesh and phase: S. P. Coleman et al., Modelling Simul. Mater. Sci. Eng.
+    21, 055020 (2013).
+
+Data source:
+  XrayDB, neutral atoms H-Cf, Si entry for silicon (CC0 1.0).
+  https://github.com/xraypy/XrayDB/blob/96911505a105549100d183a6268cb3fdfd6445d3/data_sources/waasmaeir_kirfel.dat
+
 Major contributors:
   Ke Li: Initial implementation.
 ------------------------------------------------------------------------------*/
@@ -50,10 +59,6 @@ struct FormFactor {
   double a[builtin_gaussians], b[builtin_gaussians], c;
 };
 
-// Waasmaier and Kirfel, Acta Cryst. A51, 416–431 (1995). doi:10.1107/S0108767394013292.
-// Neutral atoms H–Cf, with the Si row for silicon.
-// Data from the XrayDB archive, released under CC0 1.0:
-// https://github.com/xraypy/XrayDB/blob/96911505a105549100d183a6268cb3fdfd6445d3/data_sources/waasmaeir_kirfel.dat
 const FormFactor* find_builtin_form_factor(const std::string& symbol)
 {
   struct Entry {
@@ -678,8 +683,6 @@ void XRD::update_factors(const Atom& atom, const std::vector<Group>& groups)
 
 void XRD::update_mesh(const Box& box)
 {
-  // The reciprocal mesh and phase convention follow the kinematic diffraction equations
-  // in Coleman et al., doi:10.1088/0965-0393/21/5/055020.
   // At pre_run, the cached box fast-path flag need not have been set yet.
   // Read the current matrix here and on each sampled step.
   for (int i : {1, 2, 3, 5, 6, 7}) {

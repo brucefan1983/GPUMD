@@ -14,6 +14,10 @@
 */
 
 /*----------------------------------------------------------------------------80
+Reference:
+  Z. Fan, V. Vierimaa, and A. Harju, Comput. Phys. Commun. 230, 113 (2018).
+  https://github.com/brucefan1983/gpuqt
+
 Major contributors:
   Zheyong Fan: Initial implementation.
 ------------------------------------------------------------------------------*/
@@ -27,17 +31,6 @@ Major contributors:
 #include "utilities/read_file.cuh"
 #include <algorithm>
 #include <cmath>
-
-/*----------------------------------------------------------------------------80
-    This file implements the linear-scaling quantum transport (LSQT) method
-    similar to our GPUQT code (https://github.com/brucefan1983/gpuqt)
-
-    In this file, we use the unit system with
-        length:      Angstrom
-        charge:      e
-        energy:      eV
-        time:        hbar/eV
-------------------------------------------------------------------------------*/
 
 namespace
 {

@@ -13,15 +13,6 @@
     along with GPUMD.  If not, see <https://www.gnu.org/licenses/>.
 */
 
-/*----------------------------------------------------------------------------80
-NEP-spin potential interface, model parameters, and GPU workspaces.
-
-References:
-Zheyong Fan et al., Neuroevolution machine learning potentials:
-Combining high accuracy and low cost in atomistic simulations and application to
-heat transport, Phys. Rev. B. 104, 104309 (2021).
-------------------------------------------------------------------------------*/
-
 #pragma once
 #include "utilities/nep_spin/spin_wall.cuh"
 

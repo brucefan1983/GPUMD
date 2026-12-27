@@ -14,9 +14,8 @@
 */
 
 /*----------------------------------------------------------------------------80
-NEP4 descriptor projection used by compute_extrapolation.
-The descriptor and B-projection expressions are copied from the original NEP4
-implementation. This class is independent of force/NEP.
+Source of the descriptor and B-projection expressions:
+  Original GPUMD NEP4 implementation.
 
 Major contributors:
   Zheyong Fan: Original NEP descriptor evaluation.

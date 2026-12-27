@@ -14,8 +14,9 @@
 */
 
 /*----------------------------------------------------------------------------80
-Parallel replica dynamics for infrequent-event systems. Basin identities are
-defined by FIRE quenches and an atom-displacement event criterion.
+Reference for the discrete-time parallel replica clock:
+  D. Aristoff, T. Lelièvre, and G. Simpson, Appl. Math. Res. Express 2014, 332 (2014).
+  https://doi.org/10.1093/amrx/abu005
 
 Major contributors:
   Wenhao Luo: Initial implementation.
@@ -739,12 +740,6 @@ Search_Result PRD_Driver::search_block(const std::vector<int>& replica_ids, cons
   if (replica_ids.empty() || maximum_steps <= 0)
     PRINT_INPUT_ERROR("Invalid PRD event-search block.");
 
-  // Discrete-time ParRep on the chain observed at block ends (Aristoff,
-  // Lelievre, Simpson 2014 with time step = block length). Every replica uses
-  // the same stopping rule: it has escaped if its quenched block-end state is
-  // outside the basin. Excursions that return within a block are ignored for
-  // all replicas alike, so no replay is needed. Use event_interval 1 for
-  // step-resolved escapes.
   runtime_.advance_selected(replica_ids, maximum_steps);
   save_hot(replica_ids);
   quench(replica_ids);
@@ -1099,10 +1094,6 @@ void PRD_Driver::run()
       if (!result.event)
         continue;
 
-      // Count complete rounds plus the successful replica's position in the
-      // last round, in units of the block length s: s * (N * (tau - 1) + K),
-      // with K numbered from 1. See Aristoff, Lelievre, Simpson (2014),
-      // arXiv:1401.4500. The block-end chain makes the step equal to s.
       clock_ -= static_cast<long long>(result.steps) * (config_.replicas - (result.winner + 1));
 
       accept_event(result, false);

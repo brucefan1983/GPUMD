@@ -14,16 +14,12 @@
 */
 
 /*----------------------------------------------------------------------------80
-Write atom types, positions, and the optional per-atom quantities shared with
-dump_xyz to NetCDF trajectory files. The layout is based on the AMBER 1.0
-trajectory conventions, with GPUMD extensions for atom types, the quantities
-AMBER does not define, group metadata, selectable precision, and optional
-NetCDF4 deflate compression.
+References:
+  https://docs.unidata.ucar.edu/netcdf-c/current/
+  https://ambermd.org/netcdf/nctraj.pdf
 
-The implementation was influenced by LAMMPS' NetCDF output developed by
-Lars Pastewka (University of Freiburg). Documentation can be found at:
-https://docs.unidata.ucar.edu/netcdf-c/current/
-https://ambermd.org/netcdf/nctraj.pdf
+The implementation was influenced by the LAMMPS NetCDF output developed by
+Lars Pastewka (University of Freiburg).
 
 Major contributors:
   Alexander J. Gabourie: Initial implementation.

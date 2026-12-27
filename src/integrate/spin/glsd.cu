@@ -13,15 +13,13 @@
     along with GPUMD.  If not, see <https://www.gnu.org/licenses/>.
 */
 
-/*
-Spin glsd implementation.
-
-References:
-  P. W. Ma and S. L. Dudarev, Phys. Rev. B 86, 054416 (2012).
+/*----------------------------------------------------------------------------80
+Reference:
+  P. W. Ma and S. L. Dudarev, Phys. Rev. B 86, 054416 (2012), Eqs. (19) and (33).
 
 Major contributors:
   Chengbing Chen: Initial implementation.
-*/
+------------------------------------------------------------------------------*/
 
 #include "glsd.cuh"
 #include "model/atom.cuh"
@@ -32,12 +30,6 @@ Major contributors:
 #include <cstdio>
 #include <limits>
 
-// Paper spin s = -M/(g muB); stored S = M/muB = -g s.
-// H_s = -g H_S, so Eq. (19) becomes -g/hbar S x H_S + g^2 gamma_s_prime H_S.
-// Eq. (33) transforms to <dS_noise dS_noise^T> = 2 mobility kBT dt I.
-// Cartesian GLSD: dS = (gamma H x S + mobility H) dt + sqrt(2 mobility kBT) dW.
-// The transverse part of mobility H is -mobility S x (S x H)/|S|^2;
-// evaluating the full vector avoids a singular longitudinal/transverse split at zero.
 static __global__ void gpu_glsd_midpoint(
   const int n,
   const int* active,

@@ -13,15 +13,6 @@
     along with GPUMD.  If not, see <https://www.gnu.org/licenses/>.
 */
 
-/*----------------------------------------------------------------------------80
-Two-Temperature Model (TTM) for metals, with an optional heat_lan source/sink
-channel for heat transport across metal-nonmetal heterointerfaces.
-
-References:
-[1] D.M. Duffy and A.M. Rutherford, J. Phys.: Condens. Matter 19, 016207 (2007).
-[2] A.M. Rutherford and D.M. Duffy, J. Phys.: Condens. Matter 19, 496201 (2007).
-------------------------------------------------------------------------------*/
-
 #pragma once
 #include "ensemble_lan.cuh"
 #include "model/box.cuh"

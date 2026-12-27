@@ -14,11 +14,8 @@
 */
 
 /*----------------------------------------------------------------------------80
-compute_react_count: distance-based transient-bond species, bond, coordination
-and reaction-event statistics for variable-topology MD.
-
-The host analysis uses GPUMD's Box and a local periodic cell list. The Action
-adapter parses run.in and copies the current positions and types to the host.
+Source of the default bond radii, valences, and pair cutoff convention:
+  ReaxTools.
 
 Major contributors:
   Hanxiang Chen: Initial implementation.
@@ -60,7 +57,6 @@ struct DefaultElement {
   int valence;
 };
 
-// Atom bond-perception radii and valence defaults follow ReaxTools.
 static const DefaultElement DEFAULT_ELEMENTS[] = {
   {"H", 1.05, 1},  {"He", 1.40, 0}, {"Li", 1.82, 1}, {"Be", 2.00, 2}, {"B", 2.00, 3},
   {"C", 1.70, 4},  {"N", 1.55, 4},  {"O", 1.70, 2},  {"F", 1.35, 1},  {"Ne", 1.54, 0},
@@ -306,8 +302,6 @@ public:
 
     maxbond_ = std::min(std::max(1, cfg_.max_valence()), std::max(1, n_ - 1));
 
-    // ReaxTools uses the mean atom bond-perception radius multiplied by the
-    // global effective bond-perception parameter as the pair distance cutoff.
     rc_ = 0.0;
     max_bond_radius_ = 0.0;
     for (int a = 0; a < ntypes_; ++a) {

@@ -14,11 +14,11 @@
 */
 
 /*----------------------------------------------------------------------------80
-// Adapted from the stochastic velocity rescaling implementation at
-// https://sites.google.com/site/giovannibussi/Research/algorithms
-// with C++ random-number generation and per-replica Gaussian caches.
-// Reference:
-[1] G. Bussi et al. J. Chem. Phys. 126, 014101 (2007).
+Reference:
+  G. Bussi et al., J. Chem. Phys. 126, 014101 (2007).
+
+Adapted from Giovanni Bussi's stochastic velocity rescaling implementation:
+  https://sites.google.com/site/giovannibussi/Research/algorithms
 ------------------------------------------------------------------------------*/
 
 #pragma once

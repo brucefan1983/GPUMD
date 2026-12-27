@@ -14,10 +14,8 @@
 */
 
 /*----------------------------------------------------------------------------80
-Isotropic stochastic cell rescaling (SCR) barostat for one replica of NPT
-replica-exchange molecular dynamics; see replica_scr.cuh.
-
-Reference: M. Bernetti and G. Bussi, J. Chem. Phys. 153, 114107 (2020).
+Reference:
+  M. Bernetti and G. Bussi, J. Chem. Phys. 153, 114107 (2020), Eq. (5).
 
 Major contributors:
   Jiuyang Shi: Initial implementation.

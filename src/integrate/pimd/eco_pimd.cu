@@ -14,16 +14,9 @@
 */
 
 /*----------------------------------------------------------------------------80
-The Eco-PIMD frequencies minimise Eq. (17) of
-
-Z. Zeng and D. E. Manolopoulos, "Economised path integrals",
-arXiv:2607.06414 (2026).
-
-The shifted Newton step and line search follow the reference Fortran program
-supplied with that paper. The symmetric Hessian is diagonalised with GPUMD's
-existing cuSOLVER/hipSOLVER wrapper rather than LAPACK DSYEV. A small-x series
-avoids cancellation in the objective kernel, and a relative convergence test
-stops iterations in the flat valley of an already-converged fit.
+Reference:
+  Z. Zeng and D. E. Manolopoulos, "Economised path integrals", arXiv:2607.06414 (2026),
+  Eq. (17) and the accompanying Fortran program for the shifted Newton step and line search.
 
 Major contributors:
   Zezhu Zeng: Initial implementation.

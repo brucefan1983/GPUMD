@@ -13,13 +13,6 @@
     along with GPUMD.  If not, see <https://www.gnu.org/licenses/>.
 */
 
-/*----------------------------------------------------------------------------80
-Isotropic stochastic cell rescaling (SCR) barostat for one replica of NPT
-replica-exchange molecular dynamics.
-
-Reference: M. Bernetti and G. Bussi, J. Chem. Phys. 153, 114107 (2020).
-------------------------------------------------------------------------------*/
-
 #pragma once
 #include "utilities/gpu_pinned_vector.cuh"
 #include "utilities/gpu_stream.cuh"
@@ -34,15 +27,6 @@ class GPU_Vector;
 
 namespace replica
 {
-// epsilon = ln V follows
-//   d epsilon = -(beta_T / tau_p) (P0 - P) dt + sqrt(2 kT beta_T / (V tau_p)) dW,
-// integrated every `interval` MD steps. The box lengths and positions are scaled by
-// exp(d epsilon / 3) and the velocities by its inverse. The Ito correction cancels
-// the kT/V drift of the equation for V (Eq. 5 of the reference).
-//
-// The pressure is measured at the end of every interval-th step and the box is
-// rescaled before the next step, so that the potential energy, positions, and box
-// returned at the end of a block always belong to the same state.
 class SCR_Barostat
 {
 public:

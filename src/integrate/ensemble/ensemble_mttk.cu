@@ -14,10 +14,9 @@
 */
 
 /*----------------------------------------------------------------------------80
-This integrator use Nosé-Hoover thermostat and Parrinello-Rahman barostat.
-only P is set -> NPH ensemable
-only T is set -> NVT ensemable
-P and T are both set -> NPT ensemable
+References:
+  Reference stress: M. Parrinello and A. Rahman, J. Appl. Phys. 52, 7182 (1981), Eq. (2.24).
+  Cell dynamics: W. Shinoda et al., Phys. Rev. B 69, 134103 (2004), Eq. (1).
 
 Major contributors:
   Shuning Pan: Initial implementation.
@@ -448,7 +447,6 @@ void Ensemble_MTTK::get_sigma(const int step, const Box& box)
       vol_ref_ = box.get_volume();
     }
   }
-  // Eq. (2.24) of Parrinello1981
   // S-p
   matrix_minus(p_target_, p_hydro_, tmp1_);
   // h_inv * (S-p)
@@ -462,7 +460,6 @@ void Ensemble_MTTK::get_sigma(const int step, const Box& box)
 
 void Ensemble_MTTK::get_deviatoric()
 {
-  // Eq. (1) of Shinoda2004
   matrix_multiply(h_, sigma_, tmp1_);
   matrix_transpose(h_, tmp2_);
   matrix_multiply(tmp1_, tmp2_, f_deviatoric_);
@@ -502,7 +499,6 @@ void Ensemble_MTTK::find_current_pressure(
 void Ensemble_MTTK::nh_omega_dot(
   const std::vector<Group>& group, const Box& box, const Atom& atom, GPU_Vector<double>& thermo)
 {
-  // Eq. (1) of Shinoda2004
   find_current_pressure(group, box, atom, thermo);
   double f_omega, V;
   V = box.get_volume();
@@ -523,7 +519,6 @@ void Ensemble_MTTK::nh_omega_dot(
 
 void Ensemble_MTTK::propagate_box(Box& box, Atom& atom)
 {
-  // Eq. (1) of Shinoda2004
   // save old box
   box.get_inverse();
   get_h_matrix_from_box(box);

@@ -14,7 +14,7 @@
 */
 
 /*----------------------------------------------------------------------------80
-Interface to the PLUMED plugin: https://www.plumed.org
+Reference: https://www.plumed.org
 
 Major contributors:
   Jintu Zhang: Initial implementation.
