@@ -30,8 +30,7 @@ The `pppm` focused suite is a subset of `full`.
 The spacing, rounding, triclinic and grow/shrink comparisons use same-mesh
 PPPM absolute bounds: `1e-7` for `thermo.out` and
 `2e-5` for `state.xyz`, with zero relative tolerance. All numerical fields and
-nonnumeric text are compared; nonfinite values are rejected. `neighbor.out`
-remains byte-exact.
+nonnumeric text are compared; nonfinite values are rejected.
 
 `qnep_pppm_future_bec` enables BEC and per-atom virial output in the second run,
 checking initialization for consumers declared after the first run. Its

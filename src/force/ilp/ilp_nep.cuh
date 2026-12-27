@@ -44,8 +44,6 @@ struct NEP_Data_ {
   GPU_Vector<int> NN_angular;
   GPU_Vector<int> NL_angular;
   GPU_Vector<char> para_buffer_gpu;
-  std::vector<int> cpu_NN_radial;
-  std::vector<int> cpu_NN_angular;
 };
 
 struct ILP_Para {
@@ -156,7 +154,6 @@ protected:
     const Candidate_List& candidates,
     const Force_Context& context) override;
 
-  int neighbor_calls_ = 0;
   ILP_Para ilp_para_;
   ILP_Data ilp_data_;
 
