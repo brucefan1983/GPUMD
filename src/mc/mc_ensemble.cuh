@@ -14,10 +14,10 @@
 */
 
 #pragma once
+#include "force/nep/nep_model.cuh"
 #include "model/atom.cuh"
 #include "model/box.cuh"
 #include "model/group.cuh"
-#include "nep_energy.cuh"
 #include "utilities/gpu_vector.cuh"
 #include <fstream>
 #include <iostream>
@@ -64,7 +64,8 @@ protected:
   GPU_Vector<float> y12_angular_;
   GPU_Vector<float> z12_angular_;
   GPU_Vector<float> pe_;
-  NEP_Energy nep_energy_;
+  std::vector<double> energy_reference_;
+  NEP_Model nep_model_;
 
   void reserve_trial(int rows);
   void evaluate_trial(int rows, int centers, std::vector<float>& energy);

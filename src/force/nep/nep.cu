@@ -102,21 +102,26 @@ NEP_Model_File NEP_Model::read(const char* file_potential)
   return model;
 }
 
-NEP_Model::NEP_Model(const NEP_Model_File& model, bool verbose)
+NEP_Model::NEP_Model(const NEP_Model_File& model, bool verbose, const char* indent)
 {
   paramb.model_type = model.name == "nep_temperature" ? 3 : 0;
   paramb.num_types = model.num_types;
 
   if (verbose)
     printf(
-      "Use the NEP4 potential with %d atom type%s.\n",
+      "%sUse the NEP4 potential with %d atom type%s.\n",
+      indent,
       paramb.num_types,
       paramb.num_types == 1 ? "" : "s");
   for (int n = 0; n < paramb.num_types; ++n) {
     zbl.atomic_numbers[n] = NEP_File::atomic_number(model.elements[n]);
     if (verbose)
       printf(
-        "    type %d (%s with Z = %d).\n", n, model.elements[n].c_str(), zbl.atomic_numbers[n]);
+        "%s    type %d (%s with Z = %d).\n",
+        indent,
+        n,
+        model.elements[n].c_str(),
+        zbl.atomic_numbers[n]);
   }
 
   zbl.enabled = model.enable_zbl;
@@ -173,10 +178,10 @@ NEP_Model::NEP_Model(const NEP_Model_File& model, bool verbose)
   paramb.basis_size_radial = model.basis_size_radial;
   paramb.basis_size_angular = model.basis_size_angular;
   if (verbose) {
-    printf("    n_max_radial = %d.\n", paramb.n_max_radial);
-    printf("    n_max_angular = %d.\n", paramb.n_max_angular);
-    printf("    basis_size_radial = %d.\n", paramb.basis_size_radial);
-    printf("    basis_size_angular = %d.\n", paramb.basis_size_angular);
+    printf("%s    n_max_radial = %d.\n", indent, paramb.n_max_radial);
+    printf("%s    n_max_angular = %d.\n", indent, paramb.n_max_angular);
+    printf("%s    basis_size_radial = %d.\n", indent, paramb.basis_size_radial);
+    printf("%s    basis_size_angular = %d.\n", indent, paramb.basis_size_angular);
   }
 
   paramb.L_max = model.L_max;
@@ -202,7 +207,7 @@ NEP_Model::NEP_Model(const NEP_Model_File& model, bool verbose)
   ann.num_neurons1 = model.num_neurons1;
   ann.dim = model.layout.dim;
   if (verbose) {
-    printf("    ANN = %d-%d-1.\n", ann.dim, ann.num_neurons1);
+    printf("%s    ANN = %d-%d-1.\n", indent, ann.dim, ann.num_neurons1);
   }
 
   paramb.num_types_sq = paramb.num_types * paramb.num_types;
@@ -212,9 +217,9 @@ NEP_Model::NEP_Model(const NEP_Model_File& model, bool verbose)
   ann.num_para = model.layout.number_of_variables;
   const int num_para_descriptor = model.layout.number_of_variables_descriptor;
   if (verbose) {
-    printf("    number of neural network parameters = %d.\n", ann.num_para_ann);
-    printf("    number of descriptor parameters = %d.\n", num_para_descriptor);
-    printf("    total number of parameters = %d.\n", ann.num_para);
+    printf("%s    number of neural network parameters = %d.\n", indent, ann.num_para_ann);
+    printf("%s    number of descriptor parameters = %d.\n", indent, num_para_descriptor);
+    printf("%s    total number of parameters = %d.\n", indent, ann.num_para);
   }
 
   if (zbl.flexible) {
@@ -311,23 +316,8 @@ static __global__ void find_descriptor(
       float x12, y12, z12;
       apply_mic_and_cast_to_float(box, g_x[n2] - x1, g_y[n2] - y1, g_z[n2] - z1, x12, y12, z12);
       float d12 = sqrt(x12 * x12 + y12 * y12 + z12 * z12);
-      float fc12;
       int t2 = g_type[n2];
-      float rc = (paramb.rc_radial[t1] + paramb.rc_radial[t2]) * 0.5f;
-      float rcinv = 1.0f / rc;
-      find_fc(rc, rcinv, d12, fc12, paramb.smooth_cutoff);
-      float fn12[MAX_NUM_N];
-
-      find_fn(paramb.basis_size_radial, rcinv, d12, fc12, fn12);
-      for (int n = 0; n <= paramb.n_max_radial; ++n) {
-        float gn12 = 0.0f;
-        for (int k = 0; k <= paramb.basis_size_radial; ++k) {
-          int c_index = get_c_index(
-            t1 * paramb.num_types + t2, n, k, paramb.n_max_radial, paramb.basis_size_radial);
-          gn12 += fn12[k] * annmb.c_type_pair[c_index];
-        }
-        q[n] += gn12;
-      }
+      accumulate_nep_radial(paramb, annmb, t1, t2, d12, q);
     }
 
     // get angular descriptors
@@ -338,38 +328,11 @@ static __global__ void find_descriptor(
         float x12, y12, z12;
         apply_mic_and_cast_to_float(box, g_x[n2] - x1, g_y[n2] - y1, g_z[n2] - z1, x12, y12, z12);
         float d12 = sqrt(x12 * x12 + y12 * y12 + z12 * z12);
-        float fc12;
         int t2 = g_type[n2];
-        float rc = (paramb.rc_angular[t1] + paramb.rc_angular[t2]) * 0.5f;
-        float rcinv = 1.0f / rc;
-        find_fc(rc, rcinv, d12, fc12, paramb.smooth_cutoff);
         float fn12[MAX_NUM_N];
-        find_fn(paramb.basis_size_angular, rcinv, d12, fc12, fn12);
-        float gn12 = 0.0f;
-        for (int k = 0; k <= paramb.basis_size_angular; ++k) {
-          int c_index = get_c_index(
-            t1 * paramb.num_types + t2,
-            n,
-            k,
-            paramb.n_max_angular,
-            paramb.basis_size_angular,
-            paramb.num_c_radial);
-          gn12 += fn12[k] * annmb.c_type_pair[c_index];
-        }
-        accumulate_s(paramb.L_max, d12, x12, y12, z12, gn12, s);
+        accumulate_nep_angular(paramb, annmb, t1, t2, d12, x12, y12, z12, n, fn12, s);
       }
-      find_q(
-        paramb.L_max,
-        paramb.has_q_222,
-        paramb.has_q_1111,
-        paramb.has_q_112,
-        paramb.has_q_123,
-        paramb.has_q_233,
-        paramb.has_q_134,
-        paramb.n_max_angular + 1,
-        n,
-        s,
-        q + (paramb.n_max_radial + 1));
+      find_nep_angular_descriptor(paramb, n, s, q);
       for (int abc = 0; abc < (paramb.L_max + 1) * (paramb.L_max + 1) - 1; ++abc) {
         g_sum_fxyz
           [static_cast<size_t>(N) * (n * ((paramb.L_max + 1) * (paramb.L_max + 1) - 1) + abc) +
@@ -381,16 +344,8 @@ static __global__ void find_descriptor(
       q[annmb.dim - 1] = temperature;
     }
 
-    // normalize descriptor
-    for (int d = 0; d < annmb.dim; ++d) {
-      q[d] = q[d] * annmb.q_scaler[d];
-    }
-
-    // get energy and energy gradient
-    float F = 0.0f, Fp[MAX_DIM] = {0.0f};
-
-    apply_ann_one_layer(
-      annmb.dim, annmb.num_neurons1, annmb.w0[t1], annmb.b0[t1], annmb.w1[t1], annmb.b1, q, F, Fp);
+    float Fp[MAX_DIM] = {0.0f};
+    const float F = evaluate_nep_ann(annmb, t1, q, Fp);
     if (n1 < num_owned) {
       g_pe[n1] += double(F) + annmb.energy_reference[t1];
     }
@@ -448,7 +403,7 @@ static __global__ void find_force_radial(
       float f12[3] = {0.0f};
       float f21[3] = {0.0f};
       float fc12, fcp12;
-      float rc = (paramb.rc_radial[t1] + paramb.rc_radial[t2]) * 0.5f;
+      const float rc = get_nep_cutoffs(paramb, t1, t2).radial;
       float rcinv = 1.0f / rc;
       find_fc_and_fcp(rc, rcinv, d12, fc12, fcp12, paramb.smooth_cutoff);
       float fn12[MAX_NUM_N];
@@ -552,7 +507,7 @@ static __global__ void find_partial_force_angular(
       float f12[3] = {0.0f};
       float fc12, fcp12;
       int t2 = g_type[n2];
-      float rc = (paramb.rc_angular[t1] + paramb.rc_angular[t2]) * 0.5f;
+      const float rc = get_nep_cutoffs(paramb, t1, t2).angular;
       float rcinv = 1.0f / rc;
       find_fc_and_fcp(rc, rcinv, d12, fc12, fcp12, paramb.smooth_cutoff);
 
@@ -647,37 +602,7 @@ static __global__ void find_force_ZBL(
       float d12inv = 1.0f / d12;
       float f, fp;
       int type2 = g_type[n2];
-      int zj = zbl.atomic_numbers[type2];
-      float a_inv = (pow_zi + pow(float(zj), 0.23f)) * 2.134563f;
-      float zizj = K_C_SP * zi * zj;
-      if (zbl.flexible) {
-        int t1, t2;
-        if (type1 < type2) {
-          t1 = type1;
-          t2 = type2;
-        } else {
-          t1 = type2;
-          t2 = type1;
-        }
-        int zbl_index = t1 * zbl.num_types - (t1 * (t1 - 1)) / 2 + (t2 - t1);
-        float ZBL_para[10];
-        for (int i = 0; i < 10; ++i) {
-          ZBL_para[i] = zbl.para[10 * zbl_index + i];
-        }
-        find_f_and_fp_zbl(ZBL_para, zizj, a_inv, d12, d12inv, f, fp, paramb.smooth_cutoff);
-      } else {
-        float rc_inner = zbl.rc_inner;
-        float rc_outer = zbl.rc_outer;
-        if (paramb.use_typewise_cutoff_zbl) {
-          // zi and zj start from 1, so need to minus 1 here
-          rc_outer = min(
-            (COVALENT_RADIUS[zi - 1] + COVALENT_RADIUS[zj - 1]) * paramb.typewise_cutoff_zbl_factor,
-            rc_outer);
-          rc_inner = 0.0f;
-        }
-        find_f_and_fp_zbl(
-          zizj, a_inv, rc_inner, rc_outer, d12, d12inv, f, fp, paramb.smooth_cutoff);
-      }
+      find_nep_zbl_pair(paramb, zbl, type1, type2, pow_zi, d12, d12inv, f, fp);
       float f2 = fp * d12inv * 0.5f;
       float f12[3] = {r12[0] * f2, r12[1] * f2, r12[2] * f2};
       float f21[3] = {-r12[0] * f2, -r12[1] * f2, -r12[2] * f2};

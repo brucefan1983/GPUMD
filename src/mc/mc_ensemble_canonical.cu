@@ -76,7 +76,7 @@ void MC_Ensemble_Canonical::compute(
   int grouping_method,
   int group_id)
 {
-  if (box.is_small_box(nep_energy_.paramb.rc_radial_max)) {
+  if (box.is_small_box(nep_model_.paramb.rc_radial_max)) {
     printf("Cannot use small box for MCMD.\n");
     exit(1);
   }
