@@ -95,6 +95,7 @@ struct MultiGPU::Partition {
 
 struct MultiGPU::Staging_Buffer {
   GPU_Pinned_Vector<unsigned char> host;
+  GPU_Event staged[max_partitions];
   GPU_Event copied[max_partitions];
   int receiver = -1;
 };
@@ -597,6 +598,12 @@ void MultiGPU::initialize(const Box& box, double rc, bool check_neighbors)
   }
 }
 
+#ifdef USE_HIP
+static constexpr bool use_transfer_events = false;
+#else
+static constexpr bool use_transfer_events = true;
+#endif
+
 static constexpr size_t staging_limit = 32 * 1024 * 1024;
 
 void MultiGPU::transfer_to_current(
@@ -618,16 +625,29 @@ void MultiGPU::transfer_to_current(
       const size_t size = std::min(staging_limit / 2, bytes - offset);
       auto& buffer = staging_[next_staging_];
       next_staging_ = 1 - next_staging_;
-      if (buffer.receiver >= 0)
+      const bool grow = buffer.host.size() < size;
+      if (buffer.receiver >= 0 && (grow || !use_transfer_events))
         buffer.copied[buffer.receiver].synchronize();
-      if (buffer.host.size() < size)
+      if (grow)
         buffer.host.resize(std::min(size + size / 8, staging_limit / 2));
       if (!buffer.copied[to].get())
         buffer.copied[to].create(target.device_id);
       {
         gpu_detail::Device_Guard source_guard(source.device_id);
-        CHECK(gpuMemcpy(buffer.host.data(), input + offset, size, gpuMemcpyDeviceToHost));
+        if (use_transfer_events) {
+          if (!buffer.staged[from].get())
+            buffer.staged[from].create(source.device_id);
+          if (!grow && buffer.receiver >= 0)
+            source.stream.wait_on_current_device(buffer.copied[buffer.receiver]);
+          CHECK(gpuMemcpyAsync(
+            buffer.host.data(), input + offset, size, gpuMemcpyDeviceToHost, source.stream.get()));
+          buffer.staged[from].record_on_current_device(source.stream.get());
+        } else {
+          CHECK(gpuMemcpy(buffer.host.data(), input + offset, size, gpuMemcpyDeviceToHost));
+        }
       }
+      if (use_transfer_events)
+        receive.wait_on_current_device(buffer.staged[from]);
       CHECK(
         gpuMemcpyAsync(output + offset, buffer.host.data(), size, gpuMemcpyHostToDevice, stream));
       buffer.copied[to].record_on_current_device(stream);
