@@ -96,7 +96,24 @@ struct NEP_Model {
   ZBL zbl{};
 
   static NEP_Model_File read(const char* filename);
-  NEP_Model(const NEP_Model_File& model, bool verbose);
+  NEP_Model(const NEP_Model_File& model, bool verbose, const char* indent = "");
+
+  void compute_energy(
+    const int N,
+    const int* g_NN_radial,
+    const int* g_NN_angular,
+    const int* g_type,
+    const int* g_t2_radial,
+    const int* g_t2_angular,
+    const float* g_x12_radial,
+    const float* g_y12_radial,
+    const float* g_z12_radial,
+    const float* g_x12_angular,
+    const float* g_y12_angular,
+    const float* g_z12_angular,
+    float* g_pe,
+    const int* centers,
+    int num_centers) const;
 
   void compute_large_box(
     const Force_Domain& domain,

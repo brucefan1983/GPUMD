@@ -24,194 +24,13 @@ Major contributors:
   Zaixu Duan: Additional four-body NEP descriptors.
 ------------------------------------------------------------------------------*/
 
-#include "force/neighbor.cuh"
-#include "nep_energy.cuh"
-#include "utilities/common.cuh"
-#include "utilities/error.cuh"
+#include "nep_model.cuh"
 #include "utilities/gpu_macro.cuh"
-#include "utilities/nep_io/nep_model_file.cuh"
 #include "utilities/nep_utilities.cuh"
-#include <cstring>
-#include <fstream>
-#include <iostream>
-#include <string>
-#include <vector>
-
-const std::string ELEMENTS[NUM_ELEMENTS] = {
-  "H",  "He", "Li", "Be", "B",  "C",  "N",  "O",  "F",  "Ne", "Na", "Mg", "Al", "Si", "P",  "S",
-  "Cl", "Ar", "K",  "Ca", "Sc", "Ti", "V",  "Cr", "Mn", "Fe", "Co", "Ni", "Cu", "Zn", "Ga", "Ge",
-  "As", "Se", "Br", "Kr", "Rb", "Sr", "Y",  "Zr", "Nb", "Mo", "Tc", "Ru", "Rh", "Pd", "Ag", "Cd",
-  "In", "Sn", "Sb", "Te", "I",  "Xe", "Cs", "Ba", "La", "Ce", "Pr", "Nd", "Pm", "Sm", "Eu", "Gd",
-  "Tb", "Dy", "Ho", "Er", "Tm", "Yb", "Lu", "Hf", "Ta", "W",  "Re", "Os", "Ir", "Pt", "Au", "Hg",
-  "Tl", "Pb", "Bi", "Po", "At", "Rn", "Fr", "Ra", "Ac", "Th", "Pa", "U",  "Np", "Pu"};
-
-void NEP_Energy::initialize(const char* file_potential)
-{
-  std::ifstream input(file_potential);
-  if (!input.is_open()) {
-    const std::string error = "Cannot open potential file " + std::string(file_potential) + ".";
-    PRINT_INPUT_ERROR(error.c_str());
-  }
-  NEP_Model_File model;
-  std::string error;
-  if (!model.read(input, error) || !model.validate_md(error)) {
-    PRINT_INPUT_ERROR(error.c_str());
-  }
-  if (model.name != "nep") {
-    PRINT_INPUT_ERROR("NEP_Energy requires model nep.");
-  }
-  energy_reference = model.energy_reference;
-  paramb.num_types = model.num_types;
-
-  if (paramb.num_types == 1) {
-    printf("    Use the NEP4 potential with %d atom type.\n", paramb.num_types);
-  } else {
-    printf("    Use the NEP4 potential with %d atom types.\n", paramb.num_types);
-  }
-  for (int n = 0; n < paramb.num_types; ++n) {
-    int atomic_number = 0;
-    for (int m = 0; m < NUM_ELEMENTS; ++m) {
-      if (model.elements[n] == ELEMENTS[m]) {
-        atomic_number = m + 1;
-        break;
-      }
-    }
-    zbl.atomic_numbers[n] = atomic_number;
-    printf(
-      "        type %d (%s with Z = %d).\n", n, model.elements[n].c_str(), zbl.atomic_numbers[n]);
-  }
-
-  zbl.enabled = model.enable_zbl;
-  zbl.flexible = model.flexible_zbl;
-  paramb.use_typewise_cutoff_zbl = model.use_typewise_cutoff_zbl;
-  paramb.typewise_cutoff_zbl_factor = model.typewise_cutoff_zbl_factor;
-  if (zbl.enabled) {
-    zbl.rc_inner = model.zbl_rc_inner;
-    zbl.rc_outer = model.zbl_rc_outer;
-    if (zbl.flexible) {
-      printf("    has the flexible ZBL potential\n");
-    } else if (paramb.use_typewise_cutoff_zbl) {
-      printf(
-        "    has the universal ZBL with typewise cutoff with a factor of %g.\n",
-        paramb.typewise_cutoff_zbl_factor);
-    } else {
-      printf(
-        "    has the universal ZBL with inner cutoff %g A and outer cutoff %g A.\n",
-        zbl.rc_inner,
-        zbl.rc_outer);
-    }
-  }
-
-  if (model.has_multiple_cutoffs) {
-    printf("    cutoff = \n");
-  }
-  for (int n = 0; n < paramb.num_types; ++n) {
-    paramb.rc_radial[n] = model.rc_radial[n];
-    paramb.rc_angular[n] = model.rc_angular[n];
-    if (model.has_multiple_cutoffs) {
-      printf("    (%g A, %g A)\n", paramb.rc_radial[n], paramb.rc_angular[n]);
-    }
-    if (paramb.rc_radial[n] > paramb.rc_radial_max) {
-      paramb.rc_radial_max = paramb.rc_radial[n];
-    }
-    if (paramb.rc_angular[n] > paramb.rc_angular_max) {
-      paramb.rc_angular_max = paramb.rc_angular[n];
-    }
-  }
-  if (!model.has_multiple_cutoffs) {
-    printf("    radial cutoff = %g A.\n", paramb.rc_radial[0]);
-    printf("    angular cutoff = %g A.\n", paramb.rc_angular[0]);
-  }
-
-  printf("    MN_radial = %d.\n", model.max_radial);
-  printf("    MN_angular = %d.\n", model.max_angular);
-  paramb.MN_radial = model.max_radial;
-  paramb.MN_angular = model.max_angular;
-
-  paramb.n_max_radial = model.n_max_radial;
-  paramb.smooth_cutoff = model.smooth_cutoff;
-  paramb.n_max_angular = model.n_max_angular;
-  paramb.basis_size_radial = model.basis_size_radial;
-  paramb.basis_size_angular = model.basis_size_angular;
-  printf("        n_max_radial = %d.\n", paramb.n_max_radial);
-  printf("        n_max_angular = %d.\n", paramb.n_max_angular);
-  printf("        basis_size_radial = %d.\n", paramb.basis_size_radial);
-  printf("        basis_size_angular = %d.\n", paramb.basis_size_angular);
-
-  paramb.L_max = model.L_max;
-  paramb.has_q_222 = 2 * model.has_q_222;
-  paramb.has_q_1111 = model.has_q_1111;
-  paramb.has_q_112 = model.has_q_112;
-  paramb.has_q_123 = model.has_q_123;
-  paramb.has_q_233 = model.has_q_233;
-  paramb.has_q_134 = model.has_q_134;
-  printf("    l_max_3body = %d.\n", paramb.L_max);
-  printf("    has_q_222 = %d.\n", paramb.has_q_222);
-  printf("    has_q_1111 = %d.\n", paramb.has_q_1111);
-  printf("    has_q_112 = %d.\n", paramb.has_q_112);
-  printf("    has_q_123 = %d.\n", paramb.has_q_123);
-  printf("    has_q_233 = %d.\n", paramb.has_q_233);
-  printf("    has_q_134 = %d.\n", paramb.has_q_134);
-
-  annmb.num_neurons1 = model.num_neurons1;
-  annmb.dim = model.layout.dim;
-  printf("        ANN = %d-%d-1.\n", annmb.dim, annmb.num_neurons1);
-  paramb.num_types_sq = paramb.num_types * paramb.num_types;
-  annmb.num_para = model.layout.number_of_variables;
-  printf(
-    "        number of neural network parameters = %d.\n", model.layout.number_of_variables_ann);
-  printf(
-    "        number of descriptor parameters = %d.\n", model.layout.number_of_variables_descriptor);
-  printf("        total number of parameters = %d.\n", annmb.num_para);
-
-  paramb.num_c_radial =
-    paramb.num_types_sq * (paramb.n_max_radial + 1) * (paramb.basis_size_radial + 1);
-
-  // Descriptor coefficients already use the type-pair-major layout required by MC.
-  nep_parameters_.resize(annmb.num_para);
-  nep_parameters_.copy_from_host(model.parameters.data());
-  update_potential(nep_parameters_.data(), annmb);
-  for (int d = 0; d < annmb.dim; ++d) {
-    paramb.q_scaler[d] = model.q_scaler[d];
-  }
-
-  if (zbl.flexible) {
-    const int num_type_zbl = (paramb.num_types * (paramb.num_types + 1)) / 2;
-    for (int d = 0; d < 10 * num_type_zbl; ++d) {
-      zbl.para[d] = model.zbl_parameters[d];
-    }
-    zbl.num_types = paramb.num_types;
-  }
-}
-
-NEP_Energy::NEP_Energy(void)
-{
-  // nothing
-}
-
-NEP_Energy::~NEP_Energy(void)
-{
-  // nothing
-}
-
-void NEP_Energy::update_potential(float* parameters, ANN& ann)
-{
-  float* pointer = parameters;
-  for (int t = 0; t < paramb.num_types; ++t) {
-    ann.w0[t] = pointer;
-    pointer += ann.num_neurons1 * ann.dim;
-    ann.b0[t] = pointer;
-    pointer += ann.num_neurons1;
-    ann.w1[t] = pointer;
-    pointer += ann.num_neurons1;
-  }
-  ann.b1 = pointer;
-  ann.c = ann.b1 + 1;
-}
 
 static __global__ void find_energy_nep(
-  NEP_Energy::ParaMB paramb,
-  NEP_Energy::ANN annmb,
+  NEP_Model::ParaMB paramb,
+  NEP_Model::ANN annmb,
   const int N,
   const int* g_NN_radial,
   const int* g_NN_angular,
@@ -262,7 +81,7 @@ static __global__ void find_energy_nep(
         for (int k = 0; k <= paramb.basis_size_radial; ++k) {
           int c_index = get_c_index(
             t1 * paramb.num_types + t2, n, k, paramb.n_max_radial, paramb.basis_size_radial);
-          gn12 += fn12[k] * annmb.c[c_index];
+          gn12 += fn12[k] * annmb.c_type_pair[c_index];
         }
         q[n] += gn12;
       }
@@ -292,7 +111,7 @@ static __global__ void find_energy_nep(
             paramb.n_max_angular,
             paramb.basis_size_angular,
             paramb.num_c_radial);
-          gn12 += fn12[k] * annmb.c[c_index];
+          gn12 += fn12[k] * annmb.c_type_pair[c_index];
         }
         accumulate_s(paramb.L_max, d12, r12[0], r12[1], r12[2], gn12, s);
       }
@@ -312,7 +131,7 @@ static __global__ void find_energy_nep(
 
     // normalize descriptor
     for (int d = 0; d < annmb.dim; ++d) {
-      q[d] = q[d] * paramb.q_scaler[d];
+      q[d] = q[d] * annmb.q_scaler[d];
     }
 
     // get energy and energy gradient
@@ -325,8 +144,8 @@ static __global__ void find_energy_nep(
 
 static __global__ void find_energy_zbl(
   const int N,
-  const NEP_Energy::ParaMB paramb,
-  const NEP_Energy::ZBL zbl,
+  const NEP_Model::ParaMB paramb,
+  const NEP_Model::ZBL zbl,
   const int* g_NN,
   const int* __restrict__ g_type,
   const int* g_t2_angular,
@@ -385,7 +204,7 @@ static __global__ void find_energy_zbl(
   }
 }
 
-void NEP_Energy::find_energy(
+void NEP_Model::compute_energy(
   const int N,
   const int* g_NN_radial,
   const int* g_NN_angular,
@@ -400,11 +219,11 @@ void NEP_Energy::find_energy(
   const float* g_z12_angular,
   float* g_pe,
   const int* centers,
-  int num_centers)
+  int num_centers) const
 {
   find_energy_nep<<<(N - 1) / 64 + 1, 64>>>(
     paramb,
-    annmb,
+    ann,
     N,
     g_NN_radial,
     g_NN_angular,

@@ -102,21 +102,26 @@ NEP_Model_File NEP_Model::read(const char* file_potential)
   return model;
 }
 
-NEP_Model::NEP_Model(const NEP_Model_File& model, bool verbose)
+NEP_Model::NEP_Model(const NEP_Model_File& model, bool verbose, const char* indent)
 {
   paramb.model_type = model.name == "nep_temperature" ? 3 : 0;
   paramb.num_types = model.num_types;
 
   if (verbose)
     printf(
-      "Use the NEP4 potential with %d atom type%s.\n",
+      "%sUse the NEP4 potential with %d atom type%s.\n",
+      indent,
       paramb.num_types,
       paramb.num_types == 1 ? "" : "s");
   for (int n = 0; n < paramb.num_types; ++n) {
     zbl.atomic_numbers[n] = NEP_File::atomic_number(model.elements[n]);
     if (verbose)
       printf(
-        "    type %d (%s with Z = %d).\n", n, model.elements[n].c_str(), zbl.atomic_numbers[n]);
+        "%s    type %d (%s with Z = %d).\n",
+        indent,
+        n,
+        model.elements[n].c_str(),
+        zbl.atomic_numbers[n]);
   }
 
   zbl.enabled = model.enable_zbl;
@@ -173,10 +178,10 @@ NEP_Model::NEP_Model(const NEP_Model_File& model, bool verbose)
   paramb.basis_size_radial = model.basis_size_radial;
   paramb.basis_size_angular = model.basis_size_angular;
   if (verbose) {
-    printf("    n_max_radial = %d.\n", paramb.n_max_radial);
-    printf("    n_max_angular = %d.\n", paramb.n_max_angular);
-    printf("    basis_size_radial = %d.\n", paramb.basis_size_radial);
-    printf("    basis_size_angular = %d.\n", paramb.basis_size_angular);
+    printf("%s    n_max_radial = %d.\n", indent, paramb.n_max_radial);
+    printf("%s    n_max_angular = %d.\n", indent, paramb.n_max_angular);
+    printf("%s    basis_size_radial = %d.\n", indent, paramb.basis_size_radial);
+    printf("%s    basis_size_angular = %d.\n", indent, paramb.basis_size_angular);
   }
 
   paramb.L_max = model.L_max;
@@ -202,7 +207,7 @@ NEP_Model::NEP_Model(const NEP_Model_File& model, bool verbose)
   ann.num_neurons1 = model.num_neurons1;
   ann.dim = model.layout.dim;
   if (verbose) {
-    printf("    ANN = %d-%d-1.\n", ann.dim, ann.num_neurons1);
+    printf("%s    ANN = %d-%d-1.\n", indent, ann.dim, ann.num_neurons1);
   }
 
   paramb.num_types_sq = paramb.num_types * paramb.num_types;
@@ -212,9 +217,9 @@ NEP_Model::NEP_Model(const NEP_Model_File& model, bool verbose)
   ann.num_para = model.layout.number_of_variables;
   const int num_para_descriptor = model.layout.number_of_variables_descriptor;
   if (verbose) {
-    printf("    number of neural network parameters = %d.\n", ann.num_para_ann);
-    printf("    number of descriptor parameters = %d.\n", num_para_descriptor);
-    printf("    total number of parameters = %d.\n", ann.num_para);
+    printf("%s    number of neural network parameters = %d.\n", indent, ann.num_para_ann);
+    printf("%s    number of descriptor parameters = %d.\n", indent, num_para_descriptor);
+    printf("%s    total number of parameters = %d.\n", indent, ann.num_para);
   }
 
   if (zbl.flexible) {

@@ -84,7 +84,7 @@ void MC_Ensemble_SGC::compute(
   int grouping_method,
   int group_id)
 {
-  if (box.is_small_box(nep_energy_.paramb.rc_radial_max)) {
+  if (box.is_small_box(nep_model_.paramb.rc_radial_max)) {
     printf("Cannot use small box for MCMD.\n");
     exit(1);
   }
@@ -129,7 +129,7 @@ void MC_Ensemble_SGC::compute(
     std::uniform_real_distribution<float> r2(0, 1);
     float random_number = r2(rng_);
     double energy_change = energy_difference;
-    energy_change += nep_energy_.energy_reference[type_j] - nep_energy_.energy_reference[type_i];
+    energy_change += energy_reference_[type_j] - energy_reference_[type_i];
     float probability = exp(-energy_change / (K_B * temperature));
 
     if (random_number < probability) {
