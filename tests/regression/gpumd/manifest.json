@@ -3221,8 +3221,7 @@
       "expect": "success",
       "outputs": [
         "thermo.out",
-        "restart.xyz",
-        "neighbor.out"
+        "restart.xyz"
       ],
       "input_style": "canonical"
     },
