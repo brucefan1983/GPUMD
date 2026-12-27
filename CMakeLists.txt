@@ -19,7 +19,6 @@ endif()
 # --- gpumd ---
 file(GLOB GPUMD_SOURCES
     src/main_gpumd/*.cu
-    src/multigpu/*.cu
     src/minimize/*.cu
     src/phonon/*.cu
     src/integrate/*.cu

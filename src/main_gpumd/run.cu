@@ -33,7 +33,6 @@ Major contributors:
 #include "model/group.cuh"
 #include "model/local_atoms.cuh"
 #include "model/read_xyz.cuh"
-#include "multigpu/multigpu.cuh"
 #include "phonon/hessian.cuh"
 #include "phonon/nep_hessian_command.cuh"
 #include "replicate.cuh"

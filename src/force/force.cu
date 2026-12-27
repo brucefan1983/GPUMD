@@ -39,7 +39,7 @@ Major contributors:
 #include "force/sw/sw.cuh"
 #include "force/tersoff/tersoff1988.cuh"
 #include "force/tersoff/tersoff1989.cuh"
-#include "multigpu/multigpu.cuh"
+#include "model/local_atoms.cuh"
 #include "nep_spin/runtime.cuh"
 #include "potential.cuh"
 #include "single_potential.cuh"

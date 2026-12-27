@@ -31,7 +31,6 @@ NESK_LIBS = -lhipblas -lhipsolver
 ###########################################################
 SOURCES_GPUMD =                   \
 	$(wildcard main_gpumd/*.cu)   \
-	$(wildcard multigpu/*.cu)     \
 	$(wildcard minimize/*.cu)     \
 	$(wildcard phonon/*.cu)       \
 	$(wildcard integrate/*.cu)    \

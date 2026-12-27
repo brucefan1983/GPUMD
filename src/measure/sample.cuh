@@ -17,8 +17,8 @@
 #include "dump/xyz_output.cuh"
 #include "model/atom.cuh"
 #include "model/group.cuh"
+#include "model/local_atoms.cuh"
 #include "model/spatial.cuh"
-#include "multigpu/multigpu.cuh"
 #include <algorithm>
 #include <array>
 #include <memory>
