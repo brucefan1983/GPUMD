@@ -384,6 +384,7 @@ class ToolTests(unittest.TestCase):
                 ('compute_shc.', ('shc', 'shc_groups')),
                 ('compute_hnemd.', ('hnemd',)),
                 ('compute_hnemdec.', ('hnemdec',)),
+                ('dump_cg.', ('cg_react_count',)),
                 ('compute_rdf.', ('wide_rdf', 'npt_ber_wide', 'npt_scr_wide', 'npt_ber_structure',
                                   'npt_scr_structure', 'mirror_structure', 'triclinic_structure')),
                 ('compute_adf.', ('shared_pairs',)),

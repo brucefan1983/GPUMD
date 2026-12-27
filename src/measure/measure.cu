@@ -130,8 +130,6 @@ bool partition_action(const std::string& name, Action_Input* input)
   if (name == "dump_xyz")
     return !input || input->add<Dump_XYZ>(
                        input->group, input->atom, is_nep_charge_potential(input->potential));
-  if (name == "dump_cg")
-    return !input || input->add<Dump_CG>(input->group);
   if (name == "dump_shock_nemd")
     return !input || input->add<Dump_Shock_NEMD>();
   if (name == "compute_cmass")
@@ -156,8 +154,6 @@ bool partition_action(const std::string& name, Action_Input* input)
   }
   if (name == "compute_chunk")
     return !input || input->add<ComputeChunk>(input->box);
-  if (name == "compute_react_count")
-    return !input || input->add<ComputeReactCount>();
   if (name == "compute")
     return !input || input->add<Compute>(input->group);
   if (name == "electron_stop")
@@ -236,6 +232,8 @@ bool Measure::parse_action(
   } else if (name == "dump_exyz") {
     PRINT_INPUT_ERROR("dump_exyz has been removed. "
                       "Use dump_xyz <interval> <filename> velocity force potential instead.");
+  } else if (name == "dump_cg") {
+    action = std::make_unique<Dump_CG>(tokens, group);
   } else if (name == "dump_beads") {
     action = std::make_unique<Dump_Beads>(tokens);
   } else if (name == "dump_observer") {
@@ -286,6 +284,8 @@ bool Measure::parse_action(
     action = std::make_unique<MODAL_ANALYSIS>(tokens, number_of_types, 0);
   } else if (name == "compute_hnema") {
     action = std::make_unique<MODAL_ANALYSIS>(tokens, number_of_types, 1);
+  } else if (name == "compute_react_count") {
+    action = std::make_unique<ComputeReactCount>(tokens);
   } else if (name == "add_random_force") {
     action = std::make_unique<Add_Random_Force>(tokens, atom.number_of_atoms);
   } else if (name == "add_spring") {

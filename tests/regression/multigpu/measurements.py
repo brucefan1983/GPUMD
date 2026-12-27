@@ -393,7 +393,8 @@ def cases(repo, p):
     react = ['dump_cg 2 0', 'compute_react_count 1 rc radius Si:2.2 valence Si:4 perception mutual']
     outputs = ['train.xyz', 'rc.species.out', 'rc.bond.out', 'rc.coord.out']
     yield case('cg_react_count', react, outputs, model=silicon(nx=44), ensemble=NVT, verify=check_cg,
-               extra={'bead_name.txt': 'Si\n' * len(x)}, limits={'train.xyz': (3e-5, 3e-4)})
+               kind='fallback', reason='dump_cg.', extra={'bead_name.txt': 'Si\n' * len(x)},
+               limits={'train.xyz': (3e-5, 3e-4)})
 
     modes = {'eigenvector.in': eigenvectors(len(x))}
     yield case('gkma', ['compute_gkma 1 2 11 bin_size 3 atom_range 0 0'], ['heatmode.out'],

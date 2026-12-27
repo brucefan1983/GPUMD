@@ -1603,8 +1603,6 @@ template void MultiGPU::gather(
   bool);
 template void MultiGPU::gather(
   GPU_Vector<float> Atom::*, std::vector<float>&, GPU_Vector<float>*, std::vector<float>*, bool);
-template void MultiGPU::gather(
-  GPU_Vector<int> Atom::*, std::vector<int>&, GPU_Vector<int>*, std::vector<int>*, bool);
 
 template <typename T>
 void MultiGPU::scatter(
