@@ -88,9 +88,6 @@ class Langevin_State;
 class Ensemble
 {
 public:
-  bool publish_thermo = true;
-  double* thermo_sample = nullptr;
-
   virtual double neighbor_cutoff() const { return 0.0; }
   Ensemble(void);
   virtual ~Ensemble(void);
@@ -122,6 +119,9 @@ public:
   }
 
   virtual void finalize_run(const Atom&, const Box&) {}
+
+  void invalidate_thermo() { thermo_source_ = nullptr; }
+  const double* read_thermo(const GPU_Vector<double>& thermo, int count, int offset);
 
   void find_thermo(
     const double volume,
@@ -231,4 +231,8 @@ protected:
 
   void
   scale_velocity_local(double first, double second, const std::vector<Group>& group, Atom& atom);
+
+private:
+  const GPU_Vector<double>* thermo_source_ = nullptr;
+  double host_thermo_[8];
 };

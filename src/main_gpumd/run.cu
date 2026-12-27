@@ -297,7 +297,7 @@ void Run::perform_a_run(const int number_of_steps)
 
   for (int step = 0; step < number_of_steps; ++step) {
 
-    const auto sample = measure_.plan(step);
+    measure_.plan(step);
     velocity_.correct_velocity(step, group_, atoms);
 
     if (adaptive_time_step)
@@ -317,17 +317,7 @@ void Run::perform_a_run(const int number_of_steps)
     atoms.update_unwrapped_position(box_);
     measure_.post_force(step, time_step_, integrate_, group_, atom_, box_, force_);
 
-    integrate_.compute2(
-      time_step_,
-      step,
-      number_of_steps,
-      group_,
-      box_,
-      atom_,
-      thermo_,
-      force_,
-      sample.thermo,
-      sample.atoms);
+    integrate_.compute2(time_step_, step, number_of_steps, group_, box_, atom_, thermo_, force_);
     atoms.update_unwrapped_position(box_);
 
     measure_.end_of_step(

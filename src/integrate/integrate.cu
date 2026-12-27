@@ -101,9 +101,7 @@ const double* Integrate::read_thermo(GPU_Vector<double>& thermo, int count, int 
 {
   if (count < 1 || count > 8 || offset < 0 || offset > 8 - count)
     PRINT_INPUT_ERROR("Invalid thermodynamic sample range.");
-  if (!ensemble_->thermo_sample)
-    thermo.copy_to_host(host_thermo_ + offset, count, offset);
-  return host_thermo_ + offset;
+  return ensemble_->read_thermo(thermo, count, offset);
 }
 
 void Integrate::find_thermo(
@@ -225,12 +223,11 @@ void Integrate::compute1(
   Ensemble& ensemble = *ensemble_;
   set_target_temperature(step, number_of_steps);
 
-  ensemble.thermo_sample = nullptr;
+  ensemble.invalidate_thermo();
   if (step == 0) {
     ensemble.initialize_before_first_step(time_step, number_of_steps, group, box, atom, thermo);
   }
 
-  ensemble.publish_thermo = !sample_on_host_;
   ensemble.compute1(time_step, step, number_of_steps, group, box, atom, thermo);
 }
 
@@ -242,14 +239,9 @@ void Integrate::compute2(
   Box& box,
   Atom& atom,
   GPU_Vector<double>& thermo,
-  Force& force,
-  bool sample_thermo,
-  bool)
+  Force& force)
 {
   Ensemble& ensemble = *ensemble_;
-  const bool publish = !sample_on_host_ || step + 1 == number_of_steps;
-  ensemble.publish_thermo = publish;
-  ensemble.thermo_sample = sample_on_host_ && sample_thermo ? host_thermo_ : nullptr;
   set_target_temperature(step, number_of_steps);
 
   ensemble.compute2(time_step, step, number_of_steps, group, box, atom, thermo, force);
