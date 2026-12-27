@@ -30,11 +30,7 @@ class Integrate
 private:
   void set_target_temperature(int step, int number_of_steps);
   std::unique_ptr<Ensemble> ensemble_;
-  MultiGPU* multigpu_ = nullptr;
-  bool partition_streams_ = false;
-  bool scales_after_thermo_ = false;
   bool thermo_after_step_ = false;
-  bool sample_on_host_ = false;
 
   EnsembleType type_ = EnsembleType::UNKNOWN;
   int fixed_group_ = -1;
@@ -57,10 +53,8 @@ private:
   int number_of_beads_;
 
 public:
-  static bool supports_partitions(const std::string& name);
   bool has_ensemble() const;
   double neighbor_cutoff() const { return ensemble_->neighbor_cutoff(); }
-  void synchronize_mixed_streams();
   EnsembleType get_type() const;
   int get_fixed_group() const;
   int get_move_group() const;
@@ -87,8 +81,7 @@ public:
   void
   set_deform(int deform_x, int deform_y, int deform_z, int deform_xy, int deform_xz, int deform_yz);
 
-  void initialize(
-    double time_step, Atom& atom, Box& box, const std::vector<Group>& group, MultiGPU& multigpu);
+  void initialize(double time_step, Atom& atom, Box& box, const std::vector<Group>& group);
 
   void finalize(const Atom& atom, const Box& box);
 
@@ -109,10 +102,7 @@ public:
     Box& box,
     Atom& atom,
     GPU_Vector<double>& thermo,
-    Force& force,
-    bool sample_thermo = true,
-    bool read_atoms = true,
-    bool unwrapped = false);
+    Force& force);
 
   void parse_ensemble(
     const std::vector<std::string>& tokens,

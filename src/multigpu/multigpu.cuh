@@ -31,6 +31,7 @@ Major contributors:
 #include <vector>
 
 class Box;
+enum class EnsembleType;
 class RunInput;
 
 class MultiGPU
@@ -144,15 +145,20 @@ public:
   read_partials(const GPU_Vector<double>* partial, size_t width, bool include_empty = false);
   void reduce_sum(
     const GPU_Vector<double>* partial, double* totals, size_t width, bool include_empty = false);
-  void find_thermo(
+  void configure_integration(EnsembleType type, bool spin, bool thermo_after_step);
+  void prepare_thermo(bool last_step = false, bool sample = false);
+  void synchronize_mixed_streams();
+  void finish_integration(const Box& box, bool read_atoms, bool unwrapped);
+  bool scale_ghosts_for_sampling(int components, const double* factors) const;
+  bool find_thermo(
     int effective_atoms,
     double volume,
     GPU_Vector<double>& thermo,
-    const GPU_Vector<double>* virial = nullptr,
-    double* host = nullptr,
-    int count = 8,
-    bool publish = true,
-    double* sample = nullptr);
+    const GPU_Vector<double>* virial,
+    double* host,
+    int count,
+    bool feedback_only,
+    double* sample);
   template <typename T>
   void migrate_state(std::vector<GPU_Vector<T>>& fields, size_t width, bool component_major)
   {
@@ -289,6 +295,11 @@ private:
     const State_Route* route, size_t bytes, void* const* target = nullptr, size_t planes = 1);
   void validate_order();
   bool same_periodicity(const Box& box) const;
+  bool scales_after_thermo_ = false;
+  bool partition_streams_ = false;
+  bool sample_on_host_ = false;
+  bool publish_thermo_ = true;
+  bool sample_thermo_ = false;
   size_t validated_generation_ = size_t(-1);
   size_t atom_generation_ = 0;
   State_Route migration_[max_partitions];

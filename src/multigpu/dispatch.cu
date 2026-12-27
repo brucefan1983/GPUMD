@@ -3,15 +3,83 @@
 #include "force/nep_spin/runtime.cuh"
 #include "force/single_potential.cuh"
 #include "integrate/integrate.cuh"
+#include "integrate/spin/spin_ensemble.cuh"
 #include "multigpu.cuh"
 #include "utilities/nep_io/compact_nep.cuh"
 #include "utilities/nep_io/nep_model_file.cuh"
 #include "utilities/run_input.cuh"
 #include <algorithm>
+#include <cmath>
 #include <cstdlib>
 #include <fstream>
 
+void MultiGPU::configure_integration(EnsembleType type, bool spin, bool thermo_after_step)
+{
+  scales_after_thermo_ = !spin && (type == EnsembleType::NVT_BER || type == EnsembleType::NPT_BER ||
+                                   type == EnsembleType::NPT_SCR || type == EnsembleType::NVT_BDP ||
+                                   type == EnsembleType::NVT_NHC);
+  partition_streams_ = !spin && (scales_after_thermo_ || type == EnsembleType::NVE ||
+                                 type == EnsembleType::NVT_LAN || type == EnsembleType::NVT_BAO);
+  sample_on_host_ =
+    partition_streams_ || (!spin && (type == EnsembleType::MTTK || thermo_after_step));
+  publish_thermo_ = true;
+  sample_thermo_ = false;
+}
+
+void MultiGPU::prepare_thermo(bool last_step, bool sample)
+{
+  publish_thermo_ = !sample_on_host_ || last_step;
+  sample_thermo_ = sample_on_host_ && sample;
+}
+
+void MultiGPU::synchronize_mixed_streams()
+{
+  if (!partition_streams_)
+    synchronize();
+}
+
+void MultiGPU::finish_integration(const Box& box, bool read_atoms, bool unwrapped)
+{
+  synchronize_mixed_streams();
+  if (unwrapped_enabled_ && (unwrapped || atom_->has_spin))
+    update_unwrapped_position(box);
+  else if (
+    partition_streams_ && read_atoms &&
+    (scales_after_thermo_ || (!sample_thermo_ && !publish_thermo_)))
+    synchronize();
+  check_box(box);
+}
+
+bool MultiGPU::scale_ghosts_for_sampling(int components, const double* factors) const
+{
+  if (!(structure_cutoff > 0))
+    return false;
+  double minimum = factors[0];
+  if (components == 3)
+    minimum = std::min({factors[0], factors[1], factors[2]});
+  if (components == 6) {
+    double distortion = 0;
+    for (int i = 0; i < 9; ++i) {
+      double change = factors[i] - (i % 4 == 0);
+      distortion += change * change;
+    }
+    minimum = 1.0 - sqrt(distortion);
+  }
+  if (!(minimum * cutoff() >= structure_cutoff))
+    PRINT_INPUT_ERROR("NPT deformation exceeds the structure neighbor margin. Reduce the time "
+                      "step or analysis cutoff, or use one GPU.");
+  return true;
+}
+
 #ifndef GPUMD_WPE_ENABLED
+static bool supports_ensemble(const std::string& name)
+{
+  const auto method = parse_ensemble_type(name);
+  return method == EnsembleType::UNKNOWN
+           ? Spin_Ensemble::supports(name)
+           : method != EnsembleType::TI_NEP && method != EnsembleType::TI_LIQUID;
+}
+
 static double required_cutoff(const RunInput& input)
 {
   double required = 0.0, cutoff = 0.0;
@@ -129,7 +197,7 @@ static std::string single_gpu_reason(
       continue;
     const auto& key = tokens[0];
     if (key == "ensemble") {
-      if (tokens.size() > 1 && !Integrate::supports_partitions(tokens[1]))
+      if (tokens.size() > 1 && !supports_ensemble(tokens[1]))
         return "ensemble " + tokens[1];
       continue;
     }

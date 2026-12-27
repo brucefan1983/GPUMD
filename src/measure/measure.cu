@@ -587,6 +587,6 @@ void Measure::post_force(
 {
   for (auto* action : after_force_)
     action->post_force(step, time_step, integrate, group, atom, box, force);
-  if (!after_force_.empty())
-    integrate.synchronize_mixed_streams();
+  if (!after_force_.empty() && sample_.multigpu())
+    sample_.multigpu()->synchronize_mixed_streams();
 }

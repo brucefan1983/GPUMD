@@ -280,9 +280,9 @@ void Run::perform_a_run(const int number_of_steps)
   }
   force_.request_neighbors(integrate_.neighbor_cutoff());
   force_.initialize_partitions(box_);
-  MultiGPU* multi = multigpu_.active();
-  const auto atoms = make_atom_range(multi, atom_);
-  integrate_.initialize(time_step_, atom_, box_, group_, multigpu_);
+  const auto atoms = make_atom_range(atom_);
+  auto* multi = atoms.partitions();
+  integrate_.initialize(time_step_, atom_, box_, group_);
   measure_.pre_run(
     number_of_steps, time_step_, adaptive_time_step, integrate_, group_, atom_, box_, force_);
 
@@ -328,20 +328,12 @@ void Run::perform_a_run(const int number_of_steps)
       atoms.update_unwrapped_position(box_);
     measure_.post_force(step, time_step_, integrate_, group_, atom_, box_, force_);
 
-    integrate_.compute2(
-      time_step_,
-      step,
-      number_of_steps,
-      group_,
-      box_,
-      atom_,
-      thermo_,
-      force_,
-      sample.thermo,
-      sample.atoms,
-      sample.unwrapped);
-    multigpu_.check_box(box_);
-    if (!multi)
+    if (multi)
+      multi->prepare_thermo(step + 1 == number_of_steps, sample.thermo);
+    integrate_.compute2(time_step_, step, number_of_steps, group_, box_, atom_, thermo_, force_);
+    if (multi)
+      multi->finish_integration(box_, sample.atoms, sample.unwrapped);
+    else
       atom_.update_unwrapped_position(box_);
 
     measure_.end_of_step(
@@ -517,16 +509,7 @@ void Run::parse_velocity_ramp(const std::vector<std::string>& tokens)
   vlo *= TIME_UNIT_CONVERSION;
   vhi *= TIME_UNIT_CONVERSION;
   velocity_.apply_ramp(
-    vdim,
-    vlo,
-    vhi,
-    dim,
-    clo,
-    chi,
-    grouping_method,
-    group_label,
-    group_,
-    make_atom_range(multigpu_.active(), atom_));
+    vdim, vlo, vhi, dim, clo, chi, grouping_method, group_label, group_, make_atom_range(atom_));
 }
 
 void Run::parse_correct_velocity(
@@ -735,7 +718,7 @@ void Run::parse_change_box(const std::vector<std::string>& tokens)
     }
   } else {
     multigpu_.check_box(box_);
-    deform_atoms(make_atom_range(multigpu_.active(), atom_), deformation_matrix);
+    deform_atoms(make_atom_range(atom_), deformation_matrix);
     multigpu_.synchronize();
   }
 

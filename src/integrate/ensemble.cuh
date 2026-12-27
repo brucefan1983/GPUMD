@@ -88,10 +88,6 @@ class Langevin_State;
 class Ensemble
 {
 public:
-  void bind(MultiGPU& multigpu) { multigpu_ = multigpu.active(); }
-  bool publish_thermo = true;
-  bool sample_thermo = false;
-
   virtual double neighbor_cutoff() const { return 0.0; }
   Ensemble(void);
   virtual ~Ensemble(void);
@@ -176,10 +172,9 @@ public:
   std::vector<double> energy_transferred_n;
 
 protected:
-  MultiGPU* multigpu_ = nullptr;
   Local_Atom_Range get_local_atoms(Atom& atom, gpuStream_t stream = nullptr) const
   {
-    return make_atom_range(multigpu_, atom, stream);
+    return make_atom_range(atom, stream);
   }
 
   void initialize_lattice(Ensemble& lattice) const;

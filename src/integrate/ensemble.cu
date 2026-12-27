@@ -212,7 +212,6 @@ void Ensemble::parse_pressure(const std::vector<std::string>& tokens, const Box&
 
 void Ensemble::initialize_lattice(Ensemble& lattice) const
 {
-  lattice.multigpu_ = multigpu_;
   lattice.fixed_group = fixed_group;
   lattice.move_group = move_group;
   lattice.fixed_grouping_method = fixed_grouping_method;
@@ -570,15 +569,11 @@ void Ensemble::find_thermo(
   const GPU_Vector<double>* virial,
   bool feedback_only)
 {
-  if (multigpu_) {
+  if (atom.partitions) {
     invalidate_thermo();
-    const bool publish = publish_thermo && !feedback_only;
-    double* sample = sample_thermo && !feedback_only ? host_thermo_ : nullptr;
-    if (!publish && !sample && !host)
-      return;
     const int n = get_number_of_atoms_for_temperature(atom.number_of_atoms, group);
-    multigpu_->find_thermo(n, volume, thermo, virial, host, count, publish, sample);
-    if (sample)
+    if (atom.partitions->find_thermo(
+          n, volume, thermo, virial, host, count, feedback_only, host_thermo_))
       thermo_source_ = &thermo;
     return;
   }
@@ -638,7 +633,7 @@ const double* Ensemble::temperature_for_scaling(
   double* host,
   int count)
 {
-  if (multigpu_) {
+  if (atom.partitions) {
     find_thermo(volume, group, atom, thermo, host, count);
     return nullptr;
   }
@@ -883,23 +878,8 @@ scale_npt_coordinates(int n, double* x, int components, const double* factors, g
 void Ensemble::scale_positions_npt(Atom& atom, const double* factors)
 {
   const int components = num_target_pressure_components;
-  const bool sample = multigpu_ && multigpu_->structure_cutoff > 0;
-  if (sample) {
-    double minimum = factors[0];
-    if (components == 3)
-      minimum = std::min({factors[0], factors[1], factors[2]});
-    if (components == 6) {
-      double distortion = 0;
-      for (int i = 0; i < 9; ++i) {
-        double change = factors[i] - (i % 4 == 0);
-        distortion += change * change;
-      }
-      minimum = 1.0 - sqrt(distortion);
-    }
-    if (!(minimum * multigpu_->cutoff() >= multigpu_->structure_cutoff))
-      PRINT_INPUT_ERROR("NPT deformation exceeds the structure neighbor margin. Reduce the time "
-                        "step or analysis cutoff, or use one GPU.");
-  }
+  const bool sample =
+    atom.partitions && atom.partitions->scale_ghosts_for_sampling(components, factors);
   for (auto local_atoms : get_local_atoms(atom)) {
     auto& local = local_atoms.atom;
     scale_npt_coordinates(
@@ -909,7 +889,7 @@ void Ensemble::scale_positions_npt(Atom& atom, const double* factors)
       factors,
       local_atoms.stream);
     if (sample) {
-      auto& part = multigpu_->partition(local_atoms.index);
+      auto& part = atom.partitions->partition(local_atoms.index);
       scale_npt_coordinates(
         part.num_local, part.local_position.data(), components, factors, local_atoms.stream);
     }
