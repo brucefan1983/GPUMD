@@ -29,7 +29,6 @@
 #include <vector>
 
 class RunInput;
-struct MolecularInput;
 struct NEP_Model;
 class Spin_Runtime;
 struct NEP_Spin_Model_File;
@@ -50,7 +49,8 @@ class Force
 public:
   Force(void);
   ~Force();
-  int select_partitions(int partitions, const RunInput& input, const Box& box, Atom& atom);
+  static int
+  select_partitions(int partitions, const RunInput& input, const Box& box, const Atom& atom);
 
   void request_neighbors(double cutoff);
   void initialize_partitions(const Box& box);
@@ -107,9 +107,9 @@ public:
 private:
   Potential& partition_potential(size_t index, int p);
   void compute_on_partition_streams(Box& box, Evaluation evaluation);
-  enum class Partition_Mode { Single, Domain, Spin, Reciprocal, Molecular };
+  enum class Partition_Mode { Single, Domain, Spin, Reciprocal };
   static Partition_Mode partition_mode(const Potential_Model& model);
-  std::string single_gpu_reason(const RunInput& input, const Box& box, Atom& atom);
+  static std::string single_gpu_reason(const RunInput& input, const Box& box, const Atom& atom);
   class Collective;
   struct Potential_Partitions {
     std::vector<std::unique_ptr<Potential>> copies;
@@ -117,7 +117,6 @@ private:
   };
   template <class Model>
   class Charge_Partitions;
-  class Molecular_Partitions;
   std::unique_ptr<Potential> create_partitioned_potential(
     Partition_Mode mode,
     const Potential_Model& model,
@@ -126,10 +125,8 @@ private:
     Atom& atom,
     const RunInput& input);
   std::unique_ptr<Potential> bind_collective(std::unique_ptr<Collective> potential);
-  std::unique_ptr<Potential> create_cached_molecular(Atom& atom);
   std::unique_ptr<Potential> create_spin_partitions(const NEP_Spin_Model_File& file);
   void compute_spin_partitions(Box& box);
-  std::unique_ptr<MolecularInput> molecular_input_;
   MultiGPU* multigpu_ = nullptr;
   std::vector<std::unique_ptr<NEP_Model>> nep_models_;
   std::vector<Potential_Partitions> partitioned_;

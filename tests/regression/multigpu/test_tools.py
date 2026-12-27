@@ -375,7 +375,9 @@ class ToolTests(unittest.TestCase):
         for reason, names in (
                 ('dftd3.', ('d3_bj', 'd3_zero', 'd3_box_limit', 'qnep_d3')),
                 ('kspace ewald.', ('qnep3_ewald', 'nep_vdw_ewald', 'qnep3_vdw_ewald')),
-                ('molecular Ewald.', ('molecular_ewald',)),
+                ('potential molecular.', ('molecular_chain', 'molecular_migration', 'molecular_pppm',
+                                          'molecular_pppm_migration', 'molecular_sparse', 'molecular_ewald',
+                                          'molecular_empty', 'molecular_missing')),
                 ('compute_gkma.', ('gkma', 'gkma_signed', 'gkma_signed_range')),
                 ('compute_hnema.', ('hnema', 'hnema_range')),
                 ('compute_rdf.', ('wide_rdf', 'npt_ber_wide', 'npt_scr_wide', 'npt_ber_structure',
@@ -394,12 +396,11 @@ class ToolTests(unittest.TestCase):
                 ('potential nep_ilp.', ('ilp_nep',)),
                 ('potential tersoff_ilp.', ('ilp_tersoff',)),
                 ('potential sw_ilp.', ('ilp_sw',)),
-                ('sparse molecular grid.', ('molecular_sparse',)),
                 ('plumed.', ('plumed_classical', 'plumed_snapshot'))):
             for name in names:
                 case = catalogue[name]
                 self.assertEqual((case.kind, case.reason), ('fallback', reason), name)
-        for name in ('molecular_chain', 'molecular_migration', 'molecular_pppm', 'spin_zbl', 'pppm_slab', 'qnep_mixed',
+        for name in ('spin_zbl', 'pppm_slab', 'qnep_mixed',
                      'qnep3_pppm', 'nep_vdw_pppm', 'qnep3_vdw_pppm', 'spin_nvt_lan_glsd',
                      'sd_migration', 'xrd', 'xrd_group', 'history_widths'):
             self.assertEqual(catalogue[name].kind, 'distributed', name)

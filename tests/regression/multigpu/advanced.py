@@ -195,22 +195,22 @@ def verify(axis, kind, path, p):
               f'{path}: expected nonneutral first partition')
 
 
-def simulation(name, files, kind, axis='x', counts=(2, 3), quick=False, reason='', maximum=8, fallback=''):
+def simulation(name, files, kind, axis='x', counts=(2, 3), quick=False, thermo_only=False, maximum=8):
     source = ' topology.in' if kind == 'molecular' else ''
+    potential = 'reaxff' if kind in ('fixed', 'qeq') else kind
+    reason = f'potential {potential}.'
     commands = [f'potential potential.txt{source}', 'time_step .025']
-    if reason:
+    if thermo_only:
         commands.extend(['ensemble nve', 'dump_thermo 1', 'run 1'])
         files['run.in'] = '\n'.join(commands) + '\n'
-        return Case(name, 'advanced', files, ('thermo.out',) if kind == 'fcp' else (), (2,), axis, kind='fallback' if kind == 'fcp' else 'reject',
-                    reason='potential fcp.' if kind == 'fcp' else reason)
-    fallback = fallback or {'fcp': 'potential fcp.', 'fixed': 'potential reaxff.', 'qeq': 'potential reaxff.'}.get(kind, '')
+        return Case(name, 'advanced', files, ('thermo.out',), (2,), axis, kind='fallback', reason=reason)
     fields = PROPERTIES if kind == 'fcp' else PROPERTIES + ' charge'
     for steps in (3, 4):
         commands += ['ensemble nve', 'dump_thermo 1', f'dump_xyz 1 state.xyz {fields}',
                      f'dump_restart {steps}', f'run {steps}']
     files['run.in'] = '\n'.join(commands) + '\n'
     return Case(name, 'advanced', files, partitions=counts, axis=axis, quick=quick, maximum=maximum,
-                kind='fallback' if fallback else 'distributed', reason=fallback, verify=partial(verify, axis, kind))
+                kind='fallback', reason=reason, verify=partial(verify, axis, kind))
 
 
 def cases(repo, p):
@@ -219,21 +219,18 @@ def cases(repo, p):
     yield simulation('fcp_sixth', fcp(p), 'fcp', counts=ALL, quick=True)
     yield simulation('fcp_third_span', fcp(p, 3, 32.0625, wide=True), 'fcp')
     yield simulation('fcp_sixth_span', fcp(p, 6, 32.0625, wide=True), 'fcp')
-    yield simulation('fcp_cutoff', fcp(p, 2, width=15.5), 'fcp', reason='at least 8 cells')
-    yield simulation('fcp_missing', fcp(p, 2, missing=True), 'fcp',
-                     reason='FCP cluster extends beyond the available ghost atoms')
+    yield simulation('fcp_cutoff', fcp(p, 2, width=15.5), 'fcp', thermo_only=True)
+    yield simulation('fcp_missing', fcp(p, 2, missing=True), 'fcp', thermo_only=True)
     sparse = chain(p, 'x', '')
     sparse['model.xyz'] = sparse['model.xyz'].replace(' 16 0 0 0 16"', ' 1024 0 0 0 1024"')
-    yield simulation('molecular_sparse', sparse, 'molecular', counts=(2,), fallback='sparse molecular grid.')
+    yield simulation('molecular_sparse', sparse, 'molecular', counts=(2,))
     yield simulation('molecular_migration', chain(p, 'x', '', drift=8), 'molecular')
     yield simulation('molecular_pppm_migration', chain(p, 'x', 'pppm', drift=8), 'molecular')
     yield simulation('molecular_chain', chain(p, 'x', ''), 'molecular')
-    yield simulation('molecular_ewald', chain(p, 'y', 'ewald'), 'molecular', 'y', quick=True,
-                     fallback='molecular Ewald.')
+    yield simulation('molecular_ewald', chain(p, 'y', 'ewald'), 'molecular', 'y', quick=True)
     yield simulation('molecular_pppm', chain(p, 'x', 'pppm'), 'molecular', counts=ALL, quick=True)
     yield simulation('molecular_empty', chain(p, 'z', 'pppm', empty=True), 'molecular', 'z', (3, 8))
-    yield simulation('molecular_missing', chain(p, 'x', 'pppm', missing=True), 'molecular',
-                     reason='A molecular topology atom is outside the partition ghost region')
+    yield simulation('molecular_missing', chain(p, 'x', 'pppm', missing=True), 'molecular', counts=(2,))
     yield simulation('reaxff_qeq', peroxide(p, 'x', 'double', True, 0), 'qeq', counts=ALL, quick=True)
     yield simulation('reaxff_table', peroxide(p, 'z', 'single', True, 4096), 'qeq', 'z', (2, 3, 8))
     yield simulation('reaxff_empty', peroxide(p, 'x', 'double', True, 4096, empty=True), 'qeq', counts=(2, 3, 8))

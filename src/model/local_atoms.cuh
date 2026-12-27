@@ -57,7 +57,6 @@ public:
   static int partition_device(int p);
   void configure(int partitions, Atom& atom, std::vector<Group>& group, GPU_Vector<double>& thermo);
   void initialize(const Box& box, double rc, bool check_neighbors);
-  static double neighbor_cells(const Box& box, double cutoff);
   void check_box(const Box& box);
   size_t atom_generation() const { return atom_generation_; }
   bool initialized() const { return number_of_bins_ > 0; }

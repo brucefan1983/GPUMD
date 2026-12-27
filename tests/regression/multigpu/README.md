@@ -79,8 +79,7 @@ The long check runs 1000 NVE steps with a silicon potential.
 | `errors` | Invalid commands and partition counts, conflicting axes and radial/angular neighbor overflow |
 
 MEAM, ILP, liquid TI, GKMA, HNEMA and native enhanced sampling check GPU 0 fallback.
-Molecular cases exercise the common neighbor list, topology remapping after migration,
-empty partitions, PPPM and fallback for very sparse grids or direct Ewald.
+Molecular cases check GPU 0 fallback for short-range, Ewald and PPPM inputs.
 The spin ZBL case sets the outer radius equal to the radial cutoff, beyond the angular cutoff.
 RDF, angular RDF, ADF, SRO, CNA and orientational order select GPU 0 for the entire input.
 XRD and transport correlations retain partitioned coverage.
