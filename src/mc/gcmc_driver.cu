@@ -707,9 +707,7 @@ void run_gcmc(const RunInput& run_input)
   GCMC_Driver driver;
   driver.initialize(run_input);
   for (int i = 0; i < driver.num_subruns; ++i) {
-    {
-      Run run(driver.prepare_subrun(run_input, i));
-    }
+    run_subrun(driver.prepare_subrun(run_input, i));
     driver.mc_step(run_input, i);
   }
 }
