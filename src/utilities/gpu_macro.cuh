@@ -51,14 +51,8 @@ Major contributors:
 #define gpuError_t hipError_t
 #define gpuSuccess hipSuccess
 #define gpuErrorMemoryAllocation hipErrorOutOfMemory
-#define gpuErrorPeerAccessAlreadyEnabled hipErrorPeerAccessAlreadyEnabled
 #define gpuGetErrorString hipGetErrorString
 #define gpuGetLastError hipGetLastError
-
-inline bool gpu_peer_access_unavailable(gpuError_t status)
-{
-  return status == hipErrorPeerAccessUnsupported || status == hipErrorNotSupported;
-}
 
 #define gpuSetDevice hipSetDevice
 #define gpuGetDevice hipGetDevice
@@ -180,15 +174,8 @@ static __device__ __inline__ double atomicAdd(double* address, double val)
 #define gpuError_t cudaError_t
 #define gpuSuccess cudaSuccess
 #define gpuErrorMemoryAllocation cudaErrorMemoryAllocation
-#define gpuErrorPeerAccessAlreadyEnabled cudaErrorPeerAccessAlreadyEnabled
 #define gpuGetErrorString cudaGetErrorString
 #define gpuGetLastError cudaGetLastError
-
-inline bool gpu_peer_access_unavailable(gpuError_t status)
-{
-  return status == cudaErrorPeerAccessUnsupported || status == cudaErrorNotSupported ||
-         status == cudaErrorTooManyPeers;
-}
 
 #define gpuSetDevice cudaSetDevice
 #define gpuGetDevice cudaGetDevice

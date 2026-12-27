@@ -326,14 +326,21 @@ static bool enable_peer_access(int device, int other)
   const auto status = gpuDeviceEnablePeerAccess(other, 0);
   if (status == gpuSuccess)
     return true;
-  if (
-    status != gpuErrorPeerAccessAlreadyEnabled && !gpu_peer_access_unavailable(status) &&
-    status != gpuErrorMemoryAllocation)
+#ifdef USE_HIP
+  const bool enabled = status == hipErrorPeerAccessAlreadyEnabled;
+  const bool unavailable =
+    status == hipErrorPeerAccessUnsupported || status == hipErrorNotSupported;
+#else
+  const bool enabled = status == cudaErrorPeerAccessAlreadyEnabled;
+  const bool unavailable = status == cudaErrorPeerAccessUnsupported ||
+                           status == cudaErrorNotSupported || status == cudaErrorTooManyPeers;
+#endif
+  if (!enabled && !unavailable && status != gpuErrorMemoryAllocation)
     CHECK(status);
   const auto pending = gpuGetLastError();
   if (pending != status)
     CHECK(pending);
-  return status == gpuErrorPeerAccessAlreadyEnabled;
+  return enabled;
 }
 
 void MultiGPU::initialize(const Box& box, double rc, bool check_neighbors)
