@@ -17,7 +17,6 @@
 #include "force/neighbor.cuh"
 #include "measure/transport/reduction.cuh"
 #include "model/box.cuh"
-#include "model/group.cuh"
 #include "model/local_atoms.cuh"
 #include "sample.cuh"
 #include "utilities/error.cuh"
@@ -27,11 +26,11 @@
 
 void Measure_Sample::prepare_cells(int n)
 {
-  if (!search_.cells) {
-    search_.cells = std::make_unique<Structure_Cells>();
-    search_.cells->counts.resize(n);
-    search_.cells->offsets.resize(n);
-    search_.cells->contents.resize(n);
+  if (!cells_) {
+    cells_ = std::make_unique<Structure_Cells>();
+    cells_->counts.resize(n);
+    cells_->offsets.resize(n);
+    cells_->contents.resize(n);
   }
 }
 
@@ -42,8 +41,10 @@ void Measure_Sample::begin()
   bec_ready_ = false;
   for (auto* field : fields())
     field->begin();
-  if (structure_cutoff > 0 || search_.cells)
-    search_.begin();
+  if (cells_) {
+    cells_->source = nullptr;
+    cells_->candidates = {};
+  }
 }
 
 void Measure_Sample::invalidate_forces()
@@ -120,7 +121,12 @@ const std::vector<double>& Measure_Sample::virial(GPU_Vector<double>& data, size
 Structure_Data
 Measure_Sample::structure_data(const Atom& atom, const Box&, int, Structure_Data::Layout, bool bead)
 {
-  return search_.data(atom, bead);
+  return {
+    atom.type,
+    bead ? atom.position_beads[0] : atom.position_per_atom,
+    *cells_,
+    atom.number_of_atoms,
+    nullptr};
 }
 
 const std::vector<double>& Sample_Field::get(Atom& atom, bool enabled)
