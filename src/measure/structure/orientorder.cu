@@ -570,7 +570,7 @@ static __global__ void select_neighbors(
   }
 }
 
-} // namespace
+}
 
 OrientOrder::OrientOrder(const std::vector<std::string>& tokens)
 {
@@ -768,9 +768,6 @@ void OrientOrder::end_of_step(
 };
 
 void OrientOrder::post_run(const int, const double, Integrate&, Atom&, Box&) { fclose(fid_); }
-
-// compute_orientorder <interval> <mode_type> <mode_parameters> <ndegrees> <degree1> <degree2>
-// <average> <wl> <wlhat>
 
 void OrientOrder::parse(const std::vector<std::string>& tokens)
 {

@@ -67,7 +67,6 @@ void write_thermo_row(
     temperature = thermo[0];
   }
 
-  // stress components are in Voigt notation: xx, yy, zz, yz, xz, xy
   fprintf(
     fid,
     "%20.10e%20.10e%20.10e%20.10e%20.10e%20.10e%20.10e%20.10e%20.10e",

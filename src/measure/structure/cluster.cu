@@ -327,7 +327,7 @@ bool is_cluster_option_keyword(const std::string& token)
 {
   return token == "min_size" || token == "histo" || token == "group" || token == "types";
 }
-} // namespace
+}
 
 void Cluster::find_clusters(
   const int N,

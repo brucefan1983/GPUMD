@@ -59,7 +59,6 @@ static __global__ void gpu_pack_path(
     mean += dx;
   }
   mean /= p;
-  // A spread of half a cell or more admits competing periodic images.
   const bool ambiguous = periodic && max_dx - min_dx >= 0.5 * length;
   const double safe_ref = ambiguous ? NAN : ref;
   if (centroid_only) {
@@ -345,12 +344,6 @@ void PLUMED::calculate_path(int plumed_step, Box& box)
     GPU_CHECK_KERNEL
   }
 
-  // PLUMED reports the affine virial W in opposite sign convention to GPUMD.
-  // Ensemble_PIMD adds -(1/P) sum_b (r_b - c) x F_b to atom.virial_per_atom,
-  // which removes the internal displacement work -sum_{i,b} u_{ib} x f_{ib}
-  // from W for any contraction lambda. Symmetrize off-diagonal components so
-  // both xy/yx (and xz/zx, yz/zy) match the exact symmetric shear virial
-  // -sym(W + sum_{i,b} u_{ib} x f_{ib}) used by GPUMD pressure/barostats.
   double asym_xy = 0.0;
   double asym_xz = 0.0;
   double asym_yz = 0.0;

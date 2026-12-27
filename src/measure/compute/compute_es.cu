@@ -114,12 +114,12 @@ __global__ void find_force_charge_reciprocal_space(
       const float qGSE = q * GSE;
       temp_energy_sum += qGSE;
       const float alpha_k_factor = 2.0f * alpha_factor + 2.0f / (kx * kx + ky * ky + kz * kz);
-      temp_virial_sum[0] += qGSE * (1.0f - alpha_k_factor * kx * kx); // xx
-      temp_virial_sum[1] += qGSE * (1.0f - alpha_k_factor * ky * ky); // yy
-      temp_virial_sum[2] += qGSE * (1.0f - alpha_k_factor * kz * kz); // zz
-      temp_virial_sum[3] -= qGSE * (alpha_k_factor * kx * ky);        // xy
-      temp_virial_sum[4] -= qGSE * (alpha_k_factor * ky * kz);        // yz
-      temp_virial_sum[5] -= qGSE * (alpha_k_factor * kz * kx);        // zx
+      temp_virial_sum[0] += qGSE * (1.0f - alpha_k_factor * kx * kx);
+      temp_virial_sum[1] += qGSE * (1.0f - alpha_k_factor * ky * ky);
+      temp_virial_sum[2] += qGSE * (1.0f - alpha_k_factor * kz * kz);
+      temp_virial_sum[3] -= qGSE * (alpha_k_factor * kx * ky);
+      temp_virial_sum[4] -= qGSE * (alpha_k_factor * ky * kz);
+      temp_virial_sum[5] -= qGSE * (alpha_k_factor * kz * kx);
       temp_force_sum[0] += kx * imag_term;
       temp_force_sum[1] += ky * imag_term;
       temp_force_sum[2] += kz * imag_term;
@@ -176,7 +176,7 @@ __global__ void find_force_charge_real_space(
     double y1 = g_y[n1];
     double z1 = g_z[n1];
     float q1 = g_charge[n1];
-    float s_pe = -two_alpha_over_sqrt_pi * 0.5f * q1 * q1; // self energy part
+    float s_pe = -two_alpha_over_sqrt_pi * 0.5f * q1 * q1;
 
     for (int n2 = 0; n2 < N; ++n2) {
       if (n2 == n1) {
@@ -229,7 +229,7 @@ __global__ void find_force_charge_real_space(
   }
 }
 
-} // namespace
+}
 
 void Compute_es::initialize()
 {

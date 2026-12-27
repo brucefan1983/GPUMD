@@ -71,6 +71,6 @@ private:
   int save_output_every_ = -1;
   double dt_in_natural_units_;
   double dt_in_ps_;
-  std::vector<double> msdx_out_, msdy_out_, msdz_out_; // holds output for writing
+  std::vector<double> msdx_out_, msdy_out_, msdz_out_;
   double cpu_h_[9];
 };

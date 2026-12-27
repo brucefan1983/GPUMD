@@ -34,9 +34,8 @@ Major contributors:
 
 namespace
 {
-#define BLOCK_SIZE_EC 512 // do not change this
+#define BLOCK_SIZE_EC 512
 
-// copy state: so = si
 __global__ void gpu_copy_state(int N, double* sir, double* sii, double* sor, double* soi)
 {
   int n = blockIdx.x * blockDim.x + threadIdx.x;
@@ -46,7 +45,6 @@ __global__ void gpu_copy_state(int N, double* sir, double* sii, double* sor, dou
   }
 }
 
-// will be used for U(t)
 __global__ void gpu_chebyshev_01(
   int N,
   double* s0r,
@@ -68,7 +66,6 @@ __global__ void gpu_chebyshev_01(
   }
 }
 
-// will be used for U(t)
 __global__ void gpu_chebyshev_2(
   int N,
   double Em_inv,
@@ -90,8 +87,8 @@ __global__ void gpu_chebyshev_2(
 {
   int n = blockIdx.x * blockDim.x + threadIdx.x;
   if (n < N) {
-    double temp_real = U[n] * s1r[n]; // on-site
-    double temp_imag = U[n] * s1i[n]; // on-site
+    double temp_real = U[n] * s1r[n];
+    double temp_imag = U[n] * s1i[n];
     int neighbor_number = NN[n];
     for (int m = 0; m < neighbor_number; ++m) {
       int index_1 = m * N + n;
@@ -100,11 +97,11 @@ __global__ void gpu_chebyshev_2(
       double b = Hi[index_1];
       double c = s1r[index_2];
       double d = s1i[index_2];
-      temp_real += a * c - b * d; // hopping
-      temp_imag += a * d + b * c; // hopping
+      temp_real += a * c - b * d;
+      temp_imag += a * d + b * c;
     }
-    temp_real *= Em_inv; // scale
-    temp_imag *= Em_inv; // scale
+    temp_real *= Em_inv;
+    temp_imag *= Em_inv;
 
     temp_real = 2.0 * temp_real - s0r[n];
     temp_imag = 2.0 * temp_imag - s0i[n];
@@ -135,7 +132,6 @@ __global__ void gpu_chebyshev_2(
   }
 }
 
-// for KPM
 __global__ void gpu_kernel_polynomial(
   int N,
   double Em_inv,
@@ -154,8 +150,8 @@ __global__ void gpu_kernel_polynomial(
   int n = blockIdx.x * blockDim.x + threadIdx.x;
   if (n < N) {
 
-    double temp_real = U[n] * s1r[n]; // on-site
-    double temp_imag = U[n] * s1i[n]; // on-site
+    double temp_real = U[n] * s1r[n];
+    double temp_imag = U[n] * s1i[n];
     int neighbor_number = NN[n];
     for (int m = 0; m < neighbor_number; ++m) {
       int index_1 = m * N + n;
@@ -164,12 +160,12 @@ __global__ void gpu_kernel_polynomial(
       double b = Hi[index_1];
       double c = s1r[index_2];
       double d = s1i[index_2];
-      temp_real += a * c - b * d; // hopping
-      temp_imag += a * d + b * c; // hopping
+      temp_real += a * c - b * d;
+      temp_imag += a * d + b * c;
     }
 
-    temp_real *= Em_inv; // scale
-    temp_imag *= Em_inv; // scale
+    temp_real *= Em_inv;
+    temp_imag *= Em_inv;
 
     temp_real = 2.0 * temp_real - s0r[n];
     temp_imag = 2.0 * temp_imag - s0i[n];
@@ -178,7 +174,6 @@ __global__ void gpu_kernel_polynomial(
   }
 }
 
-// apply the Hamiltonian: H * si = so
 __global__ void gpu_apply_hamiltonian(
   int N,
   double Em_inv,
@@ -194,8 +189,8 @@ __global__ void gpu_apply_hamiltonian(
 {
   int n = blockIdx.x * blockDim.x + threadIdx.x;
   if (n < N) {
-    double temp_real = U[n] * sir[n]; // on-site
-    double temp_imag = U[n] * sii[n]; // on-site
+    double temp_real = U[n] * sir[n];
+    double temp_imag = U[n] * sii[n];
     int neighbor_number = NN[n];
     for (int m = 0; m < neighbor_number; ++m) {
       int index_1 = m * N + n;
@@ -204,17 +199,16 @@ __global__ void gpu_apply_hamiltonian(
       double b = Hi[index_1];
       double c = sir[index_2];
       double d = sii[index_2];
-      temp_real += a * c - b * d; // hopping
-      temp_imag += a * d + b * c; // hopping
+      temp_real += a * c - b * d;
+      temp_imag += a * d + b * c;
     }
-    temp_real *= Em_inv; // scale
-    temp_imag *= Em_inv; // scale
+    temp_real *= Em_inv;
+    temp_imag *= Em_inv;
     sor[n] = temp_real;
     soi[n] = temp_imag;
   }
 }
 
-// so = V * si (no scaling; no on-site)
 __global__ void gpu_apply_current(
   int N,
   int* NN,
@@ -248,7 +242,6 @@ __global__ void gpu_apply_current(
   }
 }
 
-// 1st step of <sl|sr>
 static __global__ void gpu_find_inner_product_1(
   int N, double* srr, double* sri, double* slr, double* sli, double* moments, int offset)
 {
@@ -271,7 +264,6 @@ static __global__ void gpu_find_inner_product_1(
   }
 }
 
-// 2nd step of <sl|sr>
 __global__ void gpu_find_inner_product_2(
   int number_of_blocks, int number_of_batches, double* moments_tmp, double* moments)
 {
@@ -295,7 +287,6 @@ __global__ void gpu_find_inner_product_2(
     moments[blockIdx.x] = s_data[0];
 }
 
-// get the Chebyshev moments: <sl|T_m(H)|sr>
 void find_moments_chebyshev(
   int N,
   int Nm,
@@ -328,14 +319,12 @@ void find_moments_chebyshev(
   gpuMalloc((void**)&s2i, sizeof(double) * N);
   gpuMalloc((void**)&moments_tmp, memory_moments_tmp);
 
-  // T_0(H)
   gpu_copy_state<<<grid_size, BLOCK_SIZE_EC>>>(N, srr, sri, s0r, s0i);
   GPU_CHECK_KERNEL
   gpu_find_inner_product_1<<<grid_size, BLOCK_SIZE_EC>>>(
     N, s0r, s0i, slr, sli, moments_tmp, 0 * grid_size);
   GPU_CHECK_KERNEL
 
-  // T_1(H)
   gpu_apply_hamiltonian<<<grid_size, BLOCK_SIZE_EC>>>(
     N, Em_inv, NN, NL, U, Hr, Hi, s0r, s0i, s1r, s1i);
   GPU_CHECK_KERNEL
@@ -343,7 +332,6 @@ void find_moments_chebyshev(
     N, s1r, s1i, slr, sli, moments_tmp, 1 * grid_size);
   GPU_CHECK_KERNEL
 
-  // T_m(H) (m >= 2)
   for (int m = 2; m < Nm; ++m) {
     gpu_kernel_polynomial<<<grid_size, BLOCK_SIZE_EC>>>(
       N, Em_inv, NN, NL, U, Hr, Hi, s0r, s0i, s1r, s1i, s2r, s2i);
@@ -351,7 +339,6 @@ void find_moments_chebyshev(
     gpu_find_inner_product_1<<<grid_size, BLOCK_SIZE_EC>>>(
       N, s2r, s2i, slr, sli, moments_tmp, m * grid_size);
     GPU_CHECK_KERNEL
-    // permute the pointers; do not need to copy the data
     double* temp_real;
     double* temp_imag;
     temp_real = s0r;
@@ -377,7 +364,6 @@ void find_moments_chebyshev(
   gpuFree(moments_tmp);
 }
 
-// Jackson damping
 void apply_damping(int Nm, double* moments)
 {
   for (int k = 0; k < Nm; ++k) {
@@ -387,7 +373,6 @@ void apply_damping(int Nm, double* moments)
   }
 }
 
-// kernel polynomial summation
 void perform_chebyshev_summation(
   int Nm, int Ne, double Em, double* E, double* moments, double* correlation)
 {
@@ -410,8 +395,6 @@ void perform_chebyshev_summation(
   }
 }
 
-// direction = +1: U(+t) |state>
-// direction = -1: U(-t) |state>
 void evolve(
   int N,
   double Em,
@@ -440,16 +423,13 @@ void evolve(
   gpuMalloc((void**)&s2r, sizeof(double) * N);
   gpuMalloc((void**)&s2i, sizeof(double) * N);
 
-  // T_0(H) |psi> = |psi>
   gpu_copy_state<<<grid_size, BLOCK_SIZE_EC>>>(N, sr, si, s0r, s0i);
   GPU_CHECK_KERNEL
 
-  // T_1(H) |psi> = H |psi>
   gpu_apply_hamiltonian<<<grid_size, BLOCK_SIZE_EC>>>(
     N, Em_inv, NN, NL, U, Hr, Hi, sr, si, s1r, s1i);
   GPU_CHECK_KERNEL
 
-  // |final_state> = c_0 * T_0(H) |psi> + c_1 * T_1(H) |psi>
   double bessel_0 = j0(time_step_scaled);
   double bessel_1 = 2.0 * j1(time_step_scaled);
   gpu_chebyshev_01<<<grid_size, BLOCK_SIZE_EC>>>(
@@ -477,7 +457,6 @@ void evolve(
       N, Em_inv, NN, NL, U, Hr, Hi, s0r, s0i, s1r, s1i, s2r, s2i, sr, si, bessel_m, label);
     GPU_CHECK_KERNEL
 
-    // permute the pointers; do not need to copy the data
     double *temp_real, *temp_imag;
     temp_real = s0r;
     temp_imag = s0i;
@@ -677,12 +656,12 @@ void initialize_state(int N, GPU_Vector<double>& sr, GPU_Vector<double>& si)
   sr.copy_from_host(sr_cpu.data());
   si.copy_from_host(si_cpu.data());
 }
-} // namespace
+}
 
 void LSQT::pre_run(
   const int, const double time_step, Integrate&, std::vector<Group>&, Atom& atom, Box&, Force&)
 {
-  const int number_of_neighbors_per_atom = 10; // TODO
+  const int number_of_neighbors_per_atom = 10;
   const int number_of_neighbors_per_orbital =
     number_of_neighbors_per_atom * number_of_orbitals_per_atom;
 
@@ -773,7 +752,6 @@ void LSQT::find_dos_and_velocity()
 
   initialize_state(number_of_orbitals_, sr, si);
 
-  // dos
   find_dos_or_others(
     number_of_orbitals_,
     number_of_moments_,
@@ -793,11 +771,10 @@ void LSQT::find_dos_and_velocity()
 
   FILE* os_dos = my_fopen("lsqt_dos.out", "a");
   for (int n = 0; n < number_of_energy_points_; ++n)
-    fprintf(os_dos, "%25.15e", dos[n] / number_of_atoms_); // state/eV/atom
+    fprintf(os_dos, "%25.15e", dos[n] / number_of_atoms_);
   fprintf(os_dos, "\n");
   fclose(os_dos);
 
-  // velocity
   gpu_apply_current<<<(number_of_orbitals_ - 1) / 64 + 1, 64>>>(
     number_of_orbitals_,
     NN_.data(),
@@ -939,7 +916,6 @@ void LSQT::parse(const std::vector<std::string>& tokens)
     PRINT_INPUT_ERROR("compute_lsqt should have at least 6 parameters.\n");
   }
 
-  // transport direction
   if (tokens[1] == "x") {
     transport_direction_ = 1;
     printf("    transport direction is x.\n");
@@ -953,7 +929,6 @@ void LSQT::parse(const std::vector<std::string>& tokens)
     PRINT_INPUT_ERROR("transport direction should be x or y or z.\n");
   }
 
-  // number of moments
   if (!is_valid_int(tokens[2], &number_of_moments_)) {
     PRINT_INPUT_ERROR("number of moments should be an integer.\n");
   }
@@ -962,7 +937,6 @@ void LSQT::parse(const std::vector<std::string>& tokens)
   }
   printf("    number of moments is %d.\n", number_of_moments_);
 
-  // number of energy points
   if (!is_valid_int(tokens[3], &number_of_energy_points_)) {
     PRINT_INPUT_ERROR("number of energy points should be an integer.\n");
   }
@@ -971,14 +945,12 @@ void LSQT::parse(const std::vector<std::string>& tokens)
   }
   printf("    number of energy points is %d.\n", number_of_energy_points_);
 
-  // starting energy
   double start_energy;
   if (!is_valid_real(tokens[4], &start_energy)) {
     PRINT_INPUT_ERROR("starting energy should be a number.\n");
   }
   printf("    starting energy is %g eV.\n", start_energy);
 
-  // ending energy
   double end_energy;
   if (!is_valid_real(tokens[5], &end_energy)) {
     PRINT_INPUT_ERROR("ending energy should be a number.\n");
@@ -989,7 +961,6 @@ void LSQT::parse(const std::vector<std::string>& tokens)
     PRINT_INPUT_ERROR("starting energy should < ending energy.\n");
   }
 
-  // maximum energy
   if (!is_valid_real(tokens[6], &maximum_energy_)) {
     PRINT_INPUT_ERROR("maximum energy should be a number.\n");
   }

@@ -241,10 +241,6 @@ void Compute::sample(
     sum += Ng * 9;
   }
   if (compute_jp) {
-    // the virial tensor:
-    // xx xy xz    0 3 4
-    // yx yy yz    6 1 5
-    // zx zy zz    7 8 2
     find_per_atom_jp<<<(N - 1) / 128 + 1, 128, 0, stream>>>(
       N,
       atom.virial_per_atom.data(),
@@ -380,7 +376,6 @@ void Compute::parse(const std::vector<std::string>& tokens, const std::vector<Gr
     PRINT_INPUT_ERROR("compute should have at least 4 parameters.");
   }
 
-  // grouping_method
   if (!is_valid_int(tokens[1], &grouping_method)) {
     PRINT_INPUT_ERROR("grouping method of compute should be integer.");
   }
@@ -391,7 +386,6 @@ void Compute::parse(const std::vector<std::string>& tokens, const std::vector<Gr
     PRINT_INPUT_ERROR("grouping method exceeds the bound.");
   }
 
-  // sample_interval
   if (!is_valid_int(tokens[2], &sample_interval)) {
     PRINT_INPUT_ERROR("sampling interval of compute should be integer.");
   }
@@ -399,7 +393,6 @@ void Compute::parse(const std::vector<std::string>& tokens, const std::vector<Gr
     PRINT_INPUT_ERROR("sampling interval of compute should > 0.");
   }
 
-  // output_interval
   if (!is_valid_int(tokens[3], &output_interval)) {
     PRINT_INPUT_ERROR("output interval of compute should be integer.");
   }
@@ -407,7 +400,6 @@ void Compute::parse(const std::vector<std::string>& tokens, const std::vector<Gr
     PRINT_INPUT_ERROR("output interval of compute should > 0.");
   }
 
-  // temperature potential force virial jp jk (order is not important)
   for (int k = 0; k < num_param - 4; ++k) {
     if (tokens[k + 4] == "temperature") {
       compute_temperature = 1;

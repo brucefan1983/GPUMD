@@ -44,7 +44,7 @@ struct BinAxis {
 struct BinAxes {
   BinAxis axes[3];
 };
-} // namespace
+}
 
 static __global__ void
 gpu_assign_bins(int N, const double* position, int dim, BinAxes grid, int* ichunk)
@@ -66,7 +66,6 @@ gpu_assign_bins(int N, const double* position, int dim, BinAxes grid, int* ichun
   ichunk[n] = chunk;
 }
 
-// GPU kernel: count atoms per chunk
 static __global__ void gpu_count_per_chunk(int N, const int* ichunk, int nchunk, int* count)
 {
   int n = blockIdx.x * blockDim.x + threadIdx.x;
@@ -77,7 +76,6 @@ static __global__ void gpu_count_per_chunk(int N, const int* ichunk, int nchunk,
   }
 }
 
-// GPU kernel: sum scalar property per chunk
 static __global__ void gpu_sum_scalar_per_chunk(
   int N, const int* ichunk, const double* prop, int nchunk, int offset, int nvalues, double* out)
 {
@@ -89,7 +87,6 @@ static __global__ void gpu_sum_scalar_per_chunk(
   }
 }
 
-// GPU kernel: sum kinetic energy per chunk (for temperature)
 static __global__ void gpu_sum_ke_per_chunk(
   int N,
   const int* ichunk,
@@ -119,7 +116,6 @@ ComputeChunk::ComputeChunk(const std::vector<std::string>& tokens, Box& box)
   if (tokens.size() < 4) {
     PRINT_INPUT_ERROR("compute_chunk requires sampling intervals and a bin style.\n");
   }
-  // param[1]: sample_interval
   if (!is_valid_int(tokens[1], &sample_interval_)) {
     PRINT_INPUT_ERROR("sample_interval should be an integer.\n");
   }
@@ -127,7 +123,6 @@ ComputeChunk::ComputeChunk(const std::vector<std::string>& tokens, Box& box)
     PRINT_INPUT_ERROR("sample_interval should > 0.\n");
   }
 
-  // param[2]: output_interval
   if (!is_valid_int(tokens[2], &output_interval_)) {
     PRINT_INPUT_ERROR("output_interval should be an integer.\n");
   }

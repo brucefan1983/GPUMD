@@ -96,14 +96,11 @@ void Dump_Beads::pre_run(
 
 void Dump_Beads::output_line2(FILE* fid, const double time, const Box& box)
 {
-  // time
-  fprintf(fid, "Time=%.8f", time * TIME_UNIT_CONVERSION); // output time is in units of fs
+  fprintf(fid, "Time=%.8f", time * TIME_UNIT_CONVERSION);
 
-  // PBC
   fprintf(
     fid, " pbc=\"%c %c %c\"", box.pbc_x ? 'T' : 'F', box.pbc_y ? 'T' : 'F', box.pbc_z ? 'T' : 'F');
 
-  // box
   fprintf(
     fid,
     " Lattice=\"%.8f %.8f %.8f %.8f %.8f %.8f %.8f %.8f %.8f\"",
@@ -117,7 +114,6 @@ void Dump_Beads::output_line2(FILE* fid, const double time, const Box& box)
     box.cpu_h[5],
     box.cpu_h[8]);
 
-  // Properties
   fprintf(fid, " Properties=species:S:1:pos:R:3");
 
   if (has_velocity_) {
@@ -127,7 +123,6 @@ void Dump_Beads::output_line2(FILE* fid, const double time, const Box& box)
     fprintf(fid, ":forces:R:3");
   }
 
-  // Over
   fprintf(fid, "\n");
 }
 
@@ -156,10 +151,8 @@ void Dump_Beads::end_of_step(
     }
 
     xyz.begin(num_atoms_total, atom.type_symbols, atom.cpu_type, 8);
-    // line 1
     fprintf(fid_[k], "%d\n", num_atoms_total);
 
-    // line 2
     output_line2(fid_[k], global_time, box);
 
     xyz.add(cpu_position_.data(), 3);

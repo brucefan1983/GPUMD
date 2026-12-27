@@ -36,22 +36,21 @@
 class MODAL_ANALYSIS : public Action
 {
 public:
-  // Bookkeeping variables
-  int method = NO_METHOD; // Method to compute
-  int output_interval;    // number of times steps to output average heat current
-  int sample_interval;    // steps per heat current computation
-  int first_mode;         // first mode to consider
-  int last_mode;          // last mode to consider
-  int bin_size;           // number of modes per bin
-  double f_bin_size;      // freq. range per bin (THz)
-  int f_flag;             // 0 -> modes, 1 -> freq.
-  int num_modes;          // total number of modes to consider
-  int atom_begin;         // Beginning atom group/type
-  int atom_end;           // End atom group/type
+  int method = NO_METHOD;
+  int output_interval;
+  int sample_interval;
+  int first_mode;
+  int last_mode;
+  int bin_size;
+  double f_bin_size;
+  int f_flag;
+  int num_modes;
+  int atom_begin;
+  int atom_end;
 
-  GPU_Vector<float> bin_out; // modal binning structure
-  GPU_Vector<int> bin_count; // Number of modes per bin when f_flag=1
-  GPU_Vector<int> bin_sum;   // Running sum from bin_count
+  GPU_Vector<float> bin_out;
+  GPU_Vector<int> bin_count;
+  GPU_Vector<int> bin_sum;
 
   char eig_file_position[200];
   char output_file_position[200];
@@ -98,9 +97,9 @@ public:
   void parse_compute_hnema(const std::vector<std::string>& tokens, const int number_of_types);
 
 private:
-  int samples_per_output_; // samples to be averaged for output
-  int num_bins_;           // number of bins to output
-  int num_heat_stored_;    // Number of stored heat current elements
+  int samples_per_output_;
+  int num_bins_;
+  int num_heat_stored_;
 
   double fe_x_ = 0.0;
   double fe_y_ = 0.0;

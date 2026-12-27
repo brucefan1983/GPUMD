@@ -34,9 +34,9 @@ public:
 
   double r_step_;
 
-  double theta_step_; // angular step size
+  double theta_step_;
 
-  int num_interval_ = 100; // sampling interval step
+  int num_interval_ = 100;
 
   int atom_id1_[6] = {-1, -1, -1, -1, -1, -1};
   int atom_id2_[6] = {-1, -1, -1, -1, -1, -1};
@@ -96,21 +96,20 @@ private:
 
   GPU_Vector<double> rdf_g_;
 
-  // Core function to calculate angular-dependent RDF
   void find_angular_rdf(
     int num_centers,
     const int* centers,
-    const int rdf_atom_, // Current atom pair index
-    int* atom_id1_,      // Array of first atom type IDs
-    int* atom_id2_,      // Array of second atom type IDs
+    const int rdf_atom_,
+    int* atom_id1_,
+    int* atom_id2_,
     std::vector<int>& atom_id1_typesize,
     std::vector<int>& atom_id2_typesize,
     std::vector<double>& density1,
     std::vector<double>& density2,
-    double rc,                                   // Cutoff radius
-    Box& box,                                    // Simulation box
-    const GPU_Vector<int>& type,                 // Atom types
-    const GPU_Vector<double>& position_per_atom, // Atom positions
+    double rc,
+    Box& box,
+    const GPU_Vector<int>& type,
+    const GPU_Vector<double>& position_per_atom,
     Pair_Search pairs,
     GPU_Vector<double>& rdf_g_,
     const int rdf_r_bins_,

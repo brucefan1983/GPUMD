@@ -56,66 +56,40 @@ public:
   bool sync_after_end_of_step() const { return sync_after_end_of_step_; }
   std::string action_name = "";
 
-  virtual void pre_run(
-    const int /* number_of_steps */,
-    const double /* time_step */,
-    Integrate& /* integrate */,
-    std::vector<Group>& /* group */,
-    Atom& /* atom */,
-    Box& /* box */,
-    Force& /* force */)
+  virtual void
+  pre_run(const int, const double, Integrate&, std::vector<Group>&, Atom&, Box&, Force&)
   {
   }
 
   virtual void setup_force(double, Integrate&, std::vector<Group>&, Atom&, Box&, Force&) {}
 
   virtual void end_of_step(
-    const int /* number_of_steps */,
-    const int /* step */,
-    const double /* global_time */,
-    Integrate& /* integrate */,
-    std::vector<Group>& /* group */,
-    Atom& /* atom */,
-    Box& /* box */,
-    GPU_Vector<double>& /* thermo */,
-    Force& /* force */)
+    const int,
+    const int,
+    const double,
+    Integrate&,
+    std::vector<Group>&,
+    Atom&,
+    Box&,
+    GPU_Vector<double>&,
+    Force&)
   {
     sync_after_end_of_step_ = false;
   }
 
-  virtual void post_integrate1(
-    const int /* step */,
-    const double /* time_step */,
-    Integrate& /* integrate */,
-    std::vector<Group>& /* group */,
-    Atom& /* atom */,
-    Box& /* box */,
-    Force& /* force */)
+  virtual void
+  post_integrate1(const int, const double, Integrate&, std::vector<Group>&, Atom&, Box&, Force&)
   {
   }
 
   virtual void pre_force(
-    const int /* number_of_steps */,
-    const int /* step */,
-    const double /* time_step */,
-    Integrate& /* integrate */,
-    std::vector<Group>& /* group */,
-    Atom& /* atom */,
-    Box& /* box */,
-    Force& /* force */)
+    const int, const int, const double, Integrate&, std::vector<Group>&, Atom&, Box&, Force&)
   {
   }
 
   virtual void post_force(int, double, Integrate&, std::vector<Group>&, Atom&, Box&, Force&) {}
 
-  virtual void post_run(
-    const int /* number_of_steps */,
-    const double /* time_step */,
-    Integrate& /* integrate */,
-    Atom& /* atom */,
-    Box& /* box */)
-  {
-  }
+  virtual void post_run(const int, const double, Integrate&, Atom&, Box&) {}
 
 protected:
   Local_Atom_Range get_local_atoms(Atom& atom) const { return make_atom_range(atom); }

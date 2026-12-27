@@ -99,7 +99,6 @@ void Dump_Dipole::end_of_step(
 
 void Dump_Dipole::write_dipole(const int step)
 {
-  // stress components are in Voigt notation: xx, yy, zz, yz, xz, xy
   fprintf(file_, "%d%20.10e%20.10e%20.10e\n", step, cpu_dipole_[0], cpu_dipole_[1], cpu_dipole_[2]);
   fflush(file_);
 }

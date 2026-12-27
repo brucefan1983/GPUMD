@@ -62,7 +62,7 @@ private:
   int dim_;
   int axis_[3];
   int nlayers_[3];
-  double bins_per_fraction_[3]; // initial face spacing divided by requested bin width
+  double bins_per_fraction_[3];
   int nchunk_ = 1;
   std::vector<double> volume_fraction_;
   std::vector<double> center_fraction_;

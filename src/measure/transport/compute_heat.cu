@@ -63,7 +63,7 @@ static __global__ void gpu_compute_heat(
     jz[n] = szx[n] * vx[n] + szy[n] * vy[n] + szz[n] * vz[n];
   }
 }
-} // namespace
+}
 
 void compute_heat(
   const GPU_Vector<double>& virial_per_atom,
@@ -76,10 +76,6 @@ void compute_heat(
     heat_per_atom.resize_reuse(static_cast<size_t>(N) * 5);
   }
 
-  // the virial tensor:
-  // xx xy xz    0 3 4
-  // yx yy yz    6 1 5
-  // zx zy zz    7 8 2
   gpu_compute_heat<<<(N - 1) / 128 + 1, 128, 0, stream>>>(
     N,
     virial_per_atom.data(),
@@ -135,7 +131,7 @@ static __global__ void gpu_compute_heat(
     jz[n] = szx[n] * v_x + szy[n] * v_y + (energy + szz[n]) * v_z;
   }
 }
-} // namespace
+}
 
 void compute_heat(
   const GPU_Vector<double>& mass,
@@ -150,10 +146,6 @@ void compute_heat(
     heat_per_atom.resize_reuse(static_cast<size_t>(N) * 5);
   }
 
-  // the virial tensor:
-  // xx xy xz    0 3 4
-  // yx yy yz    6 1 5
-  // zx zy zz    7 8 2
   gpu_compute_heat<<<(N - 1) / 128 + 1, 128, 0, stream>>>(
     N,
     mass.data(),

@@ -35,7 +35,6 @@ static __global__ void sum_mass_and_moments(
   const double* position,
   double* sums)
 {
-  // One block for each Cartesian mass moment and one for the total mass.
   const int component = blockIdx.x;
   const int thread = threadIdx.x;
   double sum = 0.0;

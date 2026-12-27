@@ -114,11 +114,9 @@ void Dump_CG::output_line2(
 {
   const auto& virial = sample_->virial(virial_per_atom, 6);
 
-  // PBC
   fprintf(
     fid_, " pbc=\"%c %c %c\"", box.pbc_x ? 'T' : 'F', box.pbc_y ? 'T' : 'F', box.pbc_z ? 'T' : 'F');
 
-  // box
   fprintf(
     fid_,
     " Lattice=\"%.8f %.8f %.8f %.8f %.8f %.8f %.8f %.8f %.8f\"",
@@ -146,7 +144,6 @@ void Dump_CG::output_line2(
     virial[5],
     virial[2] + extra_virial);
 
-  // Properties
   fprintf(fid_, " Properties=species:S:1:pos:R:3:forces:R:3\n");
 }
 

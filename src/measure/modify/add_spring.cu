@@ -691,9 +691,6 @@ void Add_Spring::save_restart()
   }
 
   if (std::rename(tmp_filename.c_str(), filename.c_str()) != 0) {
-    // POSIX rename replaces the destination atomically. Some platforms do not;
-    // fall back to remove + rename there. Keep the temporary file if the second
-    // rename fails so the newly written restart state can still be recovered.
     if (std::remove(filename.c_str()) != 0) {
       std::string error_msg =
         "Failed to replace the previous add_spring restart file: " + filename +

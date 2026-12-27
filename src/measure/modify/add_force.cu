@@ -61,7 +61,6 @@ static __global__ void add_table_force(
   const int tid = blockIdx.x * blockDim.x + threadIdx.x;
   if (tid < selected.count) {
     const int i = selected.ids ? selected.ids[tid] : tid;
-    // A single group always uses the first column, regardless of its ID.
     const size_t offset = labels ? size_t(labels[i]) * components : 0;
     for (int c = 0; c < components; ++c) {
       force[i + size_t(c) * n] += (1.0 - weight) * left[offset + c] + weight * right[offset + c];
@@ -136,7 +135,6 @@ void Add_Force::pre_run(
     auto& table = time_tables_[local_atoms.index];
     table.resize(values.size());
     table.copy_from_host_async(values.data(), local_atoms.stream);
-    // Finish the upload before the temporary host buffer is released.
     CHECK(gpuStreamSynchronize(local_atoms.stream));
   }
 }
@@ -169,7 +167,6 @@ void Add_Force::apply_force(
   const int blocks = (selected.count - 1) / 64 + 1;
   if (uses_time_table()) {
     const double frame = (offset_fs_ + step * time_step_fs_) / interval_fs_;
-    // At the final sample use the last interval with weight one.
     const int left = std::min(int(frame), table_length_ - 2);
     const double* row = time_tables_[local_atoms.index].data() + left * row_width_;
     add_table_force<<<blocks, 64, 0, local_atoms.stream>>>(

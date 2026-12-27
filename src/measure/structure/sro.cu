@@ -115,7 +115,7 @@ __global__ void gpu_find_sro_ON1(
     }
   }
 }
-} // namespace
+}
 
 void SRO::find_sro(
   Box& box,

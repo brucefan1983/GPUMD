@@ -128,7 +128,6 @@ void IC::parse(const std::vector<std::string>& tokens)
     PRINT_INPUT_ERROR("compute_ic should have exactly 5 parameters.\n");
   }
 
-  // sample interval
   if (!is_valid_int(tokens[1], &sample_interval_)) {
     PRINT_INPUT_ERROR("sample interval should be an integer.\n");
   }
@@ -137,7 +136,6 @@ void IC::parse(const std::vector<std::string>& tokens)
   }
   printf("    sample interval is %d.\n", sample_interval_);
 
-  // number of correlation steps
   if (!is_valid_int(tokens[2], &num_correlation_steps_)) {
     PRINT_INPUT_ERROR("number of correlation steps should be an integer.\n");
   }

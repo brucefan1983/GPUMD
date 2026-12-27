@@ -64,10 +64,6 @@ static __global__ void gpu_sum_stress(
   for (int round = 0; round < number_of_rounds; ++round) {
     const int n = tid + round * 1024;
     if (n < N) {
-      // the virial tensor:
-      // xx xy xz    0 3 4
-      // yx yy yz    6 1 5
-      // zx zy zz    7 8 2
       int a[NUM_OF_COMPONENTS] = {0, 1, 2, 0, 0, 1, 1, 2, 2};
       int b[NUM_OF_COMPONENTS] = {0, 1, 2, 1, 2, 2, 0, 0, 1};
       s_data[tid] += g_mass[n] * g_velocity[n + N * a[bid]] * g_velocity[n + N * b[bid]] +
@@ -207,7 +203,7 @@ void Viscosity::post_run(
 
   const int Nd = number_of_steps / sample_interval;
   const double dt = time_step * sample_interval;
-  const double dt_in_ps = dt * TIME_UNIT_CONVERSION / 1000.0; // ps
+  const double dt_in_ps = dt * TIME_UNIT_CONVERSION / 1000.0;
 
   std::vector<double> viscosity(Nc * NUM_OF_COMPONENTS, 0.0);
   GPU_Vector<double> correlation_gpu(Nc * NUM_OF_COMPONENTS);
@@ -222,7 +218,7 @@ void Viscosity::post_run(
   correlation_gpu.copy_to_host(correlation_cpu.data());
 
   double factor = dt * 0.5 / (K_B * integrate.get_temperature2() * box.get_volume());
-  factor *= PRESSURE_UNIT_CONVERSION * TIME_UNIT_CONVERSION * 1.0e-6; // Pa s
+  factor *= PRESSURE_UNIT_CONVERSION * TIME_UNIT_CONVERSION * 1.0e-6;
 
   find_viscosity(Nc, factor, correlation_cpu.data(), viscosity.data());
 

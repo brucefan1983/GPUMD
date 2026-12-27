@@ -22,14 +22,14 @@ class Group;
 class SHC : public Action
 {
 public:
-  int group_num;         // number of groups
-  int group_method = -1; // -1 means not using a group method
-  int group_id = 0;      // calculating SHC for atoms in group id
-  int sample_interval;   // sample interval for heat current
-  int Nc;                // number of correlation points
-  int direction;         // transport direction: 0=x; 1=y; 2=z
-  int num_omega;         // number of frequency points
-  double max_omega;      // maximum angular frequency
+  int group_num;
+  int group_method = -1;
+  int group_id = 0;
+  int sample_interval;
+  int Nc;
+  int direction;
+  int num_omega;
+  double max_omega;
 
   SHC(const std::vector<std::string>& tokens, const std::vector<Group>& group);
 

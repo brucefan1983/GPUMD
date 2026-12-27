@@ -21,8 +21,8 @@
 class Viscosity : public Action
 {
 public:
-  int sample_interval; // sample interval for stress
-  int Nc;              // number of correlation points
+  int sample_interval;
+  int Nc;
 
   void pre_run(
     const int number_of_steps,

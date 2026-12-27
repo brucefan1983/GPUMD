@@ -62,9 +62,6 @@ void Dump_XYZ::parse(const std::vector<std::string>& tokens, const std::vector<G
     PRINT_INPUT_ERROR("dump_xyz should have at least 2 parameters.\n");
   }
 
-  // The old syntax started with <grouping_method> <group_id> <interval>, so tokens[2] and
-  // tokens[3] were both integers. In the current syntax tokens[2] is the file name and tokens[3]
-  // is an option or a quantity keyword, neither of which is an integer.
   int scratch;
   if (num_param >= 4 && is_valid_int(tokens[2], &scratch) && is_valid_int(tokens[3], &scratch)) {
     PRINT_INPUT_ERROR("dump_xyz no longer takes <grouping_method> <group_id> as its first two "
@@ -81,7 +78,6 @@ void Dump_XYZ::parse(const std::vector<std::string>& tokens, const std::vector<G
     printf("    every %d steps.\n", dump_interval_);
   }
 
-  // filename
   std::string filename_temp = tokens[2];
   printf("    into file %s.\n", filename_temp.c_str());
   if (filename_temp.back() == '*') {
@@ -115,8 +111,6 @@ void Dump_XYZ::parse(const std::vector<std::string>& tokens, const std::vector<G
       if (group_seen) {
         PRINT_INPUT_ERROR("Option 'group' is specified more than once in dump_xyz.\n");
       }
-      // A bare 'group' used to be the quantity that writes the group labels as a column, so say
-      // what it is called now rather than only complaining about the missing arguments.
       int probe;
       if (
         m + 2 >= num_param || !is_valid_int(tokens[m + 1], &probe) ||
@@ -190,8 +184,6 @@ void Dump_XYZ::pre_run(
     fid_ = my_fopen(filename_.c_str(), "a");
   }
 
-  // %g rather than %f so that quantities of any magnitude keep all their significant digits;
-  // %.9g round-trips a float and %.17g round-trips a double.
   fmt_ = (precision_ == 1) ? " %.9g" : " %.17g";
 
   sample_->prepare_virial(atom.has_spin ? 9 : 6);
@@ -206,7 +198,6 @@ void Dump_XYZ::pre_run(
 
 void Dump_XYZ::print_tensor(const char* name, const double* tensor)
 {
-  // fmt_ carries a leading space, which is wanted between values but not right after the quote
   const char* separated_fmt = fmt_.c_str();
   const char* first_fmt = separated_fmt + 1;
   fprintf(fid_, " %s=\"", name);
@@ -223,14 +214,11 @@ void Dump_XYZ::output_line2(
   GPU_Vector<double>& virial_per_atom,
   const double* cpu_thermo)
 {
-  // time
-  fprintf(fid_, "Time=%.8f", time * TIME_UNIT_CONVERSION); // output time is in units of fs
+  fprintf(fid_, "Time=%.8f", time * TIME_UNIT_CONVERSION);
 
-  // PBC
   fprintf(
     fid_, " pbc=\"%c %c %c\"", box.pbc_x ? 'T' : 'F', box.pbc_y ? 'T' : 'F', box.pbc_z ? 'T' : 'F');
 
-  // box
   const double lattice[9] = {
     box.cpu_h[0],
     box.cpu_h[3],
@@ -243,7 +231,6 @@ void Dump_XYZ::output_line2(
     box.cpu_h[8]};
   print_tensor("Lattice", lattice);
 
-  // Energy and virials in eV, and symmetric stress in eV/A^3.
   const auto& total = sample_->virial(virial_per_atom);
 
   fprintf(fid_, " energy=");
@@ -271,7 +258,6 @@ void Dump_XYZ::output_line2(
     cpu_thermo[4]};
   print_tensor("stress", stress);
 
-  // Properties
   fprintf(fid_, " Properties=species:S:1:pos:R:3");
 
   if (quantities_.has_mass_) {
@@ -317,7 +303,6 @@ void Dump_XYZ::output_line2(
     fprintf(fid_, " position_mode=unwrapped");
   }
 
-  // Over
   fprintf(fid_, "\n");
 }
 
@@ -371,10 +356,8 @@ void Dump_XYZ::end_of_step(
     fid_ = my_fopen(filename.c_str(), "w");
   }
 
-  // line 1
   fprintf(fid_, "%d\n", number_of_atoms_to_dump);
 
-  // line 2
   output_line2(global_time, box, groups, atom.virial_per_atom, integrate.read_thermo(thermo));
 
   xyz.add((use_unwrapped_position_ ? unwrapped : position).data(), 3);

@@ -99,8 +99,6 @@ void Dump_Polarizability::end_of_step(
 
 void Dump_Polarizability::write_polarizability(const int step)
 {
-  // Write the same polarizability values as the NEP executable:
-  // xx, yy, zz, xy, yz, zx
   fprintf(
     file_,
     "%d%20.10e%20.10e%20.10e%20.10e%20.10e%20.10e\n",

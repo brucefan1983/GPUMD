@@ -62,5 +62,5 @@ private:
   bool mfield_use_region_ = false;
   double mfield_region_[6] = {};
   bool mfield_enabled_ = false;
-  double mfield_[3] = {}; // eV/muB
+  double mfield_[3] = {};
 };

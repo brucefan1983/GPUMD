@@ -141,7 +141,6 @@ void Dump_Observer::end_of_step(
         global_time, box, atom, evaluator_.get_force_per_atom(), cpu_thermo, potential_index);
     }
     if (write_thermo_now) {
-      // Ensemble::find_thermo stores the temperature, also under PIMD.
       write_thermo_row(
         thermo_files_[potential_index],
         cpu_thermo,
@@ -156,14 +155,11 @@ void Dump_Observer::end_of_step(
 void Dump_Observer::output_line2(
   const double time, const Box& box, const double* cpu_thermo, FILE* fid_)
 {
-  // time
-  fprintf(fid_, "Time=%.8f", time * TIME_UNIT_CONVERSION); // output time is in units of fs
+  fprintf(fid_, "Time=%.8f", time * TIME_UNIT_CONVERSION);
 
-  // PBC
   fprintf(
     fid_, " pbc=\"%c %c %c\"", box.pbc_x ? 'T' : 'F', box.pbc_y ? 'T' : 'F', box.pbc_z ? 'T' : 'F');
 
-  // box
   fprintf(
     fid_,
     " Lattice=\"%.8f %.8f %.8f %.8f %.8f %.8f %.8f %.8f %.8f\"",
@@ -177,7 +173,6 @@ void Dump_Observer::output_line2(
     box.cpu_h[5],
     box.cpu_h[8]);
 
-  // energy and virial (symmetric tensor) in eV, and stress (symmetric tensor) in eV/A^3
   evaluator_.sum_virial(cpu_total_virial_.data());
 
   fprintf(fid_, " energy=%.8f", cpu_thermo[1]);
@@ -206,7 +201,6 @@ void Dump_Observer::output_line2(
     cpu_thermo[7],
     cpu_thermo[4]);
 
-  // Properties
   fprintf(fid_, " Properties=species:S:1:pos:R:3");
 
   if (has_velocity_) {
@@ -216,7 +210,6 @@ void Dump_Observer::output_line2(
     fprintf(fid_, ":forces:R:3");
   }
 
-  // Over
   fprintf(fid_, "\n");
 }
 
@@ -238,10 +231,8 @@ void Dump_Observer::write_exyz(
 
   auto& xyz = sample_->xyz();
   xyz.begin(num_atoms_total, atom.type_symbols, atom.cpu_type, 8);
-  // line 1
   fprintf(fid_, "%d\n", num_atoms_total);
 
-  // line 2
   output_line2(global_time, box, cpu_thermo, fid_);
 
   xyz.add(position.data(), 3);

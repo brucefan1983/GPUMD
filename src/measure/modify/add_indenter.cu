@@ -25,7 +25,6 @@ Major contributors:
 #include "utilities/read_file.cuh"
 #include <cmath>
 
-// Apply the minimum-image convention to unwrapped displacements.
 static __device__ double indenter_mic(const double d, const double length, const int pbc)
 {
   return pbc ? d - length * nearbyint(d / length) : d;
@@ -72,7 +71,6 @@ static __global__ void gpu_add_indenter(
       d[2] = axis == 2 ? 0.0 : indenter_mic(d[2], box.cpu_h[8], box.pbc_z);
       const double distance = sqrt(d[0] * d[0] + d[1] * d[1] + d[2] * d[2]);
       penetration = radius - distance;
-      // The direction at the exact center/axis is undefined. Use zero there.
       if (penetration > 0.0 && distance > 0.0) {
         const double magnitude = stiffness * penetration * penetration;
         for (int k = 0; k < 3; ++k) {
@@ -90,7 +88,6 @@ static __global__ void gpu_add_indenter(
     }
   }
 
-  // Reduce only on sampling steps. The first three components are the reaction force.
   if (sample) {
     __shared__ double sum[4][block_size];
     sum[0][lane] = -f[0];

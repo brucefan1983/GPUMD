@@ -93,7 +93,6 @@ static __device__ bool is_in_region(
   return sa >= amin && sa < amax && sb >= bmin && sb < bmax && sc >= cmin && sc < cmax;
 }
 
-// spin is in muB; this converts a tesla-valued B to magnetic force in eV/muB.
 void Spin_Magnetic_Field::parse(
   const std::vector<std::string>& tokens, const std::vector<Group>& group)
 {

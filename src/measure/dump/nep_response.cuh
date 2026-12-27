@@ -57,7 +57,7 @@ private:
   GPU_Vector<double> force_per_atom_;
   GPU_Vector<double> virial_per_atom_;
   GPU_Vector<double> sum_;
-  int model_type_ = 0; // 1=dipole, 2=polarizability
+  int model_type_ = 0;
   int num_atoms_ = 0;
 
   void update_potential(float* parameters);

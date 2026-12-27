@@ -273,13 +273,11 @@ void SHC::post_run(const int, const double time_step, Integrate&, Atom& atom, Bo
   if (group_id == -1) {
     for (int n = 1; n < group_num; ++n) {
       const int offset_k = (Nc * 2 - 1) * n;
-      // ki and ko are in units of A*eV/ps
       for (int nc = 0; nc < Nc * 2 - 1; ++nc) {
         fprintf(
           fid, "%g %g %g\n", (nc + 1 - Nc) * dt_in_ps, ki_[nc + offset_k], ko_[nc + offset_k]);
       }
       const int offset_s = num_omega * n;
-      // shc_i and shc_o are in units of A*eV = A*eV/ps/THz
       for (int nc = 0; nc < num_omega; ++nc) {
         fprintf(
           fid, "%g %g %g\n", (nc + 1) * d_omega, shc_i_[nc + offset_s], shc_o_[nc + offset_s]);

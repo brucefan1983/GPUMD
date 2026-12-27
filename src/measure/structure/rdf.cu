@@ -108,7 +108,7 @@ __global__ void gpu_find_rdf_ON1(
     }
   }
 }
-} // namespace
+}
 
 void RDF::find_rdf(
   Box& box,
