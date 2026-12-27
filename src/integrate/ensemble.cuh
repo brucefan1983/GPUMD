@@ -64,6 +64,8 @@ enum class EnsembleType {
   TI_NEP
 };
 
+EnsembleType parse_ensemble_type(const std::string& name);
+
 inline bool is_standard_nvt(const EnsembleType type)
 {
   return type == EnsembleType::NVT_BER || type == EnsembleType::NVT_NHC ||

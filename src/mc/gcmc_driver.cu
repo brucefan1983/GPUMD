@@ -19,6 +19,7 @@ Major contributors:
 ------------------------------------------------------------------------------*/
 
 #include "gcmc_driver.cuh"
+#include "integrate/ensemble.cuh"
 #include "main_gpumd/run.cuh"
 #include "mc_ensemble_gcmc.cuh"
 #include "model/atom.cuh"
@@ -92,12 +93,10 @@ std::vector<int> get_schedule_indices(const std::vector<std::string>& tokens)
   if (tokens.size() < 2) {
     return indices;
   }
-  const std::string& name = tokens[1];
-  if (
-    name == "nvt_ber" || name == "npt_ber" || name == "nvt_nhc" || name == "nvt_lan" ||
-    name == "nvt_bdp" || name == "nvt_bao" || name == "nvt_qtb" || name == "npt_scr") {
+  const auto type = parse_ensemble_type(tokens[1]);
+  if (is_standard_nvt(type) || is_standard_npt(type)) {
     indices.push_back(2);
-  } else if (name == "nvt_mttk" || name == "npt_mttk" || name == "nph_mttk" || name == "npt_qtb") {
+  } else if (type == EnsembleType::MTTK || type == EnsembleType::NPT_QTB) {
     int i = 2;
     while (i < (int)tokens.size()) {
       const std::string& key = tokens[i];

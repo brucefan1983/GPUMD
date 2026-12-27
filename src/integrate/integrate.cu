@@ -258,7 +258,7 @@ void Integrate::compute2(
   }
 }
 
-static EnsembleType parse_ensemble_type(const std::string& name)
+EnsembleType parse_ensemble_type(const std::string& name)
 {
   struct Entry {
     const char* name;
