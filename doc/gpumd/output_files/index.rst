@@ -89,6 +89,30 @@ A file page describes its columns, units, and any headers or blocks needed to se
      - :ref:`ensemble <kw_ensemble>` with ``ttm`` or ``heat_ttm``
      - Electron temperature snapshots on the TTM grid
      - Overwrite
+   * - ``ti.csv``
+     - :ref:`ensemble ti <kw_ensemble_ti>`
+     - Fixed coupling
+     - Overwrite
+   * - ``ti_as.csv``
+     - :ref:`ensemble ti_as <kw_ensemble_ti_as>`
+     - Adiabatic switching
+     - Overwrite
+   * - ``ti_rs.csv``
+     - :ref:`ensemble ti_rs <kw_ensemble_ti_rs>`
+     - Reversible scaling
+     - Overwrite
+   * - ``ti_spring.csv``, ``ti_spring.yaml``
+     - :ref:`ensemble ti_spring <kw_ensemble_ti_spring>`
+     - Harmonic reference
+     - Overwrite
+   * - ``ti_liquid.csv``, ``ti_liquid.yaml``
+     - :ref:`ensemble ti_liquid <kw_ensemble_ti_liquid>`
+     - Liquid reference
+     - Overwrite
+   * - ``ti_nep.csv``, ``ti_nep.yaml``
+     - :ref:`ensemble ti_nep <kw_ensemble_ti_nep>`
+     - NEP switching
+     - Overwrite
    * - :ref:`hac.out <hac_out>`
      - :ref:`compute_hac <kw_compute_hac>`
      - Thermal conductivity data from the :term:`EMD` method

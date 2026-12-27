@@ -3,41 +3,37 @@
 ``ensemble`` (TI)
 =====================
 
-Run thermodynamic integration at a fixed coupling parameter ``lambda``.
-The reference system is the same as for :ref:`ti_spring <kw_ensemble_ti_spring>`, but the coupling does not change during the run.
+Run thermodynamic integration at a fixed coupling to a harmonic reference.
 
 Syntax
 ------
 
 ::
 
-    ensemble ti lambda <lambda> temp <temperature> tperiod <tau_temperature> spring <element_name> <spring_constant>
+  ensemble ti [lambda <value>] temp <T> [tperiod <tau_T>] spring <element> <k> ...
 
 Parameters
 ----------
 
-- ``<temperature>``: The temperature of the simulation.
-- ``<tau_temperature>``: Thermostat coupling period in time steps; optional, with a default of ``100``.
-- ``<element_name>`` and ``<spring_constant>``: Specify the spring constants of elements.
-- ``<lambda>``: The lambda value of the simulation.
+* ``lambda`` sets the fraction of the spring force, from 0 (default, original potential) to 1 (harmonic reference).
+* Use a positive temperature ``T`` in K and a positive thermostat period ``tau_T`` in steps (default 100).
+* End the command with ``spring`` and one element symbol and positive spring constant (eV/Å²) per element.
+  Springs are centered on the positions at the start of the run.
 
 Output
 ------
 
 Each run overwrites ``ti.csv``.
-The header is ``pe,espring``, followed by one row per MD step.
-The columns are the interatomic-potential energy and harmonic-reference energy, both in eV/atom.
+The header ``pe,espring`` is followed by one row per MD step with the original and harmonic potential energies in eV/atom.
 
 Examples
 --------
 
-.. code-block:: text
+Use 30% spring force and 70% original force::
 
-    ensemble ti lambda 0.3 temp 300 spring Si 6 O 5
-
-This command uses lambda value 0.3 (30% spring force and 70% original force field). The spring constant is 6 eV/Å² for Si and 5 eV/Å² for O.
+  ensemble ti lambda 0.3 temp 300 spring Si 6 O 5
 
 Notes
 -----
 
-None.
+To vary the coupling during a run, use :ref:`ti_spring <kw_ensemble_ti_spring>`.
