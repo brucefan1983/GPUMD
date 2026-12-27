@@ -17,22 +17,12 @@ Syntax
 Parameters
 ----------
 
-``<mode>`` must be an integer that can assume one of the following values.
-
-=====  =====================================================
-Value  Mode
------  -----------------------------------------------------
-0      not to output descriptors during prediction (default)
-1      output per-structure descriptors during prediction
-2      output per-atom descriptors during prediction
-=====  =====================================================
+Use ``0`` to disable output (default), ``1`` for structure averages or ``2`` for individual atoms.
 
 Output
 ------
 
-With ``prediction 1`` and mode 1 or 2, normalized descriptors from ``train.xyz`` are appended to :ref:`descriptor.out <descriptor_out>`.
-Mode 1 writes one row per structure; mode 2 writes one row per atom.
-No descriptor file is written during training.
+With :ref:`prediction 1 <kw_prediction>`, modes 1 and 2 append normalized descriptors to :ref:`descriptor.out <descriptor_out>`.
 
 Examples
 --------

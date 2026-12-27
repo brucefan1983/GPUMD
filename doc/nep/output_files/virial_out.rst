@@ -6,18 +6,10 @@
 ``virial_*.out``
 ================
 
-The ``virial_train.out`` and ``virial_test.out`` files contain the predicted and target virials.
+Each row gives the predicted virial components followed by the target components in eV/atom for one :ref:`structure <train_test_xyz>`.
 
-There are :math:`N_\mathrm{c}` rows, where :math:`N_\mathrm{c}` is the number of configurations in the :ref:`train.xyz and test.xyz input files <train_test_xyz>`.
+* Ordinary energy models use 12 columns, with each tensor ordered ``xx yy zz xy yz zx``.
+* NEP-spin uses 18 columns, with each full tensor ordered ``xx xy xz yx yy yz zx zy zz``.
 
-For models other than NEP-Spin, there are 12 columns.
-The first 6 columns give the :math:`xx`, :math:`yy`, :math:`zz`, :math:`xy`, :math:`yz`, and :math:`zx` virial components calculated using the :term:`NEP` model.
-The last 6 columns give the corresponding target virials.
-
-For a structure without target virial or stress, a target value of -1e6 will be output to remind the user about this.
-
-The virial values are in units of eV/atom.
-
-For NEP-Spin, the same files have 18 columns: nine predicted components followed by nine reference components, both in the row-major order of the input ``virial`` field
-(:math:`xx,xy,xz,yx,yy,yz,zx,zy,zz`).
-For a frame without a reference, all nine reference values are ``-1e6``.
+Missing target components are marked ``-1e6``.
+See :ref:`stress_*.out <stress_out>` for the symmetric stress in GPa.

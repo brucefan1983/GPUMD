@@ -17,7 +17,7 @@ Syntax
 Parameters
 ----------
 
-Here, ``<number_of_generations>`` must be a positive integer and defaults to :math:`100`.
+Give a positive integer (default 100).
 
 Output
 ------
@@ -35,4 +35,4 @@ Examples
 Notes
 -----
 
-None.
+See :ref:`save_potential <kw_save_potential>` for numbered snapshots.
