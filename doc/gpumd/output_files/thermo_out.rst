@@ -5,28 +5,18 @@
 ``thermo.out``
 ==============
 
-This file contains the global thermodynamic quantities sampled at a given frequency.
-The frequency of the output is controlled via the :ref:`dump_thermo keyword <kw_dump_thermo>`.
-
-Results are appended to the file.
+Each run with :ref:`dump_thermo <kw_dump_thermo>` appends a header and global thermodynamic data.
 
 File format
 -----------
 
-Comment lines starting with ``#`` record the output settings and column names.
-A new header is appended for each run that uses ``dump_thermo``.
+Lines beginning with ``#`` give the settings and column names.
+Each sample has 18 columns:
 
-The numerical data have 18 columns, each containing the values of a quantity at increasing time points::
-
-  column   1 2 3 4  5  6  7   8   9   10 11 12 13 14 15 16 17 18
-  quantity T K U Pxx Pyy Pzz Pyz Pxz Pxy ax ay az bx by bz cx cy cz
-
-* ``T`` is the temperature (in units of K)
-* ``K`` is the kinetic energy (in units of eV) of the system
-* ``U`` is the potential energy (in units of eV) of the system
-* ``Pxx Pyy Pzz Pyz Pxz Pxy`` are pressure tensor components in GPa.
-* ``ax ay az bx by bz cx cy cz`` are the Cartesian components of the cell vectors
-  :math:`\boldsymbol a,\boldsymbol b,\boldsymbol c` in Å.
+* 1 — temperature ``T`` (K).
+* 2–3 — total kinetic and potential energy (eV), respectively.
+* 4–9 — pressure components ``xx yy zz yz xz xy`` (GPa).
+* 10–18 — Cartesian components ``ax ay az bx by bz cx cy cz`` of the cell vectors (Å).
 
 Notes
 -----

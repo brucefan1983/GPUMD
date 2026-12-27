@@ -5,7 +5,7 @@
 ``dump_thermo``
 ===================
 
-This keyword controls the writing of global thermodynamic quantities to the :ref:`thermo.out output file <thermo_out>`.
+Sample global thermodynamic quantities.
 
 Syntax
 ------
@@ -27,11 +27,9 @@ Global thermodynamic quantities are written to :ref:`thermo.out <thermo_out>`.
 Examples
 --------
 
-To dump the global thermodynamic quantities every 1000 steps for a run, one can add::
+Write a row every 1,000 steps::
 
   dump_thermo 1000
-
-before the :ref:`run keyword <kw_run>`.
 
 Notes
 -----

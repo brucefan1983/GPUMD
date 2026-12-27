@@ -28,14 +28,9 @@ Parameters
 Output
 ------
 
-If the uncertainty exceeds the specified threshold, :math:`\sigma_f>\delta`, for a structure in a step of a molecular dynamics simulation, then that structure is appended to the file `active.xyz` in the `extended XYZ format <https://github.com/libAtoms/extxyz>`_.
-Additionally, the simulation time :math:`t` and :math:`\sigma_f` are written to the file `active.out` whether or not :math:`\sigma_f>\delta`.
-A model with forces that are not finite gives a NaN uncertainty.
-If the uncertainty of any atom is NaN, :math:`\sigma_f` is NaN and the structure is appended to `active.xyz`.
-The energy, virial and forces in `active.xyz` are those of the main potential alone.
-The `stress` field holds the pressure tensor in eV/Å³, which adds the kinetic contribution of the velocities to the virial of the main potential.
-The forces exclude those that other keywords add to the atoms, such as `add_force` and `add_efield`.
-Checking the uncertainty leaves the trajectory of the molecular dynamics run unchanged.
+Each check appends the time and uncertainty to :ref:`active.out <active_out>`.
+GPUMD appends the structure to :ref:`active.xyz <active_xyz>` if :math:`\sigma_f > \delta` or any atomic uncertainty is NaN.
+The check leaves the trajectory unchanged.
 
 Examples
 --------
@@ -55,21 +50,16 @@ Notes
 * Repeat this command before each run that needs it. You can use a different set of auxiliary models for :ref:`dump_observer <kw_dump_observer>` in the same run.
 * This command requires one visible GPU and a single NEP energy model as the main potential.
   Spin models, WPE and :ref:`ti_nep <kw_ensemble_ti_nep>` are not supported.
-* If the system has exploded, unphysical structures may be saved since no upper bound is set on the uncertainty :math:`\sigma_f`.
-  Ensure that the resulting structures in `active.xyz` are physical.
+* Inspect selected structures for unphysical configurations before adding them to the training set.
 
 Uncertainty
 ^^^^^^^^^^^
 
-The uncertainty :math:`\sigma_f` is estimated as the maximum over the atoms :math:`i` of the standard deviation of the force over the :math:`M` models,
+For :math:`M` models, the uncertainty is the largest root-mean-square deviation from the mean force vector on any atom:
 
 .. math::
-        \sigma_f = \textrm{max}_i \sqrt{ \sigma_{i,x}^2 + \sigma_{i, y}^2 + \sigma_{i, z}^2  },
 
-where
+   \sigma_f = \max_i \sqrt{\frac{1}{M} \sum_{m=1}^M
+       \left|\boldsymbol F_i^{(m)}-\overline{\boldsymbol F}_i\right|^2}.
 
-.. math::
-        \sigma_{i,k}^2 = \frac{1}{M} \sum_{m=1}^{M} \left( F_{i,k}^{(m)} - \bar{F}_{i,k} \right)^2
-
-is the variance of the :math:`k` Cartesian component of the force on atom :math:`i`.
-Here, :math:`F_{i,k}^{(m)}` is that component for model :math:`m`, and :math:`\bar{F}_{i,k}` is its mean over the models.
+Here :math:`\boldsymbol F_i^{(m)}` is the force on atom :math:`i` from model :math:`m`.

@@ -14,79 +14,52 @@ Syntax
 
 .. code::
 
-   dump_xyz <interval> <filename> [group <grouping_method> <group_id>] [precision <single|double>] [split <frames_per_file>] {<property_1> <property_2> ...}
+   dump_xyz <interval> <filename> [<options> ...] [<properties> ...]
 
 Parameters
 ----------
 
-* ``interval`` is the output interval (number of steps) of the data.
+Write one frame to ``filename`` every ``interval`` MD steps (positive integer).
+Use distinct paths for multiple trajectories in one run.
 
-* ``filename`` is the output file.
+* ``group <grouping_method> <group_id>`` restricts the atom list to a :ref:`group <grouping_methods>` (default all atoms).
+* ``precision single`` (default) and ``precision double`` give nine and 17 significant digits for atomic data and frame tensors.
+  ``Time`` is always in fs with eight decimal places.
+* ``split <frames_per_file>`` sets a positive maximum number of frames per file.
+  Use an ordinary filename with this option.
 
-  If it ends in ``*``, each frame is written to a separate file, with the star replaced by the step number.
+Choose any of ``mass``, ``velocity``, ``force``, ``potential``, ``virial``, ``charge``, ``bec``, ``group_labels``, ``spin``, ``mforce`` and ``spin_velocity``.
+Positions are wrapped by default. Choose either ``unwrapped_position`` for both representations or ``unwrapped_position_only`` for unwrapped positions alone.
 
-* The optional ``split`` parameter is the maximum number of frames written per XYZ file (a positive integer).
-  For example, ``dump_xyz 100 trajectory.xyz split 10000`` writes 10000 frames to ``trajectory_0001.xyz``, then 10000 frames to ``trajectory_0002.xyz``, and so on.
-  The final file can contain fewer frames. Existing numbered files are skipped to avoid overwriting data when restarting or issuing another ``run`` command.
-  The ``split`` option cannot be used with a filename ending in ``*``.
-
-* The ``group`` option restricts the output to the atoms in group ``group_id`` of grouping method ``grouping_method``.
-
-  Without this option, all atoms are written.
-
-* The ``precision`` option sets the significant digits for atomic data and frame tensors.
-  Use ``single`` (default) for nine digits or ``double`` for 17.
-  ``Time`` is always written in fs with eight decimal places.
-
-* Then one can write the properties to be output, and the allowed properties include: ``mass``, ``velocity``, ``force``, ``potential``, ``virial``, ``charge``, ``bec``, ``group_labels``, ``spin``, ``mforce``, ``spin_velocity``, ``unwrapped_position``, and ``unwrapped_position_only``.
-
-  ``group_labels`` writes one integer column per grouping method, containing each atom's group label.
-
-* The wrapped positions are included by default.
-  The ``unwrapped_position`` option writes both wrapped and unwrapped positions.
-  The ``unwrapped_position_only`` option writes only unwrapped positions.
-  The ``unwrapped_position`` and ``unwrapped_position_only`` options are mutually exclusive.
+.. _dump_xyz_writing:
 
 Output
 ------
 
-The selected properties are written in :ref:`extended XYZ format <dump_xyz>`.
+See :ref:`dump.xyz <dump_xyz>` for fields and units.
+
+* Ordinary filename — append frames to the file.
+* Trailing ``*`` — replace the star with the step number in the current run and write one file per frame.
+  Step numbers restart with each run, so using the same prefix can overwrite earlier frames.
+* ``split`` — create numbered files such as ``trajectory_0001.xyz`` and ``trajectory_0002.xyz`` for ``trajectory.xyz``.
+  Existing numbers are skipped. The last file may be shorter.
 
 Examples
 --------
 
-.. code::
+Write both position representations and velocities every 15 steps::
 
-    # dump positions every 1000 steps, for the whole system:
-    dump_xyz 1000 positions.xyz
+   dump_xyz 15 both.xyz unwrapped_position velocity
 
-    # dump wrapped and unwrapped positions, plus velocities:
-    dump_xyz 15 both.xyz unwrapped_position velocity
+Write up to 10,000 frames per file for group 0 of method 1::
 
-    # dump only unwrapped positions, plus velocities:
-    dump_xyz 15 dump.xyz unwrapped_position_only velocity
-
-    # dump many other quantities every 100 steps, for atoms in group 0 of grouping method 1:
-    dump_xyz 100 properties.xyz group 1 0 mass velocity potential force virial
-
-    # dump forces with the full precision of the underlying double-precision values:
-    dump_xyz 100 forces.xyz precision double force
-
-    # dump 10000 frames per file, with one frame every 100 steps:
-    dump_xyz 100 trajectory.xyz split 10000
-
-    run 1000000
+   dump_xyz 100 trajectory.xyz group 1 0 split 10000 force potential virial
 
 Notes
 -----
 
-* Repeat this command before each run that needs this output.
-* With no ``split`` option or trailing ``*``, the output file has an appending behavior.
-  With ``split``, each run creates new numbered files without overwriting existing chunks.
-* Different from many of the other keywords, this keyword is allowed to be invoked multiple times within one run.
-* If the potential provides atomic charges, these charges are written.
-  Otherwise, the charges specified in ``model.xyz`` via ``charge:R:1`` are written.
-* The Born effective charge (:term:`BEC`) is only meaningful for a qNEP model trained with target :term:`BEC`.
+* ``charge`` uses the model charges when available, otherwise the charges in :ref:`model.xyz <model_xyz>`.
+  ``bec`` requires qNEP. For meaningful :term:`BEC` values, use a model trained and validated for this target.
 * ``spin`` and ``mforce`` require a NEP-spin model and ``spin:R:3`` in ``model.xyz``.
   ``spin_velocity`` additionally requires spin velocities initialized by TSPIN or supplied as ``spin_vel:R:3`` in ``model.xyz``.
   It writes ``spin_vel:R:3`` in :math:`\mu_B/\mathrm{fs}`.

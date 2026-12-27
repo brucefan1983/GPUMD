@@ -5,14 +5,12 @@
 ``dump.xyz``
 ===============
 
-File containing per-atom data written by the :ref:`dump_xyz keyword <kw_dump_xyz>`.
+Use :ref:`dump_xyz <kw_dump_xyz>` to choose the filename and :ref:`writing mode <dump_xyz_writing>`.
 
-The file name is chosen by the user, so ``dump.xyz`` is only a common convention rather than a
-fixed name.
-If the name given to :ref:`dump_xyz <kw_dump_xyz>` ends with a star (``*``), one file is written
-per frame and the star is replaced by the step number.
+File format
+-----------
 
-Every frame contains the atomic species and positions.
+Each frame uses the `extended XYZ format <https://github.com/libAtoms/extxyz>`_ and contains the atomic species and positions.
 The ``pos:R:3`` columns contain wrapped positions by default.
 The ``unwrapped_position`` option keeps wrapped positions in ``pos:R:3`` and adds
 unwrapped positions in ``unwrapped_position:R:3``.
@@ -29,7 +27,30 @@ It gives the time, periodic boundary flags, cell and, for classical MD:
 * For spin simulations, ``spin_virial`` gives the full sum of the per-atom virials in eV,
   in row-major order ``xx xy xz yx yy yz zx zy zz``.
 
-File format
------------
-This file is in the `extended XYZ format <https://github.com/libAtoms/extxyz>`_.
-By default, each new frame is appended to the file.
+Read the atom columns in the order given by ``Properties``.
+The following options use different field names:
+
+.. list-table::
+   :header-rows: 1
+   :widths: 32 38 30
+
+   * - Option
+     - Field
+     - Unit
+   * - ``velocity``
+     - ``vel:R:3``
+     - Å/fs
+   * - ``force``
+     - ``forces:R:3``
+     - eV/Å
+   * - ``potential``
+     - ``energy_atom:R:1``
+     - eV
+   * - ``spin_velocity``
+     - ``spin_vel:R:3``
+     - muB/fs
+   * - ``group_labels``
+     - ``group:I:M``
+     - One ID per method
+
+Positions are in Å, masses in amu, charges and BECs in e, magnetic moments in muB, magnetic forces in eV/muB and virials in eV.

@@ -32,10 +32,7 @@ With just the main model, it writes :ref:`observer.out <observer_out>` and :ref:
 With auxiliary models, GPUMD writes the results of the main model to ``observer0.out`` and ``observer0.xyz``.
 The auxiliary models are numbered from 1 in the order listed on the ``dump_observer`` line.
 
-The energy, virial and forces in each file are those of the respective potential alone.
-The `stress` field in the extended XYZ files holds the pressure tensor in eV/Å³, which adds the kinetic contribution of the velocities to the virial of the respective potential.
-The forces exclude those that other keywords add to the atoms, such as `add_force` and `add_efield`.
-Evaluating the potentials leaves the molecular dynamics run unchanged.
+The model evaluations leave the trajectory unchanged.
 
 Examples
 --------

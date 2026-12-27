@@ -27,7 +27,11 @@ A file page describes its columns, units, and any headers or blocks needed to se
      - Overwrite
    * - :ref:`dump.xyz <dump_xyz>`
      - :ref:`dump_xyz <kw_dump_xyz>`
-     - Per-atom data in the extended XYZ format
+     - Extended XYZ trajectory
+     - :ref:`By filename and split option <dump_xyz_writing>`
+   * - :ref:`NetCDF trajectory <netcdf_trajectory>`
+     - :ref:`dump_netcdf <kw_dump_netcdf>`
+     - Per-atom data in a user-named file
      - Append
    * - :ref:`observer.xyz <observer_xyz>`
      - :ref:`dump_observer <kw_dump_observer>`
@@ -128,6 +132,10 @@ A file page describes its columns, units, and any headers or blocks needed to se
    * - :ref:`cohesive.out <cohesive_out>`
      - :ref:`compute_cohesive <kw_compute_cohesive>`
      - Cohesive energy curve
+     - Overwrite
+   * - :ref:`eigenvector.out <eigenvector_in>`
+     - :ref:`compute_phonon <kw_compute_phonon>`
+     - Modes at the Gamma point
      - Overwrite
    * - :ref:`D.out <D_out>`
      - :ref:`compute_phonon <kw_compute_phonon>`
