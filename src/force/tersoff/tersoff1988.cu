@@ -30,16 +30,15 @@ Major contributors:
 #include <vector>
 
 #define LDG(a, n) __ldg(a + n)
-#define BLOCK_SIZE_FORCE 64 // 128 is also good
+#define BLOCK_SIZE_FORCE 64
 #define EPSILON 1.0e-15
 
-// Easy labels for indexing
 #define A 0
 #define B 1
 #define LAMBDA 2
 #define MU 3
 #define BETA 4
-#define EN 5 // special name for n to avoid conflict
+#define EN 5
 #define C 6
 #define D 7
 #define H 8
@@ -70,7 +69,6 @@ Tersoff1988::Tersoff1988(FILE* fid, int num_of_types, const int num_atoms)
   printf("\n");
 
   int n_entries = num_types_ * num_types_ * num_types_;
-  // 14 parameters per entry of tersoff1988 + 5 pre-calculated values
   std::vector<double> cpu_ters(n_entries * NUM_PARAMS);
 
   char err[50] = "Error: Illegal Tersoff parameter.";
@@ -101,7 +99,6 @@ Tersoff1988::Tersoff1988(FILE* fid, int num_of_types, const int num_atoms)
     }
 
     int m_int = round(m);
-    // Parameter checking
     if (a < 0.0) {
       printf("%s A must be >= 0.\n", err);
       exit(1);
@@ -257,8 +254,7 @@ find_e_and_ep(int i, const double* __restrict__ ters, double d12, double d13, do
     ep = 0.0;
   } else {
     double r = d12 - d13;
-    if (LDG(ters, i + M) > 2.0) // if m == 3.0
-    {
+    if (LDG(ters, i + M) > 2.0) {
       e = exp(LDG(ters, i + ALPHA) * r * r * r);
       ep = LDG(ters, i + ALPHA) * 3.0 * r * r * e;
     } else {
@@ -283,7 +279,6 @@ find_e(int i, const double* __restrict__ ters, double d12, double d13, double& e
   }
 }
 
-// step 1: pre-compute all the bond-order functions and their derivatives
 static __global__ void find_force_tersoff_step1(
   const size_t number_of_particles,
   const Box box,
@@ -319,7 +314,7 @@ static __global__ void find_force_tersoff_step1(
         int n3 = g_neighbor_list[n1 + number_of_particles * i2];
         if (n3 == n2) {
           continue;
-        } // ensure that n3 != n2
+        }
         int type3 = g_type[n3];
         double x13 = g_x[n3] - x1;
         double y13 = g_y[n3] - y1;
@@ -341,8 +336,7 @@ static __global__ void find_force_tersoff_step1(
       int ijj = type1 * num_types2 + type2 * num_types + type2;
       bzn = pow(LDG(ters, ijj * NUM_PARAMS + BETA) * zeta, LDG(ters, ijj * NUM_PARAMS + EN));
       b_ijj = pow(1.0 + bzn, LDG(ters, ijj * NUM_PARAMS + MINUS_HALF_OVER_N));
-      if (zeta < 1.0e-16) // avoid division by 0
-      {
+      if (zeta < 1.0e-16) {
         g_b[i1 * number_of_particles + n1] = 1.0;
         g_bp[i1 * number_of_particles + n1] = 0.0;
       } else {
@@ -353,7 +347,6 @@ static __global__ void find_force_tersoff_step1(
   }
 }
 
-// step 2: calculate all the partial forces dU_i/dr_ij
 static __global__ void find_force_tersoff_step2(
   const size_t number_of_particles,
   const int num_owned,
@@ -402,7 +395,6 @@ static __global__ void find_force_tersoff_step2(
       find_fa_and_fap(ijj * NUM_PARAMS, ters, d12, fa_ijj_12, fap_ijj_12);
       find_fr_and_frp(ijj * NUM_PARAMS, ters, d12, fr_ijj_12, frp_ijj_12);
 
-      // (i,j) part
       double b12 = LDG(g_b, index);
       double factor3 =
         (fcp_ijj_12 * (fr_ijj_12 - b12 * fa_ijj_12) + fc_ijj_12 * (frp_ijj_12 - b12 * fap_ijj_12)) *
@@ -411,10 +403,8 @@ static __global__ void find_force_tersoff_step2(
       double f12y = y12 * factor3 * 0.5;
       double f12z = z12 * factor3 * 0.5;
 
-      // accumulate potential energy
       pot_energy += fc_ijj_12 * (fr_ijj_12 - b12 * fa_ijj_12) * 0.5;
 
-      // (i,j,k) part
       double bp12 = LDG(g_bp, index);
       for (int i2 = 0; i2 < neighbor_number; ++i2) {
         const size_t index_2 = n1 + number_of_particles * i2;
@@ -446,18 +436,14 @@ static __global__ void find_force_tersoff_step2(
         double g_ikj, gp_ikj;
         find_g_and_gp(ikj * NUM_PARAMS, ters, cos123, g_ikj, gp_ikj);
 
-        // exp with d12 - d13
         double e_ijk_12_13, ep_ijk_12_13;
         find_e_and_ep(ijk * NUM_PARAMS, ters, d12, d13, e_ijk_12_13, ep_ijk_12_13);
 
-        // exp with d13 - d12
         double e_ikj_13_12, ep_ikj_13_12;
         find_e_and_ep(ikj * NUM_PARAMS, ters, d13, d12, e_ikj_13_12, ep_ikj_13_12);
 
-        // derivatives with cosine
         double dc = -fc_ijj_12 * bp12 * fa_ijj_12 * fc_ijk_13 * gp_ijk * e_ijk_12_13 +
                     -fc_ikj_12 * bp13 * fa_ikk_13 * fc_ikk_13 * gp_ikj * e_ikj_13_12;
-        // derivatives with rij
         double dr = (-fc_ijj_12 * bp12 * fa_ijj_12 * fc_ijk_13 * g_ijk * ep_ijk_12_13 +
                      (-fcp_ikj_12 * bp13 * fa_ikk_13 * g_ikj * e_ikj_13_12 +
                       fc_ikj_12 * bp13 * fa_ikk_13 * g_ikj * ep_ikj_13_12) *
@@ -480,7 +466,6 @@ static __global__ void find_force_tersoff_step2(
   }
 }
 
-// Wrapper of force evaluation for the Tersoff potential
 void Tersoff1988::compute_forces(
   const Force_Domain& domain, const Candidate_List& candidates, const Force_Context&)
 {
@@ -488,7 +473,6 @@ void Tersoff1988::compute_forces(
   const size_t stride = domain.position_stride;
   workspace_.prepare(domain, candidates, rc, true);
 
-  // pre-compute the bond order functions and their derivatives
   const int grid_size = (domain.num_centers - 1) / BLOCK_SIZE_FORCE + 1;
   find_force_tersoff_step1<<<grid_size, BLOCK_SIZE_FORCE, 0, domain.stream>>>(
     centers,
@@ -505,7 +489,6 @@ void Tersoff1988::compute_forces(
     workspace_.bp.data());
   GPU_CHECK_KERNEL
 
-  // pre-compute the partial forces
   find_force_tersoff_step2<<<grid_size, BLOCK_SIZE_FORCE, 0, domain.stream>>>(
     centers,
     domain.num_owned,
@@ -526,6 +509,5 @@ void Tersoff1988::compute_forces(
     workspace_.f12z.data());
   GPU_CHECK_KERNEL
 
-  // the final step: calculate force and related quantities
   workspace_.sum_forces(domain);
 }

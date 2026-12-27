@@ -67,11 +67,10 @@ static jboolean initJVM_(JNIEnv** rEnv)
   }
   JavaVMInitArgs tVMArgs;
   JavaVMOption tOptions[4];
-  tOptions[0].optionString = (char*)JVM_CLASS_PATH; // here, path/to/jse/lib/jse-all.jar
+  tOptions[0].optionString = (char*)JVM_CLASS_PATH;
   tOptions[1].optionString = (char*)"-Xmx1g";
   tOptions[2].optionString = (char*)"--enable-native-access=ALL-UNNAMED";
-  tOptions[3].optionString =
-    (char*)"-Djdk.lang.processReaperUseDefaultStackSize=true"; // avoid fail of thread create
+  tOptions[3].optionString = (char*)"-Djdk.lang.processReaperUseDefaultStackSize=true";
   tVMArgs.version = JNI_VERSION_1_6;
   tVMArgs.nOptions = 4;
   tVMArgs.options = tOptions;
@@ -188,7 +187,6 @@ static void computeGPUMD_(
 
 NNAP::NNAP(const char* setting_file, const char* nnap_file, int num_atoms)
 {
-  // init GPUMD settings, like zbl
   std::ifstream input(setting_file);
   if (!input.is_open()) {
     std::cout << "Failed to open " << setting_file << std::endl;
@@ -217,7 +215,6 @@ NNAP::NNAP(const char* setting_file, const char* nnap_file, int num_atoms)
   } else {
     printf("Use the NNAP potential with %d atom types.\n", num_types_);
   }
-  // zbl
   if (zbl_.enabled) {
     if (tokens.size() != 2 + num_types_) {
       std::cout << "The first line of nnap.txt should have " << num_types_ << " atom symbols."
@@ -237,7 +234,6 @@ NNAP::NNAP(const char* setting_file, const char* nnap_file, int num_atoms)
       zbl_.atomic_numbers[n] = atomic_number;
       printf("    type %d (%s with Z = %d).\n", n, tokens[2 + n].c_str(), zbl_.atomic_numbers[n]);
     }
-    // zbl params
     tokens = get_tokens(input);
     if ((tokens.size() != 3 && tokens.size() != 4) || tokens[0] != "zbl") {
       std::cout << "This line should be zbl <rc_inner> <rc_outer> [zbl_factor]." << std::endl;
@@ -268,7 +264,6 @@ NNAP::NNAP(const char* setting_file, const char* nnap_file, int num_atoms)
         zbl_.rc_outer);
     }
   }
-  // nn_max
   tokens = get_tokens(input);
   if (tokens.size() > 0 && tokens[0] == "nn_max") {
     if (tokens.size() != 2) {
@@ -286,7 +281,6 @@ NNAP::NNAP(const char* setting_file, const char* nnap_file, int num_atoms)
   if (num_atoms <= 0 || num_atoms > INT_MAX / nn_max_ || num_atoms > INT_MAX / 9)
     PRINT_INPUT_ERROR("NNAP arrays exceed the supported index range.");
 
-  // init jni env
   if (mEnv_ == NULL) {
     jboolean tSuc = initJVM_(&mEnv_);
     if (!tSuc)
@@ -294,7 +288,6 @@ NNAP::NNAP(const char* setting_file, const char* nnap_file, int num_atoms)
     if (mEnv_ == NULL)
       PRINT_INPUT_ERROR("Fail to get jni env");
   }
-  // init java NNAP object
   jboolean tSuc = cacheJClass_(mEnv_);
   if (exceptionCheck_(mEnv_) || !tSuc)
     PRINT_INPUT_ERROR("Fail to cache class of java NNAP");
@@ -306,7 +299,6 @@ NNAP::NNAP(const char* setting_file, const char* nnap_file, int num_atoms)
   mCore_ = mEnv_->NewGlobalRef(tObj);
   mEnv_->DeleteLocalRef(tObj);
 
-  // get rcut
   rc = rcutMax_(mEnv_, mCore_);
   if (exceptionCheck_(mEnv_))
     PRINT_INPUT_ERROR("Fail to get rcutMax");
@@ -328,7 +320,6 @@ NNAP::NNAP(const char* setting_file, const char* nnap_file, int num_atoms)
   }
   printf("    max cutoff = %g A.\n", rc);
 
-  // init nl cache
   const size_t slots = static_cast<size_t>(num_atoms) * nn_max_;
   neighbor_.NN.resize(num_atoms);
   neighbor_.NL.resize(slots);
@@ -341,7 +332,6 @@ NNAP::~NNAP(void)
 {
   if (mCore_ != NULL && mEnv_ != NULL) {
     close_(mEnv_, mCore_);
-    // only check, no error on destructor
     exceptionCheck_(mEnv_);
 
     mEnv_->DeleteGlobalRef(mCore_);
@@ -362,7 +352,7 @@ static __global__ void valid_nl_(
   float* __restrict__ nl_dy,
   float* __restrict__ nl_dz)
 {
-  int n1 = blockIdx.x * blockDim.x + threadIdx.x; // particle index
+  int n1 = blockIdx.x * blockDim.x + threadIdx.x;
   if (n1 < number_of_particles) {
     int neighbor_number = g_neighbor_number[n1];
     const double x1 = g_x[n1];
@@ -419,7 +409,6 @@ static __global__ void find_force_ZBL(
       float rc_inner = zbl.rc_inner;
       float rc_outer = zbl.rc_outer;
       if (zbl.use_typewise_cutoff) {
-        // zi and zj start from 1, so need to minus 1 here
         rc_outer = min(
           (COVALENT_RADIUS[zi - 1] + COVALENT_RADIUS[zj - 1]) * zbl.typewise_cutoff_factor,
           rc_outer);
@@ -469,7 +458,6 @@ void NNAP::compute(const Force_Input& input)
     exit(1);
   }
 
-  // build neighbor list here
   neighbor_.find_neighbor_global(number_of_atoms, rc, input.box, input.position);
   int grid_size = (number_of_atoms - 1) / BLOCK_SIZE_NNAP + 1;
   valid_nl_<<<grid_size, BLOCK_SIZE_NNAP>>>(
@@ -485,7 +473,6 @@ void NNAP::compute(const Force_Input& input)
     nl_dz_.data());
   GPU_CHECK_KERNEL
 
-  // invoke NNAP_cuda.computeGPUMD(...)
   computeGPUMD_(
     mEnv_,
     mCore_,
@@ -505,7 +492,6 @@ void NNAP::compute(const Force_Input& input)
   if (exceptionCheck_(mEnv_))
     PRINT_INPUT_ERROR("Fail when call computeGPUMD");
 
-  // zbl support
   if (zbl_.enabled) {
     find_force_ZBL<<<grid_size, BLOCK_SIZE_NNAP>>>(
       number_of_atoms,

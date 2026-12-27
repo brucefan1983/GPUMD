@@ -114,18 +114,18 @@ static __global__ void gpu_find_force_many_body(
   Neighbor_Error* error)
 {
   int n1 = blockIdx.x * blockDim.x + threadIdx.x;
-  double s_fx = 0.0;  // force_x
-  double s_fy = 0.0;  // force_y
-  double s_fz = 0.0;  // force_z
-  double s_sxx = 0.0; // virial_stress_xx
-  double s_sxy = 0.0; // virial_stress_xy
-  double s_sxz = 0.0; // virial_stress_xz
-  double s_syx = 0.0; // virial_stress_yx
-  double s_syy = 0.0; // virial_stress_yy
-  double s_syz = 0.0; // virial_stress_yz
-  double s_szx = 0.0; // virial_stress_zx
-  double s_szy = 0.0; // virial_stress_zy
-  double s_szz = 0.0; // virial_stress_zz
+  double s_fx = 0.0;
+  double s_fy = 0.0;
+  double s_fz = 0.0;
+  double s_sxx = 0.0;
+  double s_sxy = 0.0;
+  double s_sxz = 0.0;
+  double s_syx = 0.0;
+  double s_syy = 0.0;
+  double s_syz = 0.0;
+  double s_szx = 0.0;
+  double s_szy = 0.0;
+  double s_szz = 0.0;
 
   if (n1 < number_of_particles) {
     int neighbor_number = g_neighbor_number[n1];
@@ -166,12 +166,10 @@ static __global__ void gpu_find_force_many_body(
       double f21y = g_f12y[index];
       double f21z = g_f12z[index];
 
-      // per atom force
       s_fx += f12x - f21x;
       s_fy += f12y - f21y;
       s_fz += f12z - f21z;
 
-      // per-atom virial
       s_sxx += x12 * f21x;
       s_sxy += x12 * f21y;
       s_sxz += x12 * f21z;
@@ -187,9 +185,6 @@ static __global__ void gpu_find_force_many_body(
     g_fy[n1] += s_fy;
     g_fz[n1] += s_fz;
 
-    // xx xy xz    0 3 4
-    // yx yy yz    6 1 5
-    // zx zy zz    7 8 2
     g_virial[n1 + 0 * number_of_particles] += s_sxx;
     g_virial[n1 + 1 * number_of_particles] += s_syy;
     g_virial[n1 + 2 * number_of_particles] += s_szz;
@@ -221,18 +216,18 @@ static __global__ void gpu_find_force_many_body(
   Neighbor_Error* error)
 {
   int n1 = blockIdx.x * blockDim.x + threadIdx.x;
-  float s_fx = 0.0f;  // force_x
-  float s_fy = 0.0f;  // force_y
-  float s_fz = 0.0f;  // force_z
-  float s_sxx = 0.0f; // virial_stress_xx
-  float s_sxy = 0.0f; // virial_stress_xy
-  float s_sxz = 0.0f; // virial_stress_xz
-  float s_syx = 0.0f; // virial_stress_yx
-  float s_syy = 0.0f; // virial_stress_yy
-  float s_syz = 0.0f; // virial_stress_yz
-  float s_szx = 0.0f; // virial_stress_zx
-  float s_szy = 0.0f; // virial_stress_zy
-  float s_szz = 0.0f; // virial_stress_zz
+  float s_fx = 0.0f;
+  float s_fy = 0.0f;
+  float s_fz = 0.0f;
+  float s_sxx = 0.0f;
+  float s_sxy = 0.0f;
+  float s_sxz = 0.0f;
+  float s_syx = 0.0f;
+  float s_syy = 0.0f;
+  float s_syz = 0.0f;
+  float s_szx = 0.0f;
+  float s_szy = 0.0f;
+  float s_szz = 0.0f;
 
   if (n1 < number_of_particles) {
     int neighbor_number = g_neighbor_number[n1];
@@ -267,12 +262,10 @@ static __global__ void gpu_find_force_many_body(
       float f21y = g_f12y[index];
       float f21z = g_f12z[index];
 
-      // per atom force
       s_fx += f12x - f21x;
       s_fy += f12y - f21y;
       s_fz += f12z - f21z;
 
-      // per-atom virial
       s_sxx += x12 * f21x;
       s_syy += y12 * f21y;
       s_szz += z12 * f21z;
@@ -288,9 +281,6 @@ static __global__ void gpu_find_force_many_body(
     g_fy[n1] += s_fy;
     g_fz[n1] += s_fz;
 
-    // xx xy xz    0 3 4
-    // yx yy yz    6 1 5
-    // zx zy zz    7 8 2
     g_virial[n1 + 0 * number_of_particles] += s_sxx;
     g_virial[n1 + 1 * number_of_particles] += s_syy;
     g_virial[n1 + 2 * number_of_particles] += s_szz;

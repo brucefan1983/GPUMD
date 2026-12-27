@@ -63,7 +63,6 @@ static __global__ void find_energy_nep(
     int t1 = g_type[n1];
     float q[MAX_DIM] = {0.0f};
 
-    // get radial descriptors
     for (int i1 = 0; i1 < g_NN_radial[n1]; ++i1) {
       const size_t index = size_t(i1) * N + n1;
       float r12[3] = {g_x12_radial[index], g_y12_radial[index], g_z12_radial[index]};
@@ -72,7 +71,6 @@ static __global__ void find_energy_nep(
       accumulate_nep_radial(paramb, annmb, t1, t2, d12, q);
     }
 
-    // get angular descriptors
     for (int n = 0; n <= paramb.n_max_angular; ++n) {
       float s[NUM_OF_ABC] = {0.0f};
       for (int i1 = 0; i1 < g_NN_angular[n1]; ++i1) {

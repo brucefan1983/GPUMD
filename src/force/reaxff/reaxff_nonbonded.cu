@@ -30,7 +30,7 @@ namespace
 {
 
 constexpr int NB_BLOCK_SIZE = 128;
-constexpr int NB_LANES = 8; // 8 threads per atom -> 16 atoms per block
+constexpr int NB_LANES = 8;
 
 template <typename real>
 static __device__ __forceinline__ void accum_nonbonded_pair(
@@ -184,7 +184,7 @@ __global__ void gpu_reaxff_nonbonded_and_flush_large(
   }
 }
 
-} // namespace
+}
 
 template <typename real>
 void ReaxFFEngine<real>::compute_nonbonded_and_flush(
@@ -252,4 +252,4 @@ ReaxFFEngine<float>::compute_nonbonded_and_flush(const Force_Domain&, const Cand
 template void
 ReaxFFEngine<double>::compute_nonbonded_and_flush(const Force_Domain&, const Candidate_List&);
 
-} // namespace reaxff
+}

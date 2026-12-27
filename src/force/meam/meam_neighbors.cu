@@ -84,7 +84,6 @@ double box_deformation(const Box& current, const Box& old, MotionCheck& check)
       distortion_squared += delta * delta;
     }
   }
-  // The Frobenius norm bounds the contraction of any periodic image vector.
   return sqrt(distortion_squared);
 }
 
@@ -185,7 +184,7 @@ __global__ void pack_candidate_neighbors(
   }
 }
 
-} // namespace
+}
 
 constexpr double MeamNeighborList::compact_skin;
 
@@ -205,7 +204,6 @@ bool MeamNeighborReference::expired(
 
   MotionCheck check{};
   const double deformation = box_deformation(box, reference_box_, check);
-  // Reserve part of the skin for box deformation before allowing atomic motion.
   const double displacement = 0.5 * (skin - deformation_range * deformation);
   if (!(displacement > 0.0)) {
     return true;
@@ -317,7 +315,6 @@ void MeamNeighborList::build_compact(
     nullptr,
     error_.data());
   GPU_CHECK_KERNEL
-  // Keep the prefix sum wide until the total has been checked.
   scan_.run(counts_.data(), offsets_.data(), n + 1, stream);
   CHECK(
     gpuMemcpyAsync(&entries_, offsets_.data() + n, sizeof(size_t), gpuMemcpyDeviceToHost, stream));

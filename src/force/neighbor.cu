@@ -305,7 +305,6 @@ static __global__ void gpu_find_neighbor_ON1(
     get_neighbor_cell_offset_range(box.pbc_y, ny, y_begin, y_end);
     get_neighbor_cell_offset_range(box.pbc_x, nx, x_begin, x_end);
 
-    // get radial descriptors
     for (int k = z_begin; k < z_end; ++k) {
       const int cz = get_neighbor_cell_index(cell_id_z, k, nz);
       for (int j = y_begin; j < y_end; ++j) {
@@ -858,7 +857,7 @@ __global__ void gpu_find_local_neighbor_from_global(
   g_NN_local[n1] = checked_neighbor_count(n1, count_local, limit, Neighbor_Error::ThreeBody, error);
 }
 
-} // namespace
+}
 
 int Neighbor::check_atom_distance(
   const int N,

@@ -124,7 +124,6 @@ void EAM::initialize_eam2006dai(FILE* fid)
 
 EAM::~EAM() = default;
 
-// Compute x^19 directly to avoid 0/0 in the derivatives at x = 0.
 static __device__ __forceinline__ void find_power_19_and_20(const float x, float& x19, float& x20)
 {
   const float x2 = x * x;
@@ -134,7 +133,6 @@ static __device__ __forceinline__ void find_power_19_and_20(const float x, float
   x20 = x4 * x16;
 }
 
-// pair function (phi and phip have been intentionally halved here)
 static __device__ void
 find_phi(const EAM2004Zhou& eam, const int type, const float d12, float& phi, float& phip)
 {
@@ -150,17 +148,15 @@ find_phi(const EAM2004Zhou& eam, const int type, const float d12, float& phi, fl
          (phi1 * eam.re_inv[type]) * (eam.alpha[type] + 20.0f * x19_kappa / (1.0f + x20_kappa));
 }
 
-// density function f(r)
 static __device__ void find_f(const EAM2004Zhou& eam, const int type, const float d12, float& f)
 {
   float r_ratio = d12 * eam.re_inv[type];
-  float tmp = (r_ratio - eam.lambda[type]) * (r_ratio - eam.lambda[type]); // 2
-  tmp *= tmp;                                                              // 4
-  tmp *= tmp * tmp * tmp * tmp;                                            // 20
+  float tmp = (r_ratio - eam.lambda[type]) * (r_ratio - eam.lambda[type]);
+  tmp *= tmp;
+  tmp *= tmp * tmp * tmp * tmp;
   f = eam.fe[type] * exp(-eam.beta[type] * (r_ratio - 1.0f)) / (1.0f + tmp);
 }
 
-// derivative of the density function f'(r)
 static __device__ void find_fp(const EAM2004Zhou& eam, const int type, const float d12, float& fp)
 {
   float r_ratio = d12 * eam.re_inv[type];
@@ -180,7 +176,6 @@ find_f_and_fp(const EAM2004Zhou& eam, const int type, const float d12, float& f,
   fp = -(f * eam.re_inv[type]) * (eam.beta[type] + 20.0f * x19 / (1.0f + x20));
 }
 
-// pair function for EAM2004Zhou
 static __device__ void find_phi(
   const EAM2004Zhou& eam,
   const int type1,
@@ -209,7 +204,6 @@ static __device__ void find_phi(
   }
 }
 
-// embedding function
 static __device__ void
 find_F(const EAM2004Zhou& eam, const int type, const float rho, float& F, float& Fp)
 {
@@ -229,7 +223,6 @@ find_F(const EAM2004Zhou& eam, const int type, const float rho, float& F, float&
   }
 }
 
-// pair function (phi and phip have been intentionally halved here)
 static __device__ void find_phi(const EAM2006Dai& fs, const float d12, float& phi, float& phip)
 {
   if (d12 > fs.c) {
@@ -247,7 +240,6 @@ static __device__ void find_phi(const EAM2006Dai& fs, const float d12, float& ph
   }
 }
 
-// density function f(r)
 static __device__ void find_f(const EAM2006Dai& fs, const float d12, float& f)
 {
   if (d12 > fs.d) {
@@ -258,7 +250,6 @@ static __device__ void find_f(const EAM2006Dai& fs, const float d12, float& f)
   }
 }
 
-// derivative of the density function f'(r)
 static __device__ void find_fp(const EAM2006Dai& fs, const float d12, float& fp)
 {
   if (d12 > fs.d) {
@@ -269,7 +260,6 @@ static __device__ void find_fp(const EAM2006Dai& fs, const float d12, float& fp)
   }
 }
 
-// embedding function
 static __device__ void find_F(const EAM2006Dai& fs, const float rho, float& F, float& Fp)
 {
   float sqrt_rho = sqrt(rho);
@@ -277,7 +267,6 @@ static __device__ void find_F(const EAM2006Dai& fs, const float rho, float& F, f
   Fp = -fs.A * 0.5f / sqrt_rho;
 }
 
-// Calculate the embedding energy and its derivative
 template <int potential_model>
 static __global__ void find_force_eam_step1(
   const EAM2004Zhou eam2004zhou,
@@ -299,7 +288,7 @@ static __global__ void find_force_eam_step1(
   float* g_Fp,
   double* g_pe)
 {
-  int n1 = blockIdx.x * blockDim.x + threadIdx.x; // particle index
+  int n1 = blockIdx.x * blockDim.x + threadIdx.x;
 
   if (n1 < N) {
     int NN = g_NN_global[n1];
@@ -310,7 +299,6 @@ static __global__ void find_force_eam_step1(
 
     int count_local = 0;
 
-    // Calculate the density
     float rho = 0.0f;
     for (int i1 = 0; i1 < NN; ++i1) {
       int n2 = g_NL_global[n1 + candidate_stride * i1];
@@ -321,7 +309,7 @@ static __global__ void find_force_eam_step1(
       if (d12 < rc) {
         float rho12 = 0.0f;
         if (potential_model == 0) {
-          find_f(eam2004zhou, g_type[n2], d12, rho12); // density is contributed by n2
+          find_f(eam2004zhou, g_type[n2], d12, rho12);
         }
         if (potential_model == 1) {
           find_f(eam2006dai, d12, rho12);
@@ -336,10 +324,9 @@ static __global__ void find_force_eam_step1(
     g_NN_local[n1] =
       checked_neighbor_count(n1, count_local, MAX_EAM_NEIGHBORS, Neighbor_Error::Eam, error);
 
-    // Calculate the embedding energy F and its derivative Fp
     float F, Fp;
     if (potential_model == 0)
-      find_F(eam2004zhou, g_type[n1], rho, F, Fp); // embedding energy is for n1
+      find_F(eam2004zhou, g_type[n1], rho, F, Fp);
     if (potential_model == 1)
       find_F(eam2006dai, rho, F, Fp);
 
@@ -349,7 +336,6 @@ static __global__ void find_force_eam_step1(
   }
 }
 
-// Force evaluation kernel
 template <int potential_model>
 static __global__ void find_force_eam_step2(
   const EAM2004Zhou eam2004zhou,
@@ -371,19 +357,19 @@ static __global__ void find_force_eam_step2(
   double* g_pe)
 {
   int n1 = blockIdx.x * blockDim.x + threadIdx.x;
-  float s_fx = 0.0f;  // force_x
-  float s_fy = 0.0f;  // force_y
-  float s_fz = 0.0f;  // force_z
-  float s_pe = 0.0f;  // potential energy
-  float s_sxx = 0.0f; // virial_stress_xx
-  float s_sxy = 0.0f; // virial_stress_xy
-  float s_sxz = 0.0f; // virial_stress_xz
-  float s_syx = 0.0f; // virial_stress_yx
-  float s_syy = 0.0f; // virial_stress_yy
-  float s_syz = 0.0f; // virial_stress_yz
-  float s_szx = 0.0f; // virial_stress_zx
-  float s_szy = 0.0f; // virial_stress_zy
-  float s_szz = 0.0f; // virial_stress_zz
+  float s_fx = 0.0f;
+  float s_fy = 0.0f;
+  float s_fz = 0.0f;
+  float s_pe = 0.0f;
+  float s_sxx = 0.0f;
+  float s_sxy = 0.0f;
+  float s_sxz = 0.0f;
+  float s_syx = 0.0f;
+  float s_syy = 0.0f;
+  float s_syz = 0.0f;
+  float s_szx = 0.0f;
+  float s_szy = 0.0f;
+  float s_szz = 0.0f;
 
   if (n1 < N) {
     int type1 = g_type[n1];
@@ -429,15 +415,12 @@ static __global__ void find_force_eam_step2(
       float f21y = -y12 * (phip + Fp2 * fp1);
       float f21z = -z12 * (phip + Fp2 * fp1);
 
-      // two-body potential energy
       s_pe += phi;
 
-      // per atom force
       s_fx += f12x - f21x;
       s_fy += f12y - f21y;
       s_fz += f12z - f21z;
 
-      // per-atom virial
       s_sxx += x12 * f21x;
       s_sxy += x12 * f21y;
       s_sxz += x12 * f21z;
@@ -453,9 +436,6 @@ static __global__ void find_force_eam_step2(
     g_fy[n1] += s_fy;
     g_fz[n1] += s_fz;
 
-    // xx xy xz    0 3 4
-    // yx yy yz    6 1 5
-    // zx zy zz    7 8 2
     g_virial[n1 + 0 * N] += s_sxx;
     g_virial[n1 + 1 * N] += s_syy;
     g_virial[n1 + 2 * N] += s_szz;
@@ -466,12 +446,10 @@ static __global__ void find_force_eam_step2(
     g_virial[n1 + 7 * N] += s_szx;
     g_virial[n1 + 8 * N] += s_szy;
 
-    // save potential energy
     g_pe[n1] += s_pe;
   }
 }
 
-// Force evaluation wrapper
 template <int potential_model>
 void EAM::compute_model(const Force_Domain& domain, const Candidate_List& candidates)
 {

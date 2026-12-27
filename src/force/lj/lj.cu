@@ -23,7 +23,6 @@ Major contributors:
 #include "utilities/error.cuh"
 #include "utilities/gpu_macro.cuh"
 
-// best block size here: 128
 #define BLOCK_SIZE_FORCE 128
 
 LJ::LJ(FILE* fid, int num_types) : Potential("LJ")
@@ -58,7 +57,6 @@ LJ::LJ(FILE* fid, int num_types) : Potential("LJ")
 
 LJ::~LJ() = default;
 
-// get U_ij and (d U_ij / d r_ij) / r_ij (the LJ potential)
 static __device__ void find_p2_and_f2(float s6e4, float s12e4, float d12sq, float& p2, float& f2)
 {
   float d12inv2 = 1.0f / d12sq;
@@ -67,7 +65,6 @@ static __device__ void find_p2_and_f2(float s6e4, float s12e4, float d12sq, floa
   p2 = s12e4 * d12inv6 * d12inv6 - s6e4 * d12inv6;
 }
 
-// force evaluation kernel
 static __global__ void gpu_find_force(
   LJ_Para lj,
   Neighbor_Error* error,
@@ -86,20 +83,20 @@ static __global__ void gpu_find_force(
   double* g_virial,
   double* g_potential)
 {
-  int n1 = blockIdx.x * blockDim.x + threadIdx.x; // particle index
-  float s_fx = 0.0f;                              // force_x
-  float s_fy = 0.0f;                              // force_y
-  float s_fz = 0.0f;                              // force_z
-  float s_pe = 0.0f;                              // potential energy
-  float s_sxx = 0.0f;                             // virial_stress_xx
-  float s_sxy = 0.0f;                             // virial_stress_xy
-  float s_sxz = 0.0f;                             // virial_stress_xz
-  float s_syx = 0.0f;                             // virial_stress_yx
-  float s_syy = 0.0f;                             // virial_stress_yy
-  float s_syz = 0.0f;                             // virial_stress_yz
-  float s_szx = 0.0f;                             // virial_stress_zx
-  float s_szy = 0.0f;                             // virial_stress_zy
-  float s_szz = 0.0f;                             // virial_stress_zz
+  int n1 = blockIdx.x * blockDim.x + threadIdx.x;
+  float s_fx = 0.0f;
+  float s_fy = 0.0f;
+  float s_fz = 0.0f;
+  float s_pe = 0.0f;
+  float s_sxx = 0.0f;
+  float s_sxy = 0.0f;
+  float s_sxz = 0.0f;
+  float s_syx = 0.0f;
+  float s_syy = 0.0f;
+  float s_syz = 0.0f;
+  float s_szx = 0.0f;
+  float s_szy = 0.0f;
+  float s_szz = 0.0f;
 
   if (n1 < number_of_particles) {
     int neighbor_number = g_neighbor_number[n1];
@@ -124,7 +121,6 @@ static __global__ void gpu_find_force(
       ++count;
       find_p2_and_f2(lj.s6e4[type1][type2], lj.s12e4[type1][type2], d12sq, p2, f2);
 
-      // treat two-body potential in the same way as many-body potential
       float f12x = f2 * x12 * 0.5f;
       float f12y = f2 * y12 * 0.5f;
       float f12z = f2 * z12 * 0.5f;
@@ -132,13 +128,11 @@ static __global__ void gpu_find_force(
       float f21y = -f12y;
       float f21z = -f12z;
 
-      // accumulate force
       s_fx += f12x - f21x;
       s_fy += f12y - f21y;
       s_fz += f12z - f21z;
 
-      // accumulate potential energy and virial
-      s_pe += p2 * 0.5f; // two-body potential
+      s_pe += p2 * 0.5f;
       s_sxx += x12 * f21x;
       s_sxy += x12 * f21y;
       s_sxz += x12 * f21z;
@@ -158,9 +152,6 @@ static __global__ void gpu_find_force(
     g_fy[n1] += s_fy;
     g_fz[n1] += s_fz;
 
-    // xx xy xz    0 3 4
-    // yx yy yz    6 1 5
-    // zx zy zz    7 8 2
     g_virial[n1 + 0 * number_of_particles] += s_sxx;
     g_virial[n1 + 1 * number_of_particles] += s_syy;
     g_virial[n1 + 2 * number_of_particles] += s_szz;
@@ -175,7 +166,6 @@ static __global__ void gpu_find_force(
   }
 }
 
-// Find force and related quantities for pair potentials (A wrapper)
 void LJ::compute_forces(
   const Force_Domain& domain, const Candidate_List& candidates, const Force_Context&)
 {

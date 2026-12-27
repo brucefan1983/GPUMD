@@ -95,7 +95,6 @@ NEP_Charge_VDW_Model::NEP_Charge_VDW_Model(const char* file_potential, const Run
 
   zbl_.initialize(model, true);
 
-  // Keep each element's cutoffs and use the maxima for neighbor-list allocation.
   for (int t = 0; t < paramb_.num_types; ++t) {
     paramb_.rc_radial_type[t] = model.rc_radial[t];
     paramb_.rc_angular_type[t] = model.rc_angular[t];
@@ -154,7 +153,6 @@ NEP_Charge_VDW_Model::NEP_Charge_VDW_Model(const char* file_potential, const Run
   paramb_.num_c_radial =
     paramb_.num_types_sq * (paramb_.n_max_radial + 1) * (paramb_.basis_size_radial + 1);
 
-  // Native model files already store descriptor parameters in type-pair-major order.
   weights_.upload(model);
   annmb_ = make_ann(weights_);
 
@@ -272,7 +270,6 @@ static __global__ void find_descriptor(
     double z1 = g_z[n1];
     float q[MAX_DIM] = {0.0f};
 
-    // get radial descriptors
     for (int i1 = 0; i1 < g_NN[n1]; ++i1) {
       int n2 = g_NL[n1 + static_cast<size_t>(N) * i1];
       float x12, y12, z12;
@@ -297,7 +294,6 @@ static __global__ void find_descriptor(
       }
     }
 
-    // get angular descriptors
     for (int n = 0; n <= paramb.n_max_angular; ++n) {
       float s[NUM_OF_ABC] = {0.0f};
       for (int i1 = 0; i1 < g_NN_angular[n1]; ++i1) {
@@ -344,7 +340,6 @@ static __global__ void find_descriptor(
       }
     }
 
-    // normalize descriptor
     for (int d = 0; d < annmb.dim; ++d) {
       q[d] = q[d] * annmb.q_scaler[d];
     }
@@ -650,9 +645,6 @@ static __global__ void find_force_radial(
     g_fx[n1] += s_fx;
     g_fy[n1] += s_fy;
     g_fz[n1] += s_fz;
-    // xx xy xz    0 3 4
-    // yx yy yz    6 1 5
-    // zx zy zz    7 8 2
     g_virial[n1 + 0 * num_owned] += s_sxx;
     g_virial[n1 + 1 * num_owned] += s_syy;
     g_virial[n1 + 2 * num_owned] += s_szz;
@@ -1021,17 +1013,14 @@ void NEP_Charge_VDW_Model::compute_small_box(
   GPU_CHECK_KERNEL
 
   if (paramb_.has_charge) {
-    // enforce charge neutrality
     zero_total_charge<<<1, 1024, 0, domain.stream>>>(N, nep_data.charge.data());
     GPU_CHECK_KERNEL
 
     if (options_.need_bec) {
-      // get BEC (the diagonal part)
       find_bec_diagonal<<<grid_size, BLOCK_SIZE, 0, domain.stream>>>(
         N, nep_data.charge.data(), nep_data.bec.data());
       GPU_CHECK_KERNEL
 
-      // get BEC (radial descriptor part)
       find_bec_radial_small_box<<<grid_size, BLOCK_SIZE, 0, domain.stream>>>(
         paramb_,
         annmb_,
@@ -1046,7 +1035,6 @@ void NEP_Charge_VDW_Model::compute_small_box(
         nep_data.bec.data());
       GPU_CHECK_KERNEL
 
-      // get BEC (angular descriptor part)
       find_bec_angular_small_box<<<grid_size, BLOCK_SIZE, 0, domain.stream>>>(
         paramb_,
         annmb_,

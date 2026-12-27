@@ -24,9 +24,6 @@ public:
     const bool has_charge_input,
     const bool need_peratom_virial_input,
     const double mesh_spacing_input);
-  // Empty charge and D_real vectors are allowed when has_charge is false.
-  // Energy, force and virial are added; active D_real and D_sqrt_c6 outputs are overwritten.
-  // Dispersion self corrections are included; charge self corrections remain in the caller.
   void find_force(
     const Force_Domain& domain,
     const GPU_Vector<float>& charge,

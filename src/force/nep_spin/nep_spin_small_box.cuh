@@ -29,7 +29,6 @@ Major contributors:
 #include "utilities/gpu_macro.cuh"
 #include "utilities/nep_utilities.cuh"
 
-// Spin retains double displacement and force accumulation in small periodic cells.
 namespace
 {
 template <typename Real>
@@ -56,7 +55,6 @@ static __device__ __forceinline__ void spin_get_f12_4body(
   Real fnp_factor = Fp * fnp * d12inv;
   Real y20 = (3.0f * r12[2] * r12[2] - d12 * d12);
 
-  // derivative wrt s[0]
   Real tmp0 = C4B[0] * 3.0f * s[0] * s[0] + C4B[1] * (s[1] * s[1] + s[2] * s[2]) +
               C4B[2] * (s[3] * s[3] + s[4] * s[4]);
   Real tmp1 = tmp0 * y20 * fnp_factor;
@@ -65,7 +63,6 @@ static __device__ __forceinline__ void spin_get_f12_4body(
   f12[1] += tmp1 * r12[1] - tmp2 * 2.0f * r12[1];
   f12[2] += tmp1 * r12[2] + tmp2 * 4.0f * r12[2];
 
-  // derivative wrt s[1]
   tmp0 = C4B[1] * s[0] * s[1] * 2.0f - C4B[3] * s[3] * s[1] * 2.0f + C4B[4] * s[2] * s[4];
   tmp1 = tmp0 * r12[0] * r12[2] * fnp_factor;
   tmp2 = tmp0 * fn_factor;
@@ -73,7 +70,6 @@ static __device__ __forceinline__ void spin_get_f12_4body(
   f12[1] += tmp1 * r12[1];
   f12[2] += tmp1 * r12[2] + tmp2 * r12[0];
 
-  // derivative wrt s[2]
   tmp0 = C4B[1] * s[0] * s[2] * 2.0f + C4B[3] * s[3] * s[2] * 2.0f + C4B[4] * s[1] * s[4];
   tmp1 = tmp0 * r12[1] * r12[2] * fnp_factor;
   tmp2 = tmp0 * fn_factor;
@@ -81,7 +77,6 @@ static __device__ __forceinline__ void spin_get_f12_4body(
   f12[1] += tmp1 * r12[1] + tmp2 * r12[2];
   f12[2] += tmp1 * r12[2] + tmp2 * r12[1];
 
-  // derivative wrt s[3]
   tmp0 = C4B[2] * s[0] * s[3] * 2.0f + C4B[3] * (s[2] * s[2] - s[1] * s[1]);
   tmp1 = tmp0 * (r12[0] * r12[0] - r12[1] * r12[1]) * fnp_factor;
   tmp2 = tmp0 * fn_factor;
@@ -89,7 +84,6 @@ static __device__ __forceinline__ void spin_get_f12_4body(
   f12[1] += tmp1 * r12[1] - tmp2 * 2.0f * r12[1];
   f12[2] += tmp1 * r12[2];
 
-  // derivative wrt s[4]
   tmp0 = C4B[2] * s[0] * s[4] * 2.0f + C4B[4] * s[1] * s[2];
   tmp1 = tmp0 * (2.0f * r12[0] * r12[1]) * fnp_factor;
   tmp2 = tmp0 * fn_factor;
@@ -433,9 +427,6 @@ static __global__ void spin_find_force_radial_small_box(
       atomicAdd(&g_fx[n2], -f12_double[0]);
       atomicAdd(&g_fy[n2], -f12_double[1]);
       atomicAdd(&g_fz[n2], -f12_double[2]);
-      // xx xy xz    0 3 4
-      // yx yy yz    6 1 5
-      // zx zy zz    7 8 2
       atomicAdd(&g_virial[n2 + 0 * N], s_sxx);
       atomicAdd(&g_virial[n2 + 1 * N], s_syy);
       atomicAdd(&g_virial[n2 + 2 * N], s_szz);
@@ -553,9 +544,6 @@ static __global__ void spin_find_force_angular_small_box(
       atomicAdd(&g_fx[n2], -f12_double[0]);
       atomicAdd(&g_fy[n2], -f12_double[1]);
       atomicAdd(&g_fz[n2], -f12_double[2]);
-      // xx xy xz    0 3 4
-      // yx yy yz    6 1 5
-      // zx zy zz    7 8 2
       atomicAdd(&g_virial[n2 + 0 * N], s_sxx);
       atomicAdd(&g_virial[n2 + 1 * N], s_syy);
       atomicAdd(&g_virial[n2 + 2 * N], s_szz);
@@ -568,4 +556,4 @@ static __global__ void spin_find_force_angular_small_box(
     }
   }
 }
-} // namespace
+}

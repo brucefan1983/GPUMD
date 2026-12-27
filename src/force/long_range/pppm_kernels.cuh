@@ -95,10 +95,6 @@ __device__ inline PPPMMode pppm_mode(
     G_opt /= denominator[0] * denominator[1] * denominator[2];
   }
   if (dispersion) {
-    // Retain only m=0 in the numerator alias sum, as in the charge channel.
-    // G includes the attractive sign and 1/(2V) for a full FFT grid.
-    // H = -2 dG/d(k^2), with the mesh factor held fixed under cell strain.
-    // Use double here to reduce cancellation in the exponentially small tails.
     const double sqrt_pi = 1.772453850905516;
     const double alpha = para.alpha;
     const double mesh_factor = numerator / double(denominator[0] * denominator[1] * denominator[2]);
@@ -114,7 +110,6 @@ __device__ inline PPPMMode pppm_mode(
   return {kx, ky, kz, G_opt};
 }
 
-// Appendix E in M. Deserno and C. Holm, JCP 109, 7678 (1998)
 __constant__ float W_coeff[5][5] = {
   {2.6041667e-03f, -2.0833333e-02f, 6.2500000e-02f, -8.3333333e-02f, 4.1666667e-02f},
   {1.9791667e-01f, -4.5833333e-01f, 2.5000000e-01f, 1.6666667e-01f, -1.6666667e-01f},
@@ -183,4 +178,4 @@ void __global__ find_mesh_G(
   }
 }
 
-} // namespace
+}

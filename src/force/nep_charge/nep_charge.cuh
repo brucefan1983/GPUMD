@@ -32,13 +32,13 @@ public:
   struct ParaMB {
     int charge_mode = 0;
     int smooth_cutoff = 1;
-    float rc_radial = 0.0f;  // radial cutoff
-    float rc_angular = 0.0f; // angular cutoff
+    float rc_radial = 0.0f;
+    float rc_angular = 0.0f;
     int MN_radial = 200;
     int MN_angular = 100;
-    int n_max_radial = 0;  // n_radial = 0, 1, 2, ..., n_max_radial
-    int n_max_angular = 0; // n_angular = 0, 1, 2, ..., n_max_angular
-    int L_max = 0;         // l = 0, 1, 2, ..., L_max
+    int n_max_radial = 0;
+    int n_max_angular = 0;
+    int L_max = 0;
     int dim_angular;
     int has_q_222 = 0;
     int has_q_1111 = 0;
@@ -55,15 +55,15 @@ public:
   };
 
   struct ANN {
-    int dim = 0;                   // dimension of the descriptor
-    int num_neurons1 = 0;          // number of neurons in the 1st hidden layer
-    int num_para = 0;              // number of parameters
-    int num_para_ann = 0;          // number of parameters for the ANN part
-    const float* w0[NUM_ELEMENTS]; // weight from the input layer to the hidden layer
-    const float* b0[NUM_ELEMENTS]; // bias for the hidden layer
-    const float* w1[NUM_ELEMENTS]; // weight from the hidden layer to the output layer
-    const float* sqrt_epsilon_inf; // sqrt(epsilon_inf) related to BEC
-    const float* b1;               // bias for the output layer
+    int dim = 0;
+    int num_neurons1 = 0;
+    int num_para = 0;
+    int num_para_ann = 0;
+    const float* w0[NUM_ELEMENTS];
+    const float* b0[NUM_ELEMENTS];
+    const float* w1[NUM_ELEMENTS];
+    const float* sqrt_epsilon_inf;
+    const float* b1;
     const float* c_type_pair;
     const float* q_scaler;
     const double* energy_reference = nullptr;

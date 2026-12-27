@@ -169,7 +169,7 @@ __global__ void apply_correction(
     virial[n + 2 * N] -= contribution.energy;
   }
 }
-} // namespace
+}
 
 void NEP_Slab::initialize(const RunInput& run_input, double cutoff)
 {

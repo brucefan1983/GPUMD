@@ -287,7 +287,6 @@ static __device__ void find_cell_id(
   cell_id = cell_id_x + nx * cell_id_y + nx * ny * cell_id_z;
 }
 
-// The rank-based sort requires unique atom indices in each neighbor list.
 static __global__ void gpu_sort_neighbor_list(const int N, const int* NN, int* NL)
 {
   int bid = blockIdx.x;
@@ -324,7 +323,7 @@ struct NeighborBuild {
 class Neighbor
 {
 public:
-  GPU_Vector<int> NN, NL; // global neighbor list
+  GPU_Vector<int> NN, NL;
   void initialize(const double rc, const int num_atoms, const int num_neighbors);
   void invalidate() { valid_ = false; }
   void build(

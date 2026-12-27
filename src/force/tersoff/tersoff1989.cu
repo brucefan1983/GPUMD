@@ -28,7 +28,7 @@ Major contributors:
 #include "utilities/error.cuh"
 #include "utilities/gpu_macro.cuh"
 
-#define BLOCK_SIZE_FORCE 64 // 128 is also good
+#define BLOCK_SIZE_FORCE 64
 
 Tersoff1989::Tersoff1989(FILE* fid, int num_of_types, const int num_atoms)
   : Potential("Tersoff1989")
@@ -43,7 +43,6 @@ Tersoff1989::Tersoff1989(FILE* fid, int num_of_types, const int num_atoms)
   }
   printf("\n");
 
-  // first line
   int count;
   double a, b, lambda, mu, beta, n, c, d, h, r1, r2;
   count = fscanf(
@@ -81,7 +80,6 @@ Tersoff1989::Tersoff1989(FILE* fid, int num_of_types, const int num_atoms)
   rc = ters0_.r2;
 
   if (num_of_types == 2) {
-    // second line
     count = fscanf(
       fid,
       "%lf%lf%lf%lf%lf%lf%lf%lf%lf%lf%lf",
@@ -115,29 +113,26 @@ Tersoff1989::Tersoff1989(FILE* fid, int num_of_types, const int num_atoms)
     ters1_.pi_factor = PI / (r2 - r1);
     ters1_.minus_half_over_n = -0.5 / n;
 
-    // third line
     double chi;
     count = fscanf(fid, "%lf", &chi);
     PRINT_SCANF_ERROR(count, 1, "Reading error for Tersoff-1989 potential.");
 
-    // mixing type 0 and type 1
     ters2_.a = sqrt(ters0_.a * ters1_.a);
     ters2_.b = sqrt(ters0_.b * ters1_.b);
     ters2_.b *= chi;
     ters2_.lambda = 0.5 * (ters0_.lambda + ters1_.lambda);
     ters2_.mu = 0.5 * (ters0_.mu + ters1_.mu);
-    ters2_.beta = 0.0; // not used
-    ters2_.n = 0.0;    // not used
-    ters2_.c2 = 0.0;   // not used
-    ters2_.d2 = 0.0;   // not used
-    ters2_.h = 0.0;    // not used
+    ters2_.beta = 0.0;
+    ters2_.n = 0.0;
+    ters2_.c2 = 0.0;
+    ters2_.d2 = 0.0;
+    ters2_.h = 0.0;
     ters2_.r1 = sqrt(ters0_.r1 * ters1_.r1);
     ters2_.r2 = sqrt(ters0_.r2 * ters1_.r2);
-    ters2_.one_plus_c2overd2 = 0.0; // not used
+    ters2_.one_plus_c2overd2 = 0.0;
     ters2_.pi_factor = PI / (ters2_.r2 - ters2_.r1);
-    ters2_.minus_half_over_n = 0.0; // not used
+    ters2_.minus_half_over_n = 0.0;
 
-    // force cutoff
     rc = (ters0_.r2 > ters1_.r2) ? ters0_.r2 : ters1_.r2;
   }
 
@@ -325,7 +320,6 @@ static __device__ void find_g(
   }
 }
 
-// step 1: pre-compute all the bond-order functions and their derivatives
 static __global__ void find_force_tersoff_step1(
   const size_t number_of_particles,
   const Box box,
@@ -361,7 +355,7 @@ static __global__ void find_force_tersoff_step1(
         int n3 = g_neighbor_list[n1 + number_of_particles * i2];
         if (n3 == n2) {
           continue;
-        } // ensure that n3 != n2
+        }
         int type3 = g_type[n3];
         double x13 = g_x[n3] - x1;
         double y13 = g_y[n3] - y1;
@@ -382,8 +376,7 @@ static __global__ void find_force_tersoff_step1(
         bzn = pow(ters1.beta * zeta, ters1.n);
         b12 = pow(1.0 + bzn, ters1.minus_half_over_n);
       }
-      if (zeta < 1.0e-16) // avoid division by 0
-      {
+      if (zeta < 1.0e-16) {
         g_b[i1 * number_of_particles + n1] = 1.0;
         g_bp[i1 * number_of_particles + n1] = 0.0;
       } else {
@@ -394,7 +387,6 @@ static __global__ void find_force_tersoff_step1(
   }
 }
 
-// step 2: calculate all the partial forces dU_i/dr_ij
 static __global__ void find_force_tersoff_step2(
   const size_t number_of_particles,
   const int num_owned,
@@ -442,17 +434,14 @@ static __global__ void find_force_tersoff_step2(
       find_fa_and_fap(type1, type2, ters0, ters1, ters2, d12, fa12, fap12);
       find_fr_and_frp(type1, type2, ters0, ters1, ters2, d12, fr12, frp12);
 
-      // (i,j) part
       double b12 = g_b[index];
       double factor3 = (fcp12 * (fr12 - b12 * fa12) + fc12 * (frp12 - b12 * fap12)) * d12inv;
       double f12x = x12 * factor3 * 0.5;
       double f12y = y12 * factor3 * 0.5;
       double f12z = z12 * factor3 * 0.5;
 
-      // accumulate potential energy
       potential_energy += fc12 * (fr12 - b12 * fa12) * 0.5;
 
-      // (i,j,k) part
       double bp12 = g_bp[index];
       for (int i2 = 0; i2 < neighbor_number; ++i2) {
         const size_t index_2 = n1 + number_of_particles * i2;
@@ -496,7 +485,6 @@ static __global__ void find_force_tersoff_step2(
   }
 }
 
-// Wrapper of force evaluation for the Tersoff potential
 void Tersoff1989::compute_forces(
   const Force_Domain& domain, const Candidate_List& candidates, const Force_Context&)
 {
@@ -504,7 +492,6 @@ void Tersoff1989::compute_forces(
   const size_t stride = domain.position_stride;
   workspace_.prepare(domain, candidates, rc, true);
 
-  // pre-compute the bond order functions and their derivatives
   const int grid_size = (domain.num_centers - 1) / BLOCK_SIZE_FORCE + 1;
   find_force_tersoff_step1<<<grid_size, BLOCK_SIZE_FORCE, 0, domain.stream>>>(
     centers,
@@ -522,7 +509,6 @@ void Tersoff1989::compute_forces(
     workspace_.bp.data());
   GPU_CHECK_KERNEL
 
-  // pre-compute the partial forces
   find_force_tersoff_step2<<<grid_size, BLOCK_SIZE_FORCE, 0, domain.stream>>>(
     centers,
     domain.num_owned,
@@ -544,6 +530,5 @@ void Tersoff1989::compute_forces(
     workspace_.f12z.data());
   GPU_CHECK_KERNEL
 
-  // the final step: calculate force and related quantities
   workspace_.sum_forces(domain);
 }

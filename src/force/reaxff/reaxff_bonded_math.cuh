@@ -95,7 +95,6 @@ is_cc_pair(const SingleBodyParamsT<real>& sbp_i, const SingleBodyParamsT<real>& 
          (sbp_j.name[0] == 'C' && sbp_j.name[1] == '\0');
 }
 
-// C2 correction (per directed C-C bond on atom i)
 template <typename real>
 REAXFF_HD void eval_c2_correction(
   real gp5, real BO_ij, real Delta_i, real& e_c2_kcal, real& dE_dBO_ij, real& dE_dDelta_i)
@@ -344,4 +343,4 @@ REAXFF_HD void eval_hbond_term(
   dE_dcos_theta = hbp.p_hb1 * f_bo * exp_hb3 * (-sin2_half);
 }
 
-} // namespace reaxff
+}

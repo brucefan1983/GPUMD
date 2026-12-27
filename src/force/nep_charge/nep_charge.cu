@@ -282,7 +282,6 @@ NEP_Charge_Model::NEP_Charge_Model(
   if (verbose)
     printf("    ANN = %d-%d-1.\n", annmb_.dim, annmb_.num_neurons1);
 
-  // calculated parameters:
   paramb_.num_types_sq = paramb_.num_types * paramb_.num_types;
 
   annmb_.num_para_ann = model.layout.number_of_variables_ann;
@@ -298,7 +297,6 @@ NEP_Charge_Model::NEP_Charge_Model(
   paramb_.num_c_radial =
     paramb_.num_types_sq * (paramb_.n_max_radial + 1) * (paramb_.basis_size_radial + 1);
 
-  // Store ANN parameters, type-pair-major descriptor coefficients and scalers in one buffer.
   weights_.upload(model);
   annmb_ = make_ann(weights_);
 
@@ -406,7 +404,6 @@ static __global__ void find_descriptor(
     double z1 = g_z[n1];
     float q[MAX_DIM] = {0.0f};
 
-    // get radial descriptors
     for (int i1 = 0; i1 < g_NN[n1]; ++i1) {
       int n2 = g_NL[n1 + static_cast<size_t>(N) * i1];
       float x12, y12, z12;
@@ -431,7 +428,6 @@ static __global__ void find_descriptor(
       }
     }
 
-    // get angular descriptors
     for (int n = 0; n <= paramb.n_max_angular; ++n) {
       float s[NUM_OF_ABC] = {0.0f};
       for (int i1 = 0; i1 < g_NN_angular[n1]; ++i1) {
@@ -478,7 +474,6 @@ static __global__ void find_descriptor(
       }
     }
 
-    // normalize descriptor
     for (int d = 0; d < annmb.dim; ++d) {
       q[d] = q[d] * annmb.q_scaler[d];
     }
@@ -748,9 +743,6 @@ static __global__ void find_force_radial(
     g_fx[n1] += s_fx;
     g_fy[n1] += s_fy;
     g_fz[n1] += s_fz;
-    // xx xy xz    0 3 4
-    // yx yy yz    6 1 5
-    // zx zy zz    7 8 2
     g_virial[n1 + 0 * num_owned] += s_sxx;
     g_virial[n1 + 1 * num_owned] += s_syy;
     g_virial[n1 + 2 * num_owned] += s_szz;
@@ -900,8 +892,8 @@ static __global__ void find_force_charge_real_space(
     double y1 = g_y[n1];
     double z1 = g_z[n1];
     float q1 = g_charge[n1];
-    float s_pe = -charge_para.two_alpha_over_sqrt_pi * 0.5f * q1 * q1; // self energy part
-    float D_real = -q1 * charge_para.two_alpha_over_sqrt_pi;           // self energy part
+    float s_pe = -charge_para.two_alpha_over_sqrt_pi * 0.5f * q1 * q1;
+    float D_real = -q1 * charge_para.two_alpha_over_sqrt_pi;
 
     for (int i1 = 0; i1 < g_NN[n1]; ++i1) {
       int n2 = g_NL[n1 + center_stride * i1];
@@ -1207,17 +1199,14 @@ void NEP_Charge_Model::compute_small_box(
     nep_data.sum_fxyz.data());
   GPU_CHECK_KERNEL
 
-  // enforce charge neutrality
   zero_total_charge<<<1, 1024, 0, domain.stream>>>(N, nep_data.charge.data());
   GPU_CHECK_KERNEL
 
   if (options_.need_bec) {
-    // get BEC (the diagonal part)
     find_bec_diagonal<<<grid_size, BLOCK_SIZE, 0, domain.stream>>>(
       N, nep_data.charge.data(), nep_data.bec.data());
     GPU_CHECK_KERNEL
 
-    // get BEC (radial descriptor part)
     find_bec_radial_small_box<<<grid_size, BLOCK_SIZE, 0, domain.stream>>>(
       paramb_,
       annmb_,
@@ -1232,7 +1221,6 @@ void NEP_Charge_Model::compute_small_box(
       nep_data.bec.data());
     GPU_CHECK_KERNEL
 
-    // get BEC (angular descriptor part)
     find_bec_angular_small_box<<<grid_size, BLOCK_SIZE, 0, domain.stream>>>(
       paramb_,
       annmb_,
@@ -1248,7 +1236,6 @@ void NEP_Charge_Model::compute_small_box(
       nep_data.bec.data());
     GPU_CHECK_KERNEL
 
-    // scale q to q * sqrt(epsilon_inf)
     scale_bec<<<grid_size, BLOCK_SIZE, 0, domain.stream>>>(
       N, annmb_.sqrt_epsilon_inf, nep_data.bec.data());
     GPU_CHECK_KERNEL

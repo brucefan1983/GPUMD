@@ -112,4 +112,4 @@ private:
   void compute_nonbonded_and_flush(const Force_Domain& domain, const Candidate_List& candidates);
 };
 
-} // namespace reaxff
+}

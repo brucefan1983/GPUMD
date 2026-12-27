@@ -32,9 +32,8 @@ namespace
 {
 
 constexpr int QEQ_BLOCK_SIZE = 128;
-constexpr int QEQ_SPMV_LANES = 8; // 8 threads per atom -> 16 atoms per block
+constexpr int QEQ_SPMV_LANES = 8;
 
-// Double-buffered scalar slots (24 doubles): [0..3] static, [4..11] bank 0, [12..19] bank 1
 enum StaticScalarIdx {
   SC_BN_S2 = 0,
   SC_BN_T2 = 1,
@@ -459,7 +458,7 @@ __global__ void gpu_qeq_combine_charges(
   q_float[i] = static_cast<float>(qi);
 }
 
-} // namespace
+}
 
 template <typename real>
 void ReaxFFEngine<real>::solve_qeq(const Force_Domain& domain, const Candidate_List& candidates)
@@ -652,4 +651,4 @@ void ReaxFFEngine<real>::solve_qeq(const Force_Domain& domain, const Candidate_L
 template void ReaxFFEngine<float>::solve_qeq(const Force_Domain&, const Candidate_List&);
 template void ReaxFFEngine<double>::solve_qeq(const Force_Domain&, const Candidate_List&);
 
-} // namespace reaxff
+}

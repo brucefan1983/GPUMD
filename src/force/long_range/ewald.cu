@@ -57,7 +57,6 @@ static void add_dispersion_coefficients(
 {
   const float sqrt_pi = 1.77245385f;
   if (ksq == 0.0f) {
-    // k=0 occurs once, unlike each nonzero +/-k pair.
     table.g.emplace_back(-std::abs(two_pi_over_det) * sqrt_pi * alpha * alpha * alpha / 12.0f);
     table.h.emplace_back(0.0f);
   } else {
@@ -215,12 +214,12 @@ static __global__ void find_force_charge_reciprocal_space(
       const float qGSE = q * GSE;
       temp_energy_sum += qGSE;
       const float alpha_k_factor = 2.0f * alpha_factor + 2.0f / (kx * kx + ky * ky + kz * kz);
-      temp_virial_sum[0] += qGSE * (1.0f - alpha_k_factor * kx * kx); // xx
-      temp_virial_sum[1] += qGSE * (1.0f - alpha_k_factor * ky * ky); // yy
-      temp_virial_sum[2] += qGSE * (1.0f - alpha_k_factor * kz * kz); // zz
-      temp_virial_sum[3] -= qGSE * (alpha_k_factor * kx * ky);        // xy
-      temp_virial_sum[4] -= qGSE * (alpha_k_factor * ky * kz);        // yz
-      temp_virial_sum[5] -= qGSE * (alpha_k_factor * kz * kx);        // zx
+      temp_virial_sum[0] += qGSE * (1.0f - alpha_k_factor * kx * kx);
+      temp_virial_sum[1] += qGSE * (1.0f - alpha_k_factor * ky * ky);
+      temp_virial_sum[2] += qGSE * (1.0f - alpha_k_factor * kz * kz);
+      temp_virial_sum[3] -= qGSE * (alpha_k_factor * kx * ky);
+      temp_virial_sum[4] -= qGSE * (alpha_k_factor * ky * kz);
+      temp_virial_sum[5] -= qGSE * (alpha_k_factor * kz * kx);
       temp_D_real_sum += GSE;
       temp_force_sum[0] += kx * imag_term;
       temp_force_sum[1] += ky * imag_term;
@@ -284,22 +283,20 @@ static __global__ void find_force_vdw_reciprocal_space(
       const float imag_term = G * (S_real * sin_kr + S_imag * cos_kr);
       const float SE = S_real * cos_kr - S_imag * sin_kr;
       const float GSE = G * SE;
-      // Use the per-atom partition of MD Ewald; summing C6_1 * SE gives |S|^2.
       const float C6_GSE = C6_1 * GSE;
       const float C6_HSE = C6_1 * H * SE;
       temp_energy_sum += C6_GSE;
-      temp_virial_sum[0] += C6_GSE - C6_HSE * kx * kx; // xx
-      temp_virial_sum[1] += C6_GSE - C6_HSE * ky * ky; // yy
-      temp_virial_sum[2] += C6_GSE - C6_HSE * kz * kz; // zz
-      temp_virial_sum[3] -= C6_HSE * kx * ky;          // xy
-      temp_virial_sum[4] -= C6_HSE * ky * kz;          // yz
-      temp_virial_sum[5] -= C6_HSE * kz * kx;          // zx
+      temp_virial_sum[0] += C6_GSE - C6_HSE * kx * kx;
+      temp_virial_sum[1] += C6_GSE - C6_HSE * ky * ky;
+      temp_virial_sum[2] += C6_GSE - C6_HSE * kz * kz;
+      temp_virial_sum[3] -= C6_HSE * kx * ky;
+      temp_virial_sum[4] -= C6_HSE * ky * kz;
+      temp_virial_sum[5] -= C6_HSE * kz * kx;
       temp_D_C6_sum += GSE;
       temp_force_sum[0] += kx * imag_term;
       temp_force_sum[1] += ky * imag_term;
       temp_force_sum[2] += kz * imag_term;
     }
-    // Remove the r=0 self interaction contained in the structure factor.
     out.energy[n] += temp_energy_sum + double(alpha_sixth) * C6_1 * C6_1 / 12.0;
     out.virial[n + 0 * N] += temp_virial_sum[0];
     out.virial[n + 1 * N] += temp_virial_sum[1];

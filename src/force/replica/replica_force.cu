@@ -75,7 +75,7 @@ __global__ void gpu_prepare_replica_force(
   clear_atom_properties(n, count, potential, force, virial);
 }
 
-} // namespace
+}
 
 Potential_Model read_replica_potential(
   std::vector<std::string>& tokens,
