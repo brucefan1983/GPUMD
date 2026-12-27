@@ -60,6 +60,8 @@ public:
     GPU_Event ghost_ready;
     GPU_Vector<Neighbor_Error> neighbor_error;
     GPU_Pinned_Vector<Neighbor_Error> host_neighbor_error;
+    GPU_Pinned_Vector<Neighbor_Error> mapped_neighbor_error;
+    Neighbor_Error* mapped_error = nullptr;
 
     Atom atom;
     std::vector<Group> group;
@@ -84,6 +86,7 @@ public:
     Force_Domain force_domain(const Box& box);
 
     void check_neighbor_error(int p) const;
+    void synchronize_stream(int p) const;
   };
 
   MultiGPU();

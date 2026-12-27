@@ -132,15 +132,25 @@ Force_Domain MultiGPU::Partition::force_domain(const Box& box)
     atom.potential_per_atom,
     atom.force_per_atom,
     atom.virial_per_atom,
-    stream.get());
+    stream.get(),
+    mapped_error);
 }
 
 void MultiGPU::Partition::check_neighbor_error(int p) const
 {
-  if (host_neighbor_error.size() && host_neighbor_error[0].kind) {
-    fprintf(stderr, "Partition %d, local index.\n", p);
-    host_neighbor_error[0].check();
+  for (const auto* error : {host_neighbor_error.data(), mapped_neighbor_error.data()}) {
+    if (error && error->kind) {
+      gpu_detail::Device_Guard guard(device_id);
+      fprintf(stderr, "Partition %d, local index.\n", p);
+      error->check();
+    }
   }
+}
+
+void MultiGPU::Partition::synchronize_stream(int p) const
+{
+  stream.synchronize();
+  check_neighbor_error(p);
 }
 
 MultiGPU::MultiGPU() = default;
@@ -176,7 +186,7 @@ void MultiGPU::order_partition_streams(const State_Route* routes)
     }
     for (int p = 0; p < number_of_partitions_; ++p)
       if (routes[p].active)
-        partitions_[p].stream.synchronize();
+        partitions_[p].synchronize_stream(p);
     return;
   }
   if (!transfer_ready_[0].get()) {
@@ -478,6 +488,10 @@ void MultiGPU::initialize(const Box& box, double rc, bool check_neighbors)
     initialize_partition(part, atom, group, local_thermo_[p]);
     const int device = part.device_id;
     gpu_detail::Device_Guard guard(device);
+    part.mapped_neighbor_error.resize(1, gpuHostAllocMapped);
+    part.mapped_neighbor_error.fill({});
+    CHECK(gpuHostGetDevicePointer(
+      reinterpret_cast<void**>(&part.mapped_error), part.mapped_neighbor_error.data(), 0));
     if (check_neighbors) {
       part.neighbor_error.resize(1);
       part.neighbor_error.fill_async({}, part.stream.get());
@@ -636,13 +650,13 @@ void MultiGPU::classify(const Box& box, bool ghosts)
       ghosts,
       data.bucket.data(),
       data.count.data(),
-      neighbor_error_buffer());
+      part.mapped_error);
     GPU_CHECK_KERNEL
     data.count.copy_to_host_async(host_counts_.data() + p * max_partitions, buckets, stream);
   }
   for (int p = 0; p < number_of_partitions_; ++p) {
     auto& part = partitions_[p];
-    part.stream.synchronize();
+    part.synchronize_stream(p);
     if (!part.atom.number_of_atoms)
       continue;
     auto& data = exchanges_[p];
@@ -1172,8 +1186,7 @@ bool MultiGPU::any_partition_changed()
   for (int p = 0; p < number_of_partitions_; ++p) {
     if (!partitions_[p].atom.number_of_atoms)
       continue;
-    partitions_[p].stream.synchronize();
-    partitions_[p].check_neighbor_error(p);
+    partitions_[p].synchronize_stream(p);
     if (changed_[p])
       rebuild = true;
   }
@@ -1506,7 +1519,7 @@ void MultiGPU::build_routes(State_Route* routes, const std::vector<std::vector<i
     route.unpack.copy_from_host_async(receive[p].data(), stream(p));
   }
   for (int p = 0; p < count; ++p)
-    partitions_[p].stream.synchronize();
+    partitions_[p].synchronize_stream(p);
 }
 
 static unsigned char* state_buffer(GPU_Vector<unsigned char>& buffer, size_t bytes)
@@ -1725,7 +1738,7 @@ MultiGPU::read_partials(const GPU_Vector<double>* partial, size_t width, bool in
   }
   for (int p = 0; p < number_of_partitions_; ++p)
     if (include_empty || local_atom(p).number_of_atoms)
-      partitions_[p].stream.synchronize();
+      partitions_[p].synchronize_stream(p);
   return partial_sums_.data();
 }
 
@@ -1777,9 +1790,6 @@ bool MultiGPU::find_thermo(
   }
   double total[8];
   reduce_sum(local_thermo_, total, properties);
-  for (int p = 0; p < number_of_partitions_; ++p)
-    if (local_atom(p).number_of_atoms)
-      partitions_[p].check_neighbor_error(p);
   if (sample)
     std::copy_n(total, 8, sample);
   if (host)
@@ -2548,7 +2558,7 @@ void Force::Collective::Mesh::locate(
         label ? atoms[p].charge : nullptr,
         w.points.data(),
         w.bounds.data(),
-        neighbor_error_buffer());
+        devices.partition(p).mapped_error);
       GPU_CHECK_KERNEL
     }
     w.bounds.copy_to_host_async(extent.data() + p, stream);
@@ -2556,7 +2566,7 @@ void Force::Collective::Mesh::locate(
   double squared_charge = 0.0;
   for (int p = 0; p < count; ++p) {
     auto& w = work[p];
-    devices.partition(p).stream.synchronize();
+    devices.partition(p).synchronize_stream(p);
     squared_charge += extent[p].squared_charge;
     const size_t size =
       static_cast<size_t>(extent[p].left + extent[p].right) * fft->layout(p).plane_size() * fields;
@@ -2728,7 +2738,7 @@ void Force::Collective::compute_pppm(
   if (mesh.para.update_mesh(box, mesh_spacing) || fields != mesh.fields) {
     if (mesh.fft) {
       for (int p = 0; p < devices.number_of_partitions(); ++p)
-        devices.partition(p).stream.synchronize();
+        devices.partition(p).synchronize_stream(p);
       mesh.fft.reset();
     }
     mesh.fft.reset(new FFT(devices, mesh.para.K, fields));
@@ -2845,9 +2855,6 @@ public:
       model.options().spacing,
       has_charge,
       dispersion);
-
-    for (int p = 0; p < count; ++p)
-      devices.partition(p).check_neighbor_error(p);
 
     if (has_charge) {
       for (auto local_atoms : atoms_by_partition) {
@@ -3318,12 +3325,13 @@ void Force::compute_on_partition_streams(Box& box, Evaluation evaluation)
       auto& model = *(p ? copies[p - 1] : potentials_[i]);
       part.neighbor_manager.check_cutoff(model.domain_cutoff());
       auto domain = part.force_domain(box);
-      domain.pending_error = part.neighbor_error.data();
+      if (part.neighbor_error.size())
+        domain.pending_error = part.neighbor_error.data();
       model.compute_domain(
         domain,
         candidate_list(part.neighbor_manager, part.num_centers),
         {part.group, static_cast<float>(temperature_), part.local_id.data(), rebuilt});
-      if (domain.pending_error && i + 1 == potentials_.size())
+      if (part.neighbor_error.size() && i + 1 == potentials_.size())
         part.neighbor_error.copy_to_host_async(part.host_neighbor_error.data(), local_atoms.stream);
     }
   }
