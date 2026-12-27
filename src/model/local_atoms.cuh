@@ -121,6 +121,7 @@ public:
     }
   };
 
+  MultiGPU();
   ~MultiGPU();
   static int requested_partitions();
   static int partition_device(int p);
@@ -247,46 +248,6 @@ public:
   void sample_atoms(Atom_Samples& samples, GPU_Vector<double> Atom::* field, int direction);
   void store_sample(const Atom_Samples& samples, const Sample_Block& block, int step);
 
-  struct MigratingAtom {
-    double position[3];
-    double velocity[3];
-    double mass;
-    int image[3];
-    int type;
-    int id;
-    float charge;
-  };
-
-  struct Ghost_Block {
-    int from, start, offset, size, inner;
-    bool staged, first;
-  };
-
-  struct Exchange {
-    std::vector<Ghost_Block> ghosts;
-    bool stage[2] = {};
-    GPU_Exclusive_Scan scan;
-    GPU_Vector<double> reference;
-    GPU_Vector<int> changed;
-    GPU_Vector<int> count;
-    GPU_Vector<int> bucket;
-    GPU_Vector<int> index;
-    GPU_Vector<int> offset;
-    GPU_Vector<int> order;
-    GPU_Vector<MigratingAtom> send;
-    GPU_Vector<MigratingAtom> receive;
-    GPU_Pinned_Vector<double> staged;
-    GPU_Event host_ready;
-    GPU_Vector<double> send_values;
-    GPU_Vector<double> receive_values;
-    GPU_Vector<int2> send_metadata;
-    GPU_Vector<int2> receive_metadata;
-    GPU_Vector<float> send_field;
-    int starts[max_partitions + 1] = {};
-    int size(int k) const { return starts[k + 1] - starts[k]; }
-    std::vector<int> moved;
-  };
-
 private:
   void order_partition_streams(const State_Route* routes);
   void build_routes(State_Route* routes, const std::vector<std::vector<int>>& target);
@@ -321,7 +282,8 @@ private:
   GPU_Pinned_Vector<double> partial_sums_;
   Partition partitions_[max_partitions];
   GPU_Event transfer_ready_[max_partitions];
-  Exchange exchanges_[max_partitions];
+  struct Exchange;
+  std::unique_ptr<Exchange[]> exchanges_;
   bool peer_access_[max_partitions][max_partitions] = {};
   struct Staging_Buffer {
     GPU_Pinned_Vector<unsigned char> host;

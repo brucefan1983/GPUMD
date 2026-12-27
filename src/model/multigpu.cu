@@ -57,6 +57,51 @@ Major contributors:
 #include <cufft.h>
 #endif
 
+struct MigratingAtom {
+  double position[3];
+  double velocity[3];
+  double mass;
+  int image[3];
+  int type;
+  int id;
+  float charge;
+};
+
+struct MultiGPU::Exchange {
+  struct Ghost_Block {
+    int from, start, offset, size, inner;
+    bool staged, first;
+  };
+  std::vector<Ghost_Block> ghosts;
+  bool stage[2] = {};
+  GPU_Exclusive_Scan scan;
+  GPU_Vector<double> reference;
+  GPU_Vector<int> changed;
+  GPU_Vector<int> count;
+  GPU_Vector<int> bucket;
+  GPU_Vector<int> index;
+  GPU_Vector<int> offset;
+  GPU_Vector<int> order;
+  GPU_Vector<MigratingAtom> send;
+  GPU_Vector<MigratingAtom> receive;
+  GPU_Pinned_Vector<double> staged;
+  GPU_Event host_ready;
+  GPU_Vector<double> send_values;
+  GPU_Vector<double> receive_values;
+  GPU_Vector<int2> send_metadata;
+  GPU_Vector<int2> receive_metadata;
+  GPU_Vector<float> send_field;
+  int starts[max_partitions + 1] = {};
+  int size(int k) const { return starts[k + 1] - starts[k]; }
+  std::vector<int> moved;
+
+  void select_atoms(int n, int k, int start, gpuStream_t stream);
+  void prepare_indices(int n, int buckets, bool keep_local, gpuStream_t stream);
+  void assemble(Partition& part, bool rebuild, int first, int end, gpuStream_t stream);
+};
+
+MultiGPU::MultiGPU() = default;
+
 MultiGPU::~MultiGPU()
 {
   synchronize();
@@ -260,6 +305,7 @@ void MultiGPU::configure(
   for (int p = 0; p < number_of_partitions_; ++p)
     partitions_[p].device_id = partition_device(p);
   if (distributed()) {
+    exchanges_.reset(new Exchange[partitions]);
     host_counts_.resize(max_partitions * partitions);
     neighbor_status_.resize(partitions);
     changed_.resize(partitions);
@@ -510,14 +556,13 @@ static __global__ void collect_indices(int n, const int* flags, const int* offse
   }
 }
 
-static void select_atoms(MultiGPU::Exchange& data, int n, int k, int start, gpuStream_t stream)
+void MultiGPU::Exchange::select_atoms(int n, int k, int start, gpuStream_t stream)
 {
   const int blocks = (n - 1) / 128 + 1;
-  mark_atoms<<<blocks, 128, 0, stream>>>(n, k, data.bucket.data(), data.index.data());
+  mark_atoms<<<blocks, 128, 0, stream>>>(n, k, bucket.data(), index.data());
   GPU_CHECK_KERNEL
-  data.scan.run(data.index.data(), data.offset.data(), n, stream);
-  collect_indices<<<blocks, 128, 0, stream>>>(
-    n, data.index.data(), data.offset.data(), data.order.data() + start);
+  scan.run(index.data(), offset.data(), n, stream);
+  collect_indices<<<blocks, 128, 0, stream>>>(n, index.data(), offset.data(), order.data() + start);
   GPU_CHECK_KERNEL
 }
 
@@ -564,19 +609,18 @@ void MultiGPU::classify(const Box& box, bool ghosts)
   }
 }
 
-static void
-prepare_indices(MultiGPU::Exchange& data, int n, int buckets, bool keep_local, gpuStream_t stream)
+void MultiGPU::Exchange::prepare_indices(int n, int buckets, bool keep_local, gpuStream_t stream)
 {
-  ensure_capacity(data.index, n);
-  ensure_capacity(data.offset, n);
-  data.order.resize_reuse(n);
+  ensure_capacity(index, n);
+  ensure_capacity(offset, n);
+  order.resize_reuse(n);
   for (int k = 0; k < buckets; ++k) {
-    if (data.size(k) != 0) {
-      select_atoms(data, n, k, data.starts[k], stream);
+    if (size(k) != 0) {
+      select_atoms(n, k, starts[k], stream);
     }
   }
-  if (keep_local && n > data.starts[buckets]) {
-    select_atoms(data, n, -1, data.starts[buckets], stream);
+  if (keep_local && n > starts[buckets]) {
+    select_atoms(n, -1, starts[buckets], stream);
   }
 }
 
@@ -593,7 +637,7 @@ static __global__ void pack_atoms(
   const double* spin,
   const double* spin_velocity,
   double* send_spin,
-  MultiGPU::MigratingAtom* send)
+  MigratingAtom* send)
 {
   const int i = blockIdx.x * blockDim.x + threadIdx.x;
   if (i < n) {
@@ -618,8 +662,8 @@ static __global__ void pack_atoms(
 static __global__ void unpack_atoms(
   int n,
   int kept,
-  const MultiGPU::MigratingAtom* local,
-  const MultiGPU::MigratingAtom* incoming,
+  const MigratingAtom* local,
+  const MigratingAtom* incoming,
   int* id,
   int* type,
   double* mass,
@@ -756,7 +800,7 @@ void MultiGPU::migrate(Box& box)
       ensure_capacity(data.receive_values, 6 * received);
     }
     if (outgoing) {
-      prepare_indices(data, n, count, true, stream);
+      data.prepare_indices(n, count, true, stream);
       std::swap(route.pack, data.order);
       route.pack.copy_to_host_async(data.moved.data(), outgoing, stream);
     } else {
@@ -902,13 +946,8 @@ static __global__ void assemble_atoms(
   }
 }
 
-static void assemble(
-  MultiGPU::Partition& part,
-  MultiGPU::Exchange& data,
-  bool rebuild,
-  int first,
-  int end,
-  gpuStream_t stream)
+void MultiGPU::Exchange::assemble(
+  Partition& part, bool rebuild, int first, int end, gpuStream_t stream)
 {
   if (first == end)
     return;
@@ -921,8 +960,8 @@ static void assemble(
     part.atom.type.data(),
     part.atom.position_per_atom.data(),
     part.atom.spin_per_atom.data(),
-    data.receive_values.data(),
-    data.receive_metadata.data(),
+    receive_values.data(),
+    receive_metadata.data(),
     part.local_spin.data(),
     rebuild ? part.local_id.data() : nullptr,
     part.local_type.data(),
@@ -1125,7 +1164,7 @@ bool MultiGPU::update_partitions(Box& box)
       gpu_detail::Device_Guard guard(part.device_id);
       const auto stream = part.stream.get();
       const int n = part.atom.number_of_atoms;
-      prepare_indices(data, n, 4, false, stream);
+      data.prepare_indices(n, 4, false, stream);
       ensure_capacity(data.send_metadata, outgoing);
       ensure_capacity(data.send_values, width * outgoing);
       pack_ghosts<<<(outgoing - 1) / 128 + 1, 128, 0, stream>>>(
@@ -1187,10 +1226,10 @@ bool MultiGPU::update_partitions(Box& box)
     }
     const auto stream = part.stream.get();
     if (!rebuild && part.num_local > n) {
-      assemble(part, data, rebuild, n, part.num_local, part.communication.get());
+      data.assemble(part, rebuild, n, part.num_local, part.communication.get());
       part.ghost_ready.record_on_current_device(part.communication.get());
     }
-    assemble(part, data, rebuild, 0, rebuild ? part.num_local : n, stream);
+    data.assemble(part, rebuild, 0, rebuild ? part.num_local : n, stream);
     if (rebuild && n) {
       data.reference.resize_reuse(part.atom.position_per_atom.size());
       data.reference.copy_from_device_async(part.atom.position_per_atom.data(), stream);
