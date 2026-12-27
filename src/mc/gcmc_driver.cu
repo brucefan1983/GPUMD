@@ -494,6 +494,8 @@ void GCMC_Driver::analyze_run(const RunInput& run_input)
         PRINT_INPUT_ERROR("mc gcmc should be the only mc keyword in run.in.\n");
       }
       gcmc_line_ = n;
+    } else if (tokens[0] == "dftd3") {
+      PRINT_INPUT_ERROR("mc gcmc cannot be used together with dftd3.");
     } else if (tokens[0] == "deposit") {
       PRINT_INPUT_ERROR("mc gcmc cannot be used together with deposit.\n");
     } else if (tokens[0] == "add_indenter") {
