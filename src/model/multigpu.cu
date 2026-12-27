@@ -276,7 +276,8 @@ void MultiGPU::synchronize()
 
 void MultiGPU::order_partition_streams(const State_Route* routes)
 {
-  if (device_id(0) != device_id(number_of_partitions_ - 1)) {
+  const bool multiple_devices = device_id(0) != device_id(number_of_partitions_ - 1);
+  if (multiple_devices && (routes || !use_transfer_events)) {
     if (!routes) {
       synchronize();
       return;
@@ -293,12 +294,12 @@ void MultiGPU::order_partition_streams(const State_Route* routes)
   gpu_detail::Device_Guard guard(device_id(0));
   auto& first = partitions_[0].stream;
   for (int p = 1; p < number_of_partitions_; ++p) {
-    transfer_ready_[p].record_on_current_device(stream(p));
+    transfer_ready_[p].record(partitions_[p].stream);
     first.wait_on_current_device(transfer_ready_[p]);
   }
   transfer_ready_[0].record_on_current_device(first.get());
   for (int p = 1; p < number_of_partitions_; ++p)
-    partitions_[p].stream.wait_on_current_device(transfer_ready_[0]);
+    partitions_[p].stream.wait(transfer_ready_[0]);
 }
 
 static __host__ __device__ int get_bin(double s, int bins)
