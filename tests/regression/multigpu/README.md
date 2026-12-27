@@ -82,7 +82,8 @@ MEAM, ILP, liquid TI, GKMA, HNEMA and native enhanced sampling check GPU 0 fallb
 Molecular cases check GPU 0 fallback for short-range, Ewald and PPPM inputs.
 The spin ZBL case sets the outer radius equal to the radial cutoff, beyond the angular cutoff.
 RDF, angular RDF, ADF, SRO, CNA and orientational order select GPU 0 for the entire input.
-DOS, SDC, MSD, ionic conductivity and SHC also select GPU 0.
+DOS, SDC, MSD, ionic conductivity, SHC, HAC, viscosity, HNEMD and HNEMDEC
+also select GPU 0.
 XRD retains partitioned coverage.
 
 Positive comparisons use the same generated input and checks on each target.

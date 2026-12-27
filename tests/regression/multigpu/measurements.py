@@ -313,9 +313,10 @@ def cases(repo, p):
                kind='fallback', reason='compute_msd.')
     yield history_migration()
     yield case('hnemd', ['compute_hnemd 2 .0001 0 0'], ['kappa.out'], ensemble=NVT, repeat=True,
-               verify=partial(check_shape, 'kappa.out', 2, 5))
+               kind='fallback', reason='compute_hnemd.', verify=partial(check_shape, 'kappa.out', 2, 5))
     yield case('hnemdec', ['compute_hnemdec 0 2 .0001 0 0'], ['onsager.out'], ensemble=NVT,
-               model=silicon(uniform=True), verify=partial(check_shape, 'onsager.out', 2, 6))
+               model=silicon(uniform=True), kind='fallback', reason='compute_hnemdec.',
+               verify=partial(check_shape, 'onsager.out', 2, 6))
     yield case('shc', ['compute_shc 1 100 0 8 100'], ['shc.out'], ensemble=NVT, steps=104,
                dt='.02', kind='fallback', reason='compute_shc.', verify=check_shc)
     yield case('shc_groups', ['compute_shc 1 100 2 8 100 group 0 -1'], ['shc.out'], ensemble=NVT,

@@ -140,14 +140,6 @@ bool partition_action(const std::string& name, Action_Input* input)
     return !input || input->add<XRD>(input->group);
   if (name == "compute_dpdt")
     return !input || input->add<Compute_dpdt>(is_nep_charge_potential(input->potential));
-  if (name == "compute_hac")
-    return !input || input->add<HAC>();
-  if (name == "compute_viscosity")
-    return !input || input->add<Viscosity>();
-  if (name == "compute_hnemd")
-    return !input || input->add<HNEMD>();
-  if (name == "compute_hnemdec")
-    return !input || input->add<HNEMDEC>();
   if (name == "deform") {
     if (!input)
       return true;
@@ -280,6 +272,14 @@ bool Measure::parse_action(
     action = std::make_unique<AngularRDF>(tokens, box, number_of_types);
   } else if (name == "compute_es") {
     action = std::make_unique<Compute_es>(tokens);
+  } else if (name == "compute_hac") {
+    action = std::make_unique<HAC>(tokens);
+  } else if (name == "compute_viscosity") {
+    action = std::make_unique<Viscosity>(tokens);
+  } else if (name == "compute_hnemd") {
+    action = std::make_unique<HNEMD>(tokens);
+  } else if (name == "compute_hnemdec") {
+    action = std::make_unique<HNEMDEC>(tokens);
   } else if (name == "compute_shc") {
     action = std::make_unique<SHC>(tokens, group);
   } else if (name == "compute_gkma") {
