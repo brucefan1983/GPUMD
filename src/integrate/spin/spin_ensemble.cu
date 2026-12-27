@@ -232,9 +232,9 @@ void Spin_Ensemble::compute1(
   set_step_temperature(step, steps);
   if (uses_lattice_midpoint()) {
     update_unwrapped_position(atom, box);
-    start_position_.initialize(get_local_atoms(atom), 3);
+    saved_position_.initialize(get_local_atoms(atom), 3);
     for (auto local_atoms : get_local_atoms(atom)) {
-      start_position_.field(local_atoms)
+      saved_position_.field(local_atoms)
         .copy_from_device_async(local_atoms.atom.unwrapped_position.data(), local_atoms.stream);
     }
     start_box_ = box;
