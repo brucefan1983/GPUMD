@@ -58,6 +58,24 @@ inline void check_nep_neighbors(GPU_Vector<NEP_Neighbor_Error>& error, gpuStream
   result.check();
 }
 
+inline NEP_Neighbor_Error*
+nep_neighbor_error_buffer(const Force_Domain& domain, GPU_Vector<NEP_Neighbor_Error>& local)
+{
+  if (domain.pending_error || !domain.stream)
+    return neighbor_error_buffer(domain);
+  if (!local.size()) {
+    local.resize(1);
+    local.fill_async({}, domain.stream);
+  }
+  return local.data();
+}
+
+inline void check_nep_stream(const Force_Domain& domain, GPU_Vector<NEP_Neighbor_Error>& local)
+{
+  if (domain.stream && !domain.pending_error)
+    check_nep_neighbors(local, domain.stream);
+}
+
 inline size_t get_nep_plane_size(int atoms, int radial, int angular)
 {
   const size_t size = static_cast<size_t>(atoms) * std::max(radial, angular);

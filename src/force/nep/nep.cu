@@ -78,7 +78,6 @@ void NEP::initialize(int num_atoms)
 {
   const auto& paramb = model_.paramb;
   workspace_.reserve_descriptors(num_atoms, model_.ann.dim, paramb.n_max_angular, paramb.L_max);
-  workspace_.error.resize(1, {});
   neighbor_manager_.initialize(rc, num_atoms, model_.paramb.MN_radial);
 }
 
@@ -644,13 +643,8 @@ void NEP_Model::compute_large_box(
   data.reserve_descriptors(domain.num_centers, ann.dim, paramb.n_max_angular, paramb.L_max);
   data.reserve_neighbors(domain.num_centers, paramb.MN_radial, paramb.MN_angular);
   find_nep_neighbors_large_box(
-    paramb,
-    domain,
-    candidates,
-    data,
-    domain.pending_error ? domain.pending_error : data.error.data());
-  if (!domain.pending_error)
-    check_nep_neighbors(data.error, domain.stream);
+    paramb, domain, candidates, data, nep_neighbor_error_buffer(domain, data.stream_error));
+  check_nep_stream(domain, data.stream_error);
   if (paramb.model_type == 3)
     compute_large_box_forces<true>(domain, data, temperature);
   else
@@ -772,8 +766,9 @@ void NEP_Model::compute_small_box(
   data.reserve_descriptors(n, ann.dim, paramb.n_max_angular, paramb.L_max);
   auto& small = data.small_box;
   small.resize(n, paramb.MN_radial, paramb.MN_angular);
-  find_nep_neighbors_small_box(paramb, domain, ebox, small, data.error.data());
-  check_nep_neighbors(data.error, domain.stream);
+  find_nep_neighbors_small_box(
+    paramb, domain, ebox, small, nep_neighbor_error_buffer(domain, data.stream_error));
+  check_nep_stream(domain, data.stream_error);
   if (paramb.model_type == 3)
     compute_small_box_forces<true>(domain, data, temperature);
   else
