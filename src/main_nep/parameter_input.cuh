@@ -17,14 +17,13 @@
 #include <string>
 #include <vector>
 
-// Model selectors are used only while reading input and constructing the model.
 class ParameterInput
 {
 public:
   ParameterInput();
-  std::string model; // non-empty when the model keyword is used
+  std::string model;
   int model_type = 0;
-  int spin_version = 0; // zero means the Spin model was not selected
+  int spin_version = 0;
   int charge_mode = 0;
   int vdw = 0;
   int charge_vdw = 0;

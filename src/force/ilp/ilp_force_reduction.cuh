@@ -21,7 +21,6 @@ Major contributors:
 #pragma once
 #include "model/box.cuh"
 
-// Accumulate the repulsive force and virial contributions for each atom.
 static __global__ void reduce_force_many_body(
   const int number_of_particles,
   const int centers,
@@ -46,19 +45,19 @@ static __global__ void reduce_force_many_body(
   float* g_f12y_ilp_neigh,
   float* g_f12z_ilp_neigh)
 {
-  int n1 = blockIdx.x * blockDim.x + threadIdx.x; // particle index
-  float s_fx = 0.0f;                              // force_x
-  float s_fy = 0.0f;                              // force_y
-  float s_fz = 0.0f;                              // force_z
-  float s_sxx = 0.0f;                             // virial_stress_xx
-  float s_sxy = 0.0f;                             // virial_stress_xy
-  float s_sxz = 0.0f;                             // virial_stress_xz
-  float s_syx = 0.0f;                             // virial_stress_yx
-  float s_syy = 0.0f;                             // virial_stress_yy
-  float s_syz = 0.0f;                             // virial_stress_yz
-  float s_szx = 0.0f;                             // virial_stress_zx
-  float s_szy = 0.0f;                             // virial_stress_zy
-  float s_szz = 0.0f;                             // virial_stress_zz
+  int n1 = blockIdx.x * blockDim.x + threadIdx.x;
+  float s_fx = 0.0f;
+  float s_fy = 0.0f;
+  float s_fz = 0.0f;
+  float s_sxx = 0.0f;
+  float s_sxy = 0.0f;
+  float s_sxz = 0.0f;
+  float s_syx = 0.0f;
+  float s_syy = 0.0f;
+  float s_syz = 0.0f;
+  float s_szx = 0.0f;
+  float s_szy = 0.0f;
+  float s_szz = 0.0f;
 
   if (n1 < number_of_particles) {
     double x12d, y12d, z12d;
@@ -68,7 +67,6 @@ static __global__ void reduce_force_many_body(
     double y1 = g_y[n1];
     double z1 = g_z[n1];
 
-    // calculate energy and force
     for (int i1 = 0; i1 < neighbor_number_1; ++i1) {
       int index = n1 + centers * i1;
       int n2 = g_neighbor_list[index];
@@ -90,7 +88,6 @@ static __global__ void reduce_force_many_body(
       s_fy -= f21y;
       s_fz -= f21z;
 
-      // Assign the full site-energy virial contribution to the receiving atom.
       s_sxx += x12f * f21x;
       s_sxy += x12f * f21y;
       s_sxz += x12f * f21z;
@@ -125,7 +122,6 @@ static __global__ void reduce_force_many_body(
       s_fy += f21y;
       s_fz += f21z;
 
-      // Normal-derivative forces also belong entirely to the receiving atom.
       s_sxx -= x12f * f21x;
       s_sxy -= x12f * f21y;
       s_sxz -= x12f * f21z;
@@ -141,9 +137,6 @@ static __global__ void reduce_force_many_body(
     g_fy[n1] += s_fy;
     g_fz[n1] += s_fz;
 
-    // xx xy xz    0 3 4
-    // yx yy yz    6 1 5
-    // zx zy zz    7 8 2
     g_virial[n1 + 0 * number_of_particles] += s_sxx;
     g_virial[n1 + 1 * number_of_particles] += s_syy;
     g_virial[n1 + 2 * number_of_particles] += s_szz;

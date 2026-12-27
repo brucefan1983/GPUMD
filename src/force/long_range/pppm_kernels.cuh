@@ -14,6 +14,12 @@
 */
 
 /*----------------------------------------------------------------------------80
+References:
+  Charge assignment weights: M. Deserno and C. Holm, J. Chem. Phys. 109, 7678 (1998), Appendix E.
+  Charge influence function: V. Ballenegger, J. J. Cerdà, and C. Holm, J. Chem. Theory Comput.
+    8, 936 (2012), Eqs. (2.21), (2.25), and (2.26).
+  Dispersion: R. E. Isele-Holder et al., J. Chem. Phys. 137, 174107 (2012), Eqs. (3) and (7).
+
 Major contributors:
   Zheyong Fan: Initial implementation.
 ------------------------------------------------------------------------------*/
@@ -62,7 +68,6 @@ __device__ inline PPPMMode pppm_mode(
   bool has_charge = true)
 {
   int nk[3] = {x, y, z};
-  // Eqs. (2.25) and (2.26) in V. Ballenegger, J. J. Cerda, and C. Holm, JCTC 8, 936 (2012)
   float denominator[3] = {0.0f};
   for (int d = 0; d < 3; ++d) {
     if (nk[d] >= para.K_half[d]) {
@@ -78,25 +83,18 @@ __device__ inline PPPMMode pppm_mode(
   const float kz = nk[0] * para.b[0][2] + nk[1] * para.b[1][2] + nk[2] * para.b[2][2];
   const float ksq = kx * kx + ky * ky + kz * kz;
 
-  // Eqs. (2.21) and (2.25) in V. Ballenegger, J. J. Cerda, and C. Holm, JCTC 8, 936 (2012)
   float numerator = sinc(0.5f * para.two_pi_over_K[0] * nk[0]);
   numerator *= sinc(0.5f * para.two_pi_over_K[1] * nk[1]);
   numerator *= sinc(0.5f * para.two_pi_over_K[2] * nk[2]);
   numerator = numerator * numerator * numerator * numerator * numerator;
   numerator *= numerator;
 
-  // Eqs. (2.25) in V. Ballenegger, J. J. Cerda, and C. Holm, JCTC 8, 936 (2012)
   float G_opt = 0.0f;
   if (has_charge && ksq != 0.0f) {
     G_opt = numerator * para.two_pi_over_V / ksq * exp(-ksq * para.alpha_factor);
     G_opt /= denominator[0] * denominator[1] * denominator[2];
   }
   if (dispersion) {
-    // Isele-Holder et al., JCP 137, 174107 (2012), Eqs. (3) and (7).
-    // Retain only m=0 in the numerator alias sum, as in the charge channel.
-    // G includes the attractive sign and 1/(2V) for a full FFT grid.
-    // H = -2 dG/d(k^2), with the mesh factor held fixed under cell strain.
-    // Use double here to reduce cancellation in the exponentially small tails.
     const double sqrt_pi = 1.772453850905516;
     const double alpha = para.alpha;
     const double mesh_factor = numerator / double(denominator[0] * denominator[1] * denominator[2]);
@@ -112,7 +110,6 @@ __device__ inline PPPMMode pppm_mode(
   return {kx, ky, kz, G_opt};
 }
 
-// Appendix E in M. Deserno and C. Holm, JCP 109, 7678 (1998)
 __constant__ float W_coeff[5][5] = {
   {2.6041667e-03f, -2.0833333e-02f, 6.2500000e-02f, -8.3333333e-02f, 4.1666667e-02f},
   {1.9791667e-01f, -4.5833333e-01f, 2.5000000e-01f, 1.6666667e-01f, -1.6666667e-01f},
@@ -181,4 +178,4 @@ void __global__ find_mesh_G(
   }
 }
 
-} // namespace
+}

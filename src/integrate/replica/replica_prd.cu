@@ -14,8 +14,9 @@
 */
 
 /*----------------------------------------------------------------------------80
-Parallel replica dynamics for infrequent-event systems. Basin identities are
-defined by FIRE quenches and an atom-displacement event criterion.
+Reference for the discrete-time parallel replica clock:
+  D. Aristoff, T. Lelièvre, and G. Simpson, Appl. Math. Res. Express 2014, 332 (2014).
+  https://doi.org/10.1093/amrx/abu005
 
 Major contributors:
   Wenhao Luo: Initial implementation.
@@ -152,7 +153,6 @@ void PRD_Config::parse(
     PRINT_INPUT_ERROR("PRD requires replicas, event, dephase, correlate, and distance.");
 
   if (!dump_command.empty()) {
-    // The interval is ignored: the event trajectory has the quenched basins.
     int dump_interval = 0;
     bool dump_velocity = false;
     parse_dump_xyz(dump_command, "PRD", false, dump_interval, dump_prefix, dump_velocity);
@@ -397,8 +397,6 @@ void PRD_Driver::validate_input()
     }
   } else {
     dephase_rng_.seed(config_.internal_seed + 2003U);
-    // A fresh reference trajectory must decorrelate before its first
-    // accelerated exit, just as it does after every subsequent exit.
     if (config_.correlation_steps > 0) {
       phase_ = PRD_Phase::correlation;
       correlation_winner_ = 0;
@@ -460,8 +458,6 @@ void PRD_Driver::initialize_slot(Replica_Slot& slot)
   }
   slot.atom.velocity_per_atom.copy_from_host_async(
     slot.atom.cpu_velocity_per_atom.data(), slot.stream.get());
-  // Finish reading the host buffer before initialization returns, for both
-  // freshly sampled velocities and velocities restored from a restart.
   slot.stream.synchronize();
 
   slot.thermostat.reset(new Ensemble_BDP_Replica(temperature_, temperature_coupling_));
@@ -672,8 +668,6 @@ void PRD_Driver::randomize_velocities(const std::vector<int>& replica_ids)
     slot.atom.velocity_per_atom.copy_from_host_async(
       slot.atom.cpu_velocity_per_atom.data(), slot.stream.get());
   }
-  // Each slot owns its host buffer. Complete all uploads before returning so
-  // later sampling or restart output can safely overwrite those buffers.
   for (const int replica_id : replica_ids)
     runtime_.slots()[replica_id]->stream.synchronize();
 }
@@ -696,8 +690,6 @@ void PRD_Driver::dephase()
   while (!pending.empty()) {
     if (++retries > config_.maximum_dephase_retries)
       PRINT_INPUT_ERROR("PRD dephasing exceeded max_dephase_retries.");
-    // Refresh velocities once per attempt, then evolve continuously through
-    // the event checks. Only escaped replicas restart from dephase_start.
     randomize_velocities(pending);
     std::vector<int> active = pending;
     std::vector<int> retry;
@@ -739,12 +731,6 @@ Search_Result PRD_Driver::search_block(const std::vector<int>& replica_ids, cons
   if (replica_ids.empty() || maximum_steps <= 0)
     PRINT_INPUT_ERROR("Invalid PRD event-search block.");
 
-  // Discrete-time ParRep on the chain observed at block ends (Aristoff,
-  // Lelievre, Simpson 2014 with time step = block length). Every replica uses
-  // the same stopping rule: it has escaped if its quenched block-end state is
-  // outside the basin. Excursions that return within a block are ignored for
-  // all replicas alike, so no replay is needed. Use event_interval 1 for
-  // step-resolved escapes.
   runtime_.advance_selected(replica_ids, maximum_steps);
   save_hot(replica_ids);
   quench(replica_ids);
@@ -757,7 +743,6 @@ Search_Result PRD_Driver::search_block(const std::vector<int>& replica_ids, cons
     return result;
   }
 
-  // Serialize the block in replica-ID order: the lowest escaped index wins.
   result.event = true;
   result.winner = *std::min_element(candidates.begin(), candidates.end());
   result.coincident = static_cast<int>(candidates.size());
@@ -1030,7 +1015,6 @@ void PRD_Driver::read_restart_metadata()
   read_restart_value(input, "PRD", "potential_hash", stored_hash);
   if (stored_hash != potential_hash_)
     PRINT_INPUT_ERROR("PRD restart potential file does not match the input.");
-  // The method, followed by the PPPM spacing when it is given in run.in.
   if (read_restart_line(input, "PRD", "kspace") != kspace_method_)
     PRINT_INPUT_ERROR("PRD restart kspace does not match the input.");
 
@@ -1099,10 +1083,6 @@ void PRD_Driver::run()
       if (!result.event)
         continue;
 
-      // Count complete rounds plus the successful replica's position in the
-      // last round, in units of the block length s: s * (N * (tau - 1) + K),
-      // with K numbered from 1. See Aristoff, Lelievre, Simpson (2014),
-      // arXiv:1401.4500. The block-end chain makes the step equal to s.
       clock_ -= static_cast<long long>(result.steps) * (config_.replicas - (result.winner + 1));
 
       accept_event(result, false);
@@ -1158,7 +1138,7 @@ void PRD_Driver::run()
   close_output();
 }
 
-} // namespace
+}
 
 namespace replica
 {
@@ -1174,4 +1154,4 @@ void run_prd(
   driver.run();
 }
 
-} // namespace replica
+}

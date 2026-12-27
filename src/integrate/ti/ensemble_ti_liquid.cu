@@ -791,7 +791,7 @@ static __global__ void gpu_store_ti_pe(const double* thermo, double* ti_values)
     ti_values[1] = thermo[1];
 }
 
-} // namespace
+}
 
 Ensemble_TI_Liquid::Ensemble_TI_Liquid(const std::vector<std::string>& tokens)
 {
@@ -948,7 +948,7 @@ void Ensemble_TI_Liquid::finalize_run(const Atom& atom, const Box& box)
   const std::vector<int>& types = atom.cpu_type;
   std::unordered_map<int, int> species_count;
 
-  V_ = box.get_volume() / N; // 1/V is the number density, rho
+  V_ = box.get_volume() / N;
 
   double x_UF = pow(PI * sigma_sqrd_, 1.5) / (2.0 * V_);
 

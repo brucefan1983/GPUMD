@@ -14,8 +14,9 @@
 */
 
 /*----------------------------------------------------------------------------80
-Two-Temperature Model (TTM) for metals, with an optional heat_lan source/sink
-channel for heat transport across metal-nonmetal heterointerfaces.
+References:
+  D. M. Duffy and A. M. Rutherford, J. Phys.: Condens. Matter 19, 016207 (2007).
+  A. M. Rutherford and D. M. Duffy, J. Phys.: Condens. Matter 19, 496201 (2007).
 
 Major contributors:
   Wenhao Luo: Initial implementation.
@@ -751,10 +752,6 @@ void Ensemble_TTM::initialize_ttm_common(
   energy_transferred[0] = 0.0;
   energy_transferred[1] = 0.0;
 
-  // Input units are converted to internal GPUMD units:
-  //   kappa_e : eV / (ps * K * A)
-  //   gamma_* : mass / ps
-  //   v_0     : A / ps
   Ce_ = ttm_parameters.Ce;
   rho_e_ = ttm_parameters.rho_e;
   kappa_e_ = ttm_parameters.kappa_e / 1000.0;

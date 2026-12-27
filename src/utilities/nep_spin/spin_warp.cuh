@@ -36,8 +36,6 @@ using WarpMask = unsigned long long;
 using WarpMask = unsigned int;
 #endif
 
-// A logical tile can occupy either half of an AMD wave64. Keep the mask in
-// physical lane coordinates even when the algorithm groups atoms in tiles of 32.
 __device__ __forceinline__ WarpMask tile_mask(int width)
 {
   const int first = (threadIdx.x % warpSize) / width * width;
@@ -48,4 +46,4 @@ __device__ __forceinline__ WarpMask warp_ballot(int predicate)
 {
   return __ballot_sync(~WarpMask{0}, predicate);
 }
-} // namespace nep_spin
+}

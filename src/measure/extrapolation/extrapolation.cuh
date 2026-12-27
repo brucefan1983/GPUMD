@@ -72,8 +72,8 @@ public:
 
   FILE* f;
   std::vector<GPU_Vector<double>> asi_list;
-  GPU_Vector<double> gamma_full; // N x B_size
-  GPU_Vector<double> gamma;      // maximum of each component: N
+  GPU_Vector<double> gamma_full;
+  GPU_Vector<double> gamma;
   std::vector<double> cpu_gamma;
   GPU_Vector<double*> blas_A, blas_x, blas_y;
   std::vector<double*> cpu_blas_A, cpu_blas_x, cpu_blas_y;
@@ -85,7 +85,7 @@ public:
   int last_dump = 0;
   double gamma_low = 0;
   double gamma_high = 1e100;
-  double max_gamma; // global maximum
+  double max_gamma;
   std::string asi_file_name;
   std::string nep_file_name;
   std::unique_ptr<NEP_Extrapolation> nep_extrapolation;

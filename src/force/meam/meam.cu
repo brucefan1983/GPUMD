@@ -35,15 +35,11 @@ namespace
 {
 
 constexpr int block_size = 128;
-// Shared geometry and both screening masks cover the same number of neighbors.
 constexpr int cached_neighbors = 64;
 constexpr float screening_roundoff = 0.0002f;
 constexpr float certificate_roundoff = 0.0004f;
 constexpr int screening_atoms_per_block = 4;
-// Each atom uses one 32-thread tile, including on devices with 64-thread waves.
 constexpr int screening_threads_per_atom = 32;
-// Changes in the three triangle lengths are bounded independently of the
-// Verlet list. Within this bound, the cached masks omit only saturated terms.
 constexpr double screen_certificate_skin = 0.19;
 
 struct Vec {
@@ -56,7 +52,6 @@ struct Vec {
   __device__ double dot(Vec v) const { return x * v.x + y * v.y + z * v.z; }
 };
 
-// With a normal float seed, two Newton steps recover double precision.
 __device__ double reciprocal(double x)
 {
   const float reduced = static_cast<float>(x);
@@ -196,7 +191,6 @@ __device__ bool owns_bond(Vec v)
   return v.x > 0.0;
 }
 
-// The third atom and both bond endpoints use the same periodic triangle.
 __device__ MeamValueSlope screening_term(
   const Geometry& bond,
   const Geometry& third,
@@ -227,7 +221,6 @@ __device__ MeamValueSlope screening_term(
   const double sum = x + y - 1.0;
   const double interval =
     (2.0 * sum + (1.0 - limits.precise.minimum) * a) * limits.precise.inverse_width;
-  // Pairs outside the smoothing interval do not need a division.
   if (interval <= 0.0) {
     return {0.0, 0.0};
   }
@@ -271,8 +264,6 @@ __device__ __forceinline__ ScreeningTest make_screening_test(const Geometry& bon
 __device__ ScreeningStatus
 saturated_screening(const ScreeningTest& test, const Geometry& third, MeamScreeningLimits limits)
 {
-  // The float filter only accepts a saturated result well outside roundoff.
-  // Extreme distances or bounds are classified using the double-precision path.
   if (!test.safe_scale) {
     return ScreeningStatus::evaluate;
   }
@@ -289,8 +280,6 @@ saturated_screening(const ScreeningTest& test, const Geometry& third, MeamScreen
   if (jk > test.bound + test.guard || fabsf(difference) > test.squared_distance + test.guard) {
     return ScreeningStatus::clear;
   }
-  // Multiplying the normalized screening formula by r_ij^4 avoids forming
-  // ratios for triangles whose screening is exactly zero or one.
   const float a = test.r4 - difference * difference;
   const float margin = test.guard * test.squared_distance;
   if (a <= margin || !isfinite(a)) {
@@ -336,7 +325,6 @@ __device__ ScreeningStatus certify_screen(
         fabsf(limits.maximum_minus_one) <= 32.0f)) {
     return ScreeningStatus::evaluate;
   }
-  // Bound the normalized geometry over all lengths in the three intervals.
   const float inv_hi = 1.f / ij.high;
   const float xpy_min = (ik.low + jk.low) * inv_hi;
   const float q_min = d_min * inv_hi;
@@ -346,7 +334,6 @@ __device__ ScreeningStatus certify_screen(
   if (2.f * (xpy_min - 1.f) - cmax * a_max > margin * (3.f + cmax)) {
     return ScreeningStatus::clear;
   }
-  // Certify a blocker only if screening is defined and in range for the entire interval.
   if (ik.high + guard < bound_factor * ij.low && jk.high + guard < bound_factor * ij.low) {
     const float d_max = fmaxf(ik.high - jk.low, jk.high - ik.low);
     if (d_max + guard < ij.low) {
@@ -429,7 +416,6 @@ __global__ void build_screen_certificates(
         const auto status = certify_screen(
           bond.distance, third.distance, jk, bound_factor, model.screens[pair * n + third.type]);
         if (status == ScreeningStatus::blocked) {
-          // Use the otherwise unused j slot to identify a permanently blocked bond.
           mask = 1ull << q;
           break;
         }
@@ -539,8 +525,6 @@ __global__ void screen_bonds(
         continue;
       }
     }
-    // The bond's own bit marks a blocked bond. Other set bits still need evaluation.
-    // An empty certificate means that every candidate is clear.
     const bool active_pair = i < positions.centers && bond.atom < positions.centers;
     const bool use_certificate = cached && certificates;
     unsigned long long candidates = use_certificate ? certificates[edge] : 0;
@@ -559,8 +543,6 @@ __global__ void screen_bonds(
     const double bound = model.bounds[pair] * r2;
     const double inverse_r2 = reciprocal(r2);
     const auto test = make_screening_test(bond, bound);
-    // Recheck the last atom that completely screened this bond. An old
-    // result is never used without evaluating the current geometry.
     const unsigned int witness = previous_blocker[edge];
     if (witness != 0) {
       const size_t k = start + witness - 1;
@@ -579,8 +561,6 @@ __global__ void screen_bonds(
     previous_blocker[edge] = 0;
     double product = 1.0;
     unsigned long long active = 0;
-    // Far-list atoms cannot screen this bond if the screening ellipse lies
-    // inside the guaranteed radius of the near list.
     const size_t screen_end =
       bound < neighbors.guaranteed_far_distance_squared ? start + neighbors.near_counts[i] : end;
     size_t next = start;
@@ -609,7 +589,6 @@ __global__ void screen_bonds(
         const auto contribution =
           screening_term(bond, third, inverse_r2, bound, limits, nullptr, nullptr);
         product *= contribution.value;
-        // Only terms with a nonzero slope contribute to the screening force.
         if (k - start < cached_neighbors && contribution.slope != 0.0) {
           active |= 1ull << (k - start);
         }
@@ -644,7 +623,6 @@ __device__ void radial_density(const Model& model, int species, double r, double
       const float z = static_cast<float>(x);
       const double tail = (1.0f / 24.0f) + z * ((1.0f / 120.0f) + z / 720.0f);
       const double x2 = x * x;
-      // The largest remainder from the rounded fourth-order tail is below 5e-14.
       const double series = fma(x2 * x2, tail, fma(x2, 0.5 + x * (1.0 / 6.0), 1.0 + x));
       density[k] = base[k] * series;
     }
@@ -890,7 +868,6 @@ __device__ BondGradient site_bond_gradient(
   const Vec dipole{gradient.dipole[0], gradient.dipole[1], gradient.dipole[2]};
   const Vec octupole_trace{
     gradient.octupole_trace[0], gradient.octupole_trace[1], gradient.octupole_trace[2]};
-  // Euler's identity expresses the quadratic and cubic contractions using their gradients.
   const double angular[3]{
     dipole.dot(u),
     0.5 * q_grad.dot(u) + gradient.quadrupole_trace,
@@ -1041,7 +1018,6 @@ __global__ void forces_screen(
   const Vec v = bond.displacement;
   const size_t start = neighbors.offset[i];
   const size_t end = neighbors.offset[i + 1];
-  // If the neighbor list does not fit in the mask, evaluate every candidate.
   const bool use_mask = end - start <= cached_neighbors;
   unsigned long long pending = partial[edge];
   size_t next = start;
@@ -1077,7 +1053,6 @@ __global__ void forces_screen(
 }
 void reset_screening_data(MEAM_Data& data, const MeamNeighborList& list, gpuStream_t stream)
 {
-  // Both caches use local neighbor indices, which can change whenever the list is rebuilt.
   data.screen_reference.invalidate();
   const size_t entries = list.entry_count();
   const size_t capacity = list.entry_capacity();
@@ -1115,7 +1090,6 @@ bool prepare_screening_certificates(
   const auto stream = domain.stream;
   const size_t entries = list.entry_count();
   const double list_radius = data.candidate_radius + MeamNeighborList::compact_skin;
-  // A single periodic image must remain valid for each short triangle over the cached interval.
   const double box_width = 4.0 * (list_radius + screen_certificate_skin);
   if (!box.is_orthogonal || list.minimum_thickness() <= box_width || entries == 0) {
     data.screen_reference.invalidate();
@@ -1125,7 +1099,6 @@ bool prepare_screening_certificates(
   if (
     rebuilt && (data.certificates.size() < entries ||
                 data.screen_reference.position_size() != position_size)) {
-    // Leave room for work arrays and measurements. Screening can run without the cached masks.
     size_t free_bytes = 0;
     size_t total_bytes = 0;
     CHECK(gpuMemGetInfo(&free_bytes, &total_bytes));
@@ -1142,7 +1115,6 @@ bool prepare_screening_certificates(
     return false;
   }
 
-  // A triangle can have two sides affected by deformation relative to the reference box.
   const double deformation_range = 2.0 * (list_radius + screen_certificate_skin);
   if (data.screen_reference.expired(domain, screen_certificate_skin, deformation_range, true)) {
     build_screen_certificates<<<
@@ -1203,7 +1175,7 @@ bool in_table_range(double value)
          fabs(value) <= 0.5 * std::numeric_limits<double>::max();
 }
 
-} // namespace
+}
 
 MEAM::MEAM(const char* filename, int number_of_types)
 {
@@ -1328,11 +1300,9 @@ void MEAM::compute_from_neighbors(const Force_Domain& domain, bool rebuilt)
     reset_screening_data(meam_data_, list, stream);
   }
   if (list.entry_count() == 0) {
-    // An empty list contributes no energy, force, or virial.
     return;
   }
 
-  // Reused neighbors can move inward from their build-time near/far boundary by at most the skin.
   const double far_bound = std::max(0.0, near_radius - MeamNeighborList::compact_skin);
   const Neighbors neighbors{
     list.row_offsets(),

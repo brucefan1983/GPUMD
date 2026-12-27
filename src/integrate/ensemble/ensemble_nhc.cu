@@ -14,8 +14,8 @@
 */
 
 /*----------------------------------------------------------------------------80
-The Nose-Hoover chain thermostat
-[1] M. E. Tuckerman, Statistical Mechanics: Theory and Molecular Simulation.
+Reference:
+M. E. Tuckerman, Statistical Mechanics: Theory and Molecular Simulation.
 Oxford University Press, 2010.
 
 Major contributors:
@@ -153,16 +153,12 @@ void Ensemble_NHC::initialize_run(
       tau);
   }
 
-  // initialize the energies transferred from the system to the baths
   energy_transferred[0] = 0.0;
   energy_transferred[1] = 0.0;
 
   initialize_baths(atom, {source, sink});
 }
 
-// The Nose-Hover thermostat integrator
-// Run it on the CPU, which requires copying the kinetic energy
-// from the GPU to the CPU
 double nhc(
   int M,
   double* pos_eta,
@@ -173,7 +169,6 @@ double nhc(
   double dN,
   double dt2_particle)
 {
-  // These constants are taken from Tuckerman's book
   int n_sy = 7;
   int n_respa = 4;
   const double w[7] = {
@@ -185,7 +180,7 @@ double nhc(
     0.235573213359357,
     0.784513610477560};
 
-  double factor = 1.0; // to be accumulated
+  double factor = 1.0;
 
   for (int n1 = 0; n1 < n_sy; n1++) {
     double dt2 = dt2_particle * w[n1] / n_respa;
@@ -193,11 +188,9 @@ double nhc(
     double dt8 = dt4 * 0.5;
     for (int n2 = 0; n2 < n_respa; n2++) {
 
-      // update velocity of the last (M - 1) thermostat:
       double G = vel_eta[M - 2] * vel_eta[M - 2] / mas_eta[M - 2] - kT;
       vel_eta[M - 1] += dt4 * G;
 
-      // update thermostat velocities from M - 2 to 0:
       for (int m = M - 2; m >= 0; m--) {
         double tmp = exp(-dt8 * vel_eta[m + 1] / mas_eta[m + 1]);
         if (m == 0) {
@@ -208,17 +201,14 @@ double nhc(
         vel_eta[m] = tmp * (tmp * vel_eta[m] + dt4 * G);
       }
 
-      // update thermostat positions from M - 1 to 0:
       for (int m = M - 1; m >= 0; m--) {
         pos_eta[m] += dt2 * vel_eta[m] / mas_eta[m];
       }
 
-      // compute the scale factor
       double factor_local = exp(-dt2 * vel_eta[0] / mas_eta[0]);
       Ek2 *= factor_local * factor_local;
       factor *= factor_local;
 
-      // update thermostat velocities from 0 to M - 2:
       for (int m = 0; m < M - 1; m++) {
         double tmp = exp(-dt8 * vel_eta[m + 1] / mas_eta[m + 1]);
         if (m == 0) {
@@ -229,7 +219,6 @@ double nhc(
         vel_eta[m] = tmp * (tmp * vel_eta[m] + dt4 * G);
       }
 
-      // update velocity of the last (M - 1) thermostat:
       G = vel_eta[M - 2] * vel_eta[M - 2] / mas_eta[M - 2] - kT;
       vel_eta[M - 1] += dt4 * G;
     }
@@ -281,38 +270,21 @@ void Ensemble_NHC::integrate_heat_nhc_half(
   double factor_2 =
     nhc(NOSE_HOOVER_CHAIN_LENGTH, pos_nhc2_, vel_nhc2_, mas_nhc2_, ek2[1], kT2, dN2, dt2);
 
-  // accumulate the energies transferred from the system to the baths
   energy_transferred[0] += ek2[0] * 0.5 * (1.0 - factor_1 * factor_1);
   energy_transferred[1] += ek2[1] * 0.5 * (1.0 - factor_2 * factor_2);
 
   scale_velocity_local(factor_1, factor_2, group, atom);
 }
 
-// integrate by one step, with a constant heating/cooling power (custom command
-// heat_nhc_power): every step, a fixed energy dE = power * time_step is added to
-// the heat source and removed from the heat sink by scaling the velocities
-// about the group center-of-mass velocity (hence no net momentum is injected).
-// No Nose-Hoover chain thermostat acts on the source/sink here, so the
-// accumulated energy_transferred is exactly the explicitly injected/removed
-// energy; there is no additional thermostat work.
 void Ensemble_NHC::integrate_heat_nhc_power_2(
   const double time_step, const std::vector<Group>& group, Atom& atom)
 {
   const double* ek2 = find_bath_kinetic_energies(group, atom);
-  // delta_temperature stores the heating power P in eV/fs (total for the whole
-  // group, not per atom) for this command; the energy exchanged per step is
-  // P * dt_fs, where dt_fs = time_step (in GPUMD natural time units) converted
-  // to fs via TIME_UNIT_CONVERSION
-  double dE = delta_temperature * time_step * TIME_UNIT_CONVERSION;
+  const double heating_power = delta_temperature;
+  double dE = heating_power * time_step * TIME_UNIT_CONVERSION;
 
-  const double K_source = ek2[0] * 0.5; // COM-relative kinetic energy
+  const double K_source = ek2[0] * 0.5;
   const double K_sink = ek2[1] * 0.5;
-  // Guards for pathological states (e.g. starting from a uniform-temperature
-  // configuration before a temperature gradient has been established): never
-  // remove more kinetic energy than the sink group has, and never heat a
-  // zero-kinetic-energy source group. The energy accounting below uses the
-  // ACTUAL energies, so any activation of these guards shows up as a
-  // deviation of the accumulated energies from +/- P * time.
   double dE_in = (K_source > 0.0) ? dE : 0.0;
   double dE_out = dE;
   if (dE_out > 0.99 * K_sink) {
@@ -321,10 +293,9 @@ void Ensemble_NHC::integrate_heat_nhc_power_2(
   if (dE_out < 0.0) {
     dE_out = 0.0;
   }
-  double factor_1 = (K_source > 0.0) ? sqrt(1.0 + dE_in / K_source) : 1.0; // energy in
-  double factor_2 = (K_sink > 0.0) ? sqrt(1.0 - dE_out / K_sink) : 0.0;    // energy out
+  double factor_1 = (K_source > 0.0) ? sqrt(1.0 + dE_in / K_source) : 1.0;
+  double factor_2 = (K_sink > 0.0) ? sqrt(1.0 - dE_out / K_sink) : 0.0;
 
-  // accumulate the energies transferred from the system to the baths
   energy_transferred[0] -= dE_in;
   energy_transferred[1] += dE_out;
 

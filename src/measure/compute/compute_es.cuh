@@ -52,8 +52,8 @@ private:
   int num_kpoints_max_ = 1;
   int num_kpoints_ = 1;
   float rc_ = 10.0f;
-  float alpha_ = 0.5f;        // 1 / (2 Angstrom)
-  float alpha_factor_ = 1.0f; // 1 / (4 * alpha * alpha)
+  float alpha_ = 0.5f;
+  float alpha_factor_ = 1.0f;
   float two_alpha_over_sqrt_pi_;
   GPU_Vector<float> kx_;
   GPU_Vector<float> ky_;

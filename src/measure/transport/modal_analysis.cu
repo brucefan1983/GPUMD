@@ -14,16 +14,12 @@
 */
 
 /*----------------------------------------------------------------------------80
-Green-Kubo Modal Analysis (GKMA) and
-Homogeneous Nonequilibrium Modal Analysis (HNEMA) implementations.
+References:
+  GKMA: W. Lv and A. Henry, New J. Phys. 18, 013028 (2016).
+  GKMA and ICMA: H. R. Seyf et al., J. Appl. Phys. 125, 081101 (2019).
+  HNEMA: A. J. Gabourie et al., Phys. Rev. B 103, 205421 (2021).
 
-Original GMKA method is detailed in:
-H.R. Seyf, K. Gordiz, F. DeAngelis, and A. Henry, "Using Green-Kubo modal
-analysis (GKMA) and interface conductance modal analysis (ICMA) to study
-phonon transport with molecular dynamics," J. Appl. Phys., 125, 081101 (2019).
-
-The code here is inspired by the LAMMPS implementation provided by the Henry
-group at MIT. This code can be found:
+Inspired by the LAMMPS implementation provided by the Henry group at MIT:
 https://drive.google.com/open?id=1IHJ7x-bLZISX3I090dW_Y_y-Mqkn07zg
 
 Major contributors:
@@ -201,17 +197,14 @@ static __global__ void prepare_sm(
   if (i < num_participating) {
     const int nglobal = participating_atoms ? participating_atoms[i] : i;
     float invmass = rsqrtmass[i];
-    // x's
     smx[i] = __double2float_rn(sxx[nglobal]) * invmass;
     smx[i + num_participating] = __double2float_rn(syx[nglobal]) * invmass;
     smx[i + 2 * num_participating] = __double2float_rn(szx[nglobal]) * invmass;
 
-    // y's
     smy[i] = __double2float_rn(sxy[nglobal]) * invmass;
     smy[i + num_participating] = __double2float_rn(syy[nglobal]) * invmass;
     smy[i + 2 * num_participating] = __double2float_rn(szy[nglobal]) * invmass;
 
-    // z's
     smz[i] = __double2float_rn(sxz[nglobal]) * invmass;
     smz[i + num_participating] = __double2float_rn(syz[nglobal]) * invmass;
     smz[i + 2 * num_participating] = __double2float_rn(szz[nglobal]) * invmass;
@@ -232,18 +225,18 @@ static __global__ void gpu_update_jm(
     int zidx = mode + 2 * num_modes;
 
     if (operate == SET) {
-      jm[mode] = jmx[mode] + jmy[mode];                             // jxi
-      jm[mode + num_modes] = jmz[mode];                             // jxo
-      jm[mode + 2 * num_modes] = jmx[yidx] + jmy[yidx];             // jyi
-      jm[mode + 3 * num_modes] = jmz[yidx];                         // jyo
-      jm[mode + 4 * num_modes] = jmx[zidx] + jmy[zidx] + jmz[zidx]; // jz
+      jm[mode] = jmx[mode] + jmy[mode];
+      jm[mode + num_modes] = jmz[mode];
+      jm[mode + 2 * num_modes] = jmx[yidx] + jmy[yidx];
+      jm[mode + 3 * num_modes] = jmz[yidx];
+      jm[mode + 4 * num_modes] = jmx[zidx] + jmy[zidx] + jmz[zidx];
     }
     if (operate == ACCUMULATE) {
-      jm[mode] += jmx[mode] + jmy[mode];                             // jxi
-      jm[mode + num_modes] += jmz[mode];                             // jxo
-      jm[mode + 2 * num_modes] += jmx[yidx] + jmy[yidx];             // jyi
-      jm[mode + 3 * num_modes] += jmz[yidx];                         // jyo
-      jm[mode + 4 * num_modes] += jmx[zidx] + jmy[zidx] + jmz[zidx]; // jz
+      jm[mode] += jmx[mode] + jmy[mode];
+      jm[mode + num_modes] += jmz[mode];
+      jm[mode + 2 * num_modes] += jmx[yidx] + jmy[yidx];
+      jm[mode + 3 * num_modes] += jmz[yidx];
+      jm[mode + 4 * num_modes] += jmx[zidx] + jmy[zidx] + jmz[zidx];
     }
   }
 }
@@ -274,7 +267,6 @@ void MODAL_ANALYSIS::Projection::project(
   const int number_of_atoms = velocity_per_atom.size() / 3;
 
   const int grid_size = (count - 1) / BLOCK_SIZE + 1;
-  // precalculate velocity*sqrt(mass)
   elemwise_mass_scale<<<grid_size, BLOCK_SIZE>>>(
     count,
     ids,
@@ -287,7 +279,6 @@ void MODAL_ANALYSIS::Projection::project(
     weighted_velocity[2].data());
   GPU_CHECK_KERNEL
 
-  // Scale stress tensor by inv(sqrt(mass))
   prepare_sm<<<grid_size, BLOCK_SIZE>>>(
     count,
     ids,
@@ -390,7 +381,6 @@ void MODAL_ANALYSIS::set_participating_atoms(const Atom& atom)
   participating_atoms_.copy_from_host(indices.data());
 }
 
-// Transpose a block of mode-major file data into the column-major BLAS layout.
 static __global__ void gpu_store_eigenvectors(
   const int num_participating,
   const int num_modes,
@@ -439,7 +429,6 @@ void MODAL_ANALYSIS::read_eigenvectors(std::ifstream& eigfile)
     PRINT_INPUT_ERROR("Cannot seek to the requested mode in eigenvector.in.");
   }
 
-  // Limit staging to 8 MiB, or one complete mode if it is larger.
   const size_t staging_bytes = 8 * 1024 * 1024;
   const int modes_per_chunk = static_cast<int>(
     std::min(static_cast<size_t>(num_modes), std::max(size_t{1}, staging_bytes / bytes_per_mode)));
@@ -501,7 +490,6 @@ void MODAL_ANALYSIS::pre_run(
     axis.resize(eig_size);
   }
 
-  // initialize eigenvector data structures
   strcpy(eig_file_position, "eigenvector.in");
   std::ifstream eigfile;
   eigfile.open(eig_file_position, std::ios::in | std::ios::binary);
@@ -509,7 +497,6 @@ void MODAL_ANALYSIS::pre_run(
     PRINT_INPUT_ERROR("Cannot open eigenvector.in file.");
   }
 
-  // Setup binning
   std::vector<int> cpu_bin_count;
   std::vector<int> mode_bin;
   if (f_flag) {
@@ -621,7 +608,6 @@ void MODAL_ANALYSIS::end_of_step(
     GPU_CHECK_KERNEL
   }
 
-  // Compute thermal conductivity and output
   bin_out.copy_to_host(cpu_bin_out_.data());
   FILE* fid = fopen(output_file_position, "a");
   for (int i = 0; i < num_bins_; i++) {
@@ -669,12 +655,6 @@ void MODAL_ANALYSIS::parse_compute_gkma(
 
   printf("Compute modal heat current using GKMA method.\n");
 
-  /*
-   * There is a hidden feature that allows for specification of atom
-   * types to included (must be contiguously defined like potentials)
-   * -- Works for types only, not groups --
-   */
-
   if (num_param != 6 && num_param != 9) {
     PRINT_INPUT_ERROR("compute_gkma should have 5 parameters.\n");
   }
@@ -699,7 +679,6 @@ void MODAL_ANALYSIS::parse_compute_gkma(
     PRINT_INPUT_ERROR("Invalid binning keyword for compute_gkma.\n");
   }
 
-  // Parameter checking
   if (sample_interval < 1 || first_mode < 1 || last_mode < 1)
     PRINT_INPUT_ERROR("compute_gkma parameters must be positive integers.\n");
   if (first_mode > last_mode)
@@ -731,7 +710,6 @@ void MODAL_ANALYSIS::parse_compute_gkma(
       bin_size);
   }
 
-  // Hidden feature implementation
   if (num_param == 9) {
     if (tokens[6] == "atom_range") {
       if (!is_valid_int(tokens[7], &atom_begin) || !is_valid_int(tokens[8], &atom_end)) {
@@ -754,8 +732,7 @@ void MODAL_ANALYSIS::parse_compute_gkma(
       "    Atom types %d to %d.\n",
       atom_begin,
       atom_end);
-  } else // default behavior
-  {
+  } else {
     atom_begin = 0;
     atom_end = number_of_types - 1;
   }
@@ -769,12 +746,6 @@ void MODAL_ANALYSIS::parse_compute_hnema(
 
   printf("Compute modal thermal conductivity using HNEMA method.\n");
 
-  /*
-   * There is a hidden feature that allows for specification of atom
-   * types to included (must be contiguously defined like potentials)
-   * -- Works for types only, not groups --
-   */
-
   if (num_param != 10 && num_param != 13) {
     PRINT_INPUT_ERROR("compute_hnema should have 9 parameters.\n");
   }
@@ -784,7 +755,6 @@ void MODAL_ANALYSIS::parse_compute_hnema(
     PRINT_INPUT_ERROR("A parameter for HNEMA should be an integer.\n");
   }
 
-  // HNEMD driving force parameters
   if (!is_valid_real(tokens[3], &fe_x_)) {
     PRINT_INPUT_ERROR("fe_x for HNEMD should be a real number.\n");
   }
@@ -813,7 +783,6 @@ void MODAL_ANALYSIS::parse_compute_hnema(
     PRINT_INPUT_ERROR("Invalid binning keyword for compute_hnema.\n");
   }
 
-  // Parameter checking
   if (sample_interval < 1 || output_interval < 1 || first_mode < 1 || last_mode < 1)
     PRINT_INPUT_ERROR("compute_hnema parameters must be positive integers.\n");
   if (first_mode > last_mode)
@@ -850,7 +819,6 @@ void MODAL_ANALYSIS::parse_compute_hnema(
       bin_size);
   }
 
-  // Hidden feature implementation
   if (num_param == 13) {
     if (tokens[10] == "atom_range") {
       if (!is_valid_int(tokens[11], &atom_begin) || !is_valid_int(tokens[12], &atom_end)) {
@@ -873,8 +841,7 @@ void MODAL_ANALYSIS::parse_compute_hnema(
       "    Atom types %d to %d.\n",
       atom_begin,
       atom_end);
-  } else // default behavior
-  {
+  } else {
     atom_begin = 0;
     atom_end = number_of_types - 1;
   }

@@ -14,8 +14,6 @@
 */
 
 /*----------------------------------------------------------------------------80
-NEP4 response models used by dipole and polarizability measurements.
-
 Major contributors:
   Zheyong Fan: Original NEP implementation.
   Eric Lindgren: Dipole and polarizability prediction.
@@ -132,7 +130,6 @@ static __global__ void find_descriptor(
     double z1 = g_z[n1];
     float q[MAX_DIM] = {0.0f};
 
-    // get radial descriptors
     for (int i1 = 0; i1 < g_NN[n1]; ++i1) {
       int n2 = g_NL[static_cast<size_t>(N) * i1 + n1];
       float x12, y12, z12;
@@ -157,7 +154,6 @@ static __global__ void find_descriptor(
       }
     }
 
-    // get angular descriptors
     for (int n = 0; n <= paramb.n_max_angular; ++n) {
       float s[NUM_OF_ABC] = {0.0f};
       for (int i1 = 0; i1 < g_NN_angular[n1]; ++i1) {
@@ -204,12 +200,10 @@ static __global__ void find_descriptor(
       }
     }
 
-    // normalize descriptor
     for (int d = 0; d < annmb.dim; ++d) {
       q[d] = q[d] * annmb.q_scaler[d];
     }
 
-    // get energy and energy gradient
     float F = 0.0f, Fp[MAX_DIM] = {0.0f};
 
     if (is_polarizability) {
@@ -223,15 +217,10 @@ static __global__ void find_descriptor(
         q,
         F,
         Fp);
-      // Add the potential F for this atom to the diagonal of the virial
       g_virial[n1] = F;
       g_virial[n1 + N * 1] = F;
       g_virial[n1 + N * 2] = F;
 
-      // Reset the potential and forces such that they
-      // are zero for the next call to the model. The next call
-      // is not used in the case of is_pol = True, but it doesn't
-      // hurt to clean up.
       F = 0.0f;
       for (int d = 0; d < annmb.dim; ++d) {
         Fp[d] = 0.0f;
@@ -325,7 +314,6 @@ static __global__ void find_force_radial(
       s_fy += f12[1] - f21[1];
       s_fz += f12[2] - f21[2];
       if (is_dipole) {
-        // The dipole is proportional to minus the sum of the virials times r12
         float r12_square = r12[0] * r12[0] + r12[1] * r12[1] + r12[2] * r12[2];
         s_sxx -= r12_square * f21[0];
         s_syy -= r12_square * f21[1];
@@ -345,9 +333,6 @@ static __global__ void find_force_radial(
     g_fx[n1] += s_fx;
     g_fy[n1] += s_fy;
     g_fz[n1] += s_fz;
-    // xx xy xz    0 3 4
-    // yx yy yz    6 1 5
-    // zx zy zz    7 8 2
     g_virial[n1 + 0 * N] += s_sxx;
     g_virial[n1 + 1 * N] += s_syy;
     g_virial[n1 + 2 * N] += s_szz;
@@ -476,18 +461,18 @@ static __global__ void find_properties_many_body_response(
   Neighbor_Error* error)
 {
   int n1 = blockIdx.x * blockDim.x + threadIdx.x + N1;
-  float s_fx = 0.0f;  // force_x
-  float s_fy = 0.0f;  // force_y
-  float s_fz = 0.0f;  // force_z
-  float s_sxx = 0.0f; // virial_stress_xx
-  float s_sxy = 0.0f; // virial_stress_xy
-  float s_sxz = 0.0f; // virial_stress_xz
-  float s_syx = 0.0f; // virial_stress_yx
-  float s_syy = 0.0f; // virial_stress_yy
-  float s_syz = 0.0f; // virial_stress_yz
-  float s_szx = 0.0f; // virial_stress_zx
-  float s_szy = 0.0f; // virial_stress_zy
-  float s_szz = 0.0f; // virial_stress_zz
+  float s_fx = 0.0f;
+  float s_fy = 0.0f;
+  float s_fz = 0.0f;
+  float s_sxx = 0.0f;
+  float s_sxy = 0.0f;
+  float s_sxz = 0.0f;
+  float s_syx = 0.0f;
+  float s_syy = 0.0f;
+  float s_syz = 0.0f;
+  float s_szx = 0.0f;
+  float s_szy = 0.0f;
+  float s_szz = 0.0f;
 
   if (n1 >= N1 && n1 < N2) {
     int neighbor_number = g_neighbor_number[n1];
@@ -517,15 +502,11 @@ static __global__ void find_properties_many_body_response(
       float f21y = g_f12y[index];
       float f21z = g_f12z[index];
 
-      // per atom force
       s_fx += f12x - f21x;
       s_fy += f12y - f21y;
       s_fz += f12z - f21z;
 
-      // per-atom virial
       if (is_dipole) {
-        // Float version of the function
-        // The dipole is proportional to minus the sum of the virials times r12
         float r12_square = x12 * x12 + y12 * y12 + z12 * z12;
         s_sxx -= r12_square * f21x;
         s_syy -= r12_square * f21y;
@@ -547,9 +528,6 @@ static __global__ void find_properties_many_body_response(
     g_fy[n1] += s_fy;
     g_fz[n1] += s_fz;
 
-    // xx xy xz    0 3 4
-    // yx yy yz    6 1 5
-    // zx zy zz    7 8 2
     g_virial[n1 + 0 * number_of_particles] += s_sxx;
     g_virial[n1 + 1 * number_of_particles] += s_syy;
     g_virial[n1 + 2 * number_of_particles] += s_szz;

@@ -14,8 +14,6 @@
 */
 
 /*----------------------------------------------------------------------------80
-The canonical ensemble for MCMD.
-
 Major contributors:
   Zheyong Fan: Initial implementation.
 ------------------------------------------------------------------------------*/
@@ -35,7 +33,6 @@ MC_Ensemble_Canonical::MC_Ensemble_Canonical(
 
 MC_Ensemble_Canonical::~MC_Ensemble_Canonical(void) { mc_output_.close(); }
 
-// a kernel with a single thread <<<1, 1>>>
 static __global__ void exchange(
   const int i,
   const int j,

@@ -13,12 +13,10 @@
     along with GPUMD.  If not, see <https://www.gnu.org/licenses/>.
 */
 
-/*
-Spin minimizer spin fire implementation.
-
+/*----------------------------------------------------------------------------80
 Major contributors:
   Chengbing Chen: Initial implementation.
-*/
+------------------------------------------------------------------------------*/
 
 #include "force/force.cuh"
 #include "minimizer_spin_fire.cuh"
@@ -34,8 +32,6 @@ Major contributors:
 namespace
 {
 constexpr int BLOCK = 256;
-// E, angular g^2/v^2/g.v, physical residual^2, invalid, relative update,
-// then radial g^2/v^2/g.v (zero for fixed magnitudes).
 constexpr int NUM_STATS = 10;
 
 static __global__ void collect_stats(
@@ -118,7 +114,6 @@ static __global__ void collect_stats(
       result[k * gridDim.x + blockIdx.x] = sums[k][0];
 }
 
-// Atomic force/velocity statistics and the full (possibly nonsymmetric) virial.
 static __global__ void collect_lattice_stats(
   int n,
   const double* position,
@@ -166,7 +161,6 @@ static __global__ void collect_lattice_stats(
       result[k * gridDim.x + blockIdx.x] = sums[k][0];
 }
 
-// Partial statistics are field-major. Maxima/invalid flags retain their exact operation.
 template <int Count, int FirstMax, int EndMax>
 static __global__ void reduce_partials(int count, const double* partial, double* result)
 {
@@ -233,7 +227,6 @@ __global__ void project_force(
       const double unit =
         magnitude > 0 ? spin[j] / magnitude : (b2 > 0 ? force[j] / sqrt(b2) : (c == 0 ? 1.0 : 0.0));
       const double radial = magnitude > 0 ? sg / magnitude : sqrt(b2);
-      // Pack the unit-direction gradient rho*B_t and the magnitude gradient B_r.
       gradient[j] = magnitude * (force[j] - radial * unit) + radial * unit;
     }
   }
@@ -291,7 +284,6 @@ __global__ void move_spins(
     next_radius = magnitude + step;
     radial_velocity = step / dt;
   }
-  // Sphere exponential map, with parallel transport of the fictitious velocity.
   const double norm = sqrt(norm2), angular_scale = fixed ? radius[i] : 1.0;
   const double theta = fmin(max_angle, dt * norm / angular_scale);
   const double co = cos(theta), si = sin(theta);
@@ -306,7 +298,6 @@ __global__ void move_spins(
   for (int c = 0; c < 3; ++c) {
     next[c] *= rescale;
     spin[c * n + i] = next_radius * next[c];
-    // A radial crossing reflects the polar chart instead of pinning a moment at zero.
     if (next_radius < 0)
       velocity[c * n + i] = -velocity[c * n + i];
     velocity[c * n + i] += radial_velocity * next[c];
@@ -345,7 +336,7 @@ __global__ void move_atoms(
 }
 
 constexpr double EV_A3_TO_GPA = 160.2176621;
-} // namespace
+}
 
 Minimizer_Spin_FIRE::Minimizer_Spin_FIRE(
   const std::vector<std::string>& tokens, int fixed_group, const Atom& atom, const Box& box)
@@ -354,7 +345,6 @@ Minimizer_Spin_FIRE::Minimizer_Spin_FIRE(
   const int num_param = tokens.size();
   double tolerance;
   int steps, variable_magnitude, box_change = 0, hydrostatic_strain = 0;
-  // Omitting optional flags retains the spin-only shorthand.
   int fixed_atoms = 1;
   if (num_param < 5 || num_param > 8)
     PRINT_INPUT_ERROR("minimize spin_fire requires <tolerance> <max_steps> <variable_magnitude: "

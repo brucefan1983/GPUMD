@@ -14,8 +14,6 @@
 */
 
 /*----------------------------------------------------------------------------80
-ReaxFF interface for GPUMD
-
 Major contributors:
   Benrui Tang: Initial implementation.
 ------------------------------------------------------------------------------*/
@@ -356,7 +354,7 @@ __global__ void gpu_bo_forces_pass2(
   }
 }
 
-} // namespace
+}
 
 template <typename real>
 void ReaxFFEngine<real>::compute_bond_orders(
@@ -475,4 +473,4 @@ template void ReaxFFEngine<double>::compute_bond_order_forces(const Force_Domain
 template void ReaxFFEngine<float>::compute_bond_forces(const Force_Domain&);
 template void ReaxFFEngine<double>::compute_bond_forces(const Force_Domain&);
 
-} // namespace reaxff
+}

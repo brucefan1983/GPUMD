@@ -14,8 +14,6 @@
 */
 
 /*----------------------------------------------------------------------------80
-ReaxFF interface for GPUMD
-
 Major contributors:
   Benrui Tang: Initial implementation.
 ------------------------------------------------------------------------------*/
@@ -197,7 +195,7 @@ void ReaxFFEngine<real>::clear_properties(gpuStream_t stream)
   CHECK(gpuMemsetAsync(v_tmp_.data(), 0, sizeof(real) * 9 * N, stream));
 }
 
-} // namespace reaxff
+}
 
 namespace
 {
@@ -211,7 +209,7 @@ std::string get_parent_dir(const std::string& path)
   return path.substr(0, pos);
 }
 
-} // namespace
+}
 
 std::vector<std::string> reaxff_parameter_files(const char* filename)
 {

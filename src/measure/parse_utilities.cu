@@ -13,13 +13,11 @@
     along with GPUMD.  If not, see <https://www.gnu.org/licenses/>.
 */
 
-/*-----------------------------------------------------------------------------------------------100
-Functions parsing the options and the per-atom quantities shared by several keywords
-
+/*----------------------------------------------------------------------------80
 Major contributors:
   Zheyong Fan: Initial implementation.
   Paul Erhart: Shared parsing of per-atom output quantities for XYZ and NetCDF dumps.
---------------------------------------------------------------------------------------------------*/
+------------------------------------------------------------------------------*/
 
 #include "model/group.cuh"
 #include "parse_utilities.cuh"
@@ -62,7 +60,7 @@ void parse_group(
 
   printf("    grouping method is %d and group ID is %d.\n", grouping_method, group_id);
 
-  k += 2; // update index for next command
+  k += 2;
 }
 
 void parse_precision(const std::vector<std::string>& tokens, int& k, int& precision)
@@ -80,7 +78,7 @@ void parse_precision(const std::vector<std::string>& tokens, int& k, int& precis
   } else {
     PRINT_INPUT_ERROR("Invalid precision.\n");
   }
-  k++; // update index for next command
+  k++;
 }
 
 static void set_quantity(bool& flag, const std::string& token, const char* keyword)
@@ -134,9 +132,6 @@ bool parse_dump_quantity(
     set_quantity(quantities.has_virial_, token, keyword);
     printf("    has virial.\n");
   } else if (token == "group_labels") {
-    // One column, or one NetCDF grouping_method slot, is written per grouping method. With none
-    // the extended XYZ Properties field would say group:I:0, and the NetCDF dimension would have
-    // length zero, which NC_UNLIMITED makes indistinguishable from an unlimited dimension.
     if (groups.size() == 0) {
       PRINT_INPUT_ERROR(
         "Cannot output group labels without a grouping method defined in model.xyz.\n");

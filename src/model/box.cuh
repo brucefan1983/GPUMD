@@ -18,19 +18,17 @@
 class Box
 {
 public:
-  int pbc_x = 1;    // pbc_x = 1 means periodic in the x-direction
-  int pbc_y = 1;    // pbc_y = 1 means periodic in the y-direction
-  int pbc_z = 1;    // pbc_z = 1 means periodic in the z-direction
-  double cpu_h[18]; // the box data
+  int pbc_x = 1;
+  int pbc_y = 1;
+  int pbc_z = 1;
+  double cpu_h[18];
   float float_h[18];
-  double thickness_x = 0.0;           // thickness perpendicular to (b x c)
-  double thickness_y = 0.0;           // thickness perpendicular to (c x a)
-  double thickness_z = 0.0;           // thickness perpendicular to (a x b)
-  double get_area(const int d) const; // get the area of one face
-  double get_volume(void) const;      // get the volume of the box
-  // Get the length of cell vector d.
+  double thickness_x = 0.0;
+  double thickness_y = 0.0;
+  double thickness_z = 0.0;
+  double get_area(const int d) const;
+  double get_volume(void) const;
   double get_cell_vector_length(const int d) const;
-  // Update the inverse matrix, float copy, and orthogonality flag.
   void get_inverse(void);
   void get_num_bins(const double rc, int num_bins[]);
   bool is_small_box(const double cutoff) const;

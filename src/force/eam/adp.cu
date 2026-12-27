@@ -14,12 +14,8 @@
 */
 
 /*----------------------------------------------------------------------------80
-Angular Dependent Potential (ADP)
-
-This extends the Embedded Atom Method (EAM) by incorporating angular forces
-through dipole and quadrupole distortions of the local atomic environment.
-
-Reference: Y. Mishin et al., Acta Materialia 53, 4029-4041 (2005)
+Reference:
+  Y. Mishin et al., Acta Materialia 53, 4029-4041 (2005)
 
 Major contributors:
   Hongjian Chen: Initial implementation.
@@ -178,7 +174,6 @@ static __device__ __forceinline__ int get_pair_index(int type1, int type2)
   return a * (a + 1) / 2 + b;
 }
 
-// Calculate density and dipole/quadruple terms
 static __global__ void find_force_adp_step1(
   const int N,
   const int owned,
@@ -331,7 +326,6 @@ static __global__ void find_force_adp_step1(
   g_lambda[n1 + 5 * stride] = lambda_xy;
 }
 
-// Calculate forces
 static __global__ void find_force_adp_step2(
   const int N,
   const size_t stride,
@@ -501,8 +495,6 @@ static __global__ void find_force_adp_step2(
     fz += force_total_z;
     pe += 0.5 * phi_val;
 
-    // del = r_i - r_j. The virial of atom i uses the force on i due
-    // to the site energy U_j, including the dipole and quadrupole terms.
     const double trmu2 = mu2_x * delx + mu2_y * dely + mu2_z * delz;
     const double trlam2 = lambda2_xx * delx * delx + lambda2_yy * dely * dely +
                           lambda2_zz * delz * delz + 2.0 * lambda2_xy * delx * dely +
@@ -560,7 +552,6 @@ void ADP::compute_forces(
   const size_t owned = domain.num_owned;
   const int grid_size = (domain.num_centers - 1) / BLOCK_SIZE_FORCE + 1;
 
-  // Step 1: Calculate density, embedding energy, and angular terms
   find_force_adp_step1<<<grid_size, BLOCK_SIZE_FORCE, 0, domain.stream>>>(
     domain.num_centers,
     domain.num_owned,
@@ -592,7 +583,6 @@ void ADP::compute_forces(
     domain.potential);
   GPU_CHECK_KERNEL
 
-  // Step 2: Calculate forces
   const int force_grid_size = (domain.num_owned - 1) / BLOCK_SIZE_FORCE + 1;
   find_force_adp_step2<<<force_grid_size, BLOCK_SIZE_FORCE, 0, domain.stream>>>(
     domain.num_owned,

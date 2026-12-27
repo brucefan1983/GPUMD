@@ -117,7 +117,6 @@ static __global__ void gpu_calc2(
 {
   const int i = blockIdx.x * blockDim.x + threadIdx.x;
   if (i < bins) {
-    // if there are too few atoms, stop calculating temperature
     if (number_data[i] >= 20)
       temp_data[i] /= 3 * number_data[i] * K_B;
     pxx_data[i] = pxx_data[i] / slice_volume * 1.602177e+2;
@@ -135,7 +134,7 @@ void write_to_file(FILE* file, const double* array, int n)
   fflush(file);
 }
 
-} // namespace
+}
 
 Dump_Shock_NEMD::Dump_Shock_NEMD(const std::vector<std::string>& tokens)
 {
@@ -201,7 +200,7 @@ void Dump_Shock_NEMD::pre_run(
     PRINT_INPUT_ERROR("Too few atoms!");
   for (int i = 0; i < 3; i++)
     if (i != direction_)
-      slice_vol_ *= box.cpu_h[i * 4]; // create vectors to store hist
+      slice_vol_ *= box.cpu_h[i * 4];
   slice_vol_ *= bin_size_;
 
   const int count = local_count();

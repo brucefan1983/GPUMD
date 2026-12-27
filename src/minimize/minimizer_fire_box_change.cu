@@ -14,9 +14,9 @@
 */
 
 /*----------------------------------------------------------------------------80
-The FIRE (fast inertial relaxation engine) minimizer
-Reference: PhysRevLett 97, 170201 (2006)
-           Computational Materials Science 175 (2020) 109584
+References:
+  Phys. Rev. Lett. 97, 170201 (2006).
+  Comput. Mater. Sci. 175, 109584 (2020).
 
 Major contributors:
   Yongchao Wu: Initial implementation.

@@ -14,8 +14,6 @@
 */
 
 /*----------------------------------------------------------------------------80
-ReaxFF interface for GPUMD
-
 Major contributors:
   Benrui Tang: Initial implementation.
 ------------------------------------------------------------------------------*/
@@ -155,7 +153,7 @@ void set_torsion(
   }
 }
 
-} // namespace
+}
 
 bool parse_ffield_file(const std::string& filename, ForceFieldHost& ff, std::string& err)
 {
@@ -650,8 +648,6 @@ bool parse_ffield_file(const std::string& filename, ForceFieldHost& ff, std::str
       return false;
     }
 
-    // Priority in tor_flag: 2 = exact (j,k,l,m), 1 = single-sided wildcard, 0 = unset/double
-    // wildcard
     if (j >= 0 && m >= 0) {
       set_torsion(ff, tor_flag, prm, j, k, l, m, 2);
       set_torsion(ff, tor_flag, prm, m, l, k, j, 2);
@@ -968,8 +964,6 @@ bool parse_wrapper_and_ffield(
     ff.type_map[n] = found;
   }
 
-  // Validate vdW denominators only for active GPUMD element pairs (leaves unused placeholders
-  // untouched)
   const int vdw_type = ff.ctrl.vdw_type;
   if ((vdw_type == 1 || vdw_type == 3) && (!std::isfinite(ff.gp[28]) || ff.gp[28] <= 0.0)) {
     err = resolved_path + ": invalid general parameter gp[28] (p_vdW1) for shielded vdW";
@@ -1001,4 +995,4 @@ bool parse_wrapper_and_ffield(
   return true;
 }
 
-} // namespace reaxff
+}

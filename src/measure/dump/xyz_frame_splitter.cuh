@@ -21,8 +21,6 @@
 #include <string>
 #include <sys/stat.h>
 
-// Track frame boundaries and reserve a fresh numbered filename for each chunk.
-// Each run starts a new sequence; pre-existing chunks are never overwritten.
 class XYZFrameSplitter
 {
 public:
@@ -47,7 +45,6 @@ public:
 
   std::string next_filename()
   {
-    // Do not overwrite previous output, including across restarts or multiple run commands.
     for (;;) {
       const std::string candidate = numbered_filename(next_index_++);
       struct stat file_info;

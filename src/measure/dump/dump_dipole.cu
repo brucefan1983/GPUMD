@@ -12,12 +12,10 @@
    Lesser General Public License along with GPUMD.  If not, see <https://www.gnu.org/licenses/>.
 */
 
-/*-----------------------------------------------------------------------------------------------100
-Dump dipole at a given interval.
-
+/*----------------------------------------------------------------------------80
 Major contributors:
   Eric Lindgren: Initial implementation.
---------------------------------------------------------------------------------------------------*/
+------------------------------------------------------------------------------*/
 
 #include "dump_dipole.cuh"
 #include "measure/parse_utilities.cuh"
@@ -101,7 +99,6 @@ void Dump_Dipole::end_of_step(
 
 void Dump_Dipole::write_dipole(const int step)
 {
-  // stress components are in Voigt notation: xx, yy, zz, yz, xz, xy
   fprintf(file_, "%d%20.10e%20.10e%20.10e\n", step, cpu_dipole_[0], cpu_dipole_[1], cpu_dipole_[2]);
   fflush(file_);
 }

@@ -14,9 +14,6 @@
 */
 
 /*----------------------------------------------------------------------------80
-Split a run.in file with mc gcmc into sub-runs of N_md steps and perform grand
-canonical insertions and deletions between consecutive sub-runs.
-
 Major contributors:
   Shuhei Shinzato: Initial implementation.
 ------------------------------------------------------------------------------*/
@@ -693,7 +690,7 @@ void GCMC_Driver::mc_step(const RunInput& run_input, int run_idx)
   write_model("model.xyz", num_original_atoms, atom, box, groups, grouping_method_, group_id_);
 }
 
-} // namespace
+}
 
 bool has_gcmc(const RunInput& run_input)
 {

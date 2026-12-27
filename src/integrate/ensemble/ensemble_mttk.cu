@@ -14,10 +14,9 @@
 */
 
 /*----------------------------------------------------------------------------80
-This integrator use Nosé-Hoover thermostat and Parrinello-Rahman barostat.
-only P is set -> NPH ensemable
-only T is set -> NVT ensemable
-P and T are both set -> NPT ensemable
+References:
+  Reference stress: M. Parrinello and A. Rahman, J. Appl. Phys. 52, 7182 (1981), Eq. (2.24).
+  Cell dynamics: W. Shinoda et al., Phys. Rev. B 69, 134103 (2004), Eq. (1).
 
 Major contributors:
   Shuning Pan: Initial implementation.
@@ -77,7 +76,7 @@ void matrix_minus(double a[3][3], double b[3][3], double c[3][3])
   }
 }
 
-} // namespace
+}
 
 Ensemble_MTTK::Ensemble_MTTK(void)
 {
@@ -88,7 +87,6 @@ Ensemble_MTTK::Ensemble_MTTK(void)
           p_target_[i][j] = p_hydro_[i][j] = p_freq_[i][j] = omega_dot_[i][j] = omega_mass_[i][j] =
             p_flag_[i][j] = h_ref_inv_[i][j] = 0;
       p_period_[i][j] = 1000;
-      // TODO: if non-periodic...?
       need_scale_[i][j] = true;
     }
   }
@@ -153,7 +151,6 @@ Ensemble_MTTK::Ensemble_MTTK(const std::vector<std::string>& tokens) : Ensemble_
       if (tokens[i] == "iso")
         couple_type_ = XYZ;
 
-      // when tri, enable pstat on three off-diagonal elements, and set target stress to zero.
       if (tokens[i] == "tri") {
         for (int i = 0; i < 3; i++) {
           for (int j = 0; j < 3; j++) {
@@ -261,7 +258,6 @@ Ensemble_MTTK::Ensemble_MTTK(const std::vector<std::string>& tokens) : Ensemble_
     }
   }
 
-  // check if there are conflicts in parameters
   if (ensemble_type_ == NPT) {
     if (!(use_barostat_ && use_thermostat_))
       PRINT_INPUT_ERROR("For NPT ensemble, you need to specify thermostat and barostat parameters");
@@ -277,7 +273,6 @@ Ensemble_MTTK::Ensemble_MTTK(const std::vector<std::string>& tokens) : Ensemble_
     PRINT_INPUT_ERROR("Unknown ensemble type.");
   }
 
-  // print summary
   printf("Use Nose-Hoover thermostat and Parrinello-Rahman barostat.\n");
   if (use_thermostat_ && use_barostat_)
     printf("Use NPT ensemble for this run.\n");
@@ -344,11 +339,8 @@ void Ensemble_MTTK::init_mttk(
   const std::vector<Group>& group, const Box& box, const Atom& atom, GPU_Vector<double>& thermo)
 {
   printf("MTTK initializing...\n");
-  // from GPa to eV/A^2
   matrix_scale(p_start_, 1 / PRESSURE_UNIT_CONVERSION, p_start_);
   matrix_scale(p_stop_, 1 / PRESSURE_UNIT_CONVERSION, p_stop_);
-  // set tstat params
-  // Here I neglect center of mass dof.
   temperature_dof_ = atom.number_of_atoms * 3;
   dt2_ = dt_ / 2;
   dt4_ = dt_ / 4;
@@ -448,21 +440,15 @@ void Ensemble_MTTK::get_sigma(const int step, const Box& box)
       vol_ref_ = box.get_volume();
     }
   }
-  // Eq. (2.24) of Parrinello1981
-  // S-p
   matrix_minus(p_target_, p_hydro_, tmp1_);
-  // h_inv * (S-p)
   matrix_multiply(h_ref_inv_, tmp1_, tmp2_);
   matrix_transpose(h_ref_inv_, tmp1_);
-  // h_inv * (S-p) * h_inv_T
   matrix_multiply(tmp2_, tmp1_, sigma_);
-  // h_inv * (S-p) * h_inv_T * vol
   matrix_scale(sigma_, vol_ref_, sigma_);
 }
 
 void Ensemble_MTTK::get_deviatoric()
 {
-  // Eq. (1) of Shinoda2004
   matrix_multiply(h_, sigma_, tmp1_);
   matrix_transpose(h_, tmp2_);
   matrix_multiply(tmp1_, tmp2_, f_deviatoric_);
@@ -502,7 +488,6 @@ void Ensemble_MTTK::find_current_pressure(
 void Ensemble_MTTK::nh_omega_dot(
   const std::vector<Group>& group, const Box& box, const Atom& atom, GPU_Vector<double>& thermo)
 {
-  // Eq. (1) of Shinoda2004
   find_current_pressure(group, box, atom, thermo);
   double f_omega, V;
   V = box.get_volume();
@@ -523,13 +508,10 @@ void Ensemble_MTTK::nh_omega_dot(
 
 void Ensemble_MTTK::propagate_box(Box& box, Atom& atom)
 {
-  // Eq. (1) of Shinoda2004
-  // save old box
   box.get_inverse();
   get_h_matrix_from_box(box);
   std::copy(&h_[0][0], &h_[0][0] + 9, &h_old_[0][0]);
   std::copy(&h_inv_[0][0], &h_inv_[0][0] + 9, &h_old_inv_[0][0]);
-  // change box, according to h_dot = omega_dot * h
   propagate_box_off_diagonal();
   propagate_box_diagonal();
   propagate_box_off_diagonal();
@@ -600,7 +582,6 @@ void Ensemble_MTTK::propagate_box_off_diagonal()
 
 void Ensemble_MTTK::propagate_box_diagonal()
 {
-  // TODO: fix point ?
   double expfac;
   expfac = exp(dt4_ * omega_dot_[0][0]);
   h_[0][0] *= expfac;
@@ -654,7 +635,6 @@ double Ensemble_MTTK::find_current_temperature(
   return t;
 }
 
-// propagate eta_dot by 1/2 step
 void Ensemble_MTTK::nhc_temp_integrate(
   const std::vector<Group>& group, const Box& box, Atom& atom, GPU_Vector<double>& thermo)
 {
@@ -663,10 +643,8 @@ void Ensemble_MTTK::nhc_temp_integrate(
     Q_[n] = kB_ * t_target / (t_freq_ * t_freq_);
   Q_[0] *= temperature_dof_;
 
-  // propagate eta_dot by 1/4 step
   t_current = find_current_temperature(group, box, atom, thermo);
   eta_dotdot_[0] = temperature_dof_ * kB_ * (t_current - t_target) / Q_[0];
-  // Refresh every chain force, including the first step and changing target masses.
   for (int n = 1; n < tchain_; n++)
     eta_dotdot_[n] = (Q_[n - 1] * eta_dot_[n - 1] * eta_dot_[n - 1] - kB_ * t_target) / Q_[n];
   for (int n = tchain_ - 1; n >= 0; n--) {
@@ -674,11 +652,9 @@ void Ensemble_MTTK::nhc_temp_integrate(
     eta_dot_[n] = (expfac * eta_dot_[n] + eta_dotdot_[n] * dt4_) * expfac;
   }
 
-  // scale velocity
   factor_eta_ = exp(-dt2_ * eta_dot_[0]);
   scale_velocity_global(factor_eta_, atom);
 
-  // propagate eta_dot by 1/4 step
   t_current *= factor_eta_ * factor_eta_;
   eta_dotdot_[0] = temperature_dof_ * kB_ * (t_current - t_target) / Q_[0];
   eta_dot_[0] = (expfac * eta_dot_[0] + eta_dotdot_[0] * dt4_) * expfac;
@@ -693,7 +669,7 @@ void Ensemble_MTTK::nhc_temp_integrate(
 void Ensemble_MTTK::nhc_press_integrate(const Atom& atom)
 {
 
-  int cell_dof; // DOF of cell
+  int cell_dof;
   double expfac = 0;
   double kT;
   double ke_omega_current, ke_omega_target;
@@ -797,9 +773,7 @@ static __global__ void gpu_scale_positions(
       {h_old_inv_ay, h_old_inv_by, h_old_inv_cy},
       {h_old_inv_az, h_old_inv_bz, h_old_inv_cz}};
     double h_new[3][3] = {{hax, hbx, hcx}, {hay, hby, hcy}, {haz, hbz, hcz}};
-    // fractional position
     matrix_vector_multiply(h_old_inv, old_pos, frac);
-    // new position
     matrix_vector_multiply(h_new, frac, new_pos);
     x[i] = new_pos[0];
     y[i] = new_pos[1];

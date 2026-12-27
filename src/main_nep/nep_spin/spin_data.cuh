@@ -23,7 +23,7 @@ struct Spin_Data {
     std::vector<std::array<double, 3>> position;
   };
   struct Labels {
-    std::array<float, 3> antisymmetric_virial{}; // half differences: xy, yz, zx
+    std::array<float, 3> antisymmetric_virial{};
     int has_mforce = 0, has_spin_response_metadata = 0, has_spin_response = 0;
     double spin_response_coordinate = 0.0;
     std::string spin_response_probe, spin_response_group;
@@ -41,7 +41,6 @@ struct Spin_Data {
   GPU_Vector<float> mforce, mforce_ref_gpu;
   std::vector<float> mforce_cpu, mforce_ref_cpu;
   std::vector<int> has_mforce_cpu;
-  // Per-frame loss counts, fixed with labels and the active mask at construction.
   std::vector<int> active_count_cpu, torque_active_count_cpu;
   void construct(Spin_Parameters&, Dataset&, const std::vector<FrameInput>&);
   std::vector<float> get_rmse_mforce(Spin_Parameters&, Dataset&, bool, int);

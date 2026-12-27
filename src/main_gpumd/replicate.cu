@@ -39,7 +39,6 @@ void parse_replicate(const std::vector<std::string>& tokens, int r[3])
 
 void Replicate(const int r[3], Box& box, Atom& atoms, std::vector<Group>& groups)
 {
-  // repeat atom and group
   Atom new_atoms;
   int n = atoms.number_of_atoms;
   int N = n * r[0] * r[1] * r[2];
@@ -86,13 +85,11 @@ void Replicate(const int r[3], Box& box, Atom& atoms, std::vector<Group>& groups
     }
   }
 
-  // repeat box
   for (int i = 0; i < 9; i++) {
     int direction = i % 3;
     box.cpu_h[i] *= r[direction];
   }
   box.get_inverse();
-  // transfer replicated data
   for (int m = 0; m < num_grouping_methods; m++) {
     groups[m].cpu_label = std::move(new_labels[m]);
     groups[m].update();

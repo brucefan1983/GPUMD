@@ -29,7 +29,6 @@ struct NEP_Temperature_Data {
   GPU_Vector<float> temperature;
 };
 
-// Modes retained inside ordinary NEP: potential and temperature-dependent free energy.
 class NEP_Potential_Parameters : public NEP_Energy_Parameters
 {
 public:

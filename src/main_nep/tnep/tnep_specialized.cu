@@ -46,9 +46,6 @@ extern "C" __global__ void ann_tnep_pol_jit(
     q[d] = descriptors[n1 + d * N] * q_scaler[d];
   }
 
-  // Generic TNEP model_type=2:
-  // second ANN set -> scalar polarizability;
-  // first ANN set -> tensor descriptor derivative.
   float F = 0.0f;
   float Fp_pol[ANN_DIM_JIT] = {0.0f};
   apply_scalar_ann_jit(parameters, ANN_SET_SIZE_JIT, t, q, F, Fp_pol);
@@ -66,4 +63,4 @@ extern "C" __global__ void ann_tnep_pol_jit(
   }
 }
 
-#endif // __CUDACC_RTC__
+#endif

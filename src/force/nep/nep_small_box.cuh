@@ -47,7 +47,6 @@ static __global__ void find_descriptor_small_box(
     int t1 = g_type[n1];
     float q[MAX_DIM] = {0.0f};
 
-    // get radial descriptors
     for (int i1 = 0; i1 < g_NN_radial[n1]; ++i1) {
       int index = i1 * N + n1;
       int n2 = g_NL_radial[index];
@@ -57,7 +56,6 @@ static __global__ void find_descriptor_small_box(
       accumulate_nep_radial(paramb, annmb, t1, t2, d12, q);
     }
 
-    // get angular descriptors
     for (int n = 0; n <= paramb.n_max_angular; ++n) {
       float s[NUM_OF_ABC] = {0.0f};
       for (int i1 = 0; i1 < g_NN_angular[n1]; ++i1) {
@@ -160,9 +158,6 @@ static __global__ void find_force_radial_small_box(
       atomicAdd(&g_fx[n2], double(-f12[0]));
       atomicAdd(&g_fy[n2], double(-f12[1]));
       atomicAdd(&g_fz[n2], double(-f12[2]));
-      // xx xy xz    0 3 4
-      // yx yy yz    6 1 5
-      // zx zy zz    7 8 2
       atomicAdd(&g_virial[n2 + 0 * N], s_sxx);
       atomicAdd(&g_virial[n2 + 1 * N], s_syy);
       atomicAdd(&g_virial[n2 + 2 * N], s_szz);
@@ -282,9 +277,6 @@ static __global__ void find_force_angular_small_box(
       atomicAdd(&g_fx[n2], double(-f12[0]));
       atomicAdd(&g_fy[n2], double(-f12[1]));
       atomicAdd(&g_fz[n2], double(-f12[2]));
-      // xx xy xz    0 3 4
-      // yx yy yz    6 1 5
-      // zx zy zz    7 8 2
       atomicAdd(&g_virial[n2 + 0 * N], s_sxx);
       atomicAdd(&g_virial[n2 + 1 * N], s_syy);
       atomicAdd(&g_virial[n2 + 2 * N], s_szz);

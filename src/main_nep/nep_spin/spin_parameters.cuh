@@ -50,7 +50,7 @@ private:
   void validate_spin_wall_order() const;
   std::vector<Spin_Walls> spin_walls_;
   std::vector<std::string> spin_wall_input_;
-  std::vector<Spin_Walls> auto_walls_; // threshold stores the margin until resolution
+  std::vector<Spin_Walls> auto_walls_;
   void validate_spin_parameters();
   void calculate_spin_dimensions();
   bool is_lambda_m_set_ = false;

@@ -12,12 +12,12 @@
     You should have received a copy of the GNU Lesser General Public License
     along with GPUMD.  If not, see <https://www.gnu.org/licenses/>.
 */
-/*----------------------------------------------------------------------------80
-Add spring forces for a group of atoms.
 
+/*----------------------------------------------------------------------------80
 Major contributors:
   Hekai Bu: Initial implementation.
 ------------------------------------------------------------------------------*/
+
 #include "add_spring.cuh"
 #include "model/atom.cuh"
 #include "model/group.cuh"
@@ -691,9 +691,6 @@ void Add_Spring::save_restart()
   }
 
   if (std::rename(tmp_filename.c_str(), filename.c_str()) != 0) {
-    // POSIX rename replaces the destination atomically. Some platforms do not;
-    // fall back to remove + rename there. Keep the temporary file if the second
-    // rename fails so the newly written restart state can still be recovered.
     if (std::remove(filename.c_str()) != 0) {
       std::string error_msg =
         "Failed to replace the previous add_spring restart file: " + filename +

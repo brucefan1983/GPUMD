@@ -209,7 +209,6 @@ void Extrapolation::load_asi()
         printf("[%f %f ... %f]\n", cpu_asi[0], cpu_asi[1], cpu_asi.back());
       }
 
-      // ASI files may contain additional elements absent from the model.
       if (type_of_atom < 0)
         continue;
       auto& asi = asi_list[type_of_atom];
@@ -304,17 +303,13 @@ void Extrapolation::dump()
   const int num_atoms_total = atom->number_of_atoms;
   const auto& position = sample_->position.get(*atom);
 
-  // line 1
   fprintf(f, "%d\n", num_atoms_total);
 
-  // line 2
   fprintf(f, "max_gamma=%.8f", max_gamma);
 
-  // PBC
   fprintf(
     f, " pbc=\"%c %c %c\"", box->pbc_x ? 'T' : 'F', box->pbc_y ? 'T' : 'F', box->pbc_z ? 'T' : 'F');
 
-  // box
   fprintf(
     f,
     " Lattice=\"%.8f %.8f %.8f %.8f %.8f %.8f %.8f %.8f %.8f\"",
@@ -331,7 +326,6 @@ void Extrapolation::dump()
   fprintf(f, " Properties=species:S:1:pos:R:3");
   fprintf(f, ":gamma:R:1\n");
 
-  // other lines
   for (int n = 0; n < num_atoms_total; n++) {
     fprintf(f, "%s", atom->get_symbol(n).c_str());
     for (int d = 0; d < 3; ++d) {

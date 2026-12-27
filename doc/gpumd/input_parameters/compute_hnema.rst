@@ -12,7 +12,7 @@ Syntax
 
 .. code::
 
-   compute_hnema <sample_interval> <output_interval> <Fe_x> <Fe_y> <Fe_z> <first_mode> <last_mode> <bin_option> <size>
+   compute_hnema <sample_interval> <output_interval> <Fe_x> <Fe_y> <Fe_z> <first_mode> <last_mode> <bin_option> <size> [atom_range <first_type> <last_type>]
 
 Parameters
 ----------
@@ -36,6 +36,10 @@ The options are ``bin_size`` and ``f_bin_size``.
 ``size`` defines how the modes are added to each bin.
 If ``bin_option`` is ``bin_size``, then this is an integer describing how many modes are included per bin.
 If ``bin_option`` is ``f_bin_size``, then binning is by frequency and this is a float describing the bin size in THz.
+
+The optional ``atom_range`` selects atoms by type index from ``first_type`` through ``last_type``, inclusive, starting at zero.
+By default, all atoms participate.
+The eigenvectors in ``eigenvector.in`` must correspond to the participating atoms in their input order.
 
 Output
 ------

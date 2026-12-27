@@ -13,15 +13,6 @@
     along with GPUMD.  If not, see <https://www.gnu.org/licenses/>.
 */
 
-/*----------------------------------------------------------------------------80
-NEP-spin potential interface, model parameters, and GPU workspaces.
-
-References:
-Zheyong Fan et al., Neuroevolution machine learning potentials:
-Combining high accuracy and low cost in atomistic simulations and application to
-heat transport, Phys. Rev. B. 104, 104309 (2021).
-------------------------------------------------------------------------------*/
-
 #pragma once
 #include "utilities/nep_spin/spin_wall.cuh"
 
@@ -53,17 +44,16 @@ private:
 class NEP_Spin : public Spin_Potential
 {
 public:
-  // Model-specific parameter types passed by value to CUDA kernels.
   struct ParaMB {
     bool use_typewise_cutoff_zbl = false;
     float typewise_cutoff_zbl_factor = 0.0f;
-    float rc_radial[NUM_ELEMENTS];  // radial cutoff
-    float rc_angular[NUM_ELEMENTS]; // angular cutoff
+    float rc_radial[NUM_ELEMENTS];
+    float rc_angular[NUM_ELEMENTS];
     int MN_radial = 200;
     int MN_angular = 100;
-    int n_max_radial = 0;  // n_radial = 0, 1, 2, ..., n_max_radial
-    int n_max_angular = 0; // n_angular = 0, 1, 2, ..., n_max_angular
-    int L_max = 0;         // l = 0, 1, 2, ..., L_max
+    int n_max_radial = 0;
+    int n_max_angular = 0;
+    int L_max = 0;
     int dim_angular;
     int has_q_222 = 0;
     int has_q_1111 = 0;

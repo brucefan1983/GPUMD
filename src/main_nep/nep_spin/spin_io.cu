@@ -83,7 +83,6 @@ void validate_model(Spin_Parameters& para, const NEP_Spin_Model_File& model)
 
 void write_checkpoint_metadata(FILE* fid_nep, const Spin_Parameters& para)
 {
-  // Serialize effective model state, including masks inherited from a checkpoint.
   bool write_dof = false;
   for (int active : para.spin_type_active) {
     if (active != 1) {
@@ -150,7 +149,7 @@ NEP_Spin_Model_File load_spin_model(Spin_Parameters& para, float* parameters)
   CHECK(gpuSetDevice(0));
   return model;
 }
-} // namespace
+}
 
 void read_spin_model(Spin_Parameters& para, float* parameters)
 {
@@ -190,7 +189,6 @@ void Spin_Parameters::initialize_spin_checkpoint()
     std::vector<float> mu, sigma;
     read_nep_restart("nep.restart", para, mu, sigma, &para.energy_reference);
   } else if (!para.prediction) {
-    // import_q_scaler imports only the scaler; new training fits its own reference.
     para.energy_reference.clear();
   }
 }

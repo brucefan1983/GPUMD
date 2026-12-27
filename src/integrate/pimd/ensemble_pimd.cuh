@@ -88,7 +88,7 @@ protected:
   GPU_Vector<double> kinetic_energy_virial_part_;
   std::vector<double> eco_independent_frequencies_;
 
-  GPU_Vector<double> sum_1024_; // for intermediate summation
+  GPU_Vector<double> sum_1024_;
 
   void initialize(Atom& atom);
   void update_eco_modes();

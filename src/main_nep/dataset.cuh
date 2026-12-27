@@ -22,56 +22,56 @@ class NEP_Parameters;
 class Dataset
 {
 public:
-  int batch_index; // training batch index; -1 denotes the test set
+  int batch_index;
   int device_id;
-  int Nc;               // number of configurations
-  int N;                // total number of atoms (sum of Na[])
-  int max_Na;           // number of atoms in the largest configuration
-  int max_NN_radial;    // radial neighbor list size
-  int max_NN_angular;   // angular neighbor list size
-  int total_NN_radial;  // total number of radial neighbors
-  int total_NN_angular; // total number of angular neighbors
+  int Nc;
+  int N;
+  int max_Na;
+  int max_NN_radial;
+  int max_NN_angular;
+  int total_NN_radial;
+  int total_NN_angular;
 
-  GPU_Vector<int> Na;          // number of atoms in each configuration
-  GPU_Vector<int> Na_sum;      // prefix sum of Na
-  std::vector<int> Na_cpu;     // number of atoms in each configuration
-  std::vector<int> Na_sum_cpu; // prefix sum of Na_cpu
+  GPU_Vector<int> Na;
+  GPU_Vector<int> Na_sum;
+  std::vector<int> Na_cpu;
+  std::vector<int> Na_sum_cpu;
 
-  GPU_Vector<int> type;           // atom type (0, 1, 2, 3, ...)
-  GPU_Vector<float> r;            // position
-  GPU_Vector<float> box;          // (expanded) box and inverse box (18 components)
-  GPU_Vector<float> box_original; // (original) box (9 components)
-  GPU_Vector<int> num_cell;       // number of cells in the expanded box (3 components)
-  GPU_Vector<int> pbc;            // Periodicity bit mask (one value per configuration)
+  GPU_Vector<int> type;
+  GPU_Vector<float> r;
+  GPU_Vector<float> box;
+  GPU_Vector<float> box_original;
+  GPU_Vector<int> num_cell;
+  GPU_Vector<int> pbc;
 
-  GPU_Vector<int> NN_radial;      // radial neighbor number
-  GPU_Vector<int> NN_angular;     // angular neighbor number
-  GPU_Vector<int> NN_radial_sum;  // prefix sum of NN_radial
-  GPU_Vector<int> NN_angular_sum; // prefix sum of NN_angular
+  GPU_Vector<int> NN_radial;
+  GPU_Vector<int> NN_angular;
+  GPU_Vector<int> NN_radial_sum;
+  GPU_Vector<int> NN_angular_sum;
 
-  GPU_Vector<double> energy;      // calculated energy in GPU
-  GPU_Vector<float> virial;       // calculated virial in GPU
-  GPU_Vector<float> force;        // calculated force in GPU
-  std::vector<double> energy_cpu; // calculated energy in CPU
-  std::vector<float> virial_cpu;  // calculated virial in CPU
-  std::vector<float> force_cpu;   // calculated force in CPU
+  GPU_Vector<double> energy;
+  GPU_Vector<float> virial;
+  GPU_Vector<float> force;
+  std::vector<double> energy_cpu;
+  std::vector<float> virial_cpu;
+  std::vector<float> force_cpu;
 
-  GPU_Vector<float> energy_weight_gpu;  // energy weight in GPU
-  GPU_Vector<double> energy_ref_gpu;    // reference energy in GPU
-  GPU_Vector<float> virial_ref_gpu;     // reference virial in GPU
-  GPU_Vector<float> force_ref_gpu;      // reference force in GPU
-  std::vector<float> energy_weight_cpu; // energy weight in CPU
-  std::vector<double> energy_ref_cpu;   // reference energy in CPU
-  std::vector<float> virial_ref_cpu;    // reference virial in CPU
-  std::vector<float> force_ref_cpu;     // reference force in CPU
-  std::vector<float> weight_cpu;        // configuration weight in CPU
+  GPU_Vector<float> energy_weight_gpu;
+  GPU_Vector<double> energy_ref_gpu;
+  GPU_Vector<float> virial_ref_gpu;
+  GPU_Vector<float> force_ref_gpu;
+  std::vector<float> energy_weight_cpu;
+  std::vector<double> energy_ref_cpu;
+  std::vector<float> virial_ref_cpu;
+  std::vector<float> force_ref_cpu;
+  std::vector<float> weight_cpu;
 
-  GPU_Vector<float> force_weight_gpu; // force weight for each atom (GPU)
+  GPU_Vector<float> force_weight_gpu;
 
   std::vector<double> energy_error_cpu;
   GPU_Vector<double> energy_error_gpu;
-  std::vector<float> error_cpu; // error in virial or force
-  GPU_Vector<float> error_gpu;  // error in virial or force
+  std::vector<float> error_cpu;
+  GPU_Vector<float> error_gpu;
 
   std::vector<bool> has_type;
 

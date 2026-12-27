@@ -48,7 +48,7 @@ void check_slab_geometry(const Structure& structure, float cutoff)
     PRINT_INPUT_ERROR("Slab vacuum gap must exceed the maximum cutoff.");
   }
 }
-} // namespace
+}
 
 void NEP_Charge_Reader::read_structure(const XYZ_Record& record, Structure& structure)
 {
@@ -62,7 +62,6 @@ void NEP_Charge_Reader::read_structure(const XYZ_Record& record, Structure& stru
   const auto& tokens = record.tokens;
   const auto& xyz_filename = record.filename;
   int line_number = record.comment_line_number;
-  // get total charge (optional; default is 0)
   for (const auto& token : tokens) {
     const std::string charge_string = "charge=";
     if (token.substr(0, charge_string.length()) == charge_string) {

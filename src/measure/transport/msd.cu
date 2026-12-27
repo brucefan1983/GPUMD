@@ -13,15 +13,11 @@
     along with GPUMD.  If not, see <https://www.gnu.org/licenses/>.
 */
 
-/*-----------------------------------------------------------------------------------------------100
-Calculate:
-    Mean-Square Displacement (MSD)
-    Self Diffusion Coefficient (SDC)
-
+/*----------------------------------------------------------------------------80
 Major contributors:
   Zheyong Fan: Initial implementation.
   Eric Lindgren: MSD calculations for multiple groups in one run.
---------------------------------------------------------------------------------------------------*/
+------------------------------------------------------------------------------*/
 
 #include "measure/parse_utilities.cuh"
 #include "measure/transport/correlation.cuh"
@@ -102,11 +98,9 @@ void MSD::write(const char* filename)
   std::vector<double> sdc_y(num_correlation_steps_ * num_groups_, 0.0);
   std::vector<double> sdc_z(num_correlation_steps_ * num_groups_, 0.0);
 
-  // normalize by the number of atoms and number of time origins
   for (int group_id = 0; group_id < num_groups_; group_id++) {
     int num_atoms = num_atoms_per_group_[group_id];
 
-    // This is the case for empty groups and if the msd has yet to be computed
     double msd_scaler = 0.0;
     if (num_atoms > 0 && history_.origins() > 0) {
       msd_scaler = 1.0 / ((double)num_atoms * (double)history_.origins());
@@ -204,7 +198,6 @@ void MSD::parse(const std::vector<std::string>& tokens, const std::vector<Group>
     PRINT_INPUT_ERROR("compute_msd should have at least 2 parameters.\n");
   }
 
-  // sample interval
   if (!is_valid_int(tokens[1], &sample_interval_)) {
     PRINT_INPUT_ERROR("sample interval should be an integer.\n");
   }
@@ -213,7 +206,6 @@ void MSD::parse(const std::vector<std::string>& tokens, const std::vector<Group>
   }
   printf("    sample interval is %d.\n", sample_interval_);
 
-  // number of correlation steps
   if (!is_valid_int(tokens[2], &num_correlation_steps_)) {
     PRINT_INPUT_ERROR("number of correlation steps should be an integer.\n");
   }
@@ -248,7 +240,6 @@ void MSD::parse(const std::vector<std::string>& tokens, const std::vector<Group>
       }
       all_groups_seen = true;
       msd_over_all_groups_ = true;
-      // Compute MSD individually for all groups
       if (!is_valid_int(tokens[k + 1], &grouping_method_)) {
         PRINT_INPUT_ERROR("Grouping method should be an integer.\n");
       }
@@ -259,7 +250,7 @@ void MSD::parse(const std::vector<std::string>& tokens, const std::vector<Group>
         PRINT_INPUT_ERROR("Grouping method should < number of grouping methods.");
       }
       printf("    will compute MSD for all groups in grouping %d.\n", grouping_method_);
-      k += 1; // update index for next command
+      k += 1;
     } else if (tokens[k] == "save_every") {
       if (save_every_seen) {
         PRINT_INPUT_ERROR("Option 'save_every' cannot be specified more than once.\n");
@@ -275,7 +266,7 @@ void MSD::parse(const std::vector<std::string>& tokens, const std::vector<Group>
         PRINT_INPUT_ERROR("save_every should be positive.\n");
       }
       printf("    will save a copy of the MSD every %d steps.\n", save_output_every_);
-      k += 1; // update index for next command
+      k += 1;
     } else {
       PRINT_INPUT_ERROR("Unrecognized argument in compute_msd.\n");
     }

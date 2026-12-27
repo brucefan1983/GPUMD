@@ -39,17 +39,12 @@ static void input_error(const char* filename, const std::string& message)
   PRINT_INPUT_ERROR(("EAM/alloy " + std::string(filename) + ": " + message).c_str());
 }
 
-// LAMMPS-style Hermite cubic spline using centered finite-difference derivatives.
-// Fills `out[m] = (a, b, c, d)` so that on interval m ∈ [0, n-2]:
-//   f(r) = a + b*dx + c*dx^2 + d*dx^3,  dx = r - m*h
-// For m = n-1 we store (y[n-1], y'(n-1)/h, 0, 0) — a linear extrapolation guard.
 static std::vector<float4>
 compute_lammps_spline(const char* filename, float h, const std::vector<float>& y, const char* field)
 {
   const int n = static_cast<int>(y.size());
   std::vector<float4> out(n, make_float4(0.0f, 0.0f, 0.0f, 0.0f));
 
-  // Derivative with respect to the normalized coordinate p = r/h (so dp per grid step = 1)
   std::vector<float> fp(n, 0.0f);
   fp[0] = y[1] - y[0];
   fp[n - 1] = y[n - 1] - y[n - 2];
@@ -67,8 +62,8 @@ compute_lammps_spline(const char* filename, float h, const std::vector<float>& y
 
   for (int m = 0; m <= n - 2; ++m) {
     float dy = y[m + 1] - y[m];
-    float B2 = 3.0f * dy - 2.0f * fp[m] - fp[m + 1]; // p^2 coefficient
-    float B3 = fp[m] + fp[m + 1] - 2.0f * dy;        // p^3 coefficient
+    float B2 = 3.0f * dy - 2.0f * fp[m] - fp[m + 1];
+    float B3 = fp[m] + fp[m + 1] - 2.0f * dy;
     out[m].x = y[m];
     out[m].y = fp[m] * inv_h;
     out[m].z = B2 * inv_h2;
@@ -84,9 +79,6 @@ compute_lammps_spline(const char* filename, float h, const std::vector<float>& y
   return out;
 }
 
-// Spline coefficients are stored interleaved as float4 = (a, b, c, d) per (type, interval),
-// so a single 16-byte read fetches all four polynomial coefficients (vs. four scattered
-// 4-byte reads from separate arrays). Loaded via __ldg through the read-only cache.
 __device__ inline float
 spline_value(int i, float dx, int type, const float4* __restrict__ coef, int stride)
 {
@@ -114,7 +106,6 @@ __device__ inline float pair_value(
   return c.x + (c.y + (c.z + c.w * dx) * dx) * dx;
 }
 
-// Combined value + derivative lookup for phi spline: one cache miss instead of two.
 __device__ inline void pair_value_and_deriv(
   int i,
   float dx,
@@ -245,7 +236,6 @@ void EAMAlloy::initialize_eamalloy(const char* filename)
     }
   }
 
-  // Build packed (a,b,c,d) coefficient tables and upload to GPU.
   std::vector<float4> F_rho_packed(eam_data_.Nelements * eam_data_.nrho);
   std::vector<float4> rho_r_packed(eam_data_.Nelements * eam_data_.nr);
   std::vector<float4> phi_r_packed(eam_data_.Nelements * eam_data_.Nelements * eam_data_.nr);
@@ -350,9 +340,6 @@ static __global__ void find_force_eam_step1(
 
     g_NN[n1] = checked_neighbor_count(n1, count, MAX_EAM_NEIGHBORS, Neighbor_Error::Eam, error);
 
-    // F(rho) lookup with LAMMPS-style p-clamping and linear extrapolation for rho > rhomax.
-    // The cubic on each interval is only valid for dx ∈ [0, drho]; clamping prevents the
-    // polynomial from blowing up when atoms get very close and rho exceeds the table.
     const float rhomax = (nrho - 1) * drho;
     int jj = static_cast<int>(rho * drho_inv);
     if (jj > nrho - 2)
@@ -443,8 +430,6 @@ static __global__ void find_force_eam_step2(
       fy_sum += fy;
       fz_sum += fz;
 
-      // The per-atom virial uses the derivative of the neighboring site energy,
-      // not half of the total pair force. The force calculation above is unchanged.
       const float incoming = (0.5f * d_phi_r_i + d_F_j) * rinv;
       const float vfx = incoming * xij;
       const float vfy = incoming * yij;
@@ -472,7 +457,6 @@ static __global__ void find_force_eam_step2(
   }
 }
 
-// Force evaluation wrapper
 void EAMAlloy::compute_forces(
   const Force_Domain& domain, const Candidate_List& candidates, const Force_Context&)
 {

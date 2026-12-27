@@ -44,8 +44,6 @@ struct Diagnostics {
   }
 };
 
-// Visit each stored scalar once. Translation sums are accumulated once per
-// atom and Cartesian component, also for sparse rows with many blocks.
 inline Diagnostics inspect(
   const std::vector<double>& values,
   int atoms,
@@ -101,4 +99,4 @@ inline Diagnostics inspect(
   return result;
 }
 
-} // namespace nep_hessian
+}

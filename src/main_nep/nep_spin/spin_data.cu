@@ -23,7 +23,6 @@ Major contributors:
 #include <algorithm>
 #include <cmath>
 #include <limits>
-// Both passes traverse the same periodic geometry; structural neighbors belong to Dataset.
 template <bool Store>
 static __global__ void gpu_find_spin_neighbors(
   const int N,
@@ -64,7 +63,6 @@ static __global__ void gpu_find_spin_neighbors(
             double x12 = x[n2] + x12_image - x1;
             double y12 = y[n2] + y12_image - y1;
             double z12 = z[n2] + z12_image - z1;
-            // The inverse selects the image; form its Cartesian displacement from the input cell.
             const double sx = num_cell[0] * nearbyint(box[9] * x12 + box[10] * y12 + box[11] * z12);
             const double sy =
               num_cell[1] * nearbyint(box[12] * x12 + box[13] * y12 + box[14] * z12);
@@ -234,8 +232,6 @@ static __global__ void gpu_sum_spin_virial_error(
 
   if (tid == 0) {
     float error_sum = 0.0f;
-    // Each symmetric mean and antisymmetric half-difference contributes twice
-    // to the squared norm of the reconstructed off-diagonal entries.
     const float off_diagonal_weight = 2.0f * shear_weight;
     for (int d = 0; d < 9; ++d) {
       const float reference =
@@ -344,11 +340,9 @@ static __global__ void gpu_sum_mforce_error(
         const double dx = static_cast<double>(predicted[0]) - reference[0];
         const double dy = static_cast<double>(predicted[1]) - reference[1];
         const double dz = static_cast<double>(predicted[2]) - reference[2];
-        // Normalize after scaling: tiny nonzero spins still define an axis.
         const double scale = fmax(fabs(sx), fmax(fabs(sy), fabs(sz)));
         double parallel, perpendicular;
         if (scale == 0.0) {
-          // No preferred axis at zero spin: isotropic directional average.
           const double norm2 = dx * dx + dy * dy + dz * dz;
           parallel = norm2 / 3.0;
           perpendicular = 2.0 * norm2 / 3.0;
@@ -436,7 +430,7 @@ static std::vector<float> get_rmse_spin_impl(
   return rmse_array;
 }
 
-} // namespace
+}
 
 std::vector<float> Spin_Data::get_rmse_mforce(
   Spin_Parameters& para, Dataset& dataset, const bool use_weight, int device_id)

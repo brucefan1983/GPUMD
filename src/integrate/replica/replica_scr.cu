@@ -14,10 +14,8 @@
 */
 
 /*----------------------------------------------------------------------------80
-Isotropic stochastic cell rescaling (SCR) barostat for one replica of NPT
-replica-exchange molecular dynamics; see replica_scr.cuh.
-
-Reference: M. Bernetti and G. Bussi, J. Chem. Phys. 153, 114107 (2020).
+Reference:
+  M. Bernetti and G. Bussi, J. Chem. Phys. 153, 114107 (2020), Eq. (5).
 
 Major contributors:
   Jiuyang Shi: Initial implementation.
@@ -36,8 +34,6 @@ Major contributors:
 #include <iomanip>
 #include <sstream>
 
-// Increment of epsilon = ln V over dt (pressures in eV/A^3, compressibility in
-// (eV/A^3)^-1).
 static double scr_log_volume_increment(
   const double temperature,
   const double volume,
@@ -160,8 +156,6 @@ void SCR_Barostat::measure_pressure(
   pending_ = true;
 }
 
-// Format 1: version, step counter, pending flag, the five cached thermo values,
-// the random-number engine, and the normal distribution.
 std::string SCR_Barostat::export_state() const
 {
   std::ostringstream out;
@@ -189,8 +183,6 @@ bool SCR_Barostat::import_state(const std::string& state)
   if (!(in >> rng >> normal) || normal.mean() != 0.0 || normal.stddev() != 1.0)
     return false;
   in >> std::ws;
-  // A checkpoint is written between steps, so an update is pending exactly when
-  // the last integrated step ended an update interval.
   if (!in.eof() || (flag != 0) != (counter > 0 && counter % interval_ == 0))
     return false;
   step_counter_ = counter;
@@ -201,4 +193,4 @@ bool SCR_Barostat::import_state(const std::string& state)
   normal_ = normal;
   return true;
 }
-} // namespace replica
+}

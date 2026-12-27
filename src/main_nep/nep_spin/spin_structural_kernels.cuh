@@ -81,7 +81,6 @@ extern "C" __global__ void spin_structural_radial_descriptor(
         }
       }
     }
-    // Preserve CSR neighbor order in the direct contraction.
     for (int source = 0; source < structural_radial_lanes && first + source < length; ++source) {
 #pragma unroll
       for (int n = 0; n < DIM_RADIAL_JIT; ++n) {
@@ -206,7 +205,6 @@ extern "C" __global__ void spin_structural_radial_force(
 #pragma unroll
   for (int axis = 0; axis < 3; ++axis) {
     virial[atom + axis * count] += center_virial[axis];
-    // The radial kernel initializes the Spin structural shear buffer.
     virial[atom + (axis + 3) * count] = center_virial[axis + 3];
   }
 }
@@ -234,7 +232,6 @@ extern "C" __global__ void spin_structural_angular_descriptor(
   float q[DIM_ANGULAR_JIT] = {0.0f};
 
 #pragma unroll
-  // Share edge geometry and radial basis across five angular channels.
   for (int base = 0; base <= N_MAX_ANGULAR_JIT; base += 5) {
     float sums[5][NUM_ABC_JIT] = {0.0f};
     for (int i1 = 0; i1 < neighbor_number; ++i1) {

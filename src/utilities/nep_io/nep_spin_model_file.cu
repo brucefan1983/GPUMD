@@ -107,7 +107,7 @@ private:
   std::string& error_;
   std::vector<std::string> handled_ = {"format_version", "model"};
 };
-} // namespace
+}
 
 bool parse_spin_wall(
   const std::vector<std::string>& values,

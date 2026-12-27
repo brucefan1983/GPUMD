@@ -28,16 +28,16 @@ public:
   void find_force(
     const Force_Domain& domain, const GPU_Vector<float>& charge, GPU_Vector<float>& D_real);
   struct Para {
-    int K0K1K2;             // total number of mesh points
-    int K0K1;               // K[0] * K[1]
-    int K[3];               // number of mesh points in the box vector directions
-    int K_half[3];          // K/2
-    float alpha;            // The Ewald parameter
-    float alpha_factor;     // 1 / (4 * alpha * alpha)
-    float two_pi_over_V;    // 4pi/(2V)
-    float potential_factor; // K_C_SP / N
-    float b[3][3];          // b-vectors in reciprocal space
-    float two_pi_over_K[3]; // 2 * pi ./ K
+    int K0K1K2;
+    int K0K1;
+    int K[3];
+    int K_half[3];
+    float alpha;
+    float alpha_factor;
+    float two_pi_over_V;
+    float potential_factor;
+    float b[3][3];
+    float two_pi_over_K[3];
 
     bool update_mesh(const Box& box, double mesh_spacing);
     void print_mesh(const Box& box, double mesh_spacing, const char* label) const;

@@ -14,16 +14,9 @@
 */
 
 /*----------------------------------------------------------------------------80
-The Eco-PIMD frequencies minimise Eq. (17) of
-
-Z. Zeng and D. E. Manolopoulos, "Economised path integrals",
-arXiv:2607.06414 (2026).
-
-The shifted Newton step and line search follow the reference Fortran program
-supplied with that paper. The symmetric Hessian is diagonalised with GPUMD's
-existing cuSOLVER/hipSOLVER wrapper rather than LAPACK DSYEV. A small-x series
-avoids cancellation in the objective kernel, and a relative convergence test
-stops iterations in the flat valley of an already-converged fit.
+Reference:
+  Z. Zeng and D. E. Manolopoulos, "Economized path integrals", J. Chem. Phys. 165, 134104 (2026).
+  See also Eq. (17) of arXiv:2607.06414 and the accompanying Fortran program.
 
 Major contributors:
   Zezhu Zeng: Initial implementation.
@@ -261,7 +254,7 @@ void validate_initial_frequencies(const std::vector<double>& frequencies, const 
     }
   }
 }
-} // namespace
+}
 
 Eco_PIMD_Result find_eco_pimd_frequencies(
   const int number_of_beads, const double x_max, const std::vector<double>& initial_frequencies)

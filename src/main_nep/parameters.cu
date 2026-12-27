@@ -39,17 +39,16 @@ Parameters::Parameters()
   is_generation_set = false;
   is_save_potential_set = false;
   is_output_interval_set = false;
-  prediction = 0;              // not prediction mode
-  lambda_1 = lambda_2 = -1.0f; // automatic regularization
-  batch_size = 1000;           // large enough in most cases
-  population_size = 50;        // almost optimal
-  seed = -1;                   // negative keeps the built-in seeds
-  maximum_generation = 100000; // a good starting point
-  save_potential = 100000;     // write checkpoint nep.txt files at these intervals
-  save_potential_format = 1;   // include time stamp in checkpoint names
-  save_potential_restart = 0;  // do not write checkpoint restart files by default
-  output_interval =
-    100; // write loss.out, nep.txt, nep.restart (and related output) every N generations
+  prediction = 0;
+  lambda_1 = lambda_2 = -1.0f;
+  batch_size = 1000;
+  population_size = 50;
+  seed = -1;
+  maximum_generation = 100000;
+  save_potential = 100000;
+  save_potential_format = 1;
+  save_potential_restart = 0;
+  output_interval = 100;
   sigma0 = 0.1f;
   int deviceCount;
   CHECK(gpuGetDeviceCount(&deviceCount));

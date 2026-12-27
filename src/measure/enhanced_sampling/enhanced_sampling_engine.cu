@@ -14,8 +14,6 @@
 */
 
 /*----------------------------------------------------------------------------80
-Coordinate collective variables and biases for enhanced sampling.
-
 Major contributors:
   Zheyong Fan: Initial implementation.
 ------------------------------------------------------------------------------*/
@@ -188,8 +186,6 @@ void EnhancedSamplingEngine::calculate(const Box& box, Atom& atom, const bool co
     cvs_[cv_index]->compute(box, atom.position_per_atom, cv_values_.data() + cv_index);
   }
 
-  // These kernels are launched in the default stream. Their order is what
-  // makes plain += safe when biases share a CV or CVs share atoms.
   for (size_t bias_index = 0; bias_index < biases_.size(); ++bias_index) {
     biases_[bias_index]->evaluate(
       cv_values_.data(),

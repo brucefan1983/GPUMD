@@ -13,15 +13,15 @@
     along with GPUMD.  If not, see <https://www.gnu.org/licenses/>.
 */
 
-/*-----------------------------------------------------------------------------------------------100
-Calculate on-the-fly Common Neighbor Analysis (CNA) crystal structure counts
-  - Fixed-cutoff CNA: Faken and Jonsson, Comput. Mater. Sci. 2, 279-286 (1994).
+/*----------------------------------------------------------------------------80
+References:
+  - Fixed-cutoff CNA: Faken and Jónsson, Comput. Mater. Sci. 2, 279-286 (1994).
   - Adaptive CNA (a-CNA): Stukowski, Model. Simul. Mater. Sci. Eng. 20, 045021 (2012).
   - Extended diamond identification: Maras et al., Comput. Phys. Commun. 205, 13-21 (2016).
 
 Major contributors:
   Jian Cao: Initial implementation.
---------------------------------------------------------------------------------------------------*/
+------------------------------------------------------------------------------*/
 
 #include "cna.cuh"
 #include "force/neighbor.cuh"
@@ -57,8 +57,8 @@ constexpr int NUM_BASE_PHASES = PHASE_ICO + 1;
 constexpr const char* PHASE_NAMES[NUM_DIAMOND_PHASES] = {
   "OTHER", "FCC", "HCP", "BCC", "ICO", "CUBIC_DIAMOND", "HEX_DIAMOND"};
 constexpr int MAX_CNA_NEIGHBORS = 14;
-constexpr double CNA_12_FACTOR = 1.2071067811865475;      // (1 + sqrt(2)) / 2
-constexpr double CNA_INV_SQRT3_HALF = 1.1547005383792517; // 2 / sqrt(3)
+constexpr double CNA_12_FACTOR = 1.2071067811865475;
+constexpr double CNA_INV_SQRT3_HALF = 1.1547005383792517;
 struct Vec3 {
   double x, y, z;
 };
@@ -98,7 +98,6 @@ build_bond_graph(const Vec3* shell, const int size, const double cutoff_sq, unsi
 {
   for (int p = 0; p < size; ++p) {
     for (int q = p + 1; q < size; ++q) {
-      // Both vectors already refer to the same center and periodic image.
       if (norm_squared(difference(shell[p], shell[q])) <= cutoff_sq) {
         adjacency[p] |= 1u << q;
         adjacency[q] |= 1u << p;
@@ -107,8 +106,6 @@ build_bond_graph(const Vec3* shell, const int size, const double cutoff_sq, unsi
   }
 }
 
-// Return the number of bonds in the largest connected bond set among the common neighbors
-// when it identifies a 421, 422, 444, 555, or 666 signature, and 0 otherwise.
 __device__ __forceinline__ int common_neighbor_bond_signature(
   const unsigned int* adjacency,
   const unsigned int common,
@@ -131,16 +128,12 @@ __device__ __forceinline__ int common_neighbor_bond_signature(
     return 0;
   }
   if (expected_bonds == 2) {
-    // Two separate edges touch four vertices. A connected pair touches three.
     return __popc(bonded) == 4 ? 1 : 2;
   }
-  // A graph of fewer than six vertices with every degree equal to two is one cycle.
   if (all_degree_two && n_common < 6) {
     return expected_bonds;
   }
 
-  // For the 444, 555 and 666 signatures, all bonds must be in the same component.
-  // Isolated common neighbors do not contribute to that component.
   unsigned int reached = bonded & (0u - bonded);
   for (unsigned int frontier = reached; frontier;) {
     const int node = __ffs(frontier) - 1;
@@ -300,7 +293,6 @@ classify_diamond(const Box& box, const Positions pos, const int center, const in
       if (b == back) {
         continue;
       }
-      // Follow both minimum-image legs; rewrapping the sum would change the cage.
       const Vec3 second_leg = displacement(box, pos, neighbor, next[b]);
       const Vec3 second{
         first_leg.x + second_leg.x, first_leg.y + second_leg.y, first_leg.z + second_leg.z};
@@ -398,7 +390,7 @@ __global__ void gpu_compute_cna(
     atomicAdd(&phase_counts[threadIdx.x], counts[threadIdx.x]);
   }
 }
-} // namespace
+}
 
 void CNA::find_cna(int total, const Box& box, const Structure_Data& data, Workspace& work)
 {

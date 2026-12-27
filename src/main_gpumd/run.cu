@@ -14,8 +14,6 @@
 */
 
 /*----------------------------------------------------------------------------80
-Run simulation according to the inputs in the run.in file.
-
 Major contributors:
   Zheyong Fan: Initial implementation.
 ------------------------------------------------------------------------------*/
@@ -232,7 +230,6 @@ void Run::perform_a_run(const int number_of_steps)
   measure_.pre_run(
     number_of_steps, time_step_, adaptive_time_step, integrate_, group_, atom_, box_, force_);
 
-  // setup force for the first integrate step
   const auto atoms = make_atom_range(atom_);
   compute_force();
   atoms.update_unwrapped_position(box_);
@@ -534,7 +531,6 @@ void Run::parse_run(const std::vector<std::string>& tokens)
   }
   printf("Run %d steps.\n", number_of_steps);
 
-  // set target temperature for temperature-dependent NEP
   force_.set_temperature_range(
     integrate_.get_temperature1(), integrate_.get_temperature2(), number_of_steps);
 

@@ -14,8 +14,8 @@
 */
 
 /*----------------------------------------------------------------------------80
-The nvt_bdp thermostat of one replica, see ensemble_bdp_replica.cuh.
-[1] G. Bussi et al. J. Chem. Phys. 126, 014101 (2007).
+Reference:
+G. Bussi et al. J. Chem. Phys. 126, 014101 (2007).
 
 Major contributors:
   Wenhao Luo: Initial implementation.
@@ -33,7 +33,6 @@ Major contributors:
 namespace
 {
 
-// The rescaling of resamplekin() with the kinetic energy read on the device.
 __global__ void gpu_resamplekin_and_scale(
   const int number_of_atoms,
   const int ndeg,
@@ -59,7 +58,7 @@ __global__ void gpu_resamplekin_and_scale(
     velocity_z[atom]);
 }
 
-} // namespace
+}
 
 Ensemble_BDP_Replica::Ensemble_BDP_Replica(
   const double temperature_input, const double temperature_coupling_input)

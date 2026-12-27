@@ -18,8 +18,7 @@
 #include <stdio.h>
 #include <vector>
 
-// TODO allow a much larger MAX_TYPE -> need to allocate GPU memory
-#define MAX_TYPE 10 // == max number of potentials
+#define MAX_TYPE 10
 
 struct LJ_Para {
   float s6e4[MAX_TYPE][MAX_TYPE];

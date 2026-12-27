@@ -30,7 +30,6 @@ Major contributors:
 #include <map>
 #include <sstream>
 
-// Spin keeps the original double geometry independently of Structure's float data.
 static void read_spin_geometry(const XYZ_Record& record, Spin_Data::Geometry& geometry)
 {
   bool has_cell = false;
@@ -91,10 +90,6 @@ static void read_spin_tensor(const XYZ_Record& record, size_t first, double scal
   }
 }
 
-// A local displacement for differentiating a sampled spin path. The sphere log
-// keeps fixed-length rotations tangent, while the separate radial difference
-// retains genuine changes in the converged moment magnitude. Neighbouring
-// samples must resolve the path (angular separation strictly below pi).
 static bool rotation_displacement(
   const std::array<double, 3>& center,
   const std::array<double, 3>& neighbour,
@@ -106,7 +101,6 @@ static bool rotation_displacement(
     q2 += neighbour[d] * neighbour[d];
   }
   const double r = std::sqrt(r2), q = std::sqrt(q2);
-  // At zero moment there is no sphere tangent; retain the Cartesian limit.
   if (r <= 1.0e-12 || q <= 1.0e-12) {
     for (int d = 0; d < 3; ++d)
       displacement[d] = neighbour[d] - center[d];
@@ -176,7 +170,6 @@ void NEP_Spin_Model::Spin_Reader::read_structure(const XYZ_Record& record, Struc
 
   float virial[9] = {};
   bool has_virial = false;
-  // Common energy/force handling receives no model-specific tensor labels.
   XYZ_Record energy_record = record;
   for (size_t n = 0; n < record.tokens.size(); ++n) {
     if (record.tokens[n].compare(0, 7, "virial=") != 0)
@@ -222,8 +215,6 @@ void NEP_Spin_Model::Spin_Reader::read_structure(const XYZ_Record& record, Struc
   for (auto* values : {&label.mfx, &label.mfy, &label.mfz})
     values->resize(structure.num_atom, 0.0f);
   for (int a = 0; a < structure.num_atom; ++a) {
-    // Excluded types supply geometry only. Keep their effective spins and
-    // magnetic labels zero; the shared reader preserves energy/atomic forces.
     if (!parameters_.spin_type_active[structure.type[a]])
       continue;
     label.sx[a] = read_spin_value(record, a, spin_offset);

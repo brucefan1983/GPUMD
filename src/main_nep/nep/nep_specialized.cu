@@ -71,4 +71,4 @@ extern "C" __global__ void ann_temperature_jit(
   }
 }
 
-#endif // __CUDACC_RTC__
+#endif

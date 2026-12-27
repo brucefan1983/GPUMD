@@ -14,11 +14,8 @@
 */
 
 /*----------------------------------------------------------------------------80
-compute_react_count: distance-based transient-bond species, bond, coordination
-and reaction-event statistics for variable-topology MD.
-
-The host analysis uses GPUMD's Box and a local periodic cell list. The Action
-adapter parses run.in and copies the current positions and types to the host.
+Source of the default bond radii, valences, and pair cutoff convention:
+  ReaxTools.
 
 Major contributors:
   Hanxiang Chen: Initial implementation.
@@ -60,7 +57,6 @@ struct DefaultElement {
   int valence;
 };
 
-// Atom bond-perception radii and valence defaults follow ReaxTools.
 static const DefaultElement DEFAULT_ELEMENTS[] = {
   {"H", 1.05, 1},  {"He", 1.40, 0}, {"Li", 1.82, 1}, {"Be", 2.00, 2}, {"B", 2.00, 3},
   {"C", 1.70, 4},  {"N", 1.55, 4},  {"O", 1.70, 2},  {"F", 1.35, 1},  {"Ne", 1.54, 0},
@@ -117,17 +113,17 @@ inline bool parse_bool(const std::string& text, bool& value)
 struct Config {
   std::string output_base;
   int nfreq = 1;
-  double cutoff = 1.2; // Global effective bond-perception parameter.
+  double cutoff = 1.2;
   int max_neigh = 10;
-  std::vector<std::string> elements; // type 0 .. ntypes-1
-  std::vector<double> radius;        // Atom bond-perception radius for each type.
+  std::vector<std::string> elements;
+  std::vector<double> radius;
   std::vector<int> valence;
   std::vector<std::string> order{"C", "H", "N", "O"};
   bool events = false;
   bool require_balance = false;
   bool valence_all_set = false;
   int valence_all = 0;
-  int perception = 0; // 0 = reax (atom-index-order greedy), 1 = mutual nearest
+  int perception = 0;
 
   void make_elements(
     const std::vector<std::string>& symbols,
@@ -215,8 +211,6 @@ inline int cell_index(double fractional, int bins, int periodic)
   return std::min(static_cast<int>(std::floor(fractional * bins)), bins - 1);
 }
 
-// The inverse lattice is current after get_inverse(); Box::thickness_* is
-// only a neighbor-list cache and can be zero or stale (small boxes, NPT).
 inline double box_thickness(const Box& box, int d)
 {
   const int row = 9 + 3 * d;
@@ -226,8 +220,6 @@ inline double box_thickness(const Box& box, int d)
   return 1.0 / std::hypot(std::hypot(x, y), z);
 }
 
-// Use GPUMD's component-wise fractional MIC after wrapping each atom. This keeps
-// the result invariant when either atom is translated by periodic lattice vectors.
 inline void
 box_mic(const Box& box, const double* pi, const double* pj, double& x, double& y, double& z)
 {
@@ -306,8 +298,6 @@ public:
 
     maxbond_ = std::min(std::max(1, cfg_.max_valence()), std::max(1, n_ - 1));
 
-    // ReaxTools uses the mean atom bond-perception radius multiplied by the
-    // global effective bond-perception parameter as the pair distance cutoff.
     rc_ = 0.0;
     max_bond_radius_ = 0.0;
     for (int a = 0; a < ntypes_; ++a) {
@@ -334,9 +324,6 @@ public:
       return;
     }
     enabled_ = true;
-    // Candidate margin protects the exact float-threshold test from cell
-    // boundary roundoff.  The exact test below still uses the physical bond
-    // radius, so the margin only affects the candidate list.
     rc_ = std::max(rc_, max_bond_radius_) + 0.05;
 
     nbond_.assign(n_, 0);
@@ -1048,7 +1035,7 @@ private:
   }
 };
 
-} // namespace
+}
 
 struct ComputeReactCount::State {
   Config cfg_;
@@ -1130,7 +1117,6 @@ void ComputeReactCount::end_of_step(
   }
   sample_->copy_types(atom, state_->type_host_);
   const auto& position = sample_->position.get(atom);
-  // GPUMD stores positions as x[N], y[N], z[N]; the core uses xyzxyz.
   const size_t n = static_cast<size_t>(state_->n_atoms_);
   for (int i = 0; i < state_->n_atoms_; ++i) {
     const size_t atom_index = static_cast<size_t>(i);

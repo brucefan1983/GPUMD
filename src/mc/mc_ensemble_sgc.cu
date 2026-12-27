@@ -14,15 +14,13 @@
 */
 
 /*----------------------------------------------------------------------------80
-The semi-grand canonical (SGC) and variance-constrained SGC (VCSGC) ensembles
-for MCMD.
-
+References:
 [1] B. Sadigh, P. Erhart, A. Stukowski, A. Caro, E. Martinez, and L. Zepeda-Ruiz
 Scalable parallel Monte Carlo algorithm for atomistic simulations of
 precipitation in alloys, Phys. Rev. B 85, 184203 (2012).
 
 [2] B. Sadigh and P. Erhart
-Calculations of excess free energies of precipitates via direct thermodynamic
+Calculation of excess free energies of precipitates via direct thermodynamic
 integration across phase boundaries, Phys. Rev. B 86, 134204 (2012).
 
 Major contributors:
@@ -56,7 +54,6 @@ MC_Ensemble_SGC::MC_Ensemble_SGC(
 
 MC_Ensemble_SGC::~MC_Ensemble_SGC(void) { mc_output_.close(); }
 
-// a kernel with a single thread <<<1, 1>>>
 static __global__ void gpu_flip(
   const int i,
   const int type_j,
@@ -70,7 +67,7 @@ static __global__ void gpu_flip(
 {
   g_type[i] = type_j;
   g_mass[i] = mass_j;
-  g_vx[i] *= mass_scaler; // preserve the transmuted atom's kinetic energy
+  g_vx[i] *= mass_scaler;
   g_vy[i] *= mass_scaler;
   g_vz[i] *= mass_scaler;
 }

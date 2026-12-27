@@ -14,8 +14,7 @@
 */
 
 /*----------------------------------------------------------------------------80
-DFT-D3:
-
+References:
 [1] Stefan Grimme, Jens Antony, Stephan Ehrlich, Helge Krieg,
 A consistent and accurate ab initio parametrization of density functional
 dispersion correction (DFT-D) for the 94 elements H-Pu,
@@ -50,7 +49,7 @@ Major contributors:
 
 namespace
 {
-const int MN = 10000; // maximum number of neighbors for one atom
+const int MN = 10000;
 const std::string ELEMENTS[NUM_ELEMENTS] = {
   "H",  "He", "Li", "Be", "B",  "C",  "N",  "O",  "F",  "Ne", "Na", "Mg", "Al", "Si", "P",  "S",
   "Cl", "Ar", "K",  "Ca", "Sc", "Ti", "V",  "Cr", "Mn", "Fe", "Co", "Ni", "Cu", "Zn", "Ga", "Ge",
@@ -183,8 +182,6 @@ d3_zero_term(const float r, const float inv_a, float& g, float& h)
   }
 }
 
-// z1, z2: 0-based element indices; c6 in eV A^6; d12_2: squared distance.
-// pe: half of the pair energy magnitude; f2: force factor; g6, g8: damped C6 and C8 functions.
 static __device__ __forceinline__ void d3_zero_pair(
   const DFTD3::DFTD3_Para& p,
   const int z1,
@@ -197,7 +194,6 @@ static __device__ __forceinline__ void d3_zero_pair(
   float& g6,
   float& g8)
 {
-  // R0 in Angstrom, packed lower triangle
   const int zl = z1 > z2 ? z1 : z2;
   const int zs = z1 > z2 ? z2 : z1;
   const float r0 = d3zero_r0ab[zl * (zl + 1) / 2 + zs];
@@ -358,7 +354,7 @@ void __global__ add_dftd3_force_extra_small_box(
       float d12_2 = r12[0] * r12[0] + r12[1] * r12[1] + r12[2] * r12[2];
       float d12 = sqrt(d12_2);
       float cn_exp_factor = exp(-16.0f * ((R_cov_1 + R_cov_2) / d12 - 1.0f));
-      float f2 = cn_exp_factor * 16.0f * (R_cov_1 + R_cov_2) * (dc6_sum + dc8_sum); // not 8.0f
+      float f2 = cn_exp_factor * 16.0f * (R_cov_1 + R_cov_2) * (dc6_sum + dc8_sum);
       f2 /= (cn_exp_factor + 1.0f) * (cn_exp_factor + 1.0f) * d12 * d12_2;
       float f12[3] = {r12[0] * f2, r12[1] * f2, r12[2] * f2};
       atomicAdd(&g_fx[n1], double(f12[0]));
@@ -413,7 +409,7 @@ static __global__ void find_neighbor_list_small_box(
         for (int ib = 0; ib < ebox.num_cells[1]; ++ib) {
           for (int ic = 0; ic < ebox.num_cells[2]; ++ic) {
             if (ia == 0 && ib == 0 && ic == 0 && n1 == n2) {
-              continue; // exclude self
+              continue;
             }
 
             const double dx = box.cpu_h[0] * ia + box.cpu_h[1] * ib + box.cpu_h[2] * ic;
@@ -852,7 +848,7 @@ bool set_para(
   return false;
 }
 
-} // namespace
+}
 
 void DFTD3::prepare(const Force_Domain& domain)
 {

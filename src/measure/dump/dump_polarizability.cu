@@ -12,12 +12,10 @@
    Lesser General Public License along with GPUMD.  If not, see <https://www.gnu.org/licenses/>.
 */
 
-/*-----------------------------------------------------------------------------------------------100
-Dump polarizability at a given interval.
-
+/*----------------------------------------------------------------------------80
 Major contributors:
   Eric Lindgren: Initial implementation.
---------------------------------------------------------------------------------------------------*/
+------------------------------------------------------------------------------*/
 
 #include "dump_polarizability.cuh"
 #include "measure/parse_utilities.cuh"
@@ -101,8 +99,6 @@ void Dump_Polarizability::end_of_step(
 
 void Dump_Polarizability::write_polarizability(const int step)
 {
-  // Write the same polarizability values as the NEP executable:
-  // xx, yy, zz, xy, yz, zx
   fprintf(
     file_,
     "%d%20.10e%20.10e%20.10e%20.10e%20.10e%20.10e\n",

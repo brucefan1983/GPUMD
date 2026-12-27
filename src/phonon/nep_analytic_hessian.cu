@@ -44,11 +44,6 @@ Major contributors:
 #define ANGULAR_PAIR_BLOCK_SIZE 64
 #define ANGULAR_RADIAL_BLOCK_SIZE 16
 
-// ============================================================================
-// Second derivatives of utility functions
-// ============================================================================
-
-// Cutoff function: fc, fcp (1st deriv), fcpp (2nd deriv)
 static __device__ __forceinline__ void smooth_step_fc_fcp_fcpp(
   const float x,
   const float t,
@@ -90,10 +85,6 @@ static __device__ __forceinline__ void find_fc_fcp_fcpp(
   }
 }
 
-// Chebyshev basis: fn, fnp (1st deriv), fnpp (2nd deriv) w.r.t. d12
-// x(d) = 2*(d*rcinv-1)^2 - 1, fn = 0.5*(T_n(x)+1)*fc
-// Recurrences: T_{m+1}=2x*T_m-T_{m-1}, T'_{m+1}=2x*T'_m+2*T_m-T'_{m-1},
-//             T''_{m+1}=2x*T''_m+4*T'_m-T''_{m-1}
 static __device__ __forceinline__ void find_fn_fnp_fnpp(
   const int n,
   const float rcinv,
@@ -668,9 +659,6 @@ static __device__ __forceinline__ void add_angular_basis_hessian(
       }
     }
 
-    // Save the xy-part (value, gradient, hessian) BEFORE multiplying by p0,
-    // so the product rule for f(z) = p0(z) * xy(x,y) is applied correctly
-    // even when p0 = 0 (e.g. z_unit = 0, m >= 1 odd).
     const float value_xy = value;
     float xy_gradient[3] = {value_gradient[0], value_gradient[1], value_gradient[2]};
     float xy_hessian[3][3];
@@ -678,11 +666,6 @@ static __device__ __forceinline__ void add_angular_basis_hessian(
       for (int b = 0; b < 3; ++b)
         xy_hessian[a][b] = value_hessian[a][b];
 
-    // total = p0 * value_xy
-    // total_gradient = p0 * xy_gradient + p1 * unit_grad[2] * value_xy
-    // total_hessian  = p0 * xy_hessian
-    //               + p1 * (unit_grad[2] (x) xy_gradient + xy_gradient (x) unit_grad[2])
-    //               + (p2 * unit_grad[2] (x) unit_grad[2] + p1 * unit_hessian[2]) * value_xy
     value = p0 * value_xy;
     for (int a = 0; a < 3; ++a) {
       value_gradient[a] = p0 * xy_gradient[a] + p1 * unit_gradient[2][a] * value_xy;
@@ -905,8 +888,6 @@ static __device__ __forceinline__ void load_neighbor_vector(
   r12[2] = static_cast<float>(z12);
 }
 
-// Validate the exact vectors consumed by the derivative kernels, including
-// explicit periodic images in small boxes. Do not silently omit close pairs.
 static __global__ void validate_hessian_neighbors(
   const int N,
   const Box box,
@@ -939,16 +920,6 @@ static __global__ void validate_hessian_neighbors(
   }
 }
 
-// ============================================================================
-// GPU kernel: compute radial Hessian (Term 1 + Term 2 for radial descriptors)
-//
-// Term 1: sum_{n,n'} Hqq[n,n'] * (dqn/dxa) * (dqn'/dxb)   [ANN Hessian cross term]
-// Term 2: sum_n Fp[n] * d2qn/dxa dxb                       [descriptor 2nd deriv]
-//
-// For radial: qn = sum_k c[n,k] * fn_k(d12)
-//   dqn/dx1a = gnp[n] * (-r12a/d12)  (where gnp includes c sum)
-//   d2qn/dx1a dx1b = gnpp[n]*r12a*r12b*d12inv^2 + gnp[n]*(delta_ab/d12 - r12a*r12b/d12^3)
-// ============================================================================
 static __global__ void find_radial_hessian_kernel(
   const NEP_Hessian_Model::ParaMB paramb,
   const NEP_Hessian_Model::ANN annmb,
@@ -966,11 +937,10 @@ static __global__ void find_radial_hessian_kernel(
   const float* g_r12_y,
   const float* g_r12_z,
   const float* g_Fp,
-  const float*
-    g_Hqq, // per-atom ANN Hessian: [atom, i, j] = g_Hqq[(n1*annmb.dim + i)*annmb.dim + j]
+  const float* g_Hqq,
   const int* g_sparse_row_offsets,
   const int* g_sparse_columns,
-  double* g_hessian) // N3 x N3
+  double* g_hessian)
 {
   const int n1 = blockIdx.x * blockDim.x + threadIdx.x + N1;
   if (n1 >= N2)
@@ -1314,17 +1284,13 @@ static __global__ void find_zbl_hessian_kernel(
   }
 }
 
-// ============================================================================
-// GPU kernel: compute per-atom ANN Hessian d2E/dq2
-// Hqq[n1, i, j] = sum_n w1[type1, n] * (-2*tanh(z)*sech^2(z)) * w0[type1, n, i] * w0[type1, n, j]
-// ============================================================================
 static __global__ void compute_ann_hessian_kernel(
   const NEP_Hessian_Model::ParaMB paramb,
   const NEP_Hessian_Model::ANN annmb,
   const int N,
   const int* g_type,
-  const float* g_q_desc, // stored descriptors [d*N + n1]
-  float* g_Hqq)          // N * dim * dim
+  const float* g_q_desc,
+  float* g_Hqq)
 {
   int n1 = blockIdx.x * blockDim.x + threadIdx.x;
   if (n1 >= N)
@@ -1334,15 +1300,10 @@ static __global__ void compute_ann_hessian_kernel(
   int dim = annmb.dim;
   int N_neu = annmb.num_neurons1;
 
-  // g_q_desc stores the descriptor after the force kernel has applied
-  // q_scaler, i.e. exactly the ANN input.  Do not scale it a second time.
   float q[MAX_DIM];
   for (int d = 0; d < dim; ++d)
     q[d] = g_q_desc[d * N + n1];
 
-  // Compute ANN Hessian:
-  // d2E/dqi*dqj = sum_n w1[n] * (-2*tanh(z_n)*sech^2(z_n)) * w0[n,i] * w0[n,j]
-  // z_n = sum_d w0[n,d]*q[d] - b0[n]
   for (int i = 0; i < dim; ++i)
     for (int j = 0; j < dim; ++j)
       g_Hqq[(n1 * dim + i) * dim + j] = 0.0f;
@@ -1415,8 +1376,6 @@ static __device__ __forceinline__ auto cached_s_gradient(
   return reinterpret_cast<const float(*)[3]>(data + offset);
 }
 
-// Prepare each center-neighbor-n edge once for both angular pair assembly
-// and radial-angular contractions.
 template <int S_CAPACITY>
 static __global__ void prepare_angular_neighbor_derivatives_kernel(
   const NEP_Hessian_Model::ParaMB paramb,
@@ -1720,8 +1679,6 @@ static __global__ void assemble_angular_radial_cross_kernel(
     }
   }
 
-  // Radial-angular terms use the same cached angular Jacobian as the
-  // neighbor-pair assembly.
   for (int radial_source = 0; radial_source <= g_NN_radial[n1]; ++radial_source) {
     int source_atom = n1;
     if (radial_source == 0) {
@@ -1800,9 +1757,6 @@ static __global__ void assemble_angular_radial_cross_kernel(
             row,
             column,
             static_cast<double>(value));
-          // Hqq is symmetric.  Scattering the transpose of each sparse
-          // radial-angular outer product covers the angular-radial block
-          // without assuming one periodic image per atom.
           sparse_hessian::atomic_add_any(
             g_hessian,
             g_sparse_row_offsets,
@@ -1817,9 +1771,6 @@ static __global__ void assemble_angular_radial_cross_kernel(
   }
 }
 
-// ============================================================================
-// Main entry: NEP analytic Hessian for explicitly supported model classes
-// ============================================================================
 bool compute_nep_analytic_hessian(
   const NEP_Hessian_Model& model,
   const Box& box,
@@ -1887,7 +1838,6 @@ bool compute_nep_analytic_hessian(
       "Analytic Hessian descriptor dimensions are inconsistent or exceed kernel index limits.";
     return false;
   }
-  // Only the dense kernels address a full (3N)^2 matrix using int indices.
   if (sparse_pattern == nullptr && N3 > std::numeric_limits<int>::max() / N3) {
     printf("NEP analytic Hessian: dense matrix exceeds supported index range.\n");
     error = "Analytic Hessian dense matrix exceeds supported index range.";
@@ -1922,8 +1872,6 @@ bool compute_nep_analytic_hessian(
   auto& angular_neighbor_counts_gpu = neighbors.NN_angular;
   auto& angular_neighbor_list_gpu = neighbors.NL_angular;
 
-  // Hessian kernels use int offsets into the neighbor lists, including in
-  // sparse mode where the dense matrix size no longer bounds N.
   const size_t max_neighbor_entries = std::numeric_limits<int>::max();
   if (
     radial_neighbor_list_gpu.size() > max_neighbor_entries ||
@@ -2003,7 +1951,6 @@ bool compute_nep_analytic_hessian(
     }
     max_angular_neighbors = std::max(max_angular_neighbors, count);
   }
-  // Check both lists before allocating the Hessian or evaluating derivatives.
   GPU_Vector<int> invalid_neighbors_gpu(1);
   int invalid_neighbors = 0;
   invalid_neighbors_gpu.copy_from_host(&invalid_neighbors, 1);
@@ -2105,8 +2052,6 @@ bool compute_nep_analytic_hessian(
     sparse_columns = sparse_columns_gpu.data();
   }
 
-  // Zero by byte count: sparse values can exceed the int index range
-  // used by GPU_Vector's fill kernel even when block indices fit in int.
   const size_t hessian_value_count =
     sparse_pattern != nullptr ? sparse_pattern->value_count() : static_cast<size_t>(N3) * N3;
   if (hessian_value_count > std::numeric_limits<size_t>::max() / sizeof(double)) {
@@ -2116,12 +2061,10 @@ bool compute_nep_analytic_hessian(
   GPU_Vector<double> hessian_gpu(hessian_value_count);
   CHECK(gpuMemset(hessian_gpu.data(), 0, hessian_value_count * sizeof(double)));
 
-  // Compute per-atom ANN Hessian from the current descriptor cache
   GPU_Vector<float> hqq_gpu(N_total * dim * dim, 0.0f);
   compute_ann_hessian_kernel<<<(N_total - 1) / 64 + 1, 64>>>(
     model.paramb, model.annmb, N_total, atom.type.data(), q_cache.data(), hqq_gpu.data());
   GPU_CHECK_KERNEL
-  // Compute radial Hessian
   int grid = (N_total - 1) / BLOCK_SIZE + 1;
   {
     find_radial_hessian_kernel<<<grid, BLOCK_SIZE>>>(
@@ -2152,8 +2095,6 @@ bool compute_nep_analytic_hessian(
   bool restore_stack_limit = false;
   if (angular_descriptor_count > 0) {
     CHECK(gpuDeviceGetLimit(&original_stack_limit, gpuLimitStackSize));
-    // ptxas reports 5.3 KiB for the largest staged angular kernel on sm_86.
-    // Keep headroom for the staged angular kernels.
     constexpr size_t kRequiredStackBytes = 16ULL * 1024;
     if (original_stack_limit < kRequiredStackBytes) {
       CHECK(gpuDeviceSetLimit(gpuLimitStackSize, kRequiredStackBytes));
@@ -2294,7 +2235,6 @@ bool compute_nep_analytic_hessian(
       CHECK(gpuDeviceSynchronize());
     }
   }
-  // The ZBL parameters come from the model that NEP_Hessian_Model loaded.
   const NEP_Hessian_Model::ZBL& zbl_state = model.zbl;
   if (zbl_state.enabled) {
     find_zbl_hessian_kernel<<<grid, BLOCK_SIZE>>>(
@@ -2320,7 +2260,6 @@ bool compute_nep_analytic_hessian(
   if (restore_stack_limit)
     CHECK(gpuDeviceSetLimit(gpuLimitStackSize, original_stack_limit));
 
-  // Copy Hessian to host
   hessian_out.resize(
     sparse_pattern != nullptr ? sparse_pattern->value_count() : static_cast<size_t>(N3) * N3);
   hessian_gpu.copy_to_host(hessian_out.data());

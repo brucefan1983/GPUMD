@@ -14,8 +14,6 @@
 */
 
 /*----------------------------------------------------------------------------80
-Nonbonded and bonded forces for fixed molecular topologies.
-
 Major contributors:
   Zheyong Fan: Initial implementation.
 ------------------------------------------------------------------------------*/
@@ -859,7 +857,7 @@ int get_cell_stencil(const Box& box, const double cutoff, const int num_atoms, i
     width *= 2.0;
   }
 }
-} // namespace
+}
 
 void Molecular::compute(const Force_Input& input)
 {

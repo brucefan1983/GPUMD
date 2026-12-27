@@ -41,7 +41,7 @@ void print_welcome_information()
          "*                  NeSK: Neural Slater-Koster                 *\n"
          "***************************************************************\n\n");
 }
-} // namespace
+}
 
 int main(int argc, char** argv)
 {

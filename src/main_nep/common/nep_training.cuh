@@ -32,8 +32,6 @@ struct NEP_Energy_Error {
   double energy_shift = 0.0;
 };
 
-// Common data preparation used by the NEP models. The owning model performs
-// evaluation and chooses its losses and prediction outputs.
 class NEP_Training
 {
 public:
@@ -63,8 +61,6 @@ private:
   void find_dataset_sizes(int& N, int& Nc);
 };
 
-// Energy, force, virial and energy-difference losses shared by energy models.
-// Charge models keep their additional losses in their own classes.
 class NEP_Energy_Loss
 {
 public:

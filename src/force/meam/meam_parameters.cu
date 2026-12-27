@@ -163,7 +163,6 @@ size_t descriptor_path_comment(const std::string& line)
       return line.find('#', closing_quote + 1);
     }
   }
-  // An unquoted hash within the path is part of its filename.
   auto comment = line.find('#');
   while (comment != std::string::npos && comment > 0 && line[comment - 1] != ' ' &&
          line[comment - 1] != '\t') {
@@ -779,7 +778,7 @@ private:
   const int rose_form_;
   const int n_;
 };
-} // namespace
+}
 
 static std::vector<std::string>
 meam_parameter_files(const char* filename, const std::vector<std::string>& input)
@@ -847,7 +846,6 @@ MeamParameters read_meam_parameters(const char* filename, int number_of_types)
       const size_t index = pair * n + k;
       const auto& input_screen = screen_inputs[index];
       const double c = input_screen.maximum;
-      // Within the screening ellipse the maximum squared radius is 1 below Cmax=2.
       if (c > 2.0) {
         bound = std::max(bound, c * c / (4.0 * (c - 1.0)));
       }

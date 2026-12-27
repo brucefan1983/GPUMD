@@ -14,9 +14,6 @@
 */
 
 /*----------------------------------------------------------------------------80
-Canonical velocity sampling for PRD. REMD initializes velocities with Velocity
-(main_gpumd/velocity.cu), as gpumd does.
-
 Major contributors:
   Wenhao Luo: Initial implementation.
 ------------------------------------------------------------------------------*/
@@ -64,7 +61,6 @@ void Replica_Velocity::generate_canonical(
 
   const int N = mass.size();
   velocity.resize(3 * N);
-  // Keep the distribution local so no cached Gaussian survives a sampling call.
   std::mt19937 rng(seed);
   std::normal_distribution<double> gaussian(0.0, 1.0);
   for (int n = 0; n < N; ++n) {
@@ -74,6 +70,4 @@ void Replica_Velocity::generate_canonical(
   }
   zero_linear_momentum(
     N, mass.data(), velocity.data(), velocity.data() + N, velocity.data() + 2 * N);
-  // Do not remove angular momentum or rescale to a fixed kinetic energy:
-  // the constrained canonical distribution must retain its kinetic fluctuations.
 }

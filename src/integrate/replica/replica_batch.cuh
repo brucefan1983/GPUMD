@@ -13,17 +13,6 @@
     along with GPUMD.  If not, see <https://www.gnu.org/licenses/>.
 */
 
-/*----------------------------------------------------------------------------80
-Batched nvt_bdp integration of the replicas on one GPU.
-
-The replica slots remain the owners of their state. For an MD block the active
-slots are gathered into one concatenated system (replica i occupies atoms
-[i * N, (i + 1) * N) of SoA arrays with stride i_max * N), advanced with one
-kernel launch per stage and step, and scattered back. Each slot's thermostat
-RNG is drawn in the same order as in the per-slot path, so the trajectories
-are the same up to floating-point summation order.
-------------------------------------------------------------------------------*/
-
 #pragma once
 
 #include "force/neighbor.cuh"
@@ -62,9 +51,6 @@ public:
   Replica_Batch(const Replica_Batch&) = delete;
   Replica_Batch& operator=(const Replica_Batch&) = delete;
 
-  // Advance the given slots (all on this device) by steps nvt_bdp steps and
-  // update their positions, velocities, forces, potentials, virials, thermo
-  // and host_thermo / potential_energy, as the per-slot path does.
   void advance(const std::vector<Replica_Slot*>& slots, int steps, double time_step);
 
   void invalidate() { reset_ = true; }
@@ -103,4 +89,4 @@ private:
   void scatter(const std::vector<Replica_Slot*>& slots, int stride);
 };
 
-} // namespace replica
+}

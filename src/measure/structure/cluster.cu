@@ -13,15 +13,15 @@
     along with GPUMD.  If not, see <https://www.gnu.org/licenses/>.
 */
 
-/*-----------------------------------------------------------------------------------------------100
-Calculate on-the-fly geometric cluster connectivity and size distribution statistics
+/*----------------------------------------------------------------------------80
+References:
   - Geometric cluster criterion: Stillinger, J. Chem. Phys. 38, 1486-1494 (1963).
   - Lock-free concurrent disjoint-set union: Jayanti and Tarjan, Proc. ACM PODC, 75-82 (2016);
     Jaiganesh and Burtscher, Proc. HPDC, 92-104 (2018).
 
 Major contributors:
   Jian Cao: Initial implementation.
---------------------------------------------------------------------------------------------------*/
+------------------------------------------------------------------------------*/
 
 #include "cluster.cuh"
 #include "force/neighbor.cuh"
@@ -327,7 +327,7 @@ bool is_cluster_option_keyword(const std::string& token)
 {
   return token == "min_size" || token == "histo" || token == "group" || token == "types";
 }
-} // namespace
+}
 
 void Cluster::find_clusters(
   const int N,

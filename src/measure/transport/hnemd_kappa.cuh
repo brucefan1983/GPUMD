@@ -21,13 +21,12 @@
 class HNEMD : public Action
 {
 public:
-  int output_interval; // average the data every so many time steps
+  int output_interval;
 
-  // the driving "force" vector (in units of 1/A)
   double fe_x = 0.0;
   double fe_y = 0.0;
   double fe_z = 0.0;
-  double fe = 0.0; // magnitude of the driving "force" vector
+  double fe = 0.0;
 
   TransportBuffer heat_all;
 

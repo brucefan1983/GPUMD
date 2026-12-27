@@ -13,12 +13,10 @@
     along with GPUMD.  If not, see <https://www.gnu.org/licenses/>.
 */
 
-/*
-Spin step implementation.
-
+/*----------------------------------------------------------------------------80
 Major contributors:
   Chengbing Chen: Initial implementation.
-*/
+------------------------------------------------------------------------------*/
 
 #include "glsd.cuh"
 #include "integrator.cuh"
@@ -41,7 +39,6 @@ midpoint_position(int n, Box box, const double* start, const double* endpoint, d
     s[d] =
       box.cpu_h[9 + 3 * d] * r[0] + box.cpu_h[10 + 3 * d] * r[1] + box.cpu_h[11 + 3 * d] * r[2];
   const int pbc[3] = {box.pbc_x, box.pbc_y, box.pbc_z};
-  // Force's public PBC pass only removes one image; discard all midpoint images here.
   for (int d = 0; d < 3; ++d) {
     const double image = pbc[d] ? floor(s[d]) : 0.0;
     for (int k = 0; k < 3; ++k)
@@ -51,8 +48,6 @@ midpoint_position(int n, Box box, const double* start, const double* endpoint, d
     midpoint[d * n + i] = r[d];
 }
 
-// Save each Action increment once at the predictor spin. Strip its Zeeman
-// energy here so it can be evaluated at each corrected spin.
 __global__ void capture_modifiers(
   int n,
   const double* spin,
@@ -115,13 +110,12 @@ __global__ void project_pressure_virial(int n, const double* virial, double* pre
   if (i < n) {
     for (int d = 0; d < 3; ++d) {
       pressure_virial[i + d * size_t(n)] = virial[i + d * size_t(n)];
-      // The yx, zx and zy planes follow xy, xz and yz.
       const size_t shear = i + (d + 3) * size_t(n);
       pressure_virial[shear] = 0.5 * (virial[shear] + virial[shear + 3 * size_t(n)]);
     }
   }
 }
-} // namespace
+}
 
 void Spin_Ensemble::prepare_pressure_virial(Atom& atom)
 {
@@ -192,9 +186,6 @@ void Spin_Ensemble::refresh_endpoint(
   const std::vector<Group>& group,
   GPU_Vector<double>& thermo)
 {
-  // Reuse each Action's already sampled increment. Replaying post_force would
-  // resample mechanical noise. Magnetic Actions add a constant field on a group
-  // or fractional region; the corrector preserves membership under cell scaling.
   modifiers_.initialize(get_local_atoms(atom), 16);
   for (auto local_atoms : get_local_atoms(atom)) {
     const int p = local_atoms.index;
@@ -225,7 +216,6 @@ void Spin_Ensemble::refresh_endpoint(
     for (int i = 0; i < 9; ++i)
       box.cpu_h[i] = 0.5 * (start_box_.cpu_h[i] + endpoint_box.cpu_h[i]);
     box.get_inverse();
-    // Interpolate continuously, then wrap completely in the midpoint cell before force evaluation.
     for (auto local_atoms : get_local_atoms(atom)) {
       const int p = local_atoms.index;
       auto& atom_data = local_atoms.atom;
@@ -250,7 +240,6 @@ void Spin_Ensemble::refresh_endpoint(
   if (use_spin_sib_)
     spin_integrator_->compute2(dt);
   if (use_spin_glsd_) {
-    // With fixed geometry the predictor field already belongs to the midpoint.
     for (int iteration = 0;; ++iteration) {
       auto& glsd = static_cast<Spin_GLSD&>(*spin_integrator_);
       glsd.compute2(dt);
@@ -276,7 +265,7 @@ void Spin_Ensemble::refresh_endpoint(
   evaluate(force, box, atom, group);
   update_unwrapped_position(atom, box);
   if (midpoint && !lattice_)
-    return; // Coupled Verlet evaluates thermo after its final velocity update.
+    return;
   prepare_pressure_virial(atom);
   find_spin_thermo(group, box, atom, thermo);
 }

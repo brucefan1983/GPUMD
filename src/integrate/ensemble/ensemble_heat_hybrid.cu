@@ -13,26 +13,11 @@
     along with GPUMD.  If not, see <https://www.gnu.org/licenses/>.
 */
 
-/*---------------------------------------------------------------------------------------------------------------------------
-
-    Hybrid local heat baths with Nose-Hoover chain and Langevin thermostats.
-
-    heat_hybrid can be used to perform NEMD simulations using both Nose-Hoover
-    and Langevin thermostats. It can be used to analyze systems with a single heat source
-    and multiple heat sinks. This functionality requires a minimum of two thermal reservoirs.
-
-    Syntax :
-    Example 1: system with a single heat source and sink
-    ensemble    heat_hybrid nhc lan <T> <T_coup> <T_coup> <delta_T> <label_source> <label_sink>
-
-    Example 2: system with a single heat source and multiple heat sinks
-    ensemble    heat_hybrid lan nhc nhc <T> <T_coup> <T_coup> <T_coup> <delta_T> <label_source>
-<label_sink1> <label_sink2>
-
+/*----------------------------------------------------------------------------80
 Major contributors:
   Vivekkumar Panneerselvam: Initial implementation.
   Zheyong Fan: Reduced thermostat memory allocations.
-------------------------------------------------------------------------------------------------------------------------------*/
+------------------------------------------------------------------------------*/
 
 #include "ensemble_heat_hybrid.cuh"
 #include "ensemble_nhc.cuh"
@@ -154,13 +139,11 @@ void Ensemble_Heat_Hybrid::initialize_run(
     size_[i] = group[0].cpu_size[label_[i]];
   }
 
-  // Resize vectors
   c1_.resize(num_thermostats_);
   c2_.resize(num_thermostats_);
   std::vector<int> nhc_labels;
   energy_transferred_n.resize(num_thermostats_, 0.0);
 
-  // Resize NHC arrays
   pos_nhc_.resize(num_thermostats_ * NOSE_HOOVER_CHAIN_LENGTH);
   vel_nhc_.resize(num_thermostats_ * NOSE_HOOVER_CHAIN_LENGTH);
   mas_nhc_.resize(num_thermostats_ * NOSE_HOOVER_CHAIN_LENGTH);

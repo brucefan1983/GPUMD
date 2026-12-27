@@ -14,8 +14,8 @@
 */
 
 /*----------------------------------------------------------------------------80
-The stochastic cell rescaling barostat (combined with the BDP thermostat):
-[1] Mattia Bernetti and Giovanni Bussi,
+Reference:
+Mattia Bernetti and Giovanni Bussi,
 Pressure control using stochastic cell rescaling,
 J. Chem. Phys. 153, 114107 (2020).
 

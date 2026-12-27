@@ -13,12 +13,10 @@
     along with GPUMD.  If not, see <https://www.gnu.org/licenses/>.
 */
 
-/*
-Spin tspin implementation.
-
+/*----------------------------------------------------------------------------80
 Major contributors:
   Chengbing Chen: Initial implementation.
-*/
+------------------------------------------------------------------------------*/
 
 #include "integrate/ensemble/ensemble_nhc.cuh"
 #include "model/atom.cuh"
@@ -59,7 +57,7 @@ double gaussian(std::uint64_t seed, std::uint64_t atom_index, int component)
   const double u2 = uniform_01(state);
   return std::sqrt(-2.0 * std::log(u1)) * std::cos(2.0 * PI * u2);
 }
-} // namespace
+}
 
 static __global__ void
 gpu_scale_spin_velocity(const int number_of_atoms, const double factor, double* spin_velocity)
@@ -214,7 +212,6 @@ void Spin_TSPIN::initialize_spin_velocity(
   double initial_temperature, int seed, Atom& atom, const std::vector<double>& mass_factor_by_type)
 {
   if (atom.spin_velocity_initialized) {
-    // The device holds the current state; output may leave the host cache stale.
     atoms_.gather(&Atom::spin_velocity_per_atom, atom.cpu_spin_velocity_per_atom);
     const int number_of_atoms = atom.number_of_atoms;
     for (int component = 0; component < 3; ++component) {

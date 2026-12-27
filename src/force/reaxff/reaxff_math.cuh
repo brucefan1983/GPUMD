@@ -32,9 +32,6 @@ REAXFF_HD real r_exp_clamped(real x)
   return r_exp(x);
 }
 
-// Overflow-proof evaluation of f = (2 + exp(a)) / (1 + exp(a) + exp(b))
-// and df/dx = (da*exp(a)*(1+exp(a)+exp(b)) - (2+exp(a))*(da*exp(a)+db*exp(b))) /
-// (1+exp(a)+exp(b))^2
 template <typename real>
 REAXFF_HD void eval_exp_ratio_211(real a, real b, real da, real db, real& f_val, real& df_val)
 {
@@ -84,8 +81,6 @@ REAXFF_HD real eval_qeq_H_ij(real r, real gamma_inv3, real r_low, real r_cut)
   return Tap * c_ele_ev<real>() / denom;
 }
 
-// Evaluate vdW and unit-charge Coulomb energies & radial derivatives (in eV and eV/A).
-// Used both for table construction and as analytic fallback when r < tab_rmin or tab_size == 0.
 template <typename real>
 REAXFF_HD void eval_nonbonded_components(
   real r,
@@ -198,7 +193,6 @@ REAXFF_HD void eval_nonbonded_pair(
   dE_dr_ev = dEvdw_dr_ev + qiqj * dEcoul_unit_dr_ev;
 }
 
-// Fast cubic Hermite lookup for QEq H_ij(r) (zero cbrt/taper in inner loop)
 template <typename real>
 REAXFF_HD real
 eval_qeq_H_ij_table(real r, int gti, int gtj, int ti, int tj, const DeviceParamsT<real>& params)
@@ -222,7 +216,6 @@ eval_qeq_H_ij_table(real r, int gti, int gtj, int ti, int tj, const DeviceParams
   return eval_qeq_H_ij<real>(r, gamma_inv3, params.ctrl.nonb_low, params.ctrl.nonb_cut);
 }
 
-// Fast cubic Hermite lookup for vdW + Coulomb energy and radial derivatives (zero pow/exp/cbrt)
 template <typename real>
 REAXFF_HD void eval_nonbonded_table(
   real r,
@@ -371,7 +364,6 @@ REAXFF_HD void eval_corrected_bo(
   real f5 = real(1.0), df5_dj = real(0.0), df5_dBOp = real(0.0);
 
   if (twbp.ovc >= real(0.001)) {
-    // Log-sum-exp for f3 (overflow-proof in both FP32 and FP64)
     const real a2i = -p_boc2 * Delta_p_i;
     const real a2j = -p_boc2 * Delta_p_j;
     const real m2 = (a2i > a2j) ? a2i : a2j;
@@ -383,7 +375,6 @@ REAXFF_HD void eval_corrected_bo(
     const real df3_di = e2i * inv_sum_e2;
     const real df3_dj = e2j * inv_sum_e2;
 
-    // Shifted exponential scaling for f1 and df1 (eliminates FP32 exp/square overflow)
     const real a1i = -p_boc1 * Delta_p_i;
     const real a1j = -p_boc1 * Delta_p_j;
     real m1 = real(0.0);
@@ -423,7 +414,6 @@ REAXFF_HD void eval_corrected_bo(
     f4 = real(1.0) / (real(1.0) + r_exp_clamped(arg_f4));
     f5 = real(1.0) / (real(1.0) + r_exp_clamped(arg_f5));
 
-    // Exact identity: f4^2 * exp(arg_f4) = f4 * (1 - f4), zero 0*Inf=NaN
     const real f4_tmp = -f4 * (real(1.0) - f4) * twbp.p_boc3;
     df4_di = f4_tmp;
     df4_dBOp = f4_tmp * (-real(2.0) * twbp.p_boc4 * BOp);
@@ -494,7 +484,6 @@ REAXFF_HD void eval_bond_energy(
   dE_dBOpi2 = -twbp.De_pp - CEbo;
 }
 
-// Terminal triple-bond stabilization (C-O / O-C bonds)
 template <typename real>
 REAXFF_HD bool
 is_co_pair(const SingleBodyParamsT<real>& sbp_i, const SingleBodyParamsT<real>& sbp_j)
@@ -610,8 +599,6 @@ REAXFF_HD void eval_angle_geometry(
   dcos_drjk[2] = zji * inv_jijk - c * zjk * inv_jk2;
 }
 
-// Work on directed bond vectors i->j, j->k, k->l. Normalize the plane
-// normals before differentiating so nearly linear bonds retain their direction.
 struct DihedralVec {
   double x, y, z;
 };
@@ -646,7 +633,7 @@ REAXFF_HD DihedralVec dihedral_add(DihedralVec a, DihedralVec b)
 }
 
 struct DihedralGeometry {
-  DihedralVec u, v, w, n, m; // unit bonds and unit plane normals
+  DihedralVec u, v, w, n, m;
   double lu, lv, lw, ln, lm, cosine, s1, s2;
 };
 
@@ -678,8 +665,6 @@ eval_dihedral_geometry(const real a[3], const real b[3], const real c[3], Dihedr
   return true;
 }
 
-// Differentiate the same normalized cross products used by the energy.
-// Weight the cosine gradient before dividing by the small normal lengths.
 template <typename real>
 REAXFF_HD void dihedral_energy_gradients(
   const DihedralGeometry& g, double dc, double ds1, double ds2, real ga[3], real gb[3], real gc[3])
@@ -712,4 +697,4 @@ REAXFF_HD void dihedral_energy_gradients(
   gc[2] = real(dw.z);
 }
 
-} // namespace reaxff
+}

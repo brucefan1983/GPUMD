@@ -82,7 +82,7 @@ int checked_size(const long long size)
   }
   return static_cast<int>(size);
 }
-} // namespace
+}
 
 Parameters::Parameters(const std::string& input_file)
 {

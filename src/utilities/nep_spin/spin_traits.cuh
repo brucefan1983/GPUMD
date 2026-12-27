@@ -65,6 +65,6 @@ struct make_index_sequence_impl<0, Indices...> {
 };
 template <decltype(sizeof(0)) N>
 using make_index_sequence = typename make_index_sequence_impl<N>::type;
-} // namespace spin_traits
-} // namespace nep_spin
+}
+}
 #endif

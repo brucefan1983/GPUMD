@@ -13,14 +13,11 @@
     along with GPUMD.  If not, see <https://www.gnu.org/licenses/>.
 */
 
-/*-----------------------------------------------------------------------------------------------100
-Calculate:
-    Angular distribution function (ADF)
-
+/*----------------------------------------------------------------------------80
 Major contributors:
   Yongchao Wu: Initial implementation.
   Zheyong Fan: Corrected bond-angle counting for different radial ranges.
---------------------------------------------------------------------------------------------------*/
+------------------------------------------------------------------------------*/
 
 #include "adf.cuh"
 #include "force/neighbor.cuh"
@@ -190,7 +187,7 @@ static __global__ void gpu_find_adf_local(
   }
 }
 
-} // namespace
+}
 
 ADF::ADF(const std::vector<std::string>& tokens, Box& box, const int number_of_types)
 {
@@ -363,9 +360,6 @@ void ADF::end_of_step(
 
 void ADF::post_run(const int, const double, Integrate&, Atom&, Box&) { fclose(fid_); }
 
-// compute_adf <interval> <num_bins> <rc_min> <rc_max>
-// compute_adf <interval> <num_bins> <itype1> <jtype1> <ktype1> <rc_min_j1> <rc_max_j1> <rc_min_k1>
-// <rc_max_k1> ...
 void ADF::parse(const std::vector<std::string>& tokens, Box& box, const int number_of_types)
 {
   printf("Compute angular distribution functions (ADF).\n");

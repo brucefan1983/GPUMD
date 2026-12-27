@@ -56,7 +56,6 @@ static __global__ void gpu_add_spring_force(
 
 static __global__ void gpu_sum_ti_energy(const int N, double* energy)
 {
-  //<<<1, 1024>>>
   int tid = threadIdx.x;
   int batch, n;
   int number_of_batches = (N - 1) / 1024 + 1;
@@ -78,7 +77,7 @@ static __global__ void gpu_sum_ti_energy(const int N, double* energy)
     energy[0] = s_data[0];
 }
 
-} // namespace
+}
 
 Ensemble_TI::Ensemble_TI(const std::vector<std::string>& tokens)
 {

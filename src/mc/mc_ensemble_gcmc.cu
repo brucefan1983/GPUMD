@@ -14,12 +14,8 @@
 */
 
 /*----------------------------------------------------------------------------80
-The grand canonical ensemble for MCMD. Atoms of the listed species are inserted
-into and deleted from spare atom slots (type -1) that the GCMC driver adds
-before each call and removes afterwards. Concurrent trials use the
-domain decomposition of [1].
-
-[1] S. S. Moeini-Ardakani, S. M. Taheri-Mousavi, and J. Li
+Reference for domain decomposition:
+S. S. Moeini-Ardakani, S. M. Taheri-Mousavi, and J. Li
 Highly efficient parallel grand canonical simulations of interstitial-driven
 diffusion-deformation processes, Modelling Simul. Mater. Sci. Eng. 29, 055018
 (2021).
