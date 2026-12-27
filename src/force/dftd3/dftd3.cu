@@ -14,8 +14,7 @@
 */
 
 /*----------------------------------------------------------------------------80
-DFT-D3:
-
+References:
 [1] Stefan Grimme, Jens Antony, Stephan Ehrlich, Helge Krieg,
 A consistent and accurate ab initio parametrization of density functional
 dispersion correction (DFT-D) for the 94 elements H-Pu,

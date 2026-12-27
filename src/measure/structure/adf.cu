@@ -13,14 +13,11 @@
     along with GPUMD.  If not, see <https://www.gnu.org/licenses/>.
 */
 
-/*-----------------------------------------------------------------------------------------------100
-Calculate:
-    Angular distribution function (ADF)
-
+/*----------------------------------------------------------------------------80
 Major contributors:
   Yongchao Wu: Initial implementation.
   Zheyong Fan: Corrected bond-angle counting for different radial ranges.
---------------------------------------------------------------------------------------------------*/
+------------------------------------------------------------------------------*/
 
 #include "adf.cuh"
 #include "force/neighbor.cuh"

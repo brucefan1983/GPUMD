@@ -14,8 +14,6 @@
 */
 
 /*----------------------------------------------------------------------------80
-Nonbonded and bonded forces for fixed molecular topologies.
-
 Major contributors:
   Zheyong Fan: Initial implementation.
 ------------------------------------------------------------------------------*/

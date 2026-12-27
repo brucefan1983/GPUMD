@@ -13,10 +13,6 @@
     along with GPUMD.  If not, see <https://www.gnu.org/licenses/>.
 */
 
-/*----------------------------------------------------------------------------80
-Some CUDA kernels for Langevin thermostats.
-------------------------------------------------------------------------------*/
-
 #pragma once
 #include "langevin_state.cuh"
 #include "model/box.cuh"

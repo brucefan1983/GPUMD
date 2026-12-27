@@ -14,8 +14,6 @@
 */
 
 /*----------------------------------------------------------------------------80
-Read fixed-topology molecular parameters and atom assignments.
-
 Major contributors:
   Zheyong Fan: Initial implementation.
 ------------------------------------------------------------------------------*/

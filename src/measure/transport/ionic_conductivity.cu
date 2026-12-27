@@ -13,13 +13,10 @@
     along with GPUMD.  If not, see <https://www.gnu.org/licenses/>.
 */
 
-/*-----------------------------------------------------------------------------------------------100
-Calculate:
-    Ionic conductivity using the Einstein relation, based on the mean squared displacement.
-
+/*----------------------------------------------------------------------------80
 Major contributors:
   Benrui Tang: Initial implementation.
---------------------------------------------------------------------------------------------------*/
+------------------------------------------------------------------------------*/
 
 #include "integrate/integrate.cuh"
 #include "ionic_conductivity.cuh"

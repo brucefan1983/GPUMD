@@ -14,8 +14,6 @@
 */
 
 /*----------------------------------------------------------------------------80
-Get the fitness
-
 Major contributors:
   Zheyong Fan: Initial implementation.
   Eric Lindgren: Configurable model checkpoints.

@@ -13,9 +13,7 @@
     along with GPUMD.  If not, see <https://www.gnu.org/licenses/>.
 */
 
-/*-----------------------------------------------------------------------------------------------100
-Calculate the potential part of the per-atom heat current
-
+/*----------------------------------------------------------------------------80
 Reference:
 
 Zheyong Fan, Luiz Felipe C. Pereira, Hui-Qiong Wang, Jin-Cheng Zheng, Davide Donadio, and Ari Harju.
@@ -26,7 +24,7 @@ https://doi.org/10.1103/PhysRevB.92.094301
 Major contributors:
   Zheyong Fan: Initial implementation.
   Zhixin Liang: Convective contribution to the heat current.
---------------------------------------------------------------------------------------------------*/
+------------------------------------------------------------------------------*/
 
 #include "compute_heat.cuh"
 #include "measure/transport/reduction.cuh"

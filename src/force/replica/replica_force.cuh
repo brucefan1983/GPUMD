@@ -13,11 +13,6 @@
     along with GPUMD.  If not, see <https://www.gnu.org/licenses/>.
 */
 
-/*----------------------------------------------------------------------------80
-Force evaluation of the replicas on one GPU.
-
-------------------------------------------------------------------------------*/
-
 #pragma once
 #include "force/single_potential.cuh"
 #include "model/box.cuh"

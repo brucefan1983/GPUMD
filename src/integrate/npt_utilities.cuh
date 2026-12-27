@@ -13,10 +13,6 @@
     along with GPUMD.  If not, see <https://www.gnu.org/licenses/>.
 */
 
-/*----------------------------------------------------------------------------80
-Some CUDA kernels for position scaling in NPT
-------------------------------------------------------------------------------*/
-
 #pragma once
 #include "utilities/gpu_macro.cuh"
 

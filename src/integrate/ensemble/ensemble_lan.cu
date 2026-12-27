@@ -14,8 +14,8 @@
 */
 
 /*----------------------------------------------------------------------------80
-The Bussi-Parrinello integrator of the Langevin thermostat:
-[1] G. Bussi and M. Parrinello, Phys. Rev. E 75, 056707 (2007).
+Reference:
+G. Bussi and M. Parrinello, Phys. Rev. E 75, 056707 (2007).
 
 Major contributors:
   Zheyong Fan: Initial implementation.

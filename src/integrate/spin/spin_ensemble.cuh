@@ -13,10 +13,6 @@
     along with GPUMD.  If not, see <https://www.gnu.org/licenses/>.
 */
 
-/*
-Spin ensemble implementation.
-*/
-
 #pragma once
 #include "force/nep_spin/nep_spin.cuh"
 #include "integrate/ensemble.cuh"

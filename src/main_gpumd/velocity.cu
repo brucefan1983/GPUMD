@@ -14,12 +14,6 @@
 */
 
 /*----------------------------------------------------------------------------80
-Initialize the velocities of the system:
-    total linear momentum is zero
-    total angular momentum is zero
-If DEBUG is on in the makefile, the velocities are the same from run to run.
-If DEBUG is off, the velocities are different in different runs.
-
 Major contributors:
   Zheyong Fan: Initial implementation.
   Shuning Pan: Reproducible velocity initialization with a user-supplied seed.

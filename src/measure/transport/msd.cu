@@ -13,15 +13,11 @@
     along with GPUMD.  If not, see <https://www.gnu.org/licenses/>.
 */
 
-/*-----------------------------------------------------------------------------------------------100
-Calculate:
-    Mean-Square Displacement (MSD)
-    Self Diffusion Coefficient (SDC)
-
+/*----------------------------------------------------------------------------80
 Major contributors:
   Zheyong Fan: Initial implementation.
   Eric Lindgren: MSD calculations for multiple groups in one run.
---------------------------------------------------------------------------------------------------*/
+------------------------------------------------------------------------------*/
 
 #include "measure/parse_utilities.cuh"
 #include "measure/transport/correlation.cuh"

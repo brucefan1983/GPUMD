@@ -13,12 +13,10 @@
     along with GPUMD.  If not, see <https://www.gnu.org/licenses/>.
 */
 
-/*--------------------------------------------------------------------------------------------------
-Single-potential evaluation for active learning and observer output.
-
+/*----------------------------------------------------------------------------80
 Major contributors:
   Zheyong Fan: Initial implementation.
---------------------------------------------------------------------------------------------------*/
+------------------------------------------------------------------------------*/
 
 #include "force/force.cuh"
 #include "force/single_potential.cuh"

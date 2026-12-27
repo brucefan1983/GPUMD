@@ -13,16 +13,14 @@
     along with GPUMD.  If not, see <https://www.gnu.org/licenses/>.
 */
 
-/*-----------------------------------------------------------------------------------------------100
-Dump per-atom data to user-specified file(s) in the extended XYZ format
-
+/*----------------------------------------------------------------------------80
 Major contributors:
   Zheyong Fan: Initial implementation.
   Paul Erhart: Configurable trajectory precision.
   Xiangyang Liu: Trajectory splitting by frame count.
   Chengbing Chen: Spin trajectories, magnetic forces, and full spin virials.
   Ting Liang: Output of unwrapped positions only.
---------------------------------------------------------------------------------------------------*/
+------------------------------------------------------------------------------*/
 
 #include "dump_xyz.cuh"
 #include "force/force.cuh"

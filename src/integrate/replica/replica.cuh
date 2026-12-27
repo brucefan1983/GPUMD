@@ -13,11 +13,6 @@
     along with GPUMD.  If not, see <https://www.gnu.org/licenses/>.
 */
 
-/*----------------------------------------------------------------------------80
-Replica dynamics: replica-exchange molecular dynamics (REMD) and parallel
-replica dynamics (PRD) of several replicas of the system of model.xyz.
-------------------------------------------------------------------------------*/
-
 #pragma once
 #include "force/single_potential.cuh"
 #include <string>

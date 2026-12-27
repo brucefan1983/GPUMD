@@ -14,12 +14,8 @@
 */
 
 /*----------------------------------------------------------------------------80
-Angular Dependent Potential (ADP)
-
-This extends the Embedded Atom Method (EAM) by incorporating angular forces
-through dipole and quadrupole distortions of the local atomic environment.
-
-Reference: Y. Mishin et al., Acta Materialia 53, 4029-4041 (2005)
+Reference:
+  Y. Mishin et al., Acta Materialia 53, 4029-4041 (2005)
 
 Major contributors:
   Hongjian Chen: Initial implementation.

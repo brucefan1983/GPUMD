@@ -13,10 +13,6 @@
     along with GPUMD.  If not, see <https://www.gnu.org/licenses/>.
 */
 
-/*----------------------------------------------------------------------------80
-Action interface and state for external magnetic fields in NEP-spin.
-------------------------------------------------------------------------------*/
-
 #pragma once
 
 #include "measure/action.cuh"

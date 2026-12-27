@@ -13,12 +13,10 @@
     along with GPUMD.  If not, see <https://www.gnu.org/licenses/>.
 */
 
-/*-----------------------------------------------------------------------------------------------100
-Calculate the time derivative of the polarization of the system and output to dpdt.out
-
+/*----------------------------------------------------------------------------80
 Major contributors:
   Zheyong Fan: Initial implementation.
---------------------------------------------------------------------------------------------------*/
+------------------------------------------------------------------------------*/
 
 #include "compute_dpdt.cuh"
 #include "force/force.cuh"

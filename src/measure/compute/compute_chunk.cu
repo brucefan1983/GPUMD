@@ -14,10 +14,6 @@
 */
 
 /*----------------------------------------------------------------------------80
-Compute chunk-averaged properties using coordinate-based spatial binning.
-
-Output: compute_chunk.out
-
 Major contributors:
   Wenhao Luo: Initial implementation.
 ------------------------------------------------------------------------------*/

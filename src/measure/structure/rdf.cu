@@ -13,13 +13,11 @@
     along with GPUMD.  If not, see <https://www.gnu.org/licenses/>.
 */
 
-/*-----------------------------------------------------------------------------------------------100
-Calculate the Radial Distribution Function (RDF)
-
+/*----------------------------------------------------------------------------80
 Major contributors:
   Yong Wang: Initial implementation.
   Zheyong Fan: Faster radial distribution calculations.
---------------------------------------------------------------------------------------------------*/
+------------------------------------------------------------------------------*/
 
 #include "force/neighbor.cuh"
 #include "integrate/integrate.cuh"

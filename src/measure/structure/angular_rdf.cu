@@ -13,14 +13,11 @@
     along with GPUMD.  If not, see <https://www.gnu.org/licenses/>.
 */
 
-/*-----------------------------------------------------------------------------------------------100
-Calculate:
-    Angular-dependent Radial distribution function (AngularRDF)
-
+/*----------------------------------------------------------------------------80
 Major contributors:
   Bin Xu: Initial implementation.
   Zheyong Fan: Faster angular-dependent radial distribution calculations.
---------------------------------------------------------------------------------------------------*/
+------------------------------------------------------------------------------*/
 
 #include "angular_rdf.cuh"
 #include "force/neighbor.cuh"

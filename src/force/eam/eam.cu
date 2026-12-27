@@ -14,7 +14,7 @@
 */
 
 /*----------------------------------------------------------------------------80
-The EAM potential. Currently two analytical versions:
+References:
 [1] X. W. Zhou et al. Phys. Rev. B 69, 144113 (2004).
 [2] X. D. Dai et al. JPCM 18, 4527 (2006).
 

@@ -14,8 +14,8 @@
 */
 
 /*----------------------------------------------------------------------------80
-The tensorial neuroevolution potential (TNEP)
-Ref: Nan Xu, Petter Rosander, Christian Schäfer, Eric Lindgren,
+Reference:
+Nan Xu, Petter Rosander, Christian Schäfer, Eric Lindgren,
 Nicklas Österbacka, Mandi Fang, Wei Chen, Yi He, Zheyong Fan, Paul Erhart,
 Tensorial properties via the neuroevolution potential framework:
 Fast simulation of infrared and Raman spectra,

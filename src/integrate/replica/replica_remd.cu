@@ -14,11 +14,6 @@
 */
 
 /*----------------------------------------------------------------------------80
-Replica-exchange molecular dynamics. Each visible GPU owns one potential model.
-Independent replica states on that GPU use separate streams. NVT exchanges
-temperatures with the BDP thermostat; NPT exchanges temperature-pressure
-conditions with the BDP thermostat and the SCR barostat.
-
 Reference for temperature-pressure exchange:
 T. Okabe, M. Kawata, Y. Okamoto, and M. Mikami, Chem. Phys. Lett. 335, 435 (2001).
 

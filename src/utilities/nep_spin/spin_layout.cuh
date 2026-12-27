@@ -17,6 +17,7 @@
 Major contributors:
   Chengbing Chen: packed forward and transposed spin projections.
 ------------------------------------------------------------------------------*/
+
 #pragma once
 #include "utilities/nep_spin/spin_tables.cuh"
 #ifndef __CUDACC_RTC__

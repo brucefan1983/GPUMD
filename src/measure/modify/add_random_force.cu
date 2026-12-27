@@ -14,8 +14,6 @@
 */
 
 /*----------------------------------------------------------------------------80
-Add random forces with zero mean and specified variance.
-
 Major contributors:
   Zheyong Fan: Initial implementation.
 ------------------------------------------------------------------------------*/

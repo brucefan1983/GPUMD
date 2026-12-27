@@ -14,9 +14,6 @@
 */
 
 /*----------------------------------------------------------------------------80
-Split a run.in file with mc gcmc into sub-runs of N_md steps and perform grand
-canonical insertions and deletions between consecutive sub-runs.
-
 Major contributors:
   Shuhei Shinzato: Initial implementation.
 ------------------------------------------------------------------------------*/

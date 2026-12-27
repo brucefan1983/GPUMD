@@ -13,10 +13,6 @@
     along with GPUMD.  If not, see <https://www.gnu.org/licenses/>.
 */
 
-/*
-Spin sib implementation.
-*/
-
 #pragma once
 
 #include "integrator.cuh"

@@ -12,12 +12,10 @@
    Lesser General Public License along with GPUMD.  If not, see <https://www.gnu.org/licenses/>.
 */
 
-/*-----------------------------------------------------------------------------------------------100
-Dump polarizability at a given interval.
-
+/*----------------------------------------------------------------------------80
 Major contributors:
   Eric Lindgren: Initial implementation.
---------------------------------------------------------------------------------------------------*/
+------------------------------------------------------------------------------*/
 
 #include "dump_polarizability.cuh"
 #include "measure/parse_utilities.cuh"

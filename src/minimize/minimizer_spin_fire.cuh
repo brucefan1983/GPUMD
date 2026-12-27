@@ -13,10 +13,6 @@
     along with GPUMD.  If not, see <https://www.gnu.org/licenses/>.
 */
 
-/*
-Spin minimizer spin fire implementation.
-*/
-
 #pragma once
 #include "minimizer.cuh"
 #include <string>

@@ -14,8 +14,6 @@
 */
 
 /*----------------------------------------------------------------------------80
-Apply the repulsive force of a moving virtual indenter.
-
 Major contributors:
   Zheyong Fan: Initial implementation.
 ------------------------------------------------------------------------------*/

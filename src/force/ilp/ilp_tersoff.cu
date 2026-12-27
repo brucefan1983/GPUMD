@@ -14,8 +14,6 @@
 */
 
 /*----------------------------------------------------------------------------80
-The class dealing with the interlayer potential(ILP) and Tersoff.
-
 Major contributors:
   Hekai Bu: Initial implementation.
 ------------------------------------------------------------------------------*/

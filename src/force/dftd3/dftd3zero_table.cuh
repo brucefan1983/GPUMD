@@ -14,12 +14,10 @@
 */
 
 /*----------------------------------------------------------------------------80
-Parameters of DFT-D3 with zero damping, D3(0):
-  pair radii R0 (r0ab) and functional parameters (s6, sr6, s8, sr8).
-
 Major contributors:
   Michio Katouda: initial implementation.
 ------------------------------------------------------------------------------*/
+
 #pragma once
 
 namespace

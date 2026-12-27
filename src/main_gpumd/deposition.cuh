@@ -13,11 +13,6 @@
     along with GPUMD.  If not, see <https://www.gnu.org/licenses/>.
 */
 
-/*----------------------------------------------------------------------------80
-The Deposition class splits a run.in file into sub-run input files according to
-the deposition keyword and performs atom insertion between consecutive sub-runs.
-------------------------------------------------------------------------------*/
-
 #pragma once
 #include <iosfwd>
 #include <random>

@@ -14,8 +14,6 @@
 */
 
 /*----------------------------------------------------------------------------80
-Nonequilibrium thermodynamic integration between two NEP potentials.
-
 Major contributors:
   Tobias Hainer: Initial implementation.
 ------------------------------------------------------------------------------*/

@@ -14,8 +14,6 @@
 */
 
 /*----------------------------------------------------------------------------80
-Coordinate collective variables and biases for enhanced sampling.
-
 Major contributors:
   Zheyong Fan: Initial implementation.
 ------------------------------------------------------------------------------*/

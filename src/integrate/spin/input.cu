@@ -13,12 +13,10 @@
     along with GPUMD.  If not, see <https://www.gnu.org/licenses/>.
 */
 
-/*
-Spin input implementation.
-
+/*----------------------------------------------------------------------------80
 Major contributors:
   Chengbing Chen: Initial implementation.
-*/
+------------------------------------------------------------------------------*/
 
 #include "integrate/ensemble/ensemble_mttk.cuh"
 #include "integrate/ensemble/ensemble_nhc.cuh"

@@ -17,6 +17,7 @@
 Major contributors:
   Chengbing Chen: GPU storage and indexing for packed spin projections.
 ------------------------------------------------------------------------------*/
+
 #pragma once
 #include "utilities/nep_spin/spin_layout.cuh"
 #ifndef __CUDACC_RTC__

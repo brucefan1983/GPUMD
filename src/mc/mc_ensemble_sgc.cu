@@ -14,9 +14,7 @@
 */
 
 /*----------------------------------------------------------------------------80
-The semi-grand canonical (SGC) and variance-constrained SGC (VCSGC) ensembles
-for MCMD.
-
+References:
 [1] B. Sadigh, P. Erhart, A. Stukowski, A. Caro, E. Martinez, and L. Zepeda-Ruiz
 Scalable parallel Monte Carlo algorithm for atomistic simulations of
 precipitation in alloys, Phys. Rev. B 85, 184203 (2012).

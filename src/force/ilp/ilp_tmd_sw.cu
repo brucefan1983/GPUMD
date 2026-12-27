@@ -14,9 +14,8 @@
 */
 
 /*----------------------------------------------------------------------------80
-The class dealing with the interlayer potential(ILP) and SW.
-
-Ref: Wenwu Jiang, Ting Liang, Hekai Bu, Jianbin Xu, and Wengen Ouyang,
+Reference:
+Wenwu Jiang, Ting Liang, Hekai Bu, Jianbin Xu, and Wengen Ouyang,
 Moiré-driven interfacial thermal transport in twisted transition metal dichalcogenides, ACS Nano 19,
 16287 (2025).
 

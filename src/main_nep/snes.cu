@@ -14,8 +14,6 @@
 */
 
 /*----------------------------------------------------------------------------80
-Use the separable natural evolution strategy (SNES) to fit potential parameters.
-
 Reference:
 
 T. Schaul, T. Glasmachers, and J. Schmidhuber,

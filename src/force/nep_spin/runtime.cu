@@ -14,8 +14,6 @@
 */
 
 /*----------------------------------------------------------------------------80
-NEP-spin initialization, input validation, and force dispatch.
-
 Major contributors:
   Chengbing Chen: Initial implementation.
 ------------------------------------------------------------------------------*/

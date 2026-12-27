@@ -13,12 +13,10 @@
     along with GPUMD.  If not, see <https://www.gnu.org/licenses/>.
 */
 
-/*-----------------------------------------------------------------------------------------------100
-Calculate the Warren-Cowley short-range order (SRO) parameters
-
+/*----------------------------------------------------------------------------80
 Major contributors:
   Jian Cao: Initial implementation.
---------------------------------------------------------------------------------------------------*/
+------------------------------------------------------------------------------*/
 
 #include "force/neighbor.cuh"
 #include "integrate/integrate.cuh"

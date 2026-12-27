@@ -13,12 +13,10 @@
     along with GPUMD.  If not, see <https://www.gnu.org/licenses/>.
 */
 
-/*
-Spin minimizer spin fire implementation.
-
+/*----------------------------------------------------------------------------80
 Major contributors:
   Chengbing Chen: Initial implementation.
-*/
+------------------------------------------------------------------------------*/
 
 #include "force/force.cuh"
 #include "minimizer_spin_fire.cuh"

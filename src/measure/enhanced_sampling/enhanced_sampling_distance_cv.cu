@@ -14,8 +14,6 @@
 */
 
 /*----------------------------------------------------------------------------80
-Distance collective variable for enhanced sampling.
-
 Major contributors:
   Zheyong Fan: Initial implementation.
 ------------------------------------------------------------------------------*/

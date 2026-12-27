@@ -14,16 +14,12 @@
 */
 
 /*----------------------------------------------------------------------------80
-Green-Kubo Modal Analysis (GKMA) and
-Homogeneous Nonequilibrium Modal Analysis (HNEMA) implementations.
-
-Original GMKA method is detailed in:
+Reference for GKMA:
 H.R. Seyf, K. Gordiz, F. DeAngelis, and A. Henry, "Using Green-Kubo modal
 analysis (GKMA) and interface conductance modal analysis (ICMA) to study
 phonon transport with molecular dynamics," J. Appl. Phys., 125, 081101 (2019).
 
-The code here is inspired by the LAMMPS implementation provided by the Henry
-group at MIT. This code can be found:
+Inspired by the LAMMPS implementation provided by the Henry group at MIT:
 https://drive.google.com/open?id=1IHJ7x-bLZISX3I090dW_Y_y-Mqkn07zg
 
 Major contributors:

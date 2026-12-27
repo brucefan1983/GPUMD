@@ -14,9 +14,9 @@
 */
 
 /*----------------------------------------------------------------------------80
-The FIRE minimizer for the quench of a replica, see minimizer_fire_replica.cuh.
-Reference: PhysRevLett 97, 170201 (2006)
-           Computational Materials Science 175 (2020) 109584
+References:
+  Phys. Rev. Lett. 97, 170201 (2006).
+  Comput. Mater. Sci. 175, 109584 (2020).
 
 Major contributors:
   Wenhao Luo: Initial implementation.

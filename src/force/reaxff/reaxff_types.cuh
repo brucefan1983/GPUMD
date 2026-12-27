@@ -13,12 +13,6 @@
     along with GPUMD.  If not, see <https://www.gnu.org/licenses/>.
 */
 
-/*----------------------------------------------------------------------------80
-Templated data structures and math wrappers for LAMMPS-compatible ReaxFF,
-supporting runtime selection of single (float) or double precision via
-"precision single|double" in reaxff.txt.
-------------------------------------------------------------------------------*/
-
 #pragma once
 
 #include <cmath>

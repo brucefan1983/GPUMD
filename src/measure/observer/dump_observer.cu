@@ -12,14 +12,12 @@
    Lesser General Public License along with GPUMD.  If not, see <https://www.gnu.org/licenses/>.
 */
 
-/*-----------------------------------------------------------------------------------------------100
-Dump energy/force/virial with all loaded potentials at a given interval.
-
+/*----------------------------------------------------------------------------80
 Major contributors:
   Eric Lindgren: Initial implementation.
   Paul Erhart: Potential comparisons without changing the MD state.
   Zheyong Fan: Independent auxiliary models and shared potential evaluation.
---------------------------------------------------------------------------------------------------*/
+------------------------------------------------------------------------------*/
 
 #include "dump_observer.cuh"
 #include "force/force.cuh"

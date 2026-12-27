@@ -13,14 +13,10 @@
     along with GPUMD.  If not, see <https://www.gnu.org/licenses/>.
 */
 
-/*-----------------------------------------------------------------------------------------------100
-Calculate:
-    Velocity AutoCorrelation (VAC) function
-    Self Diffusion Coefficient (SDC)
-
+/*----------------------------------------------------------------------------80
 Major contributors:
   Zheyong Fan: Initial implementation.
---------------------------------------------------------------------------------------------------*/
+------------------------------------------------------------------------------*/
 
 #include "measure/parse_utilities.cuh"
 #include "model/group.cuh"

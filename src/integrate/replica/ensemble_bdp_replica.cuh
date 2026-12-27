@@ -13,17 +13,6 @@
     along with GPUMD.  If not, see <https://www.gnu.org/licenses/>.
 */
 
-/*----------------------------------------------------------------------------80
-The nvt_bdp thermostat of one replica.
-
-Compared with Ensemble_BDP, every step runs on the stream of the replica and
-the velocity rescaling is done on the device, so a step needs no host
-synchronization. The random-number state, including the cached Gaussian
-number, belongs to the replica and can be saved in and restored from a
-restart, so that a resumed run continues the same random sequence. Degrees of
-freedom removed by a zero total momentum (PRD) can be taken into account.
-------------------------------------------------------------------------------*/
-
 #pragma once
 #include "integrate/ensemble/ensemble_bdp.cuh"
 #include "integrate/svr_state.cuh"

@@ -14,8 +14,6 @@
 */
 
 /*----------------------------------------------------------------------------80
-Add force to one or all groups of atoms.
-
 Major contributors:
   Zheyong Fan: Initial implementation.
   YouQi: Nonperiodic force tables sampled in physical time.

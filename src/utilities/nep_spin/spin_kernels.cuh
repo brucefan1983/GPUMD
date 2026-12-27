@@ -18,6 +18,7 @@ Major contributors:
   Chengbing Chen: tiled density construction, shared neighbor adjoints, and solid harmonic
     gradients.
 ------------------------------------------------------------------------------*/
+
 #pragma once
 #include "model/box.cuh"
 #include "utilities/nep_spin/spin_math.cuh"

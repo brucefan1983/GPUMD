@@ -14,8 +14,6 @@
 */
 
 /*----------------------------------------------------------------------------80
-Compute block (space) averages of various per-atom quantities.
-
 Major contributors:
   Zheyong Fan: Initial implementation.
   Zhixin Liang: Group-resolved momentum.

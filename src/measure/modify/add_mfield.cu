@@ -14,8 +14,6 @@
 */
 
 /*----------------------------------------------------------------------------80
-External magnetic fields for NEP-spin using the Action lifecycle.
-
 Major contributors:
   Chengbing Chen: Initial implementation.
 ------------------------------------------------------------------------------*/

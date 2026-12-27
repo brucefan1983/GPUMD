@@ -12,15 +12,13 @@
    Lesser General Public License along with GPUMD.  If not, see <https://www.gnu.org/licenses/>.
 */
 
-/*-----------------------------------------------------------------------------------------------100
-Run active learning on-the-fly during MD
-
+/*----------------------------------------------------------------------------80
 Major contributors:
   Eric Lindgren: Initial implementation.
   Daniel Hedman: Per-atom force-uncertainty output.
   Paul Erhart: Stable force uncertainty without changing the MD state.
   Zheyong Fan: Independent auxiliary models and shared potential evaluation.
---------------------------------------------------------------------------------------------------*/
+------------------------------------------------------------------------------*/
 
 #include "active.cuh"
 #include "force/force.cuh"

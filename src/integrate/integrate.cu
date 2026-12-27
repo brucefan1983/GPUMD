@@ -14,8 +14,6 @@
 */
 
 /*----------------------------------------------------------------------------80
-The driver class for the various integrators.
-
 Major contributors:
   Zheyong Fan: Initial implementation.
   Wenhao Luo: Selectable grouping methods for fixed and moving atom groups.

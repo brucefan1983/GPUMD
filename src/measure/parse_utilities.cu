@@ -13,13 +13,11 @@
     along with GPUMD.  If not, see <https://www.gnu.org/licenses/>.
 */
 
-/*-----------------------------------------------------------------------------------------------100
-Functions parsing the options and the per-atom quantities shared by several keywords
-
+/*----------------------------------------------------------------------------80
 Major contributors:
   Zheyong Fan: Initial implementation.
   Paul Erhart: Shared parsing of per-atom output quantities for XYZ and NetCDF dumps.
---------------------------------------------------------------------------------------------------*/
+------------------------------------------------------------------------------*/
 
 #include "model/group.cuh"
 #include "parse_utilities.cuh"

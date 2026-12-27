@@ -12,12 +12,12 @@
     You should have received a copy of the GNU Lesser General Public License
     along with GPUMD.  If not, see <https://www.gnu.org/licenses/>.
 */
-/*----------------------------------------------------------------------------80
-Add spring forces for a group of atoms.
 
+/*----------------------------------------------------------------------------80
 Major contributors:
   Hekai Bu: Initial implementation.
 ------------------------------------------------------------------------------*/
+
 #include "add_spring.cuh"
 #include "model/atom.cuh"
 #include "model/group.cuh"

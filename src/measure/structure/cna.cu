@@ -13,15 +13,15 @@
     along with GPUMD.  If not, see <https://www.gnu.org/licenses/>.
 */
 
-/*-----------------------------------------------------------------------------------------------100
-Calculate on-the-fly Common Neighbor Analysis (CNA) crystal structure counts
+/*----------------------------------------------------------------------------80
+References:
   - Fixed-cutoff CNA: Faken and Jonsson, Comput. Mater. Sci. 2, 279-286 (1994).
   - Adaptive CNA (a-CNA): Stukowski, Model. Simul. Mater. Sci. Eng. 20, 045021 (2012).
   - Extended diamond identification: Maras et al., Comput. Phys. Commun. 205, 13-21 (2016).
 
 Major contributors:
   Jian Cao: Initial implementation.
---------------------------------------------------------------------------------------------------*/
+------------------------------------------------------------------------------*/
 
 #include "cna.cuh"
 #include "force/neighbor.cuh"

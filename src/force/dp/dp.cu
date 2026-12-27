@@ -14,8 +14,6 @@
 */
 
 /*----------------------------------------------------------------------------80
-The class dealing with the Deep Potential(DP).
-
 Major contributors:
   Ke Xu: Initial DP support and periodic-image force corrections.
   Hekai Bu: DP interface rewrite with ghost-atom handling.

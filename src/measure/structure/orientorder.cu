@@ -13,10 +13,8 @@
     along with GPUMD.  If not, see <https://www.gnu.org/licenses/>.
 */
 
-/*-----------------------------------------------------------------------------------------------100
-Calculate:
-    Steinhardt bond-orientational order parameters
-Reference:
+/*----------------------------------------------------------------------------80
+References:
     1. Mickel, W., Kapfer, S. C., Schröder-Turk, G. E., & Mecke, K. (2013).
     Shortcomings of the bond orientational order parameters for the analysis of disordered
     particulate matter. The Journal of chemical physics, 138(4).
@@ -25,7 +23,7 @@ Reference:
 
 Major contributors:
   Yongchao Wu: Initial implementation.
---------------------------------------------------------------------------------------------------*/
+------------------------------------------------------------------------------*/
 
 #include "force/neighbor.cuh"
 #include "measure/parse_utilities.cuh"

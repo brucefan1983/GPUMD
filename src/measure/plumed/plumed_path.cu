@@ -14,8 +14,6 @@
 */
 
 /*----------------------------------------------------------------------------80
-Whole-path PLUMED bias in the GPUMD scaled-temperature PIMD convention.
-
 Major contributors:
   Pengchao Zhang: Initial implementation.
 ------------------------------------------------------------------------------*/
