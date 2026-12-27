@@ -14,6 +14,9 @@
 */
 
 /*----------------------------------------------------------------------------80
+Reference for NEP-Spin:
+  C. Chen, Z. Fan, and B. Xu, arXiv:2611.30076 (2026).
+
 Major contributors:
   Chengbing Chen: Initial implementation.
 ------------------------------------------------------------------------------*/

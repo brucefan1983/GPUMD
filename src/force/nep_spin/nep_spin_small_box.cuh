@@ -14,10 +14,8 @@
 */
 
 /*----------------------------------------------------------------------------80
-Reference:
-Zheyong Fan et al., Neuroevolution machine learning potentials:
-Combining high accuracy and low cost in atomistic simulations and application to
-heat transport, Phys. Rev. B. 104, 104309 (2021).
+Reference for NEP-Spin:
+  C. Chen, Z. Fan, and B. Xu, arXiv:2611.30076 (2026).
 
 Major contributors:
   Chengbing Chen: Initial Implementation.

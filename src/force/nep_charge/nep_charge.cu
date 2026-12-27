@@ -14,10 +14,9 @@
 */
 
 /*----------------------------------------------------------------------------80
-Reference:
-Zheyong Fan et al., Neuroevolution machine learning potentials:
-Combining high accuracy and low cost in atomistic simulations and application to
-heat transport, Phys. Rev. B. 104, 104309 (2021).
+Reference for qNEP:
+  Z. Fan et al., J. Chem. Theory Comput. 22, 4787-4801 (2026).
+  https://doi.org/10.1021/acs.jctc.6c00146
 
 Major contributors:
   Zheyong Fan: Initial implementation.
