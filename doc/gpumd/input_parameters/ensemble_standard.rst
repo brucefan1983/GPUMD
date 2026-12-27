@@ -48,41 +48,20 @@ A modulus above 2000 GPa disables pressure coupling for that component.
 
 .. _standard_pressure_parameters:
 
-Choose one of the following forms for ``pressure_control_parameters``:
+Choose one form for ``pressure_control_parameters``.
 
-* **Isotropic cell changes**
-
-  .. code::
+* **Isotropic** — a fully periodic orthogonal box. The three lengths scale together according to the mean normal pressure.::
 
      <p_hydro> <C_hydro> <p_coup>
 
-  The three box lengths change uniformly according to the hydrostatic pressure ``<p_hydro> = (p_xx + p_yy + p_zz)/3``.
-  All directions must be periodic.
-  The box must be orthogonal.
-
-* **Independent box lengths**
-
-  .. code::
+* **Independent lengths** — an orthogonal box. Pressure control acts only along periodic directions.::
 
      <p_xx> <p_yy> <p_zz> <C_xx> <C_yy> <C_zz> <p_coup>
 
-  In this case, the simulation box must be orthogonal.
-  The three box lengths will be controlled independently according to their respective target pressures.
-  Any direction can be either periodic or nonperiodic and pressure control will only be effective in periodic directions.
-
-* **Triclinic cell changes**
-
-  .. code::
+* **Full cell** — a fully periodic orthogonal or triclinic box. Set all six pressure components independently.
+  The moduli follow Voigt order :math:`C_{11}, C_{22}, C_{33}, C_{44}, C_{55}, C_{66}`.::
 
      <p_xx> <p_yy> <p_zz> <p_yz> <p_xz> <p_xy> <C_xx> <C_yy> <C_zz> <C_yz> <C_xz> <C_xy> <p_coup>
-
-  The initial simulation box can be orthogonal or triclinic, and all directions must be periodic.
-  All cell components will be controlled independently according to the 6 target pressure components.
-
-  The corresponding elastic constants in Voigt notation are
-
-  | ``C_xx=C_xxxx=C_11``, ``C_yy=C_yyyy=C_22``, ``C_zz=C_zzzz=C_33``,
-  | ``C_yz=C_yzyz=C_44``, ``C_xz=C_xzxz=C_55``, ``C_xy=C_xyxy=C_66``
 
 Output
 ------

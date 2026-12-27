@@ -33,13 +33,10 @@ With ``heat_nhc_power``, ``power`` is the positive heating and cooling rate in e
 The source receives energy and the sink loses energy at the specified rate as long as their kinetic energies allow.
 The required arguments ``T`` and ``T_coup`` must satisfy ``T > 0`` and ``T_coup >= 1`` but do not control the rate.
 
-The last form of ``heat_lan`` selects spatial regions instead of fixed atom groups.
-Each brace-enclosed placeholder represents six numbers, entered without braces:
-``a_min a_max b_min b_max c_min c_max``.
-They are fractional-coordinate bounds along the three cell vectors.
-Each pair must satisfy :math:`0 \leq s_\mathrm{min} < s_\mathrm{max} \leq 1`, and the source and sink regions must not overlap.
-The lower bounds are included and the upper bounds are excluded.
-Region membership is determined from the current atomic positions during integration, so atoms can enter and leave the heat baths.
+For spatial baths, replace each ``heat_lan`` bounds placeholder with six fractional coordinates
+``a_min a_max b_min b_max c_min c_max`` along the cell vectors.
+Use nonoverlapping regions with :math:`0 \leq s_\mathrm{min} < s_\mathrm{max} \leq 1` on each axis.
+Each bath acts on atoms currently in its region, including the lower bound and excluding the upper bound.
 
 Output
 ------

@@ -9,40 +9,37 @@
 ``ensemble`` (MTTK)
 =======================
 
-The variants of the ``ensemble`` keyword described on this page implement the Nosé-Hoover thermostat [Hoover1996]_ and the Parrinello-Rahman barostat [Parrinello1981]_.
-Both the thermostat and barostat are enhanced by the :ref:`Nosé-Hoover chain method <nose_hoover_chain_thermostat>` as recommended in [Martyna1994]_.
-The resulting so-called Martyna-Tuckerman-Tobias-Klein (:term:`MTTK`) integrators enable one to perform simulations in the canonical (NVT), isothermal-isobaric (NPT), or isenthalpic (NPH) ensembles.
-
-This implementation of the :term:`MTTK` integrator provides more fine-grained control than :ref:`"standard" ensembles <kw_ensemble_standard>`.
-The style of the ``nvt_mttk``, ``npt_mttk``, and ``nph_mttk`` keywords is therefore slightly different.
+Use :term:`MTTK` for temperature control with a Nosé-Hoover thermostat [Hoover1996]_, pressure control with a Parrinello-Rahman barostat [Parrinello1981]_, or both.
+Both controls use :ref:`Nosé-Hoover chains <nose_hoover_chain_thermostat>` [Martyna1994]_.
 
 Syntax
 ------
 
 ::
 
-    ensemble npt_mttk temp <T_1> <T_2> <direction> <p_1> <p_2> [tperiod <tau_temp>] [pperiod <tau_press>]
-    ensemble nph_mttk <direction> <p_1> <p_2> [pperiod <tau_press>]
-    ensemble nvt_mttk temp <T_1> <T_2> [tperiod <tau_temp>]
+  ensemble nvt_mttk temp <T_1> <T_2> [tperiod <tau_T>]
+  ensemble npt_mttk temp <T_1> <T_2> <pressure_control> [tperiod <tau_T>] [pperiod <tau_p>]
+  ensemble nph_mttk <pressure_control> [pperiod <tau_p>]
 
 Parameters
 ----------
 
-``<T_1>`` and ``<T_2>`` specify the initial and final target temperatures, respectively.
-The target temperature varies linearly between them during the current run.
-The optional ``<tau_temp>`` parameter, which defaults to ``100``, determines the period of the thermostat in units of the timestep.
-It determines how strongly the system is coupled to the thermostat.
+Use a fixed :ref:`time step <kw_time_step>`.
+Targets vary linearly from their initial to final values.
+Give temperatures ``T_1`` and ``T_2`` in K and pressures ``p_1`` and ``p_2`` in GPa.
+The thermostat and barostat periods ``tau_T`` and ``tau_p`` default to 100 and 1000 steps, respectively.
+``tau_p`` must be at least 200 steps.
 
-The ``<direction>`` parameter can assume one or more of the following values: ``iso``, ``aniso``, ``tri``, ``x``, ``y``, ``z``, ``xy``, ``yz``, ``xz``.
-Here, ``iso``, ``aniso``, and ``tri`` use hydrostatic pressure as the target pressure.
-``iso`` updates the simulation cell isotropically.
-``aniso`` updates the dimensions of the simulation cell along :math:`x`, :math:`y`, and :math:`z` independently.
-``tri`` updates all six degrees of freedom of the simulation cell.
-Using ``x``, ``y``, ``z``, ``xy``, ``yz``, and ``xz`` allows one to specify each target pressure component independently.
+For ``pressure_control``, choose a hydrostatic target or specify individual components.
 
-The parameters ``<p_1>`` and ``<p_2>`` specify the initial and final target pressures for the current run, respectively.
-Finally, the optional parameter ``<tau_press>``, which defaults to ``1000``, determines the period of the barostat in units of the timestep.
-It determines how strongly the system is coupled to the barostat and should be :math:`\geq 200` time steps.
+* ``iso <p_1> <p_2>`` scales the cell uniformly. This preserves the shape and is suitable for liquids.
+* ``aniso <p_1> <p_2>`` controls the three lengths independently.
+* ``tri <p_1> <p_2>`` also controls all three shear components with zero target shear stress.
+* ``<component> <p_1> <p_2>`` controls a single normal (``x``, ``y``, ``z``) or shear (``xy``, ``xz``, ``yz``) component.
+  Repeat this triplet for each component to control.
+
+Use ``couple`` followed by ``xyz``, ``xy``, ``yz`` or ``xz`` to average the measured normal pressures on the selected axes before applying pressure control.
+For example, ``couple xy`` averages the xx and yy pressures. ``iso`` couples all three.
 
 Output
 ------
@@ -52,75 +49,19 @@ None.
 Examples
 --------
 
-NPT ensemble
-^^^^^^^^^^^^
+Heat a fixed cell from 300 to 1000 K::
 
-.. code-block:: text
+  ensemble nvt_mttk temp 300 1000
 
-    ensemble npt_mttk temp 300 300 iso 10 10
+Apply 5 GPa along x and relax the other two normal pressures to zero::
 
-This command sets the target temperature to 300 K and the target pressure to 10 GPa.
-The cell shape will not change during the simulation but only the volume.
-These conditions are suitable for simulating liquids.
-If not constrained, the cell shape may undergo extreme changes since liquids have a vanishing shear modulus (in the long-time limit).
+  ensemble npt_mttk temp 300 300 x 5 5 y 0 0 z 0 0
 
-.. code-block:: text
+To keep the other two lengths fixed, omit ``y 0 0 z 0 0``.
 
-    ensemble npt_mttk temp 300 1000 iso 100 100
+Run at 10 GPa without a thermostat::
 
-This command ramps the temperature from 300 K to 1000 K, while keeping the pressure at 100 GPa.
-
-.. code-block:: text
-
-    ensemble npt_mttk temp 300 300 aniso 10 10
-
-This command replaces ``iso`` with ``aniso``.
-The three dimensions of the cell thus change independently, but `xy`, `xz` and `yz` remain unchanged.
-
-.. code-block:: text
-
-    ensemble npt_mttk temp 300 300 tri 10 10
-
-All six degrees of freedom of the simulation cell are allowed to change.
-The simulated system will converge to fully hydrostatic pressure.
-Note that with ``iso`` and ``aniso``, there is no guarantee that the pressure is hydrostatic, as the system is constrained.
-
-.. code-block:: text
-
-    ensemble npt_mttk temp 300 300 x 5 5 y 0 0 z 0 0
-
-Using these settings one applies a pressure of 5 GPa along the :math:`x` direction, and 0 GPa along the :math:`y` and :math:`z` directions.
-
-.. code-block:: text
-
-    ensemble npt_mttk temp 300 300 x 5 5
-
-Using this setup one applies 5 GPa of pressure along the :math:`x` direction while fixing the cell dimensions along the other directions.
-
-NPH ensemble
-^^^^^^^^^^^^
-
-.. code-block:: text
-
-    ensemble nph_mttk iso 10 10
-
-When using this command one performs a NPH simulation at 10 GPa, allowing only changes in the volume but not the cell shape.
-
-NVT ensemble
-^^^^^^^^^^^^
-
-.. code-block:: text
-
-    ensemble nvt_mttk temp 300 300
-
-This command sets the target temperature to 300 K using the Nosé-Hoover chain thermostat.
-No barostat is used, so the simulation cell is fixed.
-
-.. code-block:: text
-
-    ensemble nvt_mttk temp 300 1000 tperiod 100
-
-This command ramps the temperature from 300 K to 1000 K and explicitly sets the period of the thermostat to 100 time steps.
+  ensemble nph_mttk iso 10 10
 
 Notes
 -----

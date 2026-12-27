@@ -19,28 +19,15 @@ Syntax
 Parameters
 ----------
 
-For conventional classical MD, the main choices are:
+Choose the method for your simulation.
 
-* ``nve``: dynamics without a thermostat or barostat.
-* ``nvt_*``: temperature control at fixed cell.
-* ``npt_*``: temperature and pressure control, allowing the cell to change.
-* ``nph_mttk``: pressure control without a thermostat.
-
-The available methods, including specialized integrators, are described on the following pages:
-
-* :ref:`"standard" ensembles <kw_ensemble_standard>`
-* :ref:`MTTK integrators <kw_ensemble_mttk>`
-* :ref:`TSPIN integrators for Spin potentials <kw_ensemble_tspin>`
-* :ref:`SIB integrators for Spin potentials <kw_ensemble_sib>`
-* :ref:`GLSD variable-magnitude dynamics <kw_ensemble_glsd>`
-* :ref:`local heat-source and heat-sink thermostats <kw_ensemble_heat>`
-* :ref:`two-temperature-model integrators <kw_ensemble_ttm>`
-* :ref:`quantum thermal bath integrators <kw_ensemble_qtb>`
-* :ref:`integrators for path integral molecular dynamics simulations <kw_ensemble_pimd>`
-* :ref:`MSST integrator for simulating compressive shock wave <kw_ensemble_msst>`
-* :ref:`NPHug integrator for simulating compressive shock wave <kw_ensemble_nphug>`
-* :ref:`NEMD for simulating compressive shock wave <kw_ensemble_shock_nemd>`
-* Thermodynamic integration and switching: :ref:`TI <kw_ensemble_ti>`, :ref:`TI_Spring <kw_ensemble_ti_spring>`, :ref:`TI_AS <kw_ensemble_ti_as>`, :ref:`TI_RS <kw_ensemble_ti_rs>`, :ref:`TI_Liquid <kw_ensemble_ti_liquid>`, and :ref:`TI_NEP <kw_ensemble_ti_nep>`
+* Classical MD at fixed energy, temperature or pressure — :ref:`standard methods <kw_ensemble_standard>` or :ref:`MTTK <kw_ensemble_mttk>`.
+  Use ``nph_mttk`` for pressure control without a thermostat.
+* Heat flow and electron coupling — :ref:`local heat baths <kw_ensemble_heat>` or the :ref:`two-temperature model <kw_ensemble_ttm>`.
+* Nuclear quantum effects — :ref:`quantum thermal bath <kw_ensemble_qtb>` or :ref:`path integrals <kw_ensemble_pimd>`.
+* Spin dynamics — :ref:`TSPIN <kw_ensemble_tspin>`, :ref:`SIB <kw_ensemble_sib>` or :ref:`GLSD <kw_ensemble_glsd>`.
+* Shock waves — :ref:`MSST <kw_ensemble_msst>`, :ref:`NPHug <kw_ensemble_nphug>` or :ref:`moving walls <kw_ensemble_shock_nemd>`.
+* Free energies — :ref:`fixed coupling <kw_ensemble_ti>`, switching to a :ref:`harmonic <kw_ensemble_ti_spring>` or :ref:`liquid <kw_ensemble_ti_liquid>` reference, :ref:`switching between models <kw_ensemble_ti_nep>`, :ref:`pressure paths <kw_ensemble_ti_as>` or :ref:`temperature paths <kw_ensemble_ti_rs>`.
 
 .. _choice_of_parameters:
 

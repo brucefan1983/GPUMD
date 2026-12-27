@@ -5,9 +5,7 @@
 ``ttm_electron_temperature.out``
 ================================
 
-This file contains electron temperature snapshots from ``ttm`` and
-``heat_ttm`` runs.
-It is written every ``ttm_out_interval`` steps and the output mode is overwrite.
+Each :ref:`TTM run <kw_ensemble_ttm>` overwrites this file and records electron temperatures every ``ttm_out_interval`` steps.
 
 File format
 -----------
@@ -30,10 +28,7 @@ followed by one line for each electron grid cell::
 
   ix iy iz T_e
 
-where:
-
-* ``ix``, ``iy``, ``iz`` are the 1-based electron-grid indices
-* ``T_e`` is the electron temperature in K
+The indices are 1-based and ``T_e`` is in K.
 
 Notes
 -----

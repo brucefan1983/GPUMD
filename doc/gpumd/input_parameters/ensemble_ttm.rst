@@ -3,137 +3,63 @@
 ``ensemble`` (TTM)
 ======================
 
-This page describes the two-temperature-model (TTM) integrators
-``ttm`` and ``heat_ttm``.
+Couple a group of atoms to an electron temperature grid using the two-temperature model (TTM).
+``heat_ttm`` adds two local heat baths.
 
 Syntax
 ------
 
-``ttm``
-^^^^^^^^^^^
-The full command is::
+::
 
-  ensemble ttm <grouping_method> <group_id> <Ce> <rho_e> <kappa_e> <gamma_p> <gamma_s> <v_0> <nx> <ny> <nz> <T_e_init> [{optional_args}]
+  ensemble ttm <grid_parameters> [options]
+  ensemble heat_ttm <T> <T_coup> <delta_T> <source> <sink> <grid_parameters> [options]
 
-``heat_ttm``
-^^^^^^^^^^^^^^^^
-The full command is::
+Replace ``grid_parameters`` on the same line with::
 
-  ensemble heat_ttm <T> <T_coup> <delta_T> <label_source> <label_sink> <grouping_method> <group_id> <Ce> <rho_e> <kappa_e> <gamma_p> <gamma_s> <v_0> <nx> <ny> <nz> <T_e_init> [{optional_args}]
+  <grouping_method> <group_id> <Ce> <rho_e> <kappa_e> <gamma_p> <gamma_s> <v_0> <nx> <ny> <nz> <T_e_init>
 
 Parameters
 ----------
 
-For ``heat_ttm``, the first five parameters,
-``<T>``, ``<T_coup>``, ``<delta_T>``, ``<label_source>``, and
-``<label_sink>``, have the same meanings as in ``heat_lan``.
+For ``heat_ttm``, specify the first five parameters as for :ref:`heat_lan <kw_ensemble_heat>` with group labels in grouping method 0.
+The source and sink must be nonempty and disjoint from the group coupled to the grid.
 
-For both ``ttm`` and ``heat_ttm``:
+* ``grouping_method`` and ``group_id`` select a nonempty group to couple to the grid.
+* ``Ce`` and ``rho_e`` are the positive heat capacity per electron (eV/K) and electron number density (Å\ :sup:`-3`).
+* ``kappa_e`` is the nonnegative electron thermal conductivity in eV/(ps K Å).
+* ``gamma_p`` and ``gamma_s`` are the electron-phonon and stopping friction coefficients in amu/ps.
+  Use positive ``gamma_p`` and nonnegative ``gamma_s`` and threshold speed ``v_0`` (Å/ps).
+* ``nx``, ``ny`` and ``nz`` are positive grid dimensions. ``T_e_init`` is the positive initial electron temperature in K.
 
-* ``<grouping_method>`` and ``<group_id>`` specify the atom group coupled to the electron grid.
-* ``<Ce>`` is the electron specific heat per electron in eV/K.
-* ``<rho_e>`` is the electron number density in Å\ :math:`^{-3}`.
-* ``<kappa_e>`` is the electron thermal conductivity in eV/(ps K Å).
-* ``<gamma_p>`` and ``<gamma_s>`` are friction coefficients in amu/ps.
-* ``<v_0>`` is the threshold velocity in Å/ps.
-* ``<nx>``, ``<ny>``, and ``<nz>`` are the numbers of electron grid cells in the three directions.
-* ``<T_e_init>`` is the initial electron temperature in K.
+Options
+^^^^^^^
 
-The product ``<Ce>`` × ``<rho_e>`` is the volumetric electron heat capacity in eV/(K Å\ :math:`^3`).
-
-Optional arguments
-^^^^^^^^^^^^^^^^^^
-
-``ttm_out_interval``
-~~~~~~~~~~~~~~~~~~~~~~~~
-Syntax::
-
-  ttm_out_interval <interval>
-
-Set the output interval for :ref:`ttm_electron_temperature.out <ttm_electron_temperature_out>`.
-The default value is 1.
-
-``ttm_infile``
-~~~~~~~~~~~~~~~~~~
-Syntax::
-
-  ttm_infile <filename>
-
-Read the initial electron temperature from a file.
-The file must contain one line for each cell in the form::
-
-  ix iy iz T_e
-
-The grid indices are 1-based.
-
-``ttm_properties_file``
-~~~~~~~~~~~~~~~~~~~~~~~~~~~
-Syntax::
-
-  ttm_properties_file <filename>
-
-Read per-cell electron properties from a file.
-The file must contain one line for each cell in the form::
-
-  ix iy iz C_vol kappa_e gamma_p eta
-
-Here, ``C_vol`` is the volumetric electron heat capacity in eV/(K Å\ :math:`^3`),
-``kappa_e`` is in eV/(ps K Å), ``gamma_p`` is in amu/ps,
-and ``eta`` is the dimensionless source absorption efficiency.
-This file must define all grid cells and overrides the uniform
-``<Ce>`` × ``<rho_e>``, ``<kappa_e>``, and ``<gamma_p>`` values.
-
-``ttm_source``
-~~~~~~~~~~~~~~~~~~
-Syntax::
-
-  ttm_source <source>
-
-Add a volumetric heat source to the electron grid.
-The source strength is in eV/(ps Å\ :math:`^3`).
-When ``ttm_properties_file`` is used, the source in each cell is multiplied by ``eta``.
-
-``ttm_active_x``, ``ttm_active_y``, ``ttm_active_z``
-~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
-Syntax::
-
-  ttm_active_x <range>
-  ttm_active_y <range>
-  ttm_active_z <range>
-
-Set the active range of the electron grid in each direction.
-The range can be ``all``, a single 1-based cell index, or an inclusive interval
-such as ``3:10`` or ``3-10``.
-Cells outside the active region have zero electron temperature and do not exchange
-energy with neighboring cells or atoms.
+* ``ttm_out_interval <steps>`` sets the positive snapshot interval (default 1).
+* ``ttm_infile <file>`` supplies initial temperatures as ``ix iy iz T_e`` in K.
+* ``ttm_properties_file <file>`` supplies ``ix iy iz C_vol kappa_e gamma_p eta``.
+  These override the uniform heat capacity ``Ce * rho_e`` in eV/(K Å³), conductivity and electron-phonon friction.
+  Both input files require one row per cell with 1-based indices.
+* ``ttm_source <source>`` adds heat in eV/(ps Å³), multiplied by the dimensionless absorption efficiency ``eta`` if supplied.
+* ``ttm_active_x``, ``ttm_active_y`` and ``ttm_active_z`` each take ``all``, a 1-based cell index or an inclusive range such as ``3:10`` or ``3-10``.
+  Inactive cells stay at zero temperature and exchange no energy.
 
 Output
 ------
 
-Electron-temperature snapshots are written to :ref:`ttm_electron_temperature.out <ttm_electron_temperature_out>`.
+See :ref:`ttm_electron_temperature.out <ttm_electron_temperature_out>`.
 
 Examples
 --------
 
-Uniform pure TTM::
-
-  ensemble ttm 0 0 1.0 1.0 0.005 0.01 0.0 100.0 1 1 12 300
-
-Pure TTM with an input electron-temperature profile and periodic snapshots::
+Read an initial temperature profile and save snapshots every 50 steps::
 
   ensemble ttm 0 0 1.0 1.0 0.005 0.01 0.0 100.0 1 1 12 300 ttm_infile te_init.dat ttm_out_interval 50
 
-Pure TTM with per-cell properties::
-
-  ensemble ttm 0 0 1.0 1.0 0.005 0.01 0.0 100.0 1 1 40 300 ttm_properties_file properties.dat ttm_active_z 6:35 ttm_out_interval 100
-
-Heat source/sink plus TTM::
+Add heat baths in groups 0 and 1 of grouping method 0, with the grid coupled to group 0 of method 1::
 
   ensemble heat_ttm 300 100 30 0 1 1 0 1.0 1.0 0.005 0.02 0.0 100.0 1 1 40 300 ttm_out_interval 100
 
 Notes
 -----
 
-* The simulation box for the electron grid is the full MD box.
-* The electron grid is always uniform in real space.
-* In ``heat_ttm``, the source and sink labels always refer to grouping method 0.
+The uniform electron grid spans the full MD box.
