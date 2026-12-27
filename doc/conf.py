@@ -102,6 +102,16 @@ def add_publication_counts(app, doctree):
             title += nodes.Text(f' ({count} {label})')
 
 
+def attach_potential_pages(app, doctree):
+    if app.env.docname != 'gpumd/input_parameters/potential':
+        return
+    page = next(doctree.findall(nodes.section))
+    for tree in list(doctree.findall(addnodes.toctree)):
+        wrapper = tree.parent
+        wrapper.parent.remove(wrapper)
+        page.append(wrapper)
+
+
 def remove_latex_empty_chapters(app, doctree, docname):
     if app.builder.format != 'latex':
         return
@@ -185,5 +195,6 @@ def setup_html(app):
 
 def setup(app):
     app.connect('doctree-read', add_publication_counts, priority=400)
+    app.connect('doctree-read', attach_potential_pages, priority=400)
     app.connect('doctree-resolved', remove_latex_empty_chapters)
     app.connect('builder-inited', setup_html)

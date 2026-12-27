@@ -1,6 +1,8 @@
 .. _kw_ensemble:
+.. _ensembles:
 .. index::
    single: ensemble (keyword in run.in)
+   single: Ensembles
 
 ``ensemble`` (overview)
 ===========================
@@ -45,22 +47,16 @@ The available methods, including specialized integrators, are described on the f
 Units and suggested parameters
 ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
 
-The units of temperature and pressure for this keyword are K and GPa, respectively.
-These are thermostat and barostat targets; they do not set the initial atomic velocities, which are determined by ``model.xyz`` or the :ref:`velocity keyword <kw_velocity>`.
-Use equal initial and final targets to keep the target constant during a run.
+Temperature and pressure targets are in K and GPa.
+Set the initial velocities in ``model.xyz`` or with :ref:`velocity <kw_velocity>`.
+Use equal initial and final targets to keep a target constant during a run.
 
-The coupling parameters below are used by the :ref:`standard integrators <kw_ensemble_standard>` and :ref:`local heat baths <kw_ensemble_heat>` where applicable.
-For methods with different parameter names or requirements, follow their individual pages.
+For the :ref:`standard integrators <kw_ensemble_standard>` and :ref:`local heat baths <kw_ensemble_heat>`, express coupling times in time steps:
 
-The temperature coupling constant ``<T_coup>`` means :math:`\tau_T/\Delta t`, where :math:`\tau_T` is the relaxation time of the thermostat and :math:`\Delta t` is the time step for integration.
-We require :math:`\tau_T/\Delta t \geq 1` and a good choice is :math:`\tau_T/\Delta t \approx 100`.
+* ``T_coup`` = :math:`\tau_T/\Delta t` for the thermostat. Start with ``100``.
+* ``p_coup`` = :math:`\tau_p/\Delta t` for the barostat. Start with ``1000``.
 
-When :math:`\tau_T/\Delta t > 100000`, the Berendsen thermostat in ``npt_ber`` will be completely ignored, leaving only the Berendsen barostat. In this case, the NPT ensemble reduces to the NPH ensemble that can be useful for melting point calculations using the two-phase method. This thermostat-free mode is not available with :ref:`stochastic cell rescaling <stochastic_cell_rescaling>`.
-
-The pressure coupling constant ``<p_coup>`` means :math:`\tau_p/\Delta t`, where :math:`\tau_p` is the relaxation time of the barostat and :math:`\Delta t` is the time step for integration.
-We require :math:`\tau_p/\Delta t \geq 1` and a good choice is :math:`\tau_p/\Delta t \approx 1000`.
-
-The elastic constants are in units of GPa.
+Both must be at least ``1``. Larger values give weaker coupling.
 
 Output
 ------

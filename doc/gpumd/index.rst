@@ -10,7 +10,7 @@ The ``gpumd`` executable runs molecular dynamics simulations and performs static
 For a molecular dynamics simulation:
 
 1. Prepare :ref:`model.xyz <model_xyz>` with the simulation cell, atomic positions, and any required per-atom properties.
-2. Choose a :ref:`potential model <potentials>` appropriate for the system and load it with :ref:`potential <kw_potential>` in ``run.in``.
+2. Choose an interaction model and load its files with :ref:`potential <kw_potential>` in ``run.in``.
 3. Write the simulation protocol in :ref:`run.in <run_in>`, including the ensemble, time step, measurements, and output commands.
    The :ref:`multiple-run example <multiple_runs>` shows separate equilibration and production stages.
 4. Run ``gpumd`` in the directory containing the input files, then inspect :ref:`thermo.out <thermo_out>` and the other :doc:`output files <output_files/index>` selected in ``run.in``.

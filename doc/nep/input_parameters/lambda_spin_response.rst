@@ -17,25 +17,13 @@ Syntax
 Parameters
 ----------
 
-The weight must be finite and non-negative and defaults to 0. A positive value
-requires ``model nep_spin`` and a valid :ref:`response.xyz <response_xyz>` in
-the working directory. With weight 0, the file is not opened. See that file's
-page for required labels, group metadata, and data-splitting rules.
+The weight must be finite and non-negative (default 0).
+A positive value requires ``model nep_spin`` and :ref:`response.xyz <response_xyz>` in the working directory.
+At zero weight, ``nep`` ignores the file.
 
-All complete groups are evaluated for every candidate in every SNES generation
-after initialization. Ordinary :ref:`batch <kw_batch>` settings do not split
-response groups. Response frames contribute only this loss and reuse the
-energy reference and scaler obtained from ordinary training data. Test
-reporting and model selection are unchanged; no separate response validation
-loss is added.
-
-The loss compares predicted and target generalized magnetic responses along
-each path. Each group has equal weight. Its uncentered target-response RMS,
-floored at :math:`10^{-6}`, normalizes a centered-shape Huber term and a
-group-mean Huber term; the latter has weight 0.25. Coordinates do not add a
-separate reliability weight. This objective supplements per-component
-magnetic-force RMSE when relative response along a controlled rotation path
-matters. See :ref:`nep_spin_response` for the response and tangent definitions.
+Every candidate is evaluated on all response groups in each SNES generation after initialization.
+Ordinary :ref:`batches <kw_batch>` do not split the groups.
+Response frames contribute only to this loss and reuse the energy reference and scaler from ordinary training data.
 
 Output
 ------
@@ -52,4 +40,22 @@ Examples
 Notes
 -----
 
-None.
+.. _nep_spin_response:
+
+Response along a rotation path
+^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+
+For a path parameterized by :math:`\theta`, the loss compares predicted and reference responses
+
+.. math::
+
+   G = -\frac{\partial U}{\partial\theta}
+     = \sum_i \boldsymbol{M}_i \cdot
+       \frac{\partial \boldsymbol{s}_i}{\partial\theta}.
+
+``nep`` estimates the derivatives of the active moments from adjacent frames, including changes in magnitude.
+At zero moment it uses Cartesian differences.
+Each group has equal weight.
+Two Huber terms compare the centered curves and the group means, with relative weights 1 and 0.25.
+Both use the uncentered target RMS response for normalization, with a minimum scale of :math:`10^{-6}`.
+The path coordinate determines the derivative and carries no additional weight.

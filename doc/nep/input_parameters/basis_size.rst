@@ -5,7 +5,7 @@
 ``basis_size``
 ==================
 
-Set the basis sizes used to construct the radial and angular descriptor functions; see Sects. II.B and II.C and Eq. (3) of [Fan2022b]_.
+This keyword sets the maximum Chebyshev orders used to expand the radial functions [Fan2022b]_.
 
 Syntax
 ------
@@ -17,9 +17,8 @@ Syntax
 Parameters
 ----------
 
-``N_bas_R`` and ``N_bas_A`` set :math:`N_\mathrm{bas}^\mathrm{R}` and :math:`N_\mathrm{bas}^\mathrm{A}`, respectively.
-Both default to 8, which is usually sufficient.
-The recommended range for each parameter is 0 to 8.
+The radial order ``N_bas_R`` ranges from 0 to 16 and the angular order ``N_bas_A`` from 0 to 12.
+Both default to 8.
 
 Output
 ------
@@ -36,4 +35,5 @@ Examples
 Notes
 -----
 
-These basis sizes are distinct from the descriptor index limits set by :ref:`n_max <kw_n_max>`.
+Order 8 gives nine basis functions.
+With :ref:`n_max <kw_n_max>` set to ``6 6``, each ordered element pair has :math:`7 \times 9 + 7 \times 9 = 126` fitted descriptor coefficients in the standard NEP model.

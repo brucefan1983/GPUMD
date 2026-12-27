@@ -539,8 +539,8 @@ all are required except `spin_type` and `spin_wall`.
 
 Entries in `spin_type` must be distinct elements from the first line. This
 selection does not change the element order or the sizes of parameter arrays.
-All atom types are energy centers. For descriptor definitions and units, see
-[the Spin potential documentation](../../doc/potentials/nep_spin.rst).
+All atom types are energy centers. For magnetic descriptor settings, see
+[spin_version](../../doc/nep/input_parameters/spin_version.rst).
 
 A `spin_wall` record contains exactly `4*T` finite nonnegative numbers. For
 each element on the first line, write

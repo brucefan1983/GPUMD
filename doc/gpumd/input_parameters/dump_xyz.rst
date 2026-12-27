@@ -34,12 +34,11 @@ Parameters
 
   Without this option, all atoms are written.
 
-* The ``precision`` option controls the number of significant digits written for every floating-point value.
+* The ``precision`` option sets the significant digits for atomic data and frame tensors.
+  Use ``single`` (default) for nine digits or ``double`` for 17.
+  ``Time`` is always written in fs with eight decimal places.
 
-  ``single`` (default) writes nine significant digits; ``double`` writes 17.
-  These preserve single- and double-precision values, respectively.
-
-* Then one can write the properties to be output, and the allowed properties include: ``mass``, ``velocity``, ``force``, ``potential``, ``virial``, ``charge``, ``bec``, ``group_labels``, ``spin``, ``mforce``, ``unwrapped_position``, and ``unwrapped_position_only``.
+* Then one can write the properties to be output, and the allowed properties include: ``mass``, ``velocity``, ``force``, ``potential``, ``virial``, ``charge``, ``bec``, ``group_labels``, ``spin``, ``mforce``, ``spin_velocity``, ``unwrapped_position``, and ``unwrapped_position_only``.
 
   ``group_labels`` writes one integer column per grouping method, containing each atom's group label.
 
@@ -51,7 +50,7 @@ Parameters
 Output
 ------
 
-The requested per-atom properties are written to the specified extended XYZ file(s).
+The selected properties are written in :ref:`extended XYZ format <dump_xyz>`.
 
 Examples
 --------
@@ -88,14 +87,16 @@ Notes
 * If the potential provides atomic charges, these charges are written.
   Otherwise, the charges specified in ``model.xyz`` via ``charge:R:1`` are written.
 * The Born effective charge (:term:`BEC`) is only meaningful for a qNEP model trained with target :term:`BEC`.
-* ``spin`` and ``mforce`` are three-component vectors that require both a
-  NEP-spin model and ``spin:R:3`` in ``model.xyz``. The XYZ property alone
-  does not enable these outputs for other potential models.
-* The per-atom ``virial`` property contains all nine row-major components
-  ``xx xy xz yx yy yz zx zy zz``. NEP_Spin does not symmetrize this per-atom
-  tensor.
+* ``spin`` and ``mforce`` require a NEP-spin model and ``spin:R:3`` in ``model.xyz``.
+  ``spin_velocity`` additionally requires spin velocities initialized by TSPIN or supplied as ``spin_vel:R:3`` in ``model.xyz``.
+  It writes ``spin_vel:R:3`` in :math:`\mu_B/\mathrm{fs}`.
+* ``virial`` writes the nine components of the per-atom virial :math:`\mathbf W_i` in eV,
+  in row-major order ``xx xy xz yx yy yz zx zy zz``.
+  For site energies :math:`U_j` and :math:`\boldsymbol r_{ij}=\boldsymbol r_j-\boldsymbol r_i`, the convention is [Fan2015]_ [Gabourie2021]_
 
-The ``spin_velocity`` option writes ``spin_vel:R:3`` in
-:math:`\mu_B/\mathrm{fs}`. It requires a NEP-spin model, ``spin:R:3``, and
-velocities initialized by TSPIN or supplied as ``spin_vel:R:3`` in
-``model.xyz``. Ordinary models ignore additional spin input properties.
+  .. math::
+
+     \mathbf W_i = \sum_{j\ne i} \boldsymbol r_{ij}\otimes
+     \frac{\partial U_j}{\partial \boldsymbol r_{ji}}.
+
+  The per-atom tensor can be asymmetric. Use all nine components to reconstruct the heat current.

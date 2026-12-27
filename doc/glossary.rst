@@ -60,7 +60,7 @@ Glossary
         ionic conductivity
 
    ILP
-        interlayer potential for van der Waals materials [Ouyang2018]_ [Ouyang2020]_
+        :ref:`interlayer potential <potential_ilp>` for van der Waals materials
 
    LJ
         :ref:`Lennard-Jones <lennard_jones_potential>` potential
@@ -126,7 +126,7 @@ Glossary
         semi-grand canonical
 
    SHC
-        spectral heat current
+        :ref:`spectral heat current <kw_compute_shc>`
 
    SNES
         separable natural evolution strategy [Schaul2011]_
@@ -135,7 +135,7 @@ Glossary
         :ref:`stochastic velocity rescaling thermostat <svr_thermostat>` [Bussi2007b]_
 
    SW
-        Stillinger-Weber potential [Stillinger1985]_
+        :ref:`Stillinger-Weber potential <sw>`
 
    TRPMD
         thermostatted ring-polymer molecular dynamics

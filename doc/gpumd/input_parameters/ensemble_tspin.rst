@@ -173,14 +173,14 @@ They are also written by ``dump_restart`` and reused when its ``restart.xyz``
 is loaded as ``model.xyz``. Thermostat and barostat internal variables are
 initialized anew; see :ref:`Spin restart <spin_restart>`.
 
+.. _spin_full_virial:
+
 Pressure coupling in ``npt_tspin``
 ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
 
-The MTTK barostat acts on the simulation cell, atomic positions, and lattice
-momenta. It neither rescales nor rotates the Cartesian spin vectors. The
-instantaneous pressure contains the lattice kinetic term and the
-:ref:`symmetric part of the potential virial <spin_full_virial>` of
-:math:`U(\boldsymbol R,\boldsymbol S)`. Only the lattice contributes to
-the kinetic term.
-Because pressure control requires cell and lattice dynamics, ``npt_tspin``
-does not accept ``lattice off``.
+The MTTK barostat acts on the cell, atomic positions, and lattice momenta while leaving Cartesian spins unchanged.
+For a deformation gradient :math:`\mathbf F` applied at fixed spins, the potential virial is
+:math:`W_{ij}=-\left.\partial U/\partial F_{ji}\right|_{\mathbf F=\mathbf I}`.
+The pressure uses the symmetric part :math:`(\mathbf W+\mathbf W^{\mathsf T})/2` and the lattice kinetic term.
+The per-atom ``virial`` and the frame-level ``spin_virial`` in :ref:`dump.xyz <dump_xyz>` retain all nine components.
+``npt_tspin`` requires lattice dynamics.

@@ -19,16 +19,17 @@ unwrapped positions in ``unwrapped_position:R:3``.
 The ``unwrapped_position_only`` option writes only unwrapped positions in ``pos:R:3``
 and adds ``position_mode=unwrapped`` to the frame header.
 
-The following per-atom quantities are included when the corresponding keyword is given:
-``mass``, ``charge``, ``bec``, ``velocity``, ``force``, ``potential``,
-``unwrapped_position``, ``virial``, and ``group_labels``.
-The comment line of each frame always carries the time, the periodic boundary flags, the cell,
-and the total energy, virial, and stress.
-For spin simulations, the comment line also contains the ``spin_virial``
-field, which gives the sum of the raw per-atom virials over the whole
-system in eV, in row-major order ``xx xy xz yx yy yz zx zy zz``.
+The ``Properties`` field lists the selected per-atom quantities.
+The frame header describes the whole system even when ``group`` restricts the atom list.
+It gives the time, periodic boundary flags, cell and, for classical MD:
+
+* ``energy`` is the potential energy in eV.
+* ``virial`` is the cell virial in eV with the upper triangle mirrored into the lower triangle.
+* ``stress`` is the pressure tensor in eV/Å³ with the same sign as in :ref:`thermo.out <thermo_out>`.
+* For spin simulations, ``spin_virial`` gives the full sum of the per-atom virials in eV,
+  in row-major order ``xx xy xz yx yy yz zx zy zz``.
 
 File format
 -----------
 This file is in the `extended XYZ format <https://github.com/libAtoms/extxyz>`_.
-The output mode for this file is append.
+By default, each new frame is appended to the file.

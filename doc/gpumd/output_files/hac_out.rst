@@ -5,13 +5,14 @@
 ``hac.out``
 ===========
 
-This file contains the heat current autocorrelation (:term:`HAC`) function and the running thermal conductivity (:term:`RTC`) from the :ref:`EMD method for heat transport <green_kubo_method>`.
-It is produced when invoking the :ref:`compute_hac keyword <kw_compute_hac>` in the :ref:`run.in input file <run_in>`.
-
-Results are appended to the file.
+The :ref:`compute_hac <kw_compute_hac>` command appends the heat current autocorrelation (:term:`HAC`) and running thermal conductivity (:term:`RTC`).
 
 File format
 -----------
+
+Each row is labeled with the midpoint of its output interval.
+With ``output_interval`` set to 1, the first row contains the zero-lag data and is labeled with half the sampling interval.
+
 The columns are:
 
 * column 1: correlation time (in units of ps)
@@ -26,25 +27,8 @@ The columns are:
 * column 10: :math:`\kappa_y^{\text{out}}(t)` (in units of W/mK)
 * column 11: :math:`\kappa_z^{\text{tot}}(t)` (in units of W/mK)
 
-Note that the :term:`HAC` and the :term:`RTC` are decomposed as described in [Fan2017]_.
-This decomposition is useful for 2D materials but not necessary for 3D materials.
-For 3D materials, one can sum up some columns to get the conventional data.
-For example:
-
-.. math::
-
-   \langle J_x^{\text{tot}}(0)J_x^{\text{tot}}(t) \rangle
-   = \langle J_x^{\text{in}}(0)J_x^{\text{tot}}(t) \rangle
-   + \langle J_x^{\text{out}}(0)J_x^{\text{tot}}(t) \rangle
-
-and
-
-.. math::
-
-   \kappa_x^{\text{tot}}(t) = \kappa_x^{\text{in}}(t) + \kappa_x^{\text{out}}(t).
-
-Note that the cross term introduced in [Fan2017]_ has been evenly attributed to the in-plane and out-of-plane components.
-This has been justified in [Fan2019]_.
-
-Only the potential part of the heat current is included.
-If the convective part of the heat current is important in your system, you can use the :ref:`compute keyword <kw_compute>` to calculate and output the heat current data and post-process it by yourself.
+Here ``tot`` denotes the full potential current in the given direction.
+The ``in`` and ``out`` terms use the in-plane (:math:`x,y`) and out-of-plane (:math:`z`) velocity components [Fan2017]_ [Fan2019]_.
+To recover the full HAC, add columns 2 and 3 for :math:`x`, or 4 and 5 for :math:`y`.
+For the corresponding RTC, add columns 7 and 8, or 9 and 10.
+Columns 6 and 11 already give the full :math:`z` components.

@@ -364,17 +364,8 @@ This example targets an RTX 4090. If backend dependencies are installed in anoth
 Run GPUMD
 ---------
 
-The interface requires a setting file and a frozen DP model file.
-The setting file lists the number of atom types and their chemical symbols in exactly the same order as the model type map.
-For example, ``dp_settings.txt`` for a model with type map ``O H`` contains::
-
-   dp 2 O H
-
-Select one model in ``run.in``, for example::
-
-   potential dp_settings.txt frozen_model.pb
-
-For another backend, replace the model filename with the corresponding ``.pth`` or ``.pt2`` file.
+Load the frozen model with the :ref:`Deep Potential settings <external_potential_files>` for ``potential``.
+Use the model filename appropriate for the selected backend.
 The model type map can be inspected with DeePMD-kit, for example:
 
 .. code:: bash
@@ -398,7 +389,7 @@ Prerequisites
 -------------
 
 In addition to the GPUMD build requirements, install jse 4.1.0 or newer with a working JNI build (``jse --jnibuild``).
-Prepare an NNAP model (``.json`` or ``.jnn``) and a corresponding GPUMD setting file as shown below.
+Prepare an NNAP model (``.json`` or ``.jnn``) and the corresponding :ref:`NNAP settings <external_potential_files>`.
 For the complete jse installation and usage guides, see `jse <https://github.com/liqa1024/jse>`_ and `jse-skill <https://github.com/liqa1024/jse-skill>`_.
 For support, contact Qing'an Li (liqa1024@vip.qq.com) or Ke Xu (twtdq@qq.com).
 
@@ -509,27 +500,7 @@ Configure and compile GPUMD-NNAP
 Run the NNAP test
 -----------------
 
-In the GPUMD input file, use the NNAP potential as follows:
-
-.. code::
-
-  potential nnap.txt CuZr-sphs.json
-
-An example GPUMD setting file ``nnap.txt`` file is:
-
-.. code::
-
-  nnap 2 Cu Zr
-
-The element order in ``nnap.txt`` must be consistent with that in the NNAP potential
-file ``CuZr-sphs.json``.
-
-For example, if the NNAP potential file uses the element order ``Zr Cu``, then
-``nnap.txt`` should be written as:
-
-.. code::
-
-  nnap 2 Zr Cu
+Prepare ``model.xyz`` and load the NNAP model with :ref:`potential <kw_potential>` in ``run.in``.
 
 Run the test with::
 

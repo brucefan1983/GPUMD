@@ -43,10 +43,13 @@ Essentially any keyword is allowed, but we only read the following ones:
 
 * ``energy=energy_value`` such as ``energy=-123.4`` is mandatory and gives the target energy of the structure, which is :math:`-123.4` eV in this example.
 * ``virial="vxx vxy vxz vyx vyy vyz vzx vzy vzz"`` is optional and gives the :math:`3\times3` virial tensor of the structure in eV.
-  Positive and negative values represent compressed and stretched states, respectively.
-  NEP-Spin does not assume that the virial tensor is symmetric.
+  Positive diagonal components indicate compression and negative ones indicate tension.
+  For NEP-spin, use all nine components, keeping the Cartesian spins fixed during cell deformation.
+  The cell virial :math:`W_{ij}=-\partial U/\partial F_{ji}` at unit deformation gradient :math:`F=I` can be asymmetric.
+  See :ref:`lambda_v <kw_lambda_v>` for the loss normalization.
 * ``stress="sxx sxy sxz syx syy syz szx szy szz"`` is optional and gives the :math:`3\times3` stress tensor of the structure in eV/Å\ :math:`^3`.
-  Positive and negative values represent stretched and compressed states, respectively.
+  Use :math:`\sigma=-W/V` for cell virial :math:`W` and volume :math:`V`. Positive diagonal components indicate tension.
+  The ``stress`` field in :ref:`dump.xyz <dump_xyz>` includes the kinetic contribution and uses the pressure sign convention.
   NEP-Spin rejects this field, even when ``virial`` is also present.
   For other models, if both ``virial`` and ``stress`` are present, the virial is used.
   During potential training, the two tensors must agree after conversion to per-atom virials, within :math:`10^{-3}` eV/atom for each independent component; otherwise training stops with an input error.
@@ -59,7 +62,9 @@ Essentially any keyword is allowed, but we only read the following ones:
   The four charge models (``qnep1``, ``qnep2``, ``qnep3``, and ``qnep3_vdw``) additionally accept ``pbc="T T F"`` for neutral slabs in training and prediction.
   The lattice components :math:`a_z, b_z, c_x, c_y` must be exactly zero and :math:`c_z = L_z > 0`; the in-plane vectors need not be orthogonal.
   All atoms must lie within ``0 <= z < Lz``, with ``Lz - (zmax - zmin)`` greater than the maximum radial cutoff.
-  The lattice must include the vacuum. Other mixed boundary conditions are not supported.
+  Include the vacuum in the cell volume used to convert stress to virial.
+  Use slab reference data consistent with the Yeh--Berkowitz correction [Yeh1999]_ and check convergence with vacuum thickness.
+  Other mixed boundary conditions are not supported.
 * ``name=label`` is optional and gives the structure a label, by which :ref:`ediff.in <ediff_in>` refers to it.
   Labels are matched case-insensitively for the letters A to Z and must be unique within a file.
   A label must not begin with ``#``, ``+`` or ``-``, or contain whitespace or any of ``* / = " ' { }``, and a structure has at most one ``name`` field.
@@ -77,7 +82,7 @@ Essentially any keyword is allowed, but we only read the following ones:
   * ``apol:R:9`` or ``atomic_polarizability:R:9`` target atomic polarizability tensor in the order :math:`xx,xy,xz,yx,yy,yz,zx,zy,zz` (required for ``model nep_polarizability`` with ``atomic_v 1``)
   * ``spin:R:3``, ``spins:R:3``, ``moment:R:3``, or
     ``moments:R:3`` Cartesian magnetic-moment vector in muB (required for
-    ``model nep_spin``)
+    ``model nep_spin``). Preserve the moment magnitudes, including zero moments.
   * ``mforce:R:3`` target magnetic-force vector (optional). The aliases
     ``mforces``, ``force_mag``, ``forces_mag``, ``magnetic_force``, and
     ``magnetic_forces`` are also accepted.
@@ -107,7 +112,7 @@ Units
 * Length and position are expected in units of Ångstrom.
 * The energy is expected  in units of eV.
 * Forces are expected in units of eV/Å.
-* Virials are expected in units of eV. The corresponding stress is the negative of the virial divided by the cell volume.
+* Virials are expected in units of eV.
 * Dipole and polarizability can be in arbitrary units (such as the Hartree atomic units) as liked (and remembered) by the user.
 * :term:`BEC` is in units of elementary charge e.
 * Spin is in Bohr magnetons (muB), and magnetic force is in eV/muB.

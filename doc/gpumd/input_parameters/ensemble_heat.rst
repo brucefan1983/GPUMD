@@ -1,10 +1,13 @@
 .. _kw_ensemble_heat:
+.. _nemd:
+.. index::
+   single: NEMD method
 
 ``ensemble`` (thermal transport)
 ====================================
 
-Heat a source region and cool a sink region for :ref:`nonequilibrium thermal transport <nemd>`.
-For coupling to an electron temperature grid, see :ref:`TTM integrators <kw_ensemble_ttm>`.
+Use two local heat baths for nonequilibrium molecular dynamics (NEMD).
+For thermal transport, we recommend ``heat_lan`` [Li2019]_.
 
 Syntax
 ------
@@ -20,10 +23,10 @@ Syntax
 Parameters
 ----------
 
-* For temperature control, ``T`` is the mean of the two target temperatures, in K.
+* For temperature control, ``T`` is the mean of the two target temperatures in K. Use ``T > 0`` and ``abs(delta_T) < T``.
   The source and sink targets are ``T + delta_T`` and ``T - delta_T``, so their difference is ``2 * delta_T``.
-* ``T_coup`` is the thermostat coupling time in time steps; see :ref:`units and suggested parameters <choice_of_parameters>`.
-* ``label_source`` and ``label_sink`` select groups in grouping method 0.
+* ``T_coup`` is the thermostat coupling time in time steps. See :ref:`units and suggested parameters <choice_of_parameters>`.
+* ``label_source`` and ``label_sink`` select distinct groups in grouping method 0.
 * ``heat_nhc``, ``heat_bdp``, and ``heat_lan`` use :ref:`Nosé-Hoover chain <nose_hoover_chain_thermostat>`, :ref:`Bussi-Donadio-Parrinello <bdp_thermostat>`, and :ref:`Langevin <langevin_thermostat>` thermostats, respectively.
 
 With ``heat_nhc_power``, ``power`` is the positive heating and cooling rate in eV/fs for each entire group.
@@ -59,4 +62,14 @@ This places the 310 K source at :math:`0 \leq s_a < 0.1` and the 290 K sink at :
 Notes
 -----
 
-None.
+Use :ref:`compute <kw_compute>` with ``temperature`` to record the temperature profile and bath energies in :ref:`compute.out <compute_out>`.
+For a path carrying power :math:`\dot Q`, the conductance per unit area and the apparent conductivity are [Li2019]_
+
+.. math::
+
+   G = \frac{\dot Q}{S\Delta T}, \qquad \kappa(L) = G L.
+
+Here :math:`S` is the cross-sectional area and :math:`L` is the source-to-sink distance along the path.
+For two equivalent paths in a periodic cell, each carries half the total steady-state power.
+Use the full bath temperature difference :math:`\Delta T` (``2 * delta_T`` for temperature control).
+With ``heat_nhc_power``, measure the steady-state temperature difference between the two groups.

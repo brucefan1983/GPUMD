@@ -14,4 +14,5 @@ The file uses the `NEP restart format
 
 Remove this file to start a new training run rather than resuming.
 
-For spin models, keep the matching :ref:`nep.txt <nep_txt>` alongside ``nep.restart``.
+For NEP-spin, keep the matching :ref:`nep.txt <nep_txt>` alongside ``nep.restart`` to restore the :ref:`descriptor scaler <nep_spin_restart>`.
+Restarting begins a new generation sequence and can give a different trajectory from uninterrupted training.

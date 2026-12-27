@@ -5,7 +5,7 @@
 nep executable
 **************
 
-The ``nep`` executable trains NEP models and evaluates existing models against reference data.
+The ``nep`` executable trains NEP models [Fan2021]_ [Fan2022a]_ [Fan2022b]_ and evaluates existing models against reference data.
 
 For training:
 
@@ -19,7 +19,6 @@ For training:
 
 To evaluate an existing model, use :ref:`prediction <kw_prediction>`; in this mode, the structures to evaluate are read from ``train.xyz``.
 See :ref:`nep.restart <nep_restart>` for continuing training and :ref:`fine_tune <kw_fine_tune>` for adapting a foundation model.
-For molecular dynamics with a trained energy model, follow the :ref:`gpumd guide <gpumd_executable>` and load ``nep.txt`` with :ref:`potential <kw_potential>`.
 
 .. toctree::
    :maxdepth: 2

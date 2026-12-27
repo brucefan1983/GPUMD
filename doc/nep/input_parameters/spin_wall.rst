@@ -104,7 +104,7 @@ Model files, prediction, and restart
 
 When any wall is enabled, ``nep.txt`` stores one ``spin_wall`` line with four
 numbers per element in ``type`` order, lower pair first. Disabled sides are
-written as ``0 0``. MD uses the resolved values from the potential file.
+written as ``0 0``.
 
 Prediction uses the model values when ``spin_wall`` is omitted from
 ``nep.in``. A numeric ``spin_wall`` line overrides both sides. Use

@@ -24,23 +24,20 @@ The numerical data have 18 columns, each containing the values of a quantity at 
 * ``T`` is the temperature (in units of K)
 * ``K`` is the kinetic energy (in units of eV) of the system
 * ``U`` is the potential energy (in units of eV) of the system
-* ``Pxx`` is the pressure (in units of GPa) in the xx direction
-* ``Pyy`` is the pressure (in units of GPa) in the yy direction
-* ``Pzz`` is the pressure (in units of GPa) in the zz direction
-* ``Pyz`` is the pressure (in units of GPa) in the yz direction
-* ``Pxz`` is the pressure (in units of GPa) in the xz direction
-* ``Pxy`` is the pressure (in units of GPa) in the xy direction
-* ``ax ay az bx by bz cx cy cz`` are the components (in units of Ångstrom) of the triclinic box matrix formed by the following vectors:
-
-  .. math::
-
-     \boldsymbol{a} &= a_x \boldsymbol{e}_x + a_y \boldsymbol{e}_y + a_z \boldsymbol{e}_z \\
-     \boldsymbol{b} &= b_x \boldsymbol{e}_x + b_y \boldsymbol{e}_y + b_z \boldsymbol{e}_z \\
-     \boldsymbol{c} &= c_x \boldsymbol{e}_x + c_y \boldsymbol{e}_y + c_z \boldsymbol{e}_z
-
-For classical MD, the pressure tensor includes both virial and kinetic contributions, with diagonal components positive under compression.
+* ``Pxx Pyy Pzz Pyz Pxz Pxy`` are pressure tensor components in GPa.
+* ``ax ay az bx by bz cx cy cz`` are the Cartesian components of the cell vectors
+  :math:`\boldsymbol a,\boldsymbol b,\boldsymbol c` in Å.
 
 Notes
 -----
 
-* The data in this file are also valid for PIMD-related runs, but note that in this case the output temperature is just the target one. The energy and pressure contain the virial-estimator contributions.
+For classical MD, the pressure includes the cell virial :math:`\mathbf W` and the kinetic contribution:
+
+.. math::
+
+   P_{\alpha\beta} = \frac{W_{\alpha\beta} + \sum_i m_i v_{i\alpha}v_{i\beta}}{V}.
+
+Here :math:`V` is the cell volume, :math:`m_i` is the atomic mass and :math:`\boldsymbol v_i` is the velocity.
+Diagonal pressures are positive in compression. For tensile-positive Cauchy stress, use :math:`\boldsymbol\sigma=-\mathbf P`.
+
+For path-integral runs, ``T`` is the target temperature. The energy and pressure include virial-estimator contributions.

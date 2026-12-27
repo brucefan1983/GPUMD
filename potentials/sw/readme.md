@@ -1,6 +1,6 @@
 # SW potential files
 
-For the potential form and file format, see the [SW documentation](../../doc/potentials/sw.rst).
+See the [SW file format](../../doc/gpumd/input_parameters/potential_classical.rst).
 
 | File | Reference |
 | --- | --- |

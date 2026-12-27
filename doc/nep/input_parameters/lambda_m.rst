@@ -30,9 +30,9 @@ the Cartesian magnetic force
    \boldsymbol{M}_i=-\frac{\partial U}{\partial\boldsymbol{s}_i},
 
 whose unit is eV/muB. Only frames containing ``mforce:R:3`` and
-atoms enabled by :ref:`spin_type <kw_spin_type>` enter this RMSE. A
-frame without magnetic-force labels can still contribute energy, force, or
-virial data.
+atoms enabled by :ref:`spin_type <kw_spin_type>` enter this RMSE.
+Each such atom contributes three components, including at zero spin.
+A frame without magnetic-force labels can still contribute energy, force or virial data.
 
 Set ``lambda_m 0`` to remove the Cartesian magnetic-force RMSE from the
 optimization objective.

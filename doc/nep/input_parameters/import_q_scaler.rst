@@ -41,16 +41,19 @@ Provide ``nep.txt`` with exactly the same architecture and species as the curren
 This option does not extract species or change the search state read from ``nep.restart``.
 For extraction from a foundation model, see :ref:`fine_tune <kw_fine_tune>`.
 
+.. _nep_spin_scaling:
+.. _nep_spin_restart:
+
 NEP-spin training and restart
 ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
 
-Spin restart automatically restores the scaler from the matching ``nep.txt``,
-even with ``import_q_scaler 0``. The model and restart must have compatible
-architecture and element order; missing or invalid scalers are errors.
+Fresh NEP-spin training determines the scaler from ``train.xyz``, excluding response-only frames.
+Structural components use the inverse range.
+Each magnetic component :math:`q` is scaled by :math:`1/\max(1,\mathrm{RMS}(q),\max q-\min q)` without centering.
 
-For a fresh Spin search, ``import_q_scaler 1`` imports only the scaler.
-Parameters are newly initialized and the energy reference is fitted to the
-current training data. On restart, the saved energy reference and search state
-are retained. Cross-species ``fine_tune`` remains unsupported for Spin.
-See :ref:`nep_spin_scaling` and :ref:`nep_spin_restart` for initialization
-and restart details.
+For a fresh run, ``import_q_scaler 1`` loads only the scaler.
+The parameters are initialized anew and the energy reference is fitted to the current data.
+On :ref:`restart <nep_restart>`, the matching ``nep.txt`` supplies the scaler even with ``import_q_scaler 0``.
+``nep.restart`` supplies the search state and energy reference.
+The model architecture and element order must match.
+NEP-spin does not support ``fine_tune``.
