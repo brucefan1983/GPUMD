@@ -886,7 +886,6 @@
       "expect": "success",
       "stdout_contains": "DEBUG is on:",
       "outputs": [
-        "neighbor.out",
         "thermo.out",
         "state.xyz",
         "compute.out",
@@ -911,7 +910,6 @@
       "expect": "success",
       "stdout_contains": "DEBUG is on:",
       "outputs": [
-        "neighbor.out",
         "thermo.out",
         "state.xyz",
         "compute.out"
@@ -935,7 +933,6 @@
       "expect": "success",
       "stdout_contains": "DEBUG is on:",
       "outputs": [
-        "neighbor.out",
         "thermo.out",
         "state.xyz",
         "compute.out"
@@ -1236,8 +1233,7 @@
       "outputs": [
         "thermo.out",
         "final.xyz",
-        "restart.xyz",
-        "neighbor.out"
+        "restart.xyz"
       ],
       "input_style": "canonical"
     },
@@ -1352,8 +1348,7 @@
       "outputs": [
         "thermo.out",
         "final.xyz",
-        "restart.xyz",
-        "neighbor.out"
+        "restart.xyz"
       ],
       "input_style": "canonical"
     },
@@ -2136,8 +2131,7 @@
         "ti_liquid.yaml",
         "thermo.out",
         "final.xyz",
-        "restart.xyz",
-        "neighbor.out"
+        "restart.xyz"
       ],
       "input_style": "canonical",
       "comparisons": {
@@ -2348,8 +2342,7 @@
       "outputs": [
         "thermo.out",
         "final.xyz",
-        "restart.xyz",
-        "neighbor.out"
+        "restart.xyz"
       ],
       "input_style": "canonical"
     },
@@ -2398,8 +2391,7 @@
       "expect": "success",
       "outputs": [
         "thermo.out",
-        "restart.xyz",
-        "neighbor.out"
+        "restart.xyz"
       ],
       "input_style": "canonical"
     },
@@ -2425,8 +2417,7 @@
       "expect": "success",
       "outputs": [
         "thermo.out",
-        "average.xyz",
-        "neighbor.out"
+        "average.xyz"
       ],
       "input_style": "canonical"
     },
@@ -2590,8 +2581,7 @@
       ],
       "expect": "success",
       "outputs": [
-        "thermo.out",
-        "neighbor.out"
+        "thermo.out"
       ],
       "input_style": "canonical"
     },
@@ -2661,8 +2651,7 @@
       "outputs": [
         "thermo.out",
         "bec.xyz",
-        "dpdt.out",
-        "neighbor.out"
+        "dpdt.out"
       ],
       "comparisons": {
         "bec.xyz": {
@@ -2703,8 +2692,7 @@
       "outputs": [
         "thermo.out",
         "bec.xyz",
-        "dpdt.out",
-        "neighbor.out"
+        "dpdt.out"
       ],
       "input_style": "canonical",
       "comparisons": {
@@ -2750,7 +2738,6 @@
       "expect": "success",
       "outputs": [
         "mcmd.out",
-        "neighbor.out",
         "thermo.out",
         "restart.xyz"
       ],
@@ -2781,8 +2768,7 @@
       "outputs": [
         "thermo.out",
         "bec.xyz",
-        "dpdt.out",
-        "neighbor.out"
+        "dpdt.out"
       ],
       "comparisons": {
         "bec.xyz": {
@@ -2905,7 +2891,6 @@
       ],
       "expect": "success",
       "outputs": [
-        "neighbor.out",
         "thermo.out",
         "average.xyz",
         "second.xyz",
@@ -2933,7 +2918,6 @@
       ],
       "expect": "success",
       "outputs": [
-        "neighbor.out",
         "thermo.out",
         "average.xyz",
         "second.xyz",
@@ -3057,7 +3041,6 @@
       ],
       "expect": "success",
       "outputs": [
-        "neighbor.out",
         "thermo.out",
         "restart.xyz"
       ],
@@ -3085,7 +3068,6 @@
       ],
       "expect": "success",
       "outputs": [
-        "neighbor.out",
         "thermo.out",
         "restart.xyz"
       ],
@@ -3113,8 +3095,7 @@
       "expect": "success",
       "outputs": [
         "qnep_charge.xyz",
-        "qnep_force.xyz",
-        "neighbor.out"
+        "qnep_force.xyz"
       ],
       "comparisons": {
         "qnep_force.xyz": {
@@ -3169,8 +3150,7 @@
       "outputs": [
         "active.out",
         "active.xyz",
-        "restart.xyz",
-        "neighbor.out"
+        "restart.xyz"
       ],
       "input_style": "canonical"
     },
@@ -3199,8 +3179,7 @@
         "observer0.xyz",
         "observer1.out",
         "observer1.xyz",
-        "restart.xyz",
-        "neighbor.out"
+        "restart.xyz"
       ],
       "input_style": "canonical"
     },
@@ -3405,8 +3384,7 @@
         "adf.out",
         "sdc.out",
         "msd.out",
-        "viscosity.out",
-        "neighbor.out"
+        "viscosity.out"
       ],
       "input_style": "canonical"
     },
@@ -3432,7 +3410,6 @@
         "active.out",
         "active.xyz",
         "thermo.out",
-        "neighbor.out",
         "observer0.out",
         "observer0.xyz",
         "observer1.out",
@@ -3468,8 +3445,7 @@
       "outputs": [
         "dipole.out",
         "dump.xyz",
-        "thermo.out",
-        "neighbor.out"
+        "thermo.out"
       ],
       "input_style": "canonical"
     },
@@ -3493,8 +3469,7 @@
       "outputs": [
         "dipole.out",
         "dump.xyz",
-        "thermo.out",
-        "neighbor.out"
+        "thermo.out"
       ],
       "input_style": "canonical"
     },
@@ -3517,8 +3492,7 @@
       "expect": "success",
       "outputs": [
         "polarizability.out",
-        "thermo.out",
-        "neighbor.out"
+        "thermo.out"
       ],
       "input_style": "canonical"
     },
@@ -3542,8 +3516,7 @@
       "expect": "success",
       "outputs": [
         "polarizability.out",
-        "thermo.out",
-        "neighbor.out"
+        "thermo.out"
       ],
       "input_style": "canonical"
     },
@@ -3570,8 +3543,7 @@
         "msd_step30.out",
         "group_0.xyz",
         "group_1.xyz",
-        "group_2.xyz",
-        "neighbor.out"
+        "group_2.xyz"
       ],
       "input_style": "canonical"
     },
@@ -3593,8 +3565,7 @@
       "expect": "success",
       "outputs": [
         "msd.out",
-        "group_0.xyz",
-        "neighbor.out"
+        "group_0.xyz"
       ],
       "input_style": "canonical"
     },
@@ -3616,8 +3587,7 @@
       "expect": "success",
       "outputs": [
         "msd.out",
-        "all_atoms.xyz",
-        "neighbor.out"
+        "all_atoms.xyz"
       ],
       "input_style": "canonical"
     },
@@ -3638,7 +3608,6 @@
       ],
       "expect": "success",
       "outputs": [
-        "neighbor.out",
         "thermo.out",
         "state.xyz"
       ],
@@ -3674,7 +3643,6 @@
       ],
       "expect": "success",
       "outputs": [
-        "neighbor.out",
         "thermo.out",
         "state.xyz"
       ],
@@ -3710,7 +3678,6 @@
       ],
       "expect": "success",
       "outputs": [
-        "neighbor.out",
         "thermo.out",
         "state.xyz"
       ],
@@ -3746,7 +3713,6 @@
       ],
       "expect": "success",
       "outputs": [
-        "neighbor.out",
         "thermo.out",
         "state.xyz"
       ],
@@ -3782,7 +3748,6 @@
       ],
       "expect": "success",
       "outputs": [
-        "neighbor.out",
         "thermo.out",
         "state.xyz"
       ],
@@ -3818,7 +3783,6 @@
       ],
       "expect": "success",
       "outputs": [
-        "neighbor.out",
         "thermo.out",
         "state.xyz"
       ],
@@ -3854,7 +3818,6 @@
       ],
       "expect": "success",
       "outputs": [
-        "neighbor.out",
         "thermo.out",
         "state.xyz"
       ],
@@ -3890,7 +3853,6 @@
       ],
       "expect": "success",
       "outputs": [
-        "neighbor.out",
         "thermo.out",
         "state.xyz"
       ],
@@ -3926,7 +3888,6 @@
       ],
       "expect": "success",
       "outputs": [
-        "neighbor.out",
         "thermo.out",
         "state.xyz"
       ],
@@ -3962,7 +3923,6 @@
       ],
       "expect": "success",
       "outputs": [
-        "neighbor.out",
         "thermo.out",
         "state.xyz"
       ],
@@ -3998,7 +3958,6 @@
       ],
       "expect": "success",
       "outputs": [
-        "neighbor.out",
         "thermo.out",
         "state.xyz"
       ],
@@ -4034,7 +3993,6 @@
       ],
       "expect": "success",
       "outputs": [
-        "neighbor.out",
         "thermo.out",
         "state.xyz"
       ],
@@ -4070,7 +4028,6 @@
       ],
       "expect": "success",
       "outputs": [
-        "neighbor.out",
         "thermo.out",
         "state.xyz"
       ],
@@ -4106,7 +4063,6 @@
       ],
       "expect": "success",
       "outputs": [
-        "neighbor.out",
         "thermo.out",
         "state.xyz"
       ],
@@ -4142,7 +4098,6 @@
       ],
       "expect": "success",
       "outputs": [
-        "neighbor.out",
         "thermo.out",
         "state.xyz"
       ],
@@ -4178,7 +4133,6 @@
       ],
       "expect": "success",
       "outputs": [
-        "neighbor.out",
         "thermo.out",
         "state.xyz"
       ],
@@ -4214,7 +4168,6 @@
       ],
       "expect": "success",
       "outputs": [
-        "neighbor.out",
         "thermo.out",
         "state.xyz"
       ],
@@ -4286,7 +4239,6 @@
       ],
       "expect": "success",
       "outputs": [
-        "neighbor.out",
         "thermo.out",
         "state.xyz"
       ],

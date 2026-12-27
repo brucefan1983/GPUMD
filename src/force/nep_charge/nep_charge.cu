@@ -967,7 +967,7 @@ void NEP_Charge_Model::compute_large_box(
   auto& data = work.data;
   find_neighbors(
     domain, candidates, data, nep_neighbor_error_buffer(domain, work.neighbors.stream_error));
-  work.neighbors.check(paramb_, domain, data);
+  check_nep_stream(domain, work.neighbors.stream_error);
   compute_descriptors(domain, annmb_, data);
   zero_total_charge<<<1, 1024, 0, domain.stream>>>(domain.num_owned, data.charge.data());
   GPU_CHECK_KERNEL
