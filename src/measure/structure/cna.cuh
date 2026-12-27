@@ -15,7 +15,6 @@
 
 #pragma once
 #include "measure/action.cuh"
-#include "model/spatial.cuh"
 #include "utilities/gpu_vector.cuh"
 #include <cstdio>
 #include <string>
@@ -26,6 +25,7 @@ class Box;
 class Force;
 class Group;
 class Integrate;
+struct Structure_Data;
 
 class CNA : public Action
 {

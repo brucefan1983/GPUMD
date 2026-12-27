@@ -15,13 +15,48 @@
 
 #pragma once
 #include "dump/xyz_output.cuh"
+#include "model/atom.cuh"
+#include "model/group.cuh"
 #include "model/spatial.cuh"
 #include <array>
 #include <memory>
 #include <vector>
 
 class Force;
-class Measure_Sample;
+
+struct Structure_Data {
+  enum Layout { Histogram, Indexed };
+  const GPU_Vector<int>& type;
+  const GPU_Vector<double>& position;
+  Structure_Cells& cells;
+  int count;
+  const int* centers;
+
+  GPU_Vector<double>& histogram(GPU_Vector<double>& single, size_t) const { return single; }
+  template <typename T>
+  void collect(GPU_Vector<T>& buffer, std::vector<T>& counts, std::vector<T>&) const
+  {
+    buffer.copy_to_host(counts.data());
+  }
+  void collect(GPU_Vector<double>&, std::vector<double>&) const {}
+
+  void
+  collect_rows(const GPU_Vector<double>& buffer, std::vector<double>& values, size_t columns) const
+  {
+    if (buffer.size() != type.size() * columns)
+      PRINT_INPUT_ERROR("Unexpected structure output size.");
+    buffer.copy_to_host(values.data());
+  }
+
+  void select(const std::vector<Group>& groups, int method, int group)
+  {
+    if (method < 0)
+      return;
+    const auto& g = groups[method];
+    count = g.cpu_size[group];
+    centers = g.ids(group);
+  }
+};
 
 class Sample_Field
 {
@@ -32,6 +67,7 @@ public:
   }
   void begin() { valid_ = false; }
   GPU_Vector<double>& source(Atom& atom) const { return atom.*source_; }
+  const std::vector<double>* cached(Atom& atom) { return valid_ ? &get(atom) : nullptr; }
   const std::vector<double>& read(Atom& atom, std::vector<double>& scratch);
   const std::vector<double>& get(Atom& atom, bool enabled = true);
 
@@ -63,16 +99,18 @@ public:
   void copy_types(Atom& atom, std::vector<int>& values);
   const std::vector<float>& charge(Atom& atom, Force& force, bool enabled, bool predicted);
   const std::vector<float>& bec(Force& force, bool enabled);
-  GPU_Vector<float>& charge_source(Atom& atom, Force& force) const;
-  GPU_Vector<float>& bec_source(Force& force) const;
+  const std::vector<double>&
+  read(Atom& atom, Sample_Field& field, int components, const Group* group, int label);
+  const std::vector<float>& read_charge(Atom& atom, Force& force, const Group* group, int label);
+  const std::vector<float>& read_bec(Atom& atom, Force& force, const Group* group, int label);
 
   void prepare_cells(int n);
   void use_candidates(Candidate_List list)
   {
-    if (search_.cells)
-      search_.cells->candidates = list;
+    if (cells_)
+      cells_->candidates = list;
   }
-  Structure_Cells& cells() { return *search_.cells; }
+  Structure_Cells& cells() { return *cells_; }
 
   void prepare_virial(int components);
   const std::vector<double>& virial(GPU_Vector<double>& data, size_t components);
@@ -110,8 +148,14 @@ private:
       &atom_virial,
       &mass};
   }
+  GPU_Vector<float>& charge_source(Atom& atom, Force& force) const;
+  GPU_Vector<float>& bec_source(Force& force) const;
+  GPU_Vector<double> gathered_double_;
+  GPU_Vector<float> gathered_float_;
+  std::vector<double> scratch_double_;
+  std::vector<float> scratch_float_;
   std::unique_ptr<XYZ_Output> xyz_;
-  Spatial_Search search_;
+  std::unique_ptr<Structure_Cells> cells_;
   size_t virial_ready_ = 0;
   bool charge_ready_ = false;
   bool bec_ready_ = false;

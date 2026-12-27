@@ -23,6 +23,7 @@ Major contributors:
 ------------------------------------------------------------------------------*/
 
 #include "ensemble_ttm.cuh"
+#include "force/neighbor.cuh"
 #include "utilities/common.cuh"
 #include "utilities/error.cuh"
 #include "utilities/gpu_macro.cuh"
@@ -327,23 +328,9 @@ static __global__ void gpu_map_atoms_to_grid(
   int m = blockIdx.x * blockDim.x + threadIdx.x;
   if (m < N_metal) {
     int n = g_group_contents[m];
-    double x = g_x[n];
-    double y = g_y[n];
-    double z = g_z[n];
-    int ix = static_cast<int>(floor(x * dxinv));
-    int iy = static_cast<int>(floor(y * dyinv));
-    int iz = static_cast<int>(floor(z * dzinv));
-
-    ix %= nx;
-    iy %= ny;
-    iz %= nz;
-    if (ix < 0)
-      ix += nx;
-    if (iy < 0)
-      iy += ny;
-    if (iz < 0)
-      iz += nz;
-
+    const int ix = get_cell_index(g_x[n] * dxinv, nx);
+    const int iy = get_cell_index(g_y[n] * dyinv, ny);
+    const int iz = get_cell_index(g_z[n] * dzinv, nz);
     g_atom_grid[m] = iz * ny * nx + iy * nx + ix;
   }
 }

@@ -38,7 +38,7 @@ private:
   double dt_;
   double h_timestep_;
   double fric_coef_;
-  double f_max_natural_;
+  double gamma3_prefactor_;
   double last_filter_temperature_;
 
   std::vector<double> time_H_host_, omega_H_;

@@ -153,6 +153,7 @@ void Spin_Ensemble::initialize_run(
     lattice_->initialize_run(time_step, atom, box, group);
   }
   spin_integrator_.reset();
+  const auto atoms = get_local_atoms(atom);
   if (use_spin_tspin_) {
     spin_integrator_.reset(new Spin_TSPIN(
       type == EnsembleType::MTTK || type == EnsembleType::NVT_NHC,
@@ -162,7 +163,7 @@ void Spin_Ensemble::initialize_run(
       spin_mass_factor_by_type_,
       spin_seed_,
       spin_types,
-      get_local_atoms(atom)));
+      atoms));
     spin_integrator_->temperature = temperature;
   } else if (use_spin_sib_) {
     spin_integrator_.reset(new Spin_SIB(
@@ -170,7 +171,7 @@ void Spin_Ensemble::initialize_run(
       spin_dynamics_gamma_,
       spin_dynamics_temperature_,
       spin_dynamics_seed_,
-      get_local_atoms(atom)));
+      atoms));
     spin_integrator_->temperature = temperature;
   } else if (use_spin_glsd_) {
     spin_integrator_.reset(new Spin_GLSD(
@@ -180,16 +181,16 @@ void Spin_Ensemble::initialize_run(
       spin_glsd_midpoint_tol_,
       spin_dynamics_seed_,
       spin_types,
-      get_local_atoms(atom)));
+      atoms));
     spin_integrator_->temperature = temperature;
   }
 
   if (type == EnsembleType::MTTK)
-    pressure_virial_.resize(local_count());
+    pressure_virial_.resize(atoms.size());
   if (!use_spin_tspin_)
-    modifiers_.fields().resize(local_count());
+    modifiers_.fields().resize(atoms.size());
   if (uses_lattice_midpoint()) {
-    get_local_atoms(atom).enable_unwrapped_position();
+    atoms.enable_unwrapped_position();
   }
 }
 
@@ -232,9 +233,9 @@ void Spin_Ensemble::compute1(
   set_step_temperature(step, steps);
   if (uses_lattice_midpoint()) {
     update_unwrapped_position(atom, box);
-    start_position_.initialize(get_local_atoms(atom), 3);
+    saved_position_.initialize(get_local_atoms(atom), 3);
     for (auto local_atoms : get_local_atoms(atom)) {
-      start_position_.field(local_atoms)
+      saved_position_.field(local_atoms)
         .copy_from_device_async(local_atoms.atom.unwrapped_position.data(), local_atoms.stream);
     }
     start_box_ = box;
@@ -246,6 +247,8 @@ void Spin_Ensemble::compute1(
       langevin_half(true, step, group, atom);
     velocity_verlet(true, dt, group, atom);
   }
+  if (!use_spin_tspin_)
+    spin_integrator_->initialize_midpoint();
   spin_integrator_->compute1(dt);
   if (!use_spin_tspin_)
     potential_->request_force_snapshot(modifiers_.fields());

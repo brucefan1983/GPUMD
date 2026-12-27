@@ -947,6 +947,7 @@ static void cpu_pressure_orthogonal(
 {
   double p[3];
   CHECK(gpuMemcpy(p, thermo + 2, sizeof(double) * 3, gpuMemcpyDeviceToHost));
+  check_gpu_errors();
   const double volume = box.get_volume();
 
   if (box.pbc_x == 1) {
@@ -1002,6 +1003,7 @@ static void cpu_pressure_isotropic(
 {
   double p[3];
   CHECK(gpuMemcpy(p, thermo + 2, sizeof(double) * 3, gpuMemcpyDeviceToHost));
+  check_gpu_errors();
   const double pressure_instant = (p[0] + p[1] + p[2]) * 0.3333333333333333;
   const double scale_factor_Berendsen =
     1.0 - p_coupling[0] * (target_pressure[0] - pressure_instant);
@@ -1030,6 +1032,7 @@ static void cpu_pressure_triclinic(
 {
   double p[6];
   CHECK(gpuMemcpy(p, thermo + 2, sizeof(double) * 6, gpuMemcpyDeviceToHost));
+  check_gpu_errors();
   mu[0] = 1.0 - p_coupling[0] * (p0[0] - p[0]);
   mu[4] = 1.0 - p_coupling[1] * (p0[1] - p[1]);
   mu[8] = 1.0 - p_coupling[2] * (p0[2] - p[2]);

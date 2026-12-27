@@ -15,12 +15,9 @@
 
 #pragma once
 
-#include "atom.cuh"
-#include "force/force_domain.cuh"
 #include "force/neighbor.cuh"
-#include "group.cuh"
 #include "utilities/gpu_scan.cuh"
-#include <memory>
+#include "utilities/gpu_vector.cuh"
 
 struct Pair_Search {
   Candidate_List list;
@@ -102,63 +99,4 @@ struct Structure_Cells {
     const GPU_Vector<double>& position,
     GPU_Vector<int>& NN,
     GPU_Vector<int>& NL);
-};
-
-template <typename T>
-void add_structure_counts(
-  GPU_Vector<T>& gpu, std::vector<T>& counts, std::vector<T>* buffer, bool add = true)
-{
-  if (!add) {
-    gpu.copy_to_host(counts.data());
-    return;
-  }
-  auto& local = *buffer;
-  if (local.size() < counts.size())
-    local.resize(counts.size());
-  gpu.copy_to_host(local.data());
-  for (size_t i = 0; i < counts.size(); ++i) {
-    counts[i] += local[i];
-  }
-}
-
-struct Structure_Data {
-  enum Layout { Histogram, Indexed };
-  const GPU_Vector<int>& type;
-  const GPU_Vector<double>& position;
-  Structure_Cells& cells;
-  int count;
-  const int* centers;
-
-  GPU_Vector<double>& histogram(GPU_Vector<double>& single, size_t) const { return single; }
-  template <typename T>
-  void collect(GPU_Vector<T>& buffer, std::vector<T>& counts, std::vector<T>& partial) const
-  {
-    add_structure_counts(buffer, counts, &partial, false);
-  }
-  void collect(GPU_Vector<double>& buffer, std::vector<double>& counts) const;
-
-  void
-  collect_rows(const GPU_Vector<double>& buffer, std::vector<double>& values, size_t columns) const
-  {
-    if (buffer.size() != type.size() * columns)
-      PRINT_INPUT_ERROR("Unexpected structure output size.");
-    buffer.copy_to_host(values.data());
-  }
-
-  void select(const std::vector<Group>& groups, int method, int group)
-  {
-    if (method < 0)
-      return;
-    const auto& g = groups[method];
-    count = g.cpu_size[group];
-    centers = count ? g.contents.data() + g.cpu_size_sum[group] : nullptr;
-  }
-};
-
-inline void Structure_Data::collect(GPU_Vector<double>&, std::vector<double>&) const {}
-
-struct Spatial_Search {
-  std::unique_ptr<Structure_Cells> cells;
-  void begin();
-  Structure_Data data(const Atom& atom, bool bead);
 };

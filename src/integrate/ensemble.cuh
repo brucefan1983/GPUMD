@@ -64,6 +64,8 @@ enum class EnsembleType {
   TI_NEP
 };
 
+EnsembleType parse_ensemble_type(const std::string& name);
+
 inline bool is_standard_nvt(const EnsembleType type)
 {
   return type == EnsembleType::NVT_BER || type == EnsembleType::NVT_NHC ||
@@ -86,9 +88,6 @@ class Langevin_State;
 class Ensemble
 {
 public:
-  bool publish_thermo = true;
-  double* thermo_sample = nullptr;
-
   virtual double neighbor_cutoff() const { return 0.0; }
   Ensemble(void);
   virtual ~Ensemble(void);
@@ -120,6 +119,9 @@ public:
   }
 
   virtual void finalize_run(const Atom&, const Box&) {}
+
+  void invalidate_thermo() { thermo_source_ = nullptr; }
+  const double* read_thermo(const GPU_Vector<double>& thermo, int count, int offset);
 
   void find_thermo(
     const double volume,
@@ -170,8 +172,6 @@ public:
   std::vector<double> energy_transferred_n;
 
 protected:
-  int local_count() const { return 1; }
-
   Local_Atom_Range get_local_atoms(Atom& atom, gpuStream_t stream = nullptr) const
   {
     return make_atom_range(atom, stream);
@@ -231,4 +231,8 @@ protected:
 
   void
   scale_velocity_local(double first, double second, const std::vector<Group>& group, Atom& atom);
+
+private:
+  const GPU_Vector<double>* thermo_source_ = nullptr;
+  double host_thermo_[8];
 };

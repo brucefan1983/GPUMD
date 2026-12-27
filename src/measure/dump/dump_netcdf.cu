@@ -41,7 +41,6 @@ Major contributors:
 #include "netcdf_meta.h"
 #include "utilities/common.cuh"
 #include "utilities/error.cuh"
-#include "utilities/gpu_macro.cuh"
 #include "utilities/gpu_vector.cuh"
 #include "utilities/read_file.cuh"
 #include <algorithm>
@@ -162,24 +161,6 @@ static void pack_tensor(
     }
     for (int c = 0; c < 9; ++c) {
       dst[n * 9 + c] = static_cast<T>(tensor[c]);
-    }
-  }
-}
-
-template <typename T>
-static __global__ void gather_dumped_atoms(
-  const int number_to_dump,
-  const int number_of_atoms,
-  const int components,
-  const int* indices,
-  const T* source,
-  T* destination)
-{
-  const int n = blockIdx.x * blockDim.x + threadIdx.x;
-  if (n < number_to_dump) {
-    const int m = indices[n];
-    for (int d = 0; d < components; ++d) {
-      destination[n + number_to_dump * d] = source[m + number_of_atoms * d];
     }
   }
 }
@@ -384,50 +365,16 @@ void DUMP_NETCDF::pre_run(
   }
   active_files_.push_back(filename_);
 
-  if (grouping_method_ < 0) {
-    number_of_atoms_to_dump_ = atom.number_of_atoms;
-    dump_indices_.resize(number_of_atoms_to_dump_);
-    for (int n = 0; n < number_of_atoms_to_dump_; ++n) {
-      dump_indices_[n] = n;
-    }
-  } else {
-    const Group& selected_group = group[grouping_method_];
-    number_of_atoms_to_dump_ = selected_group.cpu_size[group_id_];
-    const int group_offset = selected_group.cpu_size_sum[group_id_];
-    dump_indices_.resize(number_of_atoms_to_dump_);
-    for (int n = 0; n < number_of_atoms_to_dump_; ++n) {
-      dump_indices_[n] = selected_group.cpu_contents[group_offset + n];
-    }
-  }
-  cpu_type_to_dump_.resize(number_of_atoms_to_dump_);
-  number_of_atoms_ = atom.number_of_atoms;
+  number_of_atoms_to_dump_ =
+    grouping_method_ < 0 ? atom.number_of_atoms : group[grouping_method_].cpu_size[group_id_];
+  if (grouping_method_ >= 0)
+    cpu_type_to_dump_.resize(number_of_atoms_to_dump_);
 
-  const int double_components = quantities_.has_virial_ ? 9 : 3;
-  int float_components = 0;
-  if (quantities_.has_charge_) {
-    float_components = 1;
-  }
-  if (quantities_.has_bec_) {
-    float_components = 9;
-  }
-  const size_t widest = size_t(std::max(double_components, float_components));
+  const size_t widest = quantities_.has_virial_ || quantities_.has_bec_ ? 9 : 3;
   if (precision_ == 1) {
     pack_float_.resize(size_t(number_of_atoms_to_dump_) * widest);
   } else {
     pack_double_.resize(size_t(number_of_atoms_to_dump_) * widest);
-  }
-
-  const size_t staged_doubles = size_t(number_of_atoms_to_dump_) * double_components;
-  const size_t staged_floats = size_t(number_of_atoms_to_dump_) * float_components;
-  host_double_.resize(staged_doubles);
-  host_float_.resize(staged_floats);
-  if (grouping_method_ >= 0) {
-    gather_double_.resize(staged_doubles);
-    if (staged_floats > 0) {
-      gather_float_.resize(staged_floats);
-    }
-    gpu_dump_indices_.resize(number_of_atoms_to_dump_);
-    gpu_dump_indices_.copy_from_host(dump_indices_.data());
   }
 
   std::ifstream existing_file(filename_.c_str());
@@ -473,6 +420,14 @@ void DUMP_NETCDF::define_per_frame_variable(
     (void)values_per_atom;
 #endif
   }
+}
+
+const int* DUMP_NETCDF::selected_ids(const std::vector<Group>& groups) const
+{
+  if (grouping_method_ < 0)
+    return nullptr;
+  const auto& group = groups[grouping_method_];
+  return group.cpu_contents.data() + group.cpu_size_sum[group_id_];
 }
 
 void DUMP_NETCDF::create_file(const std::vector<Group>& groups)
@@ -595,57 +550,20 @@ void DUMP_NETCDF::create_file(const std::vector<Group>& groups)
   NC_CHECK(nc_put_vara_text(ncid_, cell_angular_var_, startp, countp, "gamma"));
 
   if (quantities_.has_group_) {
-    cpu_group_labels_.resize(size_t(number_of_atoms_to_dump_) * number_of_grouping_methods_);
+    const int* ids = selected_ids(groups);
+    std::vector<int> labels(size_t(number_of_atoms_to_dump_) * number_of_grouping_methods_);
     for (int n = 0; n < number_of_atoms_to_dump_; ++n) {
       for (int m = 0; m < number_of_grouping_methods_; ++m) {
-        cpu_group_labels_[n * number_of_grouping_methods_ + m] =
-          groups[m].cpu_label[dump_indices_[n]];
+        labels[n * number_of_grouping_methods_ + m] = groups[m].cpu_label[ids ? ids[n] : n];
       }
     }
     const size_t label_start[2] = {0, 0};
     const size_t label_count[2] = {
       size_t(number_of_atoms_to_dump_), size_t(number_of_grouping_methods_)};
-    NC_CHECK(nc_put_vara_int(
-      ncid_, group_labels_var_, label_start, label_count, cpu_group_labels_.data()));
+    NC_CHECK(nc_put_vara_int(ncid_, group_labels_var_, label_start, label_count, labels.data()));
   }
 
   lenp_ = 0;
-}
-
-template <typename T>
-void DUMP_NETCDF::stage(
-  GPU_Vector<T>& source, const int components, GPU_Vector<T>& scratch, std::vector<T>& host)
-{
-  const size_t values = size_t(number_of_atoms_to_dump_) * components;
-  if (grouping_method_ < 0) {
-    source.copy_to_host(host.data(), values);
-    return;
-  }
-  gather_dumped_atoms<<<(number_of_atoms_to_dump_ - 1) / 128 + 1, 128>>>(
-    number_of_atoms_to_dump_,
-    number_of_atoms_,
-    components,
-    gpu_dump_indices_.data(),
-    source.data(),
-    scratch.data());
-  GPU_CHECK_KERNEL
-  scratch.copy_to_host(host.data(), values);
-}
-
-const std::vector<double>& DUMP_NETCDF::stage(Atom& atom, Sample_Field& field, int components)
-{
-  if (grouping_method_ < 0)
-    return field.read(atom, host_double_);
-  stage(field.source(atom), components, gather_double_, host_double_);
-  return host_double_;
-}
-
-const std::vector<float>& DUMP_NETCDF::stage_charge(Atom& atom, Force& force, bool bec)
-{
-  const int components = bec ? 9 : 1;
-  auto& source = bec ? sample_->bec_source(force) : sample_->charge_source(atom, force);
-  stage(source, components, gather_float_, host_float_);
-  return host_float_;
 }
 
 void DUMP_NETCDF::put_packed(const int var, const size_t* start, const size_t* count)
@@ -838,7 +756,12 @@ static bool build_netcdf_transform(
   return transform_vectors;
 }
 
-void DUMP_NETCDF::write(const double global_time, const Box& box, Atom& atom, Force& force)
+void DUMP_NETCDF::write(
+  const double global_time,
+  const Box& box,
+  const std::vector<Group>& groups,
+  Atom& atom,
+  Force& force)
 {
   const int number_to_dump = number_of_atoms_to_dump_;
 
@@ -853,6 +776,10 @@ void DUMP_NETCDF::write(const double global_time, const Box& box, Atom& atom, Fo
     cell_lengths[1] = 0;
   if (!box.pbc_z)
     cell_lengths[2] = 0;
+
+  const auto* group = grouping_method_ < 0 ? nullptr : &groups[grouping_method_];
+  auto& positions = use_unwrapped_position_ ? sample_->unwrapped : sample_->position;
+  const auto& coordinates = sample_->read(atom, positions, 3, group, group_id_);
 
   size_t frame_start[1] = {lenp_};
   size_t cell_start[2] = {lenp_, 0};
@@ -869,19 +796,21 @@ void DUMP_NETCDF::write(const double global_time, const Box& box, Atom& atom, Fo
   size_t tensor_start[4] = {lenp_, 0, 0, 0};
   size_t tensor_count[4] = {1, size_t(number_to_dump), 3, 3};
 
-  for (int n = 0; n < number_to_dump; ++n) {
-    cpu_type_to_dump_[n] = atom.cpu_type[dump_indices_[n]];
+  const int* types = atom.cpu_type.data();
+  if (const int* ids = selected_ids(groups)) {
+    for (int n = 0; n < number_to_dump; ++n)
+      cpu_type_to_dump_[n] = types[ids[n]];
+    types = cpu_type_to_dump_.data();
   }
-  NC_CHECK(nc_put_vara_int(ncid_, type_var_, atom_start, atom_count, cpu_type_to_dump_.data()));
+  NC_CHECK(nc_put_vara_int(ncid_, type_var_, atom_start, atom_count, types));
 
-  auto& positions = use_unwrapped_position_ ? sample_->unwrapped : sample_->position;
   pack_vector_by_precision(
     precision_,
     number_to_dump,
     rotate,
     cell_transform,
     1.0,
-    stage(atom, positions, 3),
+    coordinates,
     pack_float_,
     pack_double_);
   put_packed(coordinates_var_, vector_start, vector_count);
@@ -894,7 +823,7 @@ void DUMP_NETCDF::write(const double global_time, const Box& box, Atom& atom, Fo
       rotate,
       cell_transform,
       natural_to_A_per_ps,
-      stage(atom, sample_->velocity, 3),
+      sample_->read(atom, sample_->velocity, 3, group, group_id_),
       pack_float_,
       pack_double_);
     put_packed(velocities_var_, vector_start, vector_count);
@@ -906,7 +835,7 @@ void DUMP_NETCDF::write(const double global_time, const Box& box, Atom& atom, Fo
       rotate,
       cell_transform,
       EV_TO_KCAL_PER_MOL,
-      stage(atom, sample_->force, 3),
+      sample_->read(atom, sample_->force, 3, group, group_id_),
       pack_float_,
       pack_double_);
     put_packed(forces_var_, vector_start, vector_count);
@@ -918,19 +847,27 @@ void DUMP_NETCDF::write(const double global_time, const Box& box, Atom& atom, Fo
       rotate,
       cell_transform,
       1.0,
-      stage(atom, sample_->unwrapped, 3),
+      sample_->read(atom, sample_->unwrapped, 3, group, group_id_),
       pack_float_,
       pack_double_);
     put_packed(unwrapped_coordinates_var_, vector_start, vector_count);
   }
   if (quantities_.has_potential_) {
     pack_scalar_by_precision(
-      precision_, number_to_dump, stage(atom, sample_->potential, 1), pack_float_, pack_double_);
+      precision_,
+      number_to_dump,
+      sample_->read(atom, sample_->potential, 1, group, group_id_),
+      pack_float_,
+      pack_double_);
     put_packed(potential_var_, atom_start, atom_count);
   }
   if (quantities_.has_charge_) {
     pack_scalar_by_precision(
-      precision_, number_to_dump, stage_charge(atom, force, false), pack_float_, pack_double_);
+      precision_,
+      number_to_dump,
+      sample_->read_charge(atom, force, group, group_id_),
+      pack_float_,
+      pack_double_);
     put_packed(charge_var_, atom_start, atom_count);
   }
   if (quantities_.has_bec_) {
@@ -940,7 +877,7 @@ void DUMP_NETCDF::write(const double global_time, const Box& box, Atom& atom, Fo
       rotate,
       cell_transform,
       ROW_MAJOR_COMPONENT,
-      stage_charge(atom, force, true),
+      sample_->read_bec(atom, force, group, group_id_),
       pack_float_,
       pack_double_);
     put_packed(bec_var_, tensor_start, tensor_count);
@@ -952,14 +889,18 @@ void DUMP_NETCDF::write(const double global_time, const Box& box, Atom& atom, Fo
       rotate,
       cell_transform,
       VIRIAL_ROW_MAJOR,
-      stage(atom, sample_->atom_virial, 9),
+      sample_->read(atom, sample_->atom_virial, 9, group, group_id_),
       pack_float_,
       pack_double_);
     put_packed(virial_var_, tensor_start, tensor_count);
   }
   if (quantities_.has_mass_) {
     pack_scalar_by_precision(
-      precision_, number_to_dump, stage(atom, sample_->mass, 1), pack_float_, pack_double_);
+      precision_,
+      number_to_dump,
+      sample_->read(atom, sample_->mass, 1, group, group_id_),
+      pack_float_,
+      pack_double_);
     put_packed(mass_var_, atom_start, atom_count);
   }
 
@@ -981,13 +922,13 @@ void DUMP_NETCDF::end_of_step(
   const int,
   const double global_time,
   Integrate&,
-  std::vector<Group>&,
+  std::vector<Group>& groups,
   Atom& atom,
   Box& box,
   GPU_Vector<double>&,
   Force& force)
 {
-  write(global_time, box, atom, force);
+  write(global_time, box, groups, atom, force);
 }
 
 #endif

@@ -378,7 +378,8 @@ void Ensemble_LAN::integrate_heat_lan_region_half(const Box& box, Atom& atom)
 {
   local_states_.update();
   double single[4] = {};
-  for (auto local_atoms : get_local_atoms(atom)) {
+  const auto atoms = get_local_atoms(atom);
+  for (auto local_atoms : atoms) {
     const int p = local_atoms.index;
     const int n = local_atoms.atom.number_of_atoms;
     if (!n)
@@ -441,8 +442,8 @@ void Ensemble_LAN::integrate_heat_lan_region_half(const Box& box, Atom& atom)
     sum_ke_region<<<4, 512, 0, local_atoms.stream>>>(blocks, ke.data() + 4, ke.data());
     GPU_CHECK_KERNEL
   }
-  const auto* values = get_local_atoms(atom).read_partials(local_states_.workspaces(), single, 4);
-  for (int p = 0; p < local_count(); ++p) {
+  const auto* values = atoms.read_partials(local_states_.workspaces(), single, 4);
+  for (int p = 0; p < atoms.size(); ++p) {
     const auto* ek2 = values + 4 * p;
     energy_transferred[0] += ek2[0] * 0.5;
     energy_transferred[1] += ek2[1] * 0.5;

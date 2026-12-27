@@ -125,7 +125,8 @@ struct Neighbor_Error {
     TrialAngular,
     Pair,
     Eam,
-    ThreeBody
+    ThreeBody,
+    Mesh
   };
   int kind, atom, count, capacity;
 

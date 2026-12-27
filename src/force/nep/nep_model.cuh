@@ -35,7 +35,7 @@ struct NEP_Force_Data {
 };
 
 struct NEP_Workspace : NEP_Force_Data {
-  GPU_Vector<NEP_Neighbor_Error> error;
+  GPU_Vector<NEP_Neighbor_Error> stream_error;
   NEP_Small_Box_Data small_box;
 };
 

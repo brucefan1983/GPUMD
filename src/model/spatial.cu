@@ -131,20 +131,3 @@ void Structure_Cells::neighbors(
     nullptr,
     false);
 }
-
-void Spatial_Search::begin()
-{
-  if (cells) {
-    cells->source = nullptr;
-    cells->candidates = {};
-  }
-}
-Structure_Data Spatial_Search::data(const Atom& atom, bool bead)
-{
-  return {
-    atom.type,
-    bead ? atom.position_beads[0] : atom.position_per_atom,
-    *cells,
-    atom.number_of_atoms,
-    nullptr};
-}

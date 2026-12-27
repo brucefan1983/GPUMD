@@ -26,15 +26,21 @@ Major contributors:
 
 namespace
 {
-__global__ void
-midpoint_position(int n, Box box, const double* start, const double* endpoint, double* midpoint)
+__global__ void midpoint_position(
+  int n,
+  Box box,
+  double* saved_position,
+  const double* unwrapped_endpoint,
+  double* position,
+  int* saved_images,
+  int* images)
 {
   const int i = blockIdx.x * blockDim.x + threadIdx.x;
   if (i >= n)
     return;
   double r[3], s[3];
   for (int d = 0; d < 3; ++d)
-    r[d] = 0.5 * (start[d * n + i] + endpoint[d * n + i]);
+    r[d] = 0.5 * (saved_position[d * n + i] + unwrapped_endpoint[d * n + i]);
   for (int d = 0; d < 3; ++d)
     s[d] =
       box.cpu_h[9 + 3 * d] * r[0] + box.cpu_h[10 + 3 * d] * r[1] + box.cpu_h[11 + 3 * d] * r[2];
@@ -44,8 +50,13 @@ midpoint_position(int n, Box box, const double* start, const double* endpoint, d
     for (int k = 0; k < 3; ++k)
       r[k] -= box.cpu_h[3 * k + d] * image;
   }
-  for (int d = 0; d < 3; ++d)
-    midpoint[d * n + i] = r[d];
+  for (int d = 0; d < 3; ++d) {
+    const int k = d * n + i;
+    saved_position[k] = position[k];
+    saved_images[k] = images[k];
+    images[k] = 0;
+    position[k] = r[d];
+  }
 }
 
 __global__ void capture_modifiers(
@@ -178,6 +189,17 @@ void Spin_Ensemble::evaluate(Force& force, Box& box, Atom& atom, const std::vect
   }
 }
 
+void Spin_Ensemble::evaluate_midpoint(
+  Force& force, Box& box, Atom& atom, const std::vector<Group>& group)
+{
+  evaluate(force, box, atom, group);
+  spin_integrator_->update_initial();
+  if (uses_lattice_midpoint()) {
+    saved_position_.update();
+    endpoint_images_.update();
+  }
+}
+
 void Spin_Ensemble::refresh_endpoint(
   double dt,
   Force& force,
@@ -207,11 +229,11 @@ void Spin_Ensemble::refresh_endpoint(
       delta + 7 * n);
     GPU_CHECK_KERNEL
   }
+  spin_integrator_->update_initial();
   const bool midpoint = uses_lattice_midpoint();
   const Box endpoint_box = box;
   if (midpoint) {
-    start_position_.update();
-    endpoint_position_.initialize(get_local_atoms(atom), 3);
+    saved_position_.update();
     endpoint_images_.initialize(get_local_atoms(atom), 3);
     for (int i = 0; i < 9; ++i)
       box.cpu_h[i] = 0.5 * (start_box_.cpu_h[i] + endpoint_box.cpu_h[i]);
@@ -222,20 +244,17 @@ void Spin_Ensemble::refresh_endpoint(
       const int n = atom_data.number_of_atoms;
       if (!n)
         continue;
-      endpoint_position_.field(local_atoms)
-        .copy_from_device_async(atom_data.position_per_atom.data(), local_atoms.stream);
-      endpoint_images_.field(local_atoms)
-        .copy_from_device_async(atom_data.position_image.data(), local_atoms.stream);
       midpoint_position<<<(n + 127) / 128, 128, 0, local_atoms.stream>>>(
         n,
         box,
-        start_position_.data(p),
+        saved_position_.data(p),
         atom_data.unwrapped_position.data(),
-        atom_data.position_per_atom.data());
+        atom_data.position_per_atom.data(),
+        endpoint_images_.data(p),
+        atom_data.position_image.data());
       GPU_CHECK_KERNEL
-      atom_data.position_image.fill_async(0, local_atoms.stream);
     }
-    evaluate(force, box, atom, group);
+    evaluate_midpoint(force, box, atom, group);
   }
   if (use_spin_sib_)
     spin_integrator_->compute2(dt);
@@ -247,17 +266,15 @@ void Spin_Ensemble::refresh_endpoint(
         glsd.finish_step();
         break;
       }
-      evaluate(force, box, atom, group);
+      evaluate_midpoint(force, box, atom, group);
     }
   }
   if (midpoint) {
     box = endpoint_box;
-    endpoint_position_.update();
-    endpoint_images_.update();
     for (auto local_atoms : get_local_atoms(atom)) {
       const int p = local_atoms.index;
       local_atoms.atom.position_per_atom.copy_from_device_async(
-        endpoint_position_.data(p), local_atoms.stream);
+        saved_position_.data(p), local_atoms.stream);
       local_atoms.atom.position_image.copy_from_device_async(
         endpoint_images_.data(p), local_atoms.stream);
     }

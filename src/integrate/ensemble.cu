@@ -550,6 +550,15 @@ int Ensemble::get_number_of_atoms_for_temperature(
   return number_of_atoms_for_temperature;
 }
 
+const double* Ensemble::read_thermo(const GPU_Vector<double>& thermo, int count, int offset)
+{
+  if (thermo_source_ != &thermo) {
+    thermo.copy_to_host(host_thermo_ + offset, count, offset);
+    thermo_source_ = count == 8 ? &thermo : nullptr;
+  }
+  return host_thermo_ + offset;
+}
+
 void Ensemble::find_thermo(
   const double volume,
   const std::vector<Group>& group,
@@ -583,6 +592,8 @@ void Ensemble::find_thermo(
   GPU_Vector<double>& thermo,
   int properties)
 {
+  if (thermo_source_ == &thermo)
+    invalidate_thermo();
   thermo_.compute(
     get_number_of_atoms_for_temperature(mass.size(), group),
     volume,
