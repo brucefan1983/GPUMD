@@ -207,6 +207,7 @@ static __global__ void gpu_find_nep_neighbors_small_box(
     const int t1 = g_type[n1];
     if (!isfinite(float(x1)) || !isfinite(float(y1)) || !isfinite(float(z1))) {
       error->record(NEP_Neighbor_Error::Position, n1, 0, 0);
+      g_NN_radial[n1] = g_NN_angular[n1] = 0;
       return;
     }
     int count_radial = 0;
@@ -251,7 +252,10 @@ static __global__ void gpu_find_nep_neighbors_small_box(
         }
       }
     }
-    error->check_counts(n1, count_radial, count_angular, paramb.MN_radial, paramb.MN_angular);
+    if (count_radial > paramb.MN_radial || count_angular > paramb.MN_angular) {
+      error->check_counts(n1, count_radial, count_angular, paramb.MN_radial, paramb.MN_angular);
+      count_radial = count_angular = 0;
+    }
     g_NN_radial[n1] = count_radial;
     g_NN_angular[n1] = count_angular;
   }
