@@ -121,7 +121,7 @@ Bibliography
 .. [Fan2021]
    | Zheyong Fan, Zezhu Zeng, Cunzhi Zhang, Yanzhou Wang, Keke Song, Haikuan Dong, Yue Chen, and Tapio Ala-Nissila
    | *Neuroevolution machine learning potentials: Combining high accuracy and low cost in atomistic simulations and application to heat transport*
-   | Phys. Rev. B. **104**, 104309 (2021)
+   | Phys. Rev. B **104**, 104309 (2021)
    | DOI: `10.1103/PhysRevB.104.104309 <https://doi.org/10.1103/PhysRevB.104.104309>`_
 
 .. [Fan2021b]
@@ -140,13 +140,13 @@ Bibliography
    | Zheyong Fan, Yanzhou Wang, Penghua Ying, Keke Song, Junjie Wang, Yong Wang, Zezhu Zeng, Ke Xu, Eric Lindgren, J. Magnus Rahm, Alexander J. Gabourie, Jiahui Liu, Haikuan Dong, Jianyang Wu, Yue Chen, Zheng Zhong, Jian Sun, Paul Erhart, Yanjing Su, and Tapio Ala-Nissila
    | *GPUMD: A package for constructing accurate machine-learned potentials and performing highly efficient atomistic simulations*
    | Journal of Chemical Physics **157**, 114801 (2022)
-   | DOI: `10.1063/5.0106617  <https://doi.org/ 10.1063/5.0106617>`_
+   | DOI: `10.1063/5.0106617 <https://doi.org/10.1063/5.0106617>`_
 
 .. [Fan2026]
    | Zheyong Fan, Benrui Tang, Esmée Berger, Ethan Berger, Erik Fransson, Ke Xu, Zihan Yan, Zhoulin Liu, Zichen Song, Haikuan Dong, Shunda Chen, Lei Li, Ziliang Wang, Yizhou Zhu, Julia Wiktor, and Paul Erhart
    | *qNEP: A Highly Efficient Neuroevolution Potential with Dynamic Charges for Large-Scale Atomistic Simulations*
-   | Journal of Chemical Theory and Computation **0**, 0 (2026)
-   | DOI: `10.1021/acs.jctc.6c00146  <https://doi.org/10.1021/acs.jctc.6c00146>`_
+   | Journal of Chemical Theory and Computation **22**, 4787–4801 (2026)
+   | DOI: `10.1021/acs.jctc.6c00146 <https://doi.org/10.1021/acs.jctc.6c00146>`_
 
 .. [Freitas2016]
    | Rodrigo Freitas, Mark Asta, Maurice de Koning
@@ -437,9 +437,9 @@ Bibliography
    | DOI: `10.1103/PhysRevB.28.784 <https://doi.org/10.1103/PhysRevB.28.784>`_
 
 .. [Mickel2013]
-   | Mickel, W., Kapfer, S. C., Schröder-Turk, G. E., & Mecke, K. (2013).
-   | *Shortcomings of the bond orientational order parameters for the analysis of disordered particulate matter* 
-   | The Journal of chemical physics, 138(4), (2013).
+   | Mickel, W., Kapfer, S. C., Schröder-Turk, G. E., & Mecke, K.
+   | *Shortcomings of the bond orientational order parameters for the analysis of disordered particulate matter*
+   | J. Chem. Phys. **138**, 044501 (2013)
    | DOI: `10.1063/1.4774084 <https://doi.org/10.1063/1.4774084>`_
 
 .. [Jiang2025]
@@ -456,6 +456,6 @@ Bibliography
 
 .. [Zeng2026]
    | Zezhu Zeng and David E. Manolopoulos
-   | *Economised path integrals*
-   | arXiv:2607.06414 (2026)
-   | DOI: `10.48550/arXiv.2607.06414 <https://doi.org/10.48550/arXiv.2607.06414>`_
+   | *Economized path integrals*
+   | J. Chem. Phys. **165**, 134104 (2026)
+   | DOI: `10.1063/5.0351653 <https://doi.org/10.1063/5.0351653>`_
