@@ -35,7 +35,6 @@ public:
     float alpha;
     float alpha_factor;
     float two_pi_over_V;
-    float potential_factor;
     float b[3][3];
     float two_pi_over_K[3];
 
@@ -71,11 +70,13 @@ public:
     bool prepare(Para& para, const Force_Domain& domain, double spacing, bool peratom_virial);
     bool box_changed() const { return box_changed_; }
     void assign(const Para& para, const Force_Domain& domain, Channel charge, Channel vdw);
-    void interpolate_fields(const Para& para, const Force_Domain& domain, Channel channel);
-    void forward(const Para& para, const GPU_Vector<float>& G, GPU_Vector<gpufftComplex>& mesh);
-    void inverse();
+    void solve(const Para& para, const Force_Domain& domain, Channel channel, bool charge_only);
 
   private:
+    template <bool charge_only>
+    void solve_channel(const Para& para, const Force_Domain& domain, Channel channel);
+    void forward(const Para& para, Channel channel);
+    void inverse();
     gpuStream_t stream_ = nullptr;
     gpufftHandle plan_, plan_virial_;
     bool plan_initialized_ = false;

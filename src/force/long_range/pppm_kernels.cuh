@@ -178,6 +178,21 @@ __device__ inline int get_index_within_mesh(const int K, const int n)
   return y;
 }
 
+__device__ inline float pppm_charge_H(float alpha_factor, float G, float ksq)
+{
+  return ksq == 0.0f ? 0.0f : G * (2.0f * alpha_factor + 2.0f / ksq);
+}
+
+__device__ inline void pppm_virial_components(float G, float H, float x, float y, float z, float* B)
+{
+  B[0] = G - H * x * x;
+  B[1] = G - H * y * y;
+  B[2] = G - H * z * z;
+  B[3] = -H * x * y;
+  B[4] = -H * y * z;
+  B[5] = -H * z * x;
+}
+
 __device__ inline void pppm_add_virial(int n, int N, int component, float value, double* virial)
 {
   const int index = component == 4 ? 5 : (component == 5 ? 4 : component);
