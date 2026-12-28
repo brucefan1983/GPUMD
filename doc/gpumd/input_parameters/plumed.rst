@@ -93,10 +93,3 @@ Interpreting biased path output
   For ``coordinate_mean`` or zero contraction factor, each bead receives the same bias force and its direct contribution to this estimator cancels.
   For ``cv_mean`` with :math:`\lambda>0` the estimator includes the internal-mode bias contribution.
 * Reported pressures and the barostat include the bias virial for centroid scaling.
-  With PLUMED's affine virial :math:`W`, contracted displacements :math:`u_{b,i}` from the centroid and PLUMED forces :math:`f_{b,i}`, the contribution is
-
-  .. math::
-
-     W_{\rm bias} = -\mathrm{sym}\!\left(W + \sum_{b,i} u_{b,i}\otimes f_{b,i}\right).
-
-  For centroid coordinates this reduces to :math:`-\mathrm{sym}(W)`.

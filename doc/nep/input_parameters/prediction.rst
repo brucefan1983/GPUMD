@@ -19,7 +19,6 @@ Parameters
 
 Use ``0`` for training (default) or ``1`` for prediction.
 For prediction, match the model settings and element order in ``nep.in`` to ``nep.txt``.
-Only ``train.xyz`` is evaluated.
 
 Output
 ------
@@ -29,11 +28,12 @@ The predicted and reference quantities are written to the corresponding ``*_trai
 Examples
 --------
 
-To evaluate a model, include::
+Copy ``nep.txt`` and the training ``nep.in`` to a separate directory.
+Save the evaluation structures there as :ref:`train.xyz <train_test_xyz>` and set the following in ``nep.in``::
 
   prediction 1
 
 Notes
 -----
 
-Use a separate prediction directory. If present, ``test.xyz`` is still read and checked at startup.
+Only ``train.xyz`` is evaluated. If present, ``test.xyz`` is also checked at startup.

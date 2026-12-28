@@ -19,18 +19,18 @@ For :math:`N` participating atoms, the file contains all :math:`3N` modes in the
    Negative eigenvalues correspond to imaginary frequencies.
 2. For each mode, the :math:`N` eigenvector components in the :math:`x` direction, followed by the :math:`N` components in the :math:`y` direction and then the :math:`N` components in the :math:`z` direction.
 
-The file therefore contains :math:`3N+9N^2` floating-point values, or :math:`4(3N+9N^2)` bytes.
-The eigenvectors are orthonormal eigenvectors of the mass-weighted dynamical matrix; no additional mass factors should be included in the stored vectors.
-The atom order and masses must match those used in the modal-analysis simulation.
-By default, all atoms participate.
-The ``first_mode`` and ``last_mode`` arguments are one-based, inclusive indices into this full file; selecting a subset of modes does not change the file layout.
+The file size is :math:`4(3N+9N^2)` bytes.
+Store the orthonormal eigenvectors of the mass-weighted dynamical matrix without additional mass factors.
+Match the atom order and masses to the MD simulation.
+With ``atom_range``, prepare the file for only the selected atoms in their original order.
+The one-based indices ``first_mode`` and ``last_mode`` select an inclusive range from the full set of :math:`3N` modes.
 
 Generating the file
 ^^^^^^^^^^^^^^^^^^^
 
-Use the complete MD simulation cell as the basis for a :ref:`compute_phonon <kw_compute_phonon>` calculation, with the same potential and atom order as the modal-analysis run.
-For a ``model.xyz`` file that already contains this complete cell, put ``replicate 1 1 1`` as the first command in ``run.in``.
-The ``kpoints.in`` file should contain a single Gamma point::
+For all-atom analysis, use the complete MD cell as the basis for :ref:`compute_phonon <kw_compute_phonon>` with the same potential.
+If ``model.xyz`` already contains the full cell, start ``run.in`` with ``replicate 1 1 1``.
+Specify a single Gamma point in ``kpoints.in``::
 
    0 0 0 G
 

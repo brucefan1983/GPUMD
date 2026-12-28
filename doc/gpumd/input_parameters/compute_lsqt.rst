@@ -5,7 +5,8 @@
 ``compute_lsqt``
 ====================
 
-Calculate electronic transport in carbon with a tight-binding model using linear-scaling quantum transport (:term:`LSQT`) coupled to MD [Fan2021b]_.
+Calculate electronic transport using linear-scaling quantum transport (:term:`LSQT`) coupled to MD [Fan2021b]_.
+The built-in tight-binding model uses one orbital per carbon atom in graphene.
 
 Syntax
 ------

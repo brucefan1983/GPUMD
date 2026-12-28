@@ -17,11 +17,8 @@ Syntax
 Parameters
 ----------
 
-The flag is ``0`` (default) or ``1``. When set to ``1``, the charge-output
-weights in the search mean loaded from ``nep.restart`` are negated. It has
-no effect on fresh initialization or prediction.
-
-This option is supported for ``qnep1``, ``qnep2``, ``qnep3``, and ``qnep3_vdw``.
+For qNEP models, set the flag to ``1`` to reverse the sign of the charge-output weights in the search mean loaded from :ref:`nep.restart <nep_restart>`.
+The default is ``0``.
 
 Output
 ------

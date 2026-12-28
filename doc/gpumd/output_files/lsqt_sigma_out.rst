@@ -6,6 +6,7 @@
 ==================
 
 :ref:`compute_lsqt <kw_compute_lsqt>` appends the running electrical conductivity :math:`\Sigma(E,t)` in S/m.
+The conductivity is normalized by the full cell volume.
 
 File format
 -----------

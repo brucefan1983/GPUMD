@@ -24,7 +24,6 @@ Parameters
 
 Use a fixed time step and a positive reference temperature.
 For NVE production, first run a thermostat at the desired temperature in the same execution.
-This calculation is unavailable with NEP-Spin.
 
 Output
 ------

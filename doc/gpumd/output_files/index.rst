@@ -63,7 +63,7 @@ A file page describes its columns, units, and any headers or blocks needed to se
      - Append
    * - :ref:`compute.out <compute_out>`
      - :ref:`compute <kw_compute>`
-     - Time and space (group) averaged quantities
+     - Time averages of group totals and temperatures
      - Append
    * - :ref:`compute_chunk.out <compute_chunk_out>`
      - :ref:`compute_chunk <kw_compute_chunk>`

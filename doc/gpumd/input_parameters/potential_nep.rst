@@ -66,8 +66,4 @@ This NEP-spin run keeps the magnetic moments fixed and saves them with the magne
 Notes
 -----
 
-For qNEP slabs, omit ``dftd3``, ``compute_hac``, ``compute_hnemd``, ``compute_hnemdec``,
-``compute_shc``, ``compute_gkma``, ``compute_hnema``, ``compute_viscosity``, ``dump_shock_nemd``
-and the ``jp`` quantity of ``compute``.
-
 Use tensor models with :ref:`dump_dipole <kw_dump_dipole>` or :ref:`dump_polarizability <kw_dump_polarizability>`.

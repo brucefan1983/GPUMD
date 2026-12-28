@@ -7,6 +7,7 @@
 
 Combine Monte Carlo (:term:`MC`) trials with :term:`MD`.
 Use a single short-range energy NEP (``model nep``, optionally with ZBL) in :ref:`nep.txt format <nep_txt>` for both MD and trial energies.
+Keep the cell thickness in each periodic direction greater than twice the largest NEP radial cutoff.
 
 Syntax
 ------
@@ -104,7 +105,8 @@ After each block, group IDs in every :ref:`grouping method <grouping_methods>` m
 If the exchange group may lose all its atoms, give it the highest ID.
 
 * GPUMD saves the original :ref:`model.xyz <model_xyz>` as ``model.xyz.original`` and updates ``model.xyz`` after each block.
-  Start in a directory free of ``model.xyz.original`` and the reserved ``gcmc_subrun.xyz``. Leave ``gcmc_subrun.xyz`` out of ``run.in``.
+  Reserve the filenames ``model.xyz.original`` and ``gcmc_subrun.xyz`` for GPUMD.
+* To continue, copy the final ``model.xyz`` to a new directory. It contains the state after the last MC trials, which follow the MD output.
 * Put ``replicate``, ``velocity``, ``change_box``, ``minimize``, ``velocity_ramp`` and static calculations before ``run``. They execute only in the first block.
 * :ref:`Standard <kw_ensemble_standard>`, :ref:`QTB <kw_ensemble_qtb>` and :ref:`MTTK <kw_ensemble_mttk>` target ramps span the full run.
   Each block resets the step counter, thermostat, barostat and averaging windows.

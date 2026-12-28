@@ -59,7 +59,9 @@ This places the 310 K source at :math:`0 \leq s_a < 0.1` and the 290 K sink at :
 Notes
 -----
 
-Use :ref:`compute <kw_compute>` with ``temperature`` to record the temperature profile and bath energies in :ref:`compute.out <compute_out>`.
+Use :ref:`compute <kw_compute>` with ``temperature`` for fixed-group temperatures and cumulative bath energies in :ref:`compute.out <compute_out>`.
+For spatial temperature profiles, use :ref:`compute_chunk <kw_compute_chunk>`.
+
 For a path carrying power :math:`\dot Q`, the conductance per unit area and the apparent conductivity are [Li2019]_
 
 .. math::

@@ -22,11 +22,11 @@ Use :ref:`model <kw_model>` to change the model family.
 Example
 -------
 
-Train a Te–Pb model with 6 and 4 Å cutoffs, 50 hidden neurons and the remaining defaults::
+For the :ref:`PbTe example in train.xyz <train_test_xyz>`, use a radial cutoff of 8 Å, an angular cutoff of 4 Å and 30 hidden neurons::
 
   type    2 Te Pb
-  cutoff  6 4
-  neuron  50
+  cutoff  8 4
+  neuron  30
 
 For a magnetic system, see the :ref:`NEP-spin example <spin_training_example>`.
 

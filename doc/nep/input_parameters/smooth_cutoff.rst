@@ -37,4 +37,4 @@ Examples
 Notes
 -----
 
-Keep the training value when resuming or evaluating a model. For orders above 1, use a reader that supports ``smooth_cutoff``.
+Keep the training value when resuming or evaluating a model.

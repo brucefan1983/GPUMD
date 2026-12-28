@@ -5,7 +5,8 @@
 ``fix``
 ===========
 
-Freeze the positions of a group of atoms.
+Hold a group of atoms fixed during integration.
+With :ref:`deform <kw_deform>`, ``npt_ber`` or ``npt_scr``, their positions follow the affine deformation of the cell.
 
 Syntax
 ------

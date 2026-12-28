@@ -38,11 +38,12 @@ The results are written to :ref:`shc.out <shc_out>`.
 Examples
 --------
 
-Sample the whole system along :math:`x` every two steps::
+For :ref:`HNEMD <kw_compute_hnemd>`, sample the whole system along :math:`x` every two steps::
 
   compute_shc 2 250 0 1000 400.0
 
-To sample all groups except group 0 of grouping method 1, use::
+For :ref:`NEMD <kw_ensemble_heat>` with two heat-flow paths in a periodic cell, sample each path separately to avoid cancellation.
+For example, if groups 1 and 2 of grouping method 1 cover the two paths along :math:`y` and group 0 contains the baths, use::
 
   compute_shc 1 500 1 500 200.0 group 1 -1
 

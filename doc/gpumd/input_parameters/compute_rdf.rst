@@ -23,7 +23,6 @@ Parameters
 * ``interval`` gives the MD steps between samples, from 1 to the run length.
 
 Keep species populations fixed during the run.
-This excludes SGC and VCSGC :ref:`MC <kw_mc>`.
 Path-integral runs use bead 0.
 
 Output

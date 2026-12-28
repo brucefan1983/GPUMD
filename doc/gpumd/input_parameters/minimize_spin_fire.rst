@@ -18,39 +18,30 @@ Parameters
 ----------
 
 ``tolerance``
-  Required finite positive force tolerance. The maximum per-atom magnetic-force
-  vector norm must not exceed it, in eV/muB. With fixed spin magnitudes, only
-  the tangent component is tested; with variable magnitudes, the full magnetic
-  force is tested.
+  Positive tolerance for the largest magnetic-force norm among all atoms, in eV/muB.
+  For fixed magnitudes, only the tangential component of each magnetic force counts.
 
 ``maximal_number_of_steps``
   Positive integer limit on the number of iterations.
 
+The four flags below take ``0`` or ``1``. Supply all preceding flags when setting an optional flag.
+
 ``variable_magnitude``
-  Required integer flag, ``0`` or ``1``. ``0`` preserves each initial spin
-  magnitude and optimizes directions; zero moments remain zero. ``1`` allows
-  both directions and magnitudes to change, including growth from zero.
+  Use ``0`` to relax spin directions at fixed magnitudes. Zero moments remain zero.
+  Use ``1`` to relax both directions and magnitudes, allowing moments to grow from zero.
 
 ``fixed_atoms``
-  Integer flag, ``0`` or ``1``; default ``1``. ``1`` fixes atoms and the cell.
-  ``0`` enables atomic relaxation. The largest absolute atomic-force component
-  must then also be at most ``tolerance``, in eV/angstrom. The same numerical
-  tolerance is applied separately in the two force units.
+  Use ``1`` (default) to fix the atoms and cell or ``0`` to relax atomic positions.
+  For atomic relaxation, the largest absolute atomic-force component must also be at most ``tolerance`` in eV/Å.
 
 ``box_change``
-  Integer flag, ``0`` or ``1``; default ``0``. ``1`` enables zero-pressure cell
-  relaxation and requires ``fixed_atoms = 0`` and periodic boundaries in all
-  three directions. The largest absolute active virial-stress component must
-  additionally be at most ``1e-4 GPa``.
+  Use ``0`` (default) to keep the cell fixed or ``1`` to relax it at zero pressure.
+  Cell relaxation requires ``fixed_atoms = 0`` and full periodicity.
+  The largest absolute active virial-stress component must then be at most ``1e-4 GPa``.
 
 ``hydrostatic_strain``
-  Integer flag, ``0`` or ``1``; default ``0``. ``0`` allows general cell
-  deformation. ``1`` allows only isotropic scaling, preserving the cell shape,
-  and requires ``box_change = 1``. In this mode, the stress convergence test
-  uses the mean normal stress; shear and deviatoric stresses need not vanish.
-
-The optional flags are positional. Supply preceding flags when setting a later
-one. The three required parameters have no defaults.
+  With ``box_change = 1``, use ``0`` (default) for general deformation or ``1`` for isotropic scaling at fixed cell shape.
+  Isotropic relaxation tests only the mean normal stress for convergence.
 
 Output
 ------

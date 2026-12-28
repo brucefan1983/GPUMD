@@ -21,19 +21,19 @@ Format for a single structure
    Enclose arrays in double quotes and give each required array once with the exact number of entries.
 3. :math:`N` atom rows. Each row must contain exactly the columns declared in ``properties``, in order, including any unused columns.
 
-For example, one frame for energy and force training is::
+This PbTe primitive cell has a slightly displaced Pb atom. The energy and forces are illustrative::
 
   2
-  lattice="6 0 0 0 6 0 0 0 6" energy=-5.0 properties=species:S:1:pos:R:3:force:R:3
-  Si  1 1 1  0.1 0 0
-  Si  3 1 1 -0.1 0 0
+  lattice="0 3.2 3.2 3.2 0 3.2 3.2 3.2 0" energy=-7.5 properties=species:S:1:pos:R:3:force:R:3
+  Te  0    0   0    0.1 0 0
+  Pb  3.25 3.2 3.2 -0.1 0 0
 
 Required fields
 ---------------
 
 Give ``lattice="ax ay az bx by bz cx cy cz"`` (three cell vectors in Å) and ``properties`` exactly once per header.
 List the columns as colon-separated ``name:type:count`` triples with positive counts.
-Include ``species:S:1`` (case-sensitive chemical symbol) and ``pos:R:3`` (Cartesian position in Å).
+Include ``species:S:1`` (a case-sensitive symbol listed in :ref:`type <kw_type>`) and ``pos:R:3`` (Cartesian position in Å).
 Use each recognized property only once, including aliases.
 
 .. list-table::
@@ -98,14 +98,15 @@ Optional labels and weights
   The header field ``energy_weight`` further multiplies the squared energy error and weights the energy shift fitted to the training batch.
   The atom column ``force_weight:R:1`` multiplies each atom's squared force error in the training loss only.
   All three weights default to 1. Use finite, non-negative values for ``energy_weight`` and ``force_weight``.
-* For :ref:`energy differences <kw_lambda_d>`, give each participating structure one unique ``name`` per file.
-  Labels are case-insensitive for letters A through Z.
-  Do not start a label with ``#``, ``+`` or ``-`` or include whitespace or any of ``* / = " ' { }``.
+* For :ref:`energy differences <kw_lambda_d>`, label each participating structure with a ``name`` such as ``vac_O`` or ``bulk32``.
+  Names must be unique within each file, ignoring case.
 
 Boundary conditions
 -------------------
 
 Short-range models assume periodicity in all directions.
+For isolated structures or slabs, leave a vacuum gap wider than the largest radial cutoff between periodic images.
+
 For long-range models, use ``pbc="T T T"`` (default) or ``pbc="F F F"`` for isolated structures with direct summation.
 
 The four charge models also accept ``pbc="T T F"`` for neutral slabs in training and prediction.
