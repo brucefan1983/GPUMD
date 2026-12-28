@@ -21,6 +21,7 @@ Major contributors:
 #include "atom.cuh"
 #include "box.cuh"
 #include "measure/modify/deform.cuh"
+#include "measure/sample.cuh"
 #include "multigpu.cuh"
 #include "read_xyz.cuh"
 #include "utilities/error.cuh"
@@ -245,6 +246,32 @@ void Atom::update_unwrapped_position(const Box& box, gpuStream_t stream)
     position_image.data(),
     unwrapped_position.data());
   GPU_CHECK_KERNEL
+}
+
+void MultiGPU::enable_unwrapped_position()
+{
+  if (unwrapped_enabled_)
+    return;
+  synchronize();
+  for (auto local : make_atom_range(this))
+    local.atom.enable_unwrapped_position();
+  synchronize();
+  unwrapped_enabled_ = true;
+}
+
+void MultiGPU::update_unwrapped_position(const Box& box)
+{
+  if (!unwrapped_enabled_)
+    return;
+  for (auto local : make_atom_range(this)) {
+    auto& atom = local.atom;
+    const size_t size = atom.position_per_atom.size();
+    if (atom.unwrapped_position.size() != size)
+      MultiGPU::resize_field(atom.unwrapped_position, size);
+    if (size)
+      atom.update_unwrapped_position(box, local.stream);
+  }
+  synchronize();
 }
 
 template <typename T>
@@ -539,6 +566,111 @@ void Local_Atom_Range::scatter(
   data.copy_from_host(values.data());
 }
 
+Structure_Data Structure_Data::Partition::bind(MultiGPU& gpu, int p)
+{
+  const auto& local = gpu.partition(p);
+  groups = &local.group;
+  global_ids = &local.cpu_global_id;
+  cells.candidates = local.candidates();
+  cells.global_id = local.local_id.data();
+  return {local.local_type, local.local_position, cells, local.atom.number_of_atoms, nullptr, this};
+}
+
+void Structure_Data::Partition::collect_rows(
+  const GPU_Vector<double>& buffer, std::vector<double>& values, size_t columns)
+{
+  const auto& ids = *global_ids;
+  host.resize(ids.size() * columns);
+  buffer.copy_to_host(host.data(), host.size());
+  for (size_t i = 0; i < ids.size(); ++i)
+    std::copy_n(host.data() + i * columns, columns, values.data() + size_t(ids[i]) * columns);
+}
+
+const double*
+MultiGPU::read_partials(const GPU_Vector<double>* partial, size_t width, bool include_empty)
+{
+  const size_t size = number_of_partitions_ * width;
+  if (partial_sums_.size() < size)
+    partial_sums_.resize(size);
+  for (int p = 0; p < number_of_partitions_; ++p) {
+    auto& part = partitions_[p];
+    auto* output = partial_sums_.data() + width * p;
+    if (!include_empty && !part.atom.number_of_atoms) {
+      std::fill_n(output, width, 0.0);
+      continue;
+    }
+    if (partial[p].size() < width)
+      PRINT_INPUT_ERROR("Insufficient workspace for partition reduction.");
+    gpu_detail::Device_Guard guard(part.device_id);
+    CHECK(gpuMemcpyAsync(
+      output, partial[p].data(), width * sizeof(double), gpuMemcpyDeviceToHost, part.stream.get()));
+  }
+  for (int p = 0; p < number_of_partitions_; ++p)
+    if (include_empty || partitions_[p].atom.number_of_atoms)
+      partitions_[p].synchronize_stream(p);
+  return partial_sums_.data();
+}
+
+void MultiGPU::reduce_sum(
+  const GPU_Vector<double>* partial, double* totals, size_t width, bool include_empty)
+{
+  const auto* values = read_partials(partial, width, include_empty);
+  std::fill_n(totals, width, 0.0);
+  for (int p = 0; p < number_of_partitions_; ++p) {
+    for (size_t i = 0; i < width; ++i)
+      totals[i] += values[width * p + i];
+  }
+}
+
+bool MultiGPU::find_thermo(
+  int effective_atoms,
+  double volume,
+  GPU_Vector<double>& thermo,
+  const GPU_Vector<double>* virial,
+  double* host,
+  int count,
+  bool feedback_only,
+  double* sample)
+{
+  const bool publish = publish_thermo_ && !feedback_only;
+  if (!sample_thermo_ || feedback_only)
+    sample = nullptr;
+  if (!publish && !sample && !host)
+    return false;
+  if (host && (count < 1 || count > 8))
+    PRINT_INPUT_ERROR("Invalid number of thermodynamic properties.");
+  const int properties = publish || sample ? 8 : count;
+  for (int p = 0; p < number_of_partitions_; ++p) {
+    auto& part = partitions_[p];
+    auto& atom = part.atom;
+    if (!atom.number_of_atoms)
+      continue;
+    gpu_detail::Device_Guard guard(part.device_id);
+    part.thermo_calculator.compute(
+      effective_atoms,
+      volume,
+      atom.mass,
+      atom.potential_per_atom,
+      atom.velocity_per_atom,
+      virial ? virial[p] : atom.virial_per_atom,
+      local_thermo_[p],
+      part.stream.get(),
+      properties);
+  }
+  double total[8];
+  reduce_sum(local_thermo_, total, properties);
+  if (sample)
+    std::copy_n(total, 8, sample);
+  if (host)
+    std::copy_n(total, count, host);
+  if (publish) {
+    gpu_detail::Device_Guard guard(0);
+    thermo.copy_from_host(total, 8);
+    CHECK(gpuStreamSynchronize(nullptr));
+  }
+  return sample != nullptr;
+}
+
 const double* Local_Atom_Range::read_partials(
   const GPU_Vector<double>* partial, double* single, size_t width, bool include_empty) const
 {
@@ -772,6 +904,69 @@ MultiGPU::Atom_Samples::read_block(size_t i, size_t width, GPU_Pinned_Vector<dou
   auto atoms = local(i);
   CHECK(gpuStreamSynchronize(atoms.stream));
   return partial.data() + (i % batch) * width;
+}
+
+void MultiGPU::configure_integration(Integration mode)
+{
+  integration_ = mode;
+  prepare_thermo(true);
+}
+
+bool MultiGPU::uses_partition_streams() const
+{
+  return integration_ == Integration::Streams || integration_ == Integration::ScaleAfterThermo;
+}
+
+void MultiGPU::prepare_thermo(bool last_step, bool sample)
+{
+  if (!distributed())
+    return;
+  const bool on_host = uses_partition_streams() || integration_ == Integration::HostThermo;
+  publish_thermo_ = !on_host || last_step;
+  sample_thermo_ = on_host && sample;
+}
+
+void MultiGPU::finish_updates(bool updated)
+{
+  if (updated && !uses_partition_streams())
+    synchronize();
+}
+
+void MultiGPU::finish_integration(const Box& box, bool read_atoms, bool unwrapped)
+{
+  if (!distributed()) {
+    atom_->update_unwrapped_position(box);
+    return;
+  }
+  finish_updates();
+  if (unwrapped_enabled_ && (unwrapped || atom_->has_spin))
+    update_unwrapped_position(box);
+  else if (
+    uses_partition_streams() && read_atoms &&
+    (integration_ == Integration::ScaleAfterThermo || (!sample_thermo_ && !publish_thermo_)))
+    synchronize();
+  check_box(box);
+}
+
+bool MultiGPU::scale_ghosts_for_sampling(int components, const double* factors) const
+{
+  if (!(structure_cutoff > 0))
+    return false;
+  double minimum = factors[0];
+  if (components == 3)
+    minimum = std::min({factors[0], factors[1], factors[2]});
+  if (components == 6) {
+    double distortion = 0;
+    for (int i = 0; i < 9; ++i) {
+      double change = factors[i] - (i % 4 == 0);
+      distortion += change * change;
+    }
+    minimum = 1.0 - sqrt(distortion);
+  }
+  if (!(minimum * cutoff() >= structure_cutoff))
+    PRINT_INPUT_ERROR("NPT deformation exceeds the structure neighbor margin. Reduce the time "
+                      "step or analysis cutoff, or use one GPU.");
+  return true;
 }
 
 void MultiGPU::change_box(const Box& box, const double deformation_matrix[3][3])

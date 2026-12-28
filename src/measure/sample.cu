@@ -317,13 +317,3 @@ GPU_Vector<double>& Structure_Data::Partition::clear_histogram(size_t n)
   histogram.fill(0.0);
   return histogram;
 }
-
-void Structure_Data::Partition::collect_rows(
-  const GPU_Vector<double>& buffer, std::vector<double>& values, size_t columns)
-{
-  const auto& ids = *global_ids;
-  host.resize(ids.size() * columns);
-  buffer.copy_to_host(host.data(), host.size());
-  for (size_t i = 0; i < ids.size(); ++i)
-    std::copy_n(host.data() + i * columns, columns, values.data() + size_t(ids[i]) * columns);
-}
