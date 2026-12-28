@@ -1,4 +1,4 @@
-"""Tests of the order of the *_train.out files that nep writes.
+"""Tests of NEP training and prediction outputs.
 
 A training run with several batches reorders the structures before it cuts them into batches, and
 every *_train.out file still lists them in the order of train.xyz, which is how a reader pairs a row
@@ -11,7 +11,7 @@ import numpy as np
 import pytest
 from ase.io import read
 
-from conftest import TRAINING_DIR
+from conftest import REPO_ROOT, TRAINING_DIR
 
 pytestmark = pytest.mark.fast
 
@@ -47,3 +47,27 @@ def test_train_outputs_of_a_training_run_follow_train_xyz(tmp_path, nep_command)
     forces = np.loadtxt(tmp_path / 'force_train.out', ndmin=2)
     assert np.allclose(forces[:, 3:6], np.vstack([frame.arrays['force'] for frame in frames]),
                        atol=1e-4)
+
+
+@pytest.mark.parametrize('mode', [1, 2])
+def test_temperature_descriptor(tmp_path, nep_command, mode):
+    model = REPO_ROOT / 'tests/regression/gpumd/fixtures/potentials/temperature_F_nep.txt'
+    shutil.copy(model, tmp_path / 'nep.txt')
+    (tmp_path / 'nep.in').write_text(
+        'type 1 F\nmodel nep_temperature\ncutoff 6 5\nn_max 4 4\nbasis_size 8 8\n'
+        f'l_max 4 1 0\nneuron 10\nprediction 1\noutput_descriptor {mode}\n'
+    )
+    (tmp_path / 'train.xyz').write_text(''.join(
+        f'2\nLattice="20 0 0 0 20 0 0 0 20" energy=0 temperature={temperature} '
+        'Properties=species:S:1:pos:R:3:force:R:3\nF 5 5 5 0 0 0\nF 7 5 5 0 0 0\n'
+        for temperature in (300, 600)
+    ))
+    result = subprocess.run([nep_command], cwd=tmp_path, capture_output=True, text=True)
+    assert result.returncode == 0, result.stdout + result.stderr
+
+    q = np.loadtxt(tmp_path / 'descriptor.out')
+    assert q.shape == (2 * mode, 31)
+    np.testing.assert_allclose(q[:mode, :-1], q[mode:, :-1], rtol=1e-5, atol=1e-7)
+    np.testing.assert_allclose(q[:, -1], np.repeat([0.3, 0.6], mode))
+    energies = np.loadtxt(tmp_path / 'energy_train.out')
+    np.testing.assert_allclose(energies[:, 0], [0.6101976, 0.5962321], rtol=1e-5)
