@@ -66,8 +66,10 @@ struct Potential_Model {
 
 Potential_Model external_potential(const std::string& name);
 
-Potential_Model read_potential_model(const std::string& filename, const Atom& atom);
-Potential_Model read_potential_model(const std::string& filename, const std::string& header);
+Potential_Model
+read_potential_model(const std::string& filename, const Atom& atom, float* radial_cutoff = nullptr);
+Potential_Model read_potential_model(
+  const std::string& filename, const std::string& header, float* radial_cutoff = nullptr);
 
 std::unique_ptr<Potential> create_single_potential(
   const Potential_Model& model,
