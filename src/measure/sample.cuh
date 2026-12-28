@@ -173,7 +173,7 @@ public:
   Sample_Field atom_virial{&Atom::virial_per_atom};
   Sample_Field mass{&Atom::mass, &Atom::cpu_mass};
 
-  double structure_cutoff = 0.0;
+  double& structure_cutoff() { return gpu_ ? gpu_->structure_cutoff : structure_cutoff_; }
   Structure_Data structure_data(
     const Atom& atom, const Box& box, int p, Structure_Data::Layout layout, bool bead = false);
 
@@ -202,6 +202,7 @@ private:
   std::unique_ptr<XYZ_Output> xyz_;
   std::unique_ptr<Structure_Cells> cells_;
   MultiGPU* gpu_ = nullptr;
+  double structure_cutoff_ = 0.0;
   std::vector<Structure_Data::Partition> parts_;
   size_t virial_ready_ = 0;
   bool charge_ready_ = false;

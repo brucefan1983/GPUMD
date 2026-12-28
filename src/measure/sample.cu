@@ -37,6 +37,7 @@ void Measure_Sample::prepare_cells(int n)
 void Measure_Sample::bind(MultiGPU* gpu)
 {
   gpu_ = gpu;
+  structure_cutoff() = 0.0;
   for (auto* field : fields())
     field->bind(gpu ? this : nullptr);
 }
@@ -119,24 +120,22 @@ const std::vector<float>& Measure_Sample::bec(Force& force, bool enabled)
 
 void Measure_Sample::prepare_virial(int components)
 {
-  auto* gpu = gpu_;
   if (total_.size() >= size_t(components))
     return;
   total_.resize(components);
-  partial_.resize(gpu ? gpu->number_of_partitions() : 1);
+  partial_.resize(gpu_ ? gpu_->number_of_partitions() : 1);
   Local_Atom_Range::resize_partials(partial_, components);
 }
 
 const std::vector<double>& Measure_Sample::virial(GPU_Vector<double>& data, size_t components)
 {
-  auto* gpu = gpu_;
-  if (gpu)
+  if (gpu_)
     components = total_.size();
   if (virial_ready_ >= components)
     return total_;
   const size_t count = components - virial_ready_;
-  if (gpu) {
-    auto atoms = make_atom_range(gpu);
+  if (gpu_) {
+    auto atoms = make_atom_range(gpu_);
     for (auto local : atoms) {
       const int n = local.atom.number_of_atoms;
       if (n)
@@ -271,39 +270,25 @@ Measure_Sample::read(Atom& atom, Sample_Field& field, int components, const Grou
 const std::vector<float>&
 Measure_Sample::read_charge(Atom& atom, Force& force, const Group* group, int label)
 {
-  const auto* cached = charge_ready_ ? &atom.cpu_charge : nullptr;
-  if (gpu_)
-    cached = &charge(atom, force, true, predicted_charge_);
+  const auto* cached =
+    gpu_ || charge_ready_ ? &charge(atom, force, true, predicted_charge_) : nullptr;
+  const auto* source = cached ? nullptr : &charge_source(atom, force);
   return read_sample(
-    cached ? nullptr : &charge_source(atom, force),
-    cached,
-    atom.number_of_atoms,
-    1,
-    group,
-    label,
-    gathered_float_,
-    scratch_float_);
+    source, cached, atom.number_of_atoms, 1, group, label, gathered_float_, scratch_float_);
 }
 
 const std::vector<float>&
 Measure_Sample::read_bec(Atom& atom, Force& force, const Group* group, int label)
 {
-  if (gpu_)
-    bec(force, true);
+  const auto* cached = gpu_ || bec_ready_ ? &bec(force, true) : nullptr;
+  const auto* source = cached ? nullptr : &bec_source(force);
   return read_sample(
-    bec_ready_ ? nullptr : &bec_source(force),
-    bec_ready_ ? &bec_ : nullptr,
-    atom.number_of_atoms,
-    9,
-    group,
-    label,
-    gathered_float_,
-    scratch_float_);
+    source, cached, atom.number_of_atoms, 9, group, label, gathered_float_, scratch_float_);
 }
 
 Structure_Data Measure_Sample::partition_data(int p)
 {
-  if (structure_cutoff > gpu_->cutoff())
+  if (structure_cutoff() > gpu_->cutoff())
     PRINT_INPUT_ERROR("Structure cutoff exceeds the partition neighbor radius.");
   if (parts_.empty())
     parts_ = std::vector<Structure_Data::Partition>(gpu_->number_of_partitions());

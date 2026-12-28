@@ -542,20 +542,19 @@ void Measure::check_compatibility(
 
 Measure::Step Measure::plan(int step)
 {
-  sample_.structure_cutoff = 0.0;
+  auto& cutoff = sample_.structure_cutoff();
+  cutoff = 0.0;
   Step result;
   samples_.clear();
   for (const auto& action : actions_) {
     if (!action->samples(step))
       continue;
     samples_.push_back(action.get());
-    sample_.structure_cutoff = std::max(sample_.structure_cutoff, action->structure_cutoff());
+    cutoff = std::max(cutoff, action->structure_cutoff());
     result.atoms |= action->reads_atoms();
     result.thermo |= action->reads_thermo();
     result.unwrapped |= action->needs_unwrapped_position(step);
   }
-  if (sample_.multigpu())
-    sample_.multigpu()->structure_cutoff = sample_.structure_cutoff;
   return result;
 }
 
@@ -570,8 +569,6 @@ void Measure::pre_run(
   Force& force)
 {
   sample_.bind(atom.partitions);
-  if (atom.partitions)
-    atom.partitions->structure_cutoff = 0.0;
   check_compatibility(adaptive_time_step, integrate, group, force);
   samples_.reserve(actions_.size());
   for (auto& action : actions_) {
@@ -634,10 +631,10 @@ void Measure::end_of_step(
   sample_.begin();
   const auto type = integrate.get_type();
   if (
-    !sample_.multigpu() && sample_.structure_cutoff > 0 && !has_updates() &&
+    !sample_.multigpu() && sample_.structure_cutoff() > 0 && !has_updates() &&
     force.get_number_of_potentials() == 1 &&
     (type == EnsembleType::NVE || type == EnsembleType::NVT_LAN || type == EnsembleType::TI_LIQUID))
-    sample_.use_candidates(force.sampled_neighbors(sample_.structure_cutoff));
+    sample_.use_candidates(force.sampled_neighbors(sample_.structure_cutoff()));
   for (auto* action : samples_) {
     action->end_of_step(
       number_of_steps, step, global_time, integrate, group, atom, box, thermo, force);
