@@ -2734,8 +2734,12 @@ struct Force::Collective::Mesh {
   int fields = 0;
 
   void locate(MultiGPU& devices, const Box& box, const Reciprocal_Atoms* atoms, const char* label);
-  void exchange(MultiGPU& devices, bool reverse, unsigned* sources);
   void channel(MultiGPU& devices, const Reciprocal_Atoms* atoms, bool vdw);
+
+private:
+  void exchange(MultiGPU& devices, bool reverse, unsigned* sources);
+  template <int nfields>
+  void apply_mesh(MultiGPU& devices, const Reciprocal_Atoms* atoms, bool vdw, Mesh_Average average);
 };
 
 void Force::Collective::Mesh::locate(
@@ -2834,21 +2838,24 @@ void Force::Collective::Mesh::exchange(MultiGPU& devices, bool reverse, unsigned
   }
 }
 
-void Force::Collective::Mesh::channel(MultiGPU& devices, const Reciprocal_Atoms* atoms, bool vdw)
+template <int nfields>
+void Force::Collective::Mesh::apply_mesh(
+  MultiGPU& devices, const Reciprocal_Atoms* atoms, bool vdw, Mesh_Average average)
 {
-  const int count = devices.number_of_partitions();
   for (auto local : make_atom_range(&devices)) {
     const int p = local.index;
     const auto stream = local.stream;
     const auto& layout = fft->layout(p);
     auto& w = work[p];
     const int n = local.atom.number_of_atoms;
-    CHECK(gpuMemsetAsync(fft->grid(p), 0, sizeof(gpufftComplex) * layout.grid_size(), stream));
     const size_t halo = static_cast<size_t>(extent[p].left + extent[p].right) * layout.plane_size();
-    if (halo)
-      CHECK(gpuMemsetAsync(w.halo.data(), 0, sizeof(gpufftComplex) * halo, stream));
+    if (nfields == 0) {
+      CHECK(gpuMemsetAsync(fft->grid(p), 0, sizeof(gpufftComplex) * layout.grid_size(), stream));
+      if (halo)
+        CHECK(gpuMemsetAsync(w.halo.data(), 0, sizeof(gpufftComplex) * halo, stream));
+    }
     if (n) {
-      mesh_values<0><<<(n - 1) / 128 + 1, 128, 0, stream>>>(
+      mesh_values<nfields><<<(n - 1) / 128 + 1, 128, 0, stream>>>(
         n,
         layout,
         extent[p],
@@ -2858,12 +2865,18 @@ void Force::Collective::Mesh::channel(MultiGPU& devices, const Reciprocal_Atoms*
         atoms[p],
         vdw,
         para.alpha,
-        Mesh_Average{});
+        average);
       GPU_CHECK_KERNEL
     }
-    if (use_transfer_events && halo)
+    if (nfields == 0 && use_transfer_events && halo)
       devices.partition(p).send_ready.record_on_current_device(stream);
   }
+}
+
+void Force::Collective::Mesh::channel(MultiGPU& devices, const Reciprocal_Atoms* atoms, bool vdw)
+{
+  const int count = devices.number_of_partitions();
+  apply_mesh<0>(devices, atoms, vdw, {});
   unsigned sources[MultiGPU::max_partitions];
   exchange(devices, false, sources);
   fft->forward();
@@ -2902,41 +2915,10 @@ void Force::Collective::Mesh::channel(MultiGPU& devices, const Reciprocal_Atoms*
     for (int d = 0; d < 7; ++d)
       average.value[d] = scale * sum[d];
   }
-  for (auto local : make_atom_range(&devices)) {
-    const int p = local.index;
-    const int n = local.atom.number_of_atoms;
-    if (!n)
-      continue;
-    const auto stream = local.stream;
-    const auto& layout = fft->layout(p);
-    auto& w = work[p];
-    if (fields == 10) {
-      mesh_values<10><<<(n - 1) / 128 + 1, 128, 0, stream>>>(
-        n,
-        layout,
-        extent[p],
-        w.points.data(),
-        fft->grid(p),
-        w.halo.data(),
-        atoms[p],
-        vdw,
-        para.alpha,
-        average);
-    } else {
-      mesh_values<4><<<(n - 1) / 128 + 1, 128, 0, stream>>>(
-        n,
-        layout,
-        extent[p],
-        w.points.data(),
-        fft->grid(p),
-        w.halo.data(),
-        atoms[p],
-        vdw,
-        para.alpha,
-        average);
-    }
-    GPU_CHECK_KERNEL
-  }
+  if (fields == 10)
+    apply_mesh<10>(devices, atoms, vdw, average);
+  else
+    apply_mesh<4>(devices, atoms, vdw, average);
   wait_for_receivers(devices, sources);
 }
 
