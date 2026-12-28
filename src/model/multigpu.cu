@@ -2230,8 +2230,7 @@ template <class Model>
 class Force::Charge_Partitions : public Collective
 {
 public:
-  Charge_Partitions(const char* filename, const RunInput& input, bool needs_ghost_charge)
-    : model_(filename, input), needs_ghost_charge_(needs_ghost_charge)
+  Charge_Partitions(const char* filename, const RunInput& input) : model_(filename, input)
   {
     rc = model_.cutoff();
     if (model_.has_charge())
@@ -2280,7 +2279,7 @@ public:
 
     if (has_charge) {
       remove_mean(devices, atoms.charge);
-      if (needs_ghost_charge_)
+      if (model.needs_ghost_charge())
         devices.exchange_inner(atoms.charge);
     }
 
@@ -2329,7 +2328,6 @@ public:
 
 private:
   Model model_;
-  bool needs_ghost_charge_;
   NEP_Slab slab_;
   struct Partition {
     typename Model::ANN ann;
@@ -2770,11 +2768,9 @@ std::unique_ptr<Potential> Force::create_partitioned_potential(
   } else if (mode == Partition_Mode::Reciprocal) {
     const char* filename = tokens[1].c_str();
     if (model.type == Potential_Model::Charge)
-      collective = std::make_unique<Charge_Partitions<NEP_Charge_Model>>(
-        filename, input, model.name == "qnep1");
+      collective = std::make_unique<Charge_Partitions<NEP_Charge_Model>>(filename, input);
     else
-      collective =
-        std::make_unique<Charge_Partitions<NEP_Charge_VDW_Model>>(filename, input, false);
+      collective = std::make_unique<Charge_Partitions<NEP_Charge_VDW_Model>>(filename, input);
   }
   if (collective) {
     parts.collective = collective.get();
