@@ -190,6 +190,32 @@ def test_periodic_measurements(tmp_path, gpumd_command, interval, frames):
     np.testing.assert_allclose(actual, expected, atol=1e-8, rtol=0)
 
 
+@pytest.mark.fast
+def test_dump_shock_nemd_temperature(tmp_path, gpumd_command):
+    speed = np.sqrt(3 * 8.617343e-5 * 300 / 40) / 10.18051
+    with (tmp_path / 'model.xyz').open('w') as model:
+        model.write(
+            '39\nLattice="29 0 0 0 20 0 0 0 20" pbc="T T T" '
+            'Properties=species:S:1:pos:R:3:mass:R:1:vel:R:3\n'
+        )
+        for n, x, drift in [(19, 5, 0.001), (20, 15, -0.001)]:
+            for i in range(n):
+                angle = 2 * np.pi * i / n
+                model.write(f'Ar {x} {2 + 4 * (i % 5)} {2 + 4 * (i // 5)} 40 {drift} '
+                            f'{speed * np.cos(angle)} {speed * np.sin(angle)}\n')
+    (tmp_path / 'potential.txt').write_text('lj 1 Ar\n0 1 2\n')
+    (tmp_path / 'run.in').write_text(
+        POTENTIAL + 'time_step 1\nensemble nve\ndump_shock_nemd interval 1 bin_size 10\nrun 1\n'
+    )
+    result = subprocess.run(
+        [gpumd_command], cwd=tmp_path, capture_output=True, text=True, timeout=120,
+        env={**os.environ, **resolve_device_environment(None)},
+    )
+    assert result.returncode == 0, result.stdout + result.stderr
+    np.testing.assert_allclose(np.loadtxt(tmp_path / 'vp_hist.txt'), [0.1, -0.1, 0])
+    np.testing.assert_allclose(np.loadtxt(tmp_path / 'temperature_hist.txt'), [300, 300, 0])
+
+
 def _run_xyz(path, gpumd_command, commands, workers, background):
     with (path / 'model.xyz').open('w') as model:
         model.write(
