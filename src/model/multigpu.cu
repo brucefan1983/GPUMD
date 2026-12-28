@@ -1431,7 +1431,7 @@ enum class Partition_Mode { Single, Domain, Reciprocal, Molecular };
 Partition_Mode partition_mode(const Potential_Model& model)
 {
   using Model = Potential_Model;
-  if (model.layout == Model::Domain || model.type == Model::Nep || model.type == Model::Temperature)
+  if (model.layout == Model::Domain)
     return Partition_Mode::Domain;
   if (model.uses_reciprocal_space())
     return Partition_Mode::Reciprocal;
