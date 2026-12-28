@@ -16,6 +16,7 @@
 #pragma once
 #include "utilities/nep_spin/spin_wall.cuh"
 
+#include "force/neighbor.cuh"
 #include "force/nep/nep_neighbor.cuh"
 #include "force/potential.cuh"
 #include "utilities/common.cuh"
@@ -27,21 +28,10 @@
 #include <string>
 #include <vector>
 
-class Atom;
+class RunInput;
 struct NEP_Spin_Model_File;
 
-class Spin_Potential : public Potential
-{
-public:
-  virtual const std::vector<int>& spin_types() const = 0;
-  void request_force_snapshot(std::vector<GPU_Vector<double>>& target) { snapshots_ = &target; }
-  void save_force_snapshot(Atom& atom, int p, gpuStream_t stream);
-
-private:
-  std::vector<GPU_Vector<double>>* snapshots_ = nullptr;
-};
-
-class NEP_Spin : public Spin_Potential
+class NEP_Spin : public Potential
 {
 public:
   struct ParaMB {
@@ -164,11 +154,20 @@ private:
   };
 
 public:
+  NEP_Spin(const char* filename, int num_atoms, const RunInput& input);
   NEP_Spin(const NEP_Spin_Model_File& file, int num_atoms, bool print_model);
-  virtual ~NEP_Spin(void);
+  ~NEP_Spin() override;
 
+  void initialize_atoms(Atom& atom) override;
   void compute(const Force_Input& input) override;
+  double domain_cutoff() const override { return rc; }
+  void reset_state() override { neighbors_.invalidate(); }
 
+private:
+  void compute_forces(
+    const Force_Domain& domain,
+    const Candidate_List& candidates,
+    const Force_Context& context) override;
   void compute_small_box(const Force_Domain& domain, const double* spin, double* mforce);
   void compute_large_box(
     const Force_Domain& domain,
@@ -176,9 +175,7 @@ public:
     const double* spin,
     double* mforce);
 
-  const std::vector<int>& spin_types() const override { return model_.spin_type_active; }
-
-private:
+  NeighborManager neighbors_;
   Model model_;
   Data data_;
   NEP_Spin::ParaMB paramb_;

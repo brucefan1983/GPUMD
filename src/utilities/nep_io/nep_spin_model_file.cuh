@@ -37,7 +37,6 @@ struct NEP_Spin_Model_File {
   std::vector<double> energy_reference;
   std::vector<float> parameters, q_scaler;
 
-  static bool is_spin_model(const std::string& filename);
   bool read(std::istream& input, std::string& error);
 };
 

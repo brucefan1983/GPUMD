@@ -83,11 +83,14 @@ inline bool is_pimd(const EnsembleType type)
   return type == EnsembleType::RPMD || type == EnsembleType::TRPMD || type == EnsembleType::PIMD;
 }
 
+class Action;
 class Langevin_State;
 
 class Ensemble
 {
 public:
+  virtual bool repeats_force() const { return false; }
+  void set_force_actions(const std::vector<Action*>& actions) { force_actions_ = actions; }
   virtual double neighbor_cutoff() const { return 0.0; }
   Ensemble(void);
   virtual ~Ensemble(void);
@@ -172,6 +175,7 @@ public:
   std::vector<double> energy_transferred_n;
 
 protected:
+  std::vector<Action*> force_actions_;
   Local_Atom_Range get_local_atoms(Atom& atom, gpuStream_t stream = nullptr) const
   {
     return make_atom_range(atom, stream);

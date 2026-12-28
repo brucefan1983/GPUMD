@@ -39,7 +39,6 @@ Major contributors:
 #include "force/sw/sw.cuh"
 #include "force/tersoff/tersoff1988.cuh"
 #include "force/tersoff/tersoff1989.cuh"
-#include "nep_spin/runtime.cuh"
 #include "potential.cuh"
 #include "single_potential.cuh"
 #include "utilities/common.cuh"
@@ -187,31 +186,14 @@ void Force::parse_potential(
     PRINT_INPUT_ERROR("All potential commands must precede potential_mode.");
   }
   const auto model = read_potential_model(tokens[1], atom);
-  std::unique_ptr<Potential> potential;
-  if (model.type == Potential_Model::Spin) {
-    check_nep_parameters(tokens);
-    if (!potentials_.empty())
-      PRINT_INPUT_ERROR("NEP_Spin must be the only potential in a run.");
-    spin_runtime_.reset(new Spin_Runtime(run_input));
-    const auto file = Spin_Runtime::read_model(tokens[1]);
-    potential = spin_runtime_->create_potential(file, atom.number_of_atoms);
-  } else {
-    potential = create_single_potential(model, tokens, box, atom, run_input);
-    if (!potential)
-      PRINT_INPUT_ERROR("Potential creation failed.");
-  }
+  auto potential = create_single_potential(model, tokens, box, atom, run_input);
+  if (!potential)
+    PRINT_INPUT_ERROR("Potential creation failed.");
+  potential->initialize_atoms(atom);
   is_fcp_ = model.type == Potential_Model::Fcp;
   is_short_range_nep_ = (potentials_.empty() || is_short_range_nep_) &&
                         model.type == Potential_Model::Nep && !run_input.contains("dftd3");
   potentials_.push_back(std::move(potential));
-  if (spin_runtime_ && potentials_.size() != 1) {
-    PRINT_INPUT_ERROR("NEP_Spin must be the only potential in a run.");
-  }
-  if (spin_runtime_) {
-    spin_runtime_->initialize(atom);
-    atom.spin_per_atom.copy_from_host(atom.cpu_spin_per_atom.data());
-    atom.spin_velocity_per_atom.copy_from_host(atom.cpu_spin_velocity_per_atom.data());
-  }
   has_non_nep_ = has_non_nep_ || !model.is_nep;
   if (potentials_.size() > 1 && has_non_nep_) {
     PRINT_INPUT_ERROR("Multiple potentials may only be used with NEP potentials.\n");
@@ -313,22 +295,6 @@ Potential& Force::get_potential(const int index)
   return *potentials_[index];
 }
 
-void Force::prepare_compute(
-  const int number_of_atoms,
-  Box& box,
-  GPU_Vector<double>& position_per_atom,
-  GPU_Vector<double>& potential_per_atom,
-  GPU_Vector<double>& force_per_atom,
-  GPU_Vector<double>& virial_per_atom,
-  int* position_image)
-{
-  if (potentials_.empty()) {
-    PRINT_INPUT_ERROR("A potential must be initialized before force evaluation.");
-  }
-  apply_pbc(box, position_per_atom, position_per_atom, position_image);
-  clear_force_properties(number_of_atoms, potential_per_atom, force_per_atom, virial_per_atom);
-}
-
 const GPU_Vector<double>& Force::apply_pbc(
   const Box& box,
   const GPU_Vector<double>& position,
@@ -369,8 +335,38 @@ void Force::complete_neighbors(Box& box, int n, const GPU_Vector<double>& positi
   request_.coverage = fallback_->cutoff();
 }
 
-void Force::compute_potentials(Force_Input input)
+void Force::compute(
+  const int number_of_atoms,
+  Box& box,
+  GPU_Vector<double>& position_per_atom,
+  GPU_Vector<int>& type,
+  const std::vector<Group>& group,
+  GPU_Vector<double>& potential_per_atom,
+  GPU_Vector<double>& force_per_atom,
+  GPU_Vector<double>& virial_per_atom,
+  int* position_image,
+  const GPU_Vector<double>* spin,
+  GPU_Vector<double>* mforce)
 {
+  check_force_array_sizes(
+    number_of_atoms, type, position_per_atom, potential_per_atom, force_per_atom, virial_per_atom);
+  if (potentials_.empty()) {
+    PRINT_INPUT_ERROR("A potential must be initialized before force evaluation.");
+  }
+  apply_pbc(box, position_per_atom, position_per_atom, position_image);
+  clear_force_properties(number_of_atoms, potential_per_atom, force_per_atom, virial_per_atom);
+  Force_Input input{
+    number_of_atoms,
+    box,
+    type,
+    position_per_atom,
+    potential_per_atom,
+    force_per_atom,
+    virial_per_atom,
+    group,
+    static_cast<float>(temperature_)};
+  input.spin = spin;
+  input.mforce = mforce;
   request_.list = {};
   request_.coverage = 0;
   input.request = &request_;
@@ -384,39 +380,6 @@ void Force::compute_potentials(Force_Input input)
   }
 }
 
-void Force::compute(
-  const int number_of_atoms,
-  Box& box,
-  GPU_Vector<double>& position_per_atom,
-  GPU_Vector<int>& type,
-  const std::vector<Group>& group,
-  GPU_Vector<double>& potential_per_atom,
-  GPU_Vector<double>& force_per_atom,
-  GPU_Vector<double>& virial_per_atom,
-  int* position_image)
-{
-  check_force_array_sizes(
-    number_of_atoms, type, position_per_atom, potential_per_atom, force_per_atom, virial_per_atom);
-  prepare_compute(
-    number_of_atoms,
-    box,
-    position_per_atom,
-    potential_per_atom,
-    force_per_atom,
-    virial_per_atom,
-    position_image);
-  compute_potentials(
-    {number_of_atoms,
-     box,
-     type,
-     position_per_atom,
-     potential_per_atom,
-     force_per_atom,
-     virial_per_atom,
-     group,
-     static_cast<float>(temperature_)});
-}
-
 void Force::compute(Box& box, Atom& atom, const std::vector<Group>& group)
 {
   const int number_of_atoms = atom.number_of_atoms;
@@ -426,48 +389,16 @@ void Force::compute(Box& box, Atom& atom, const std::vector<Group>& group)
     PRINT_INPUT_ERROR("Position image array must have three components per atom.");
   }
   int* position_image = atom.position_image.size() > 0 ? atom.position_image.data() : nullptr;
-  if (!spin_runtime_) {
-    compute(
-      number_of_atoms,
-      box,
-      atom.position_per_atom,
-      atom.type,
-      group,
-      atom.potential_per_atom,
-      atom.force_per_atom,
-      atom.virial_per_atom,
-      position_image);
-    return;
-  }
-
-  if (potentials_.size() != 1) {
-    PRINT_INPUT_ERROR("Spin-aware force dispatch requires one NEP_Spin potential.");
-  }
-  check_force_array_sizes(
-    number_of_atoms,
-    atom.type,
-    atom.position_per_atom,
-    atom.potential_per_atom,
-    atom.force_per_atom,
-    atom.virial_per_atom);
-  if (
-    atom.spin_per_atom.size() != static_cast<std::size_t>(number_of_atoms) * 3 ||
-    atom.mforce_per_atom.size() != static_cast<std::size_t>(number_of_atoms) * 3) {
-    PRINT_INPUT_ERROR("NEP_Spin requires three spin and mforce components per atom.");
-  }
-  prepare_compute(
+  compute(
     number_of_atoms,
     box,
     atom.position_per_atom,
+    atom.type,
+    group,
     atom.potential_per_atom,
     atom.force_per_atom,
     atom.virial_per_atom,
-    position_image);
-  atom.mforce_per_atom.fill(0.0);
-  GPU_CHECK_KERNEL
-  spin_runtime_->compute(*potentials_[0], box, atom);
-  if (request_.cutoff > 0) {
-    request_.list = {};
-    complete_neighbors(box, number_of_atoms, atom.position_per_atom);
-  }
+    position_image,
+    &atom.spin_per_atom,
+    &atom.mforce_per_atom);
 }

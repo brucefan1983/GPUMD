@@ -180,7 +180,6 @@ void EnhancedSamplingEngine::calculate(const Box& box, Atom& atom, const bool co
   }
 
   cv_derivatives_.fill(0.0);
-  total_bias_virial_.fill(0.0);
 
   for (size_t cv_index = 0; cv_index < cvs_.size(); ++cv_index) {
     cvs_[cv_index]->compute(box, atom.position_per_atom, cv_values_.data() + cv_index);
@@ -198,6 +197,18 @@ void EnhancedSamplingEngine::calculate(const Box& box, Atom& atom, const bool co
     static_cast<int>(biases_.size()), bias_energies_.data(), total_bias_energy_.data());
   GPU_CHECK_KERNEL
 
+  apply_bias(atom);
+
+  if (collect_output_energy) {
+    gpu_enhanced_sampling_sum_potential<<<1, 1024>>>(
+      number_of_atoms_, atom.potential_per_atom.data(), potential_before_after_.data() + 1);
+    GPU_CHECK_KERNEL
+  }
+}
+
+void EnhancedSamplingEngine::apply_bias(Atom& atom)
+{
+  total_bias_virial_.fill(0.0);
   for (size_t cv_index = 0; cv_index < cvs_.size(); ++cv_index) {
     cvs_[cv_index]->add_force_virial(
       cv_derivatives_.data() + cv_index,
@@ -211,12 +222,6 @@ void EnhancedSamplingEngine::calculate(const Box& box, Atom& atom, const bool co
   gpu_enhanced_sampling_add_bias_energy<<<grid_size, block_size>>>(
     number_of_atoms_, total_bias_energy_.data(), atom.potential_per_atom.data());
   GPU_CHECK_KERNEL
-
-  if (collect_output_energy) {
-    gpu_enhanced_sampling_sum_potential<<<1, 1024>>>(
-      number_of_atoms_, atom.potential_per_atom.data(), potential_before_after_.data() + 1);
-    GPU_CHECK_KERNEL
-  }
 }
 
 void EnhancedSamplingEngine::check()

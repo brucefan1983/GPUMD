@@ -315,6 +315,11 @@ void EnhancedSamplingAction::post_force(
   engine_.calculate(box, atom, should_output(md_step));
 }
 
+void EnhancedSamplingAction::reapply_force(int, const std::vector<Group>&, Atom& atom, Box&, Force&)
+{
+  engine_.apply_bias(atom);
+}
+
 void EnhancedSamplingAction::end_of_step(
   const int,
   const int step,

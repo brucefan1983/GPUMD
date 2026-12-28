@@ -482,6 +482,7 @@ void Measure::pre_run(
     else if (phase == Action::Update::AfterForce)
       after_force_.push_back(action.get());
   }
+  integrate.set_force_actions(after_force_);
 }
 
 void Measure::setup_force(

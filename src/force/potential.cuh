@@ -19,6 +19,7 @@
 #include "utilities/gpu_vector.cuh"
 #include <memory>
 
+class Atom;
 class NeighborManager;
 
 struct Force_Context {
@@ -26,6 +27,8 @@ struct Force_Context {
   float temperature = 0.0f;
   const int* global_id = nullptr;
   bool rebuilt = false;
+  const GPU_Vector<double>* spin = nullptr;
+  GPU_Vector<double>* mforce = nullptr;
 };
 
 struct Force_Input {
@@ -44,7 +47,11 @@ struct Force_Input {
   Neighbor_Error* pending_error = nullptr;
 
   Neighbor_Request* request = nullptr;
+  const GPU_Vector<double>* spin = nullptr;
+  GPU_Vector<double>* mforce = nullptr;
   Candidate_List neighbors(NeighborManager& manager) const;
+
+  Force_Context context() const { return {group, temperature, nullptr, false, spin, mforce}; }
 
   Force_Domain domain() const
   {
@@ -69,6 +76,7 @@ public:
   double rc = 0.0;
   virtual ~Potential();
 
+  virtual void initialize_atoms(Atom&) {}
   virtual void compute(const Force_Input& input);
   virtual double domain_cutoff() const { return name_ ? rc : 0.0; }
   void compute_domain(

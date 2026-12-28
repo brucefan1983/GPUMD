@@ -21,14 +21,13 @@ Major contributors:
 
 #include "atom.cuh"
 #include "box.cuh"
+#include "force/single_potential.cuh"
 #include "group.cuh"
 #include "read_xyz.cuh"
 #include "utilities/common.cuh"
 #include "utilities/error.cuh"
 #include "utilities/gpu_macro.cuh"
 #include "utilities/nep_io/compact_nep.cuh"
-#include "utilities/nep_io/nep_file.cuh"
-#include "utilities/nep_io/nep_spin_model_file.cuh"
 #include "utilities/read_file.cuh"
 #include "utilities/run_input.cuh"
 #include <climits>
@@ -375,7 +374,7 @@ void initialize_position(
   const auto filename_potential = get_last_potential_filename(run_input);
   const auto header = get_potential_header(filename_potential);
   atom.type_symbols.assign(header.begin() + 2, header.end());
-  const bool spin_model = NEP_Spin_Model_File::is_spin_model(filename_potential);
+  const auto model = read_potential_model(filename_potential, header.front());
 
   read_xyz_line_1(input, atom.number_of_atoms);
   int property_offset[8] = {0, 0, 0, 0, 0, 0, 0, 0};
@@ -390,7 +389,7 @@ void initialize_position(
     has_charge,
     atom.has_spin,
     atom.spin_velocity_initialized,
-    spin_model,
+    model.uses_spin(),
     num_columns,
     property_offset,
     group);
@@ -401,10 +400,7 @@ void initialize_position(
   input.close();
 
   prepare_compact_nep_files(
-    atom.type_symbols,
-    atom.cpu_type,
-    run_input,
-    NEP_File::is_nep_header(header.front()) && !spin_model);
+    atom.type_symbols, atom.cpu_type, run_input, model.supports_compaction());
 
   const int num_grouping_methods = static_cast<int>(group.size());
   for (int m = 0; m < num_grouping_methods; ++m) {

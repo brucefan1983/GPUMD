@@ -141,12 +141,9 @@ void Spin_Ensemble::initialize_run(
 {
   if (!lattice_ && spin_lattice_enabled_ && (!std::isfinite(time_step) || time_step <= 0.0))
     PRINT_INPUT_ERROR("Coupled spin dynamics requires a finite positive timestep.");
-  if (force_.get_number_of_potentials() != 1)
-    PRINT_INPUT_ERROR("A spin ensemble requires one NEP-spin potential.");
-  potential_ = dynamic_cast<Spin_Potential*>(&force_.get_potential(0));
-  if (!potential_)
+  const auto& spin_types = atom.spin_type_active;
+  if (spin_types.empty())
     PRINT_INPUT_ERROR("A spin ensemble requires a NEP-spin potential.");
-  const auto& spin_types = potential_->spin_types();
 
   if (lattice_) {
     initialize_lattice(*lattice_);
@@ -187,8 +184,6 @@ void Spin_Ensemble::initialize_run(
 
   if (type == EnsembleType::MTTK)
     pressure_virial_.resize(atoms.size());
-  if (!use_spin_tspin_)
-    modifiers_.fields().resize(atoms.size());
   if (uses_lattice_midpoint()) {
     atoms.enable_unwrapped_position();
   }
@@ -250,8 +245,6 @@ void Spin_Ensemble::compute1(
   if (!use_spin_tspin_)
     spin_integrator_->initialize_midpoint();
   spin_integrator_->compute1(dt);
-  if (!use_spin_tspin_)
-    potential_->request_force_snapshot(modifiers_.fields());
 }
 void Spin_Ensemble::compute2(
   double dt,
@@ -268,7 +261,7 @@ void Spin_Ensemble::compute2(
   if (use_spin_tspin_)
     spin_integrator_->compute2(dt);
   if (midpoint)
-    refresh_endpoint(dt, force, box, atom, group, thermo);
+    refresh_endpoint(step, dt, force, box, atom, group, thermo);
   if (lattice_) {
     if (!midpoint)
       prepare_pressure_virial(atom);
@@ -286,6 +279,6 @@ void Spin_Ensemble::compute2(
   }
   if (!use_spin_tspin_ && !midpoint) {
     update_unwrapped_position(atom, box);
-    refresh_endpoint(dt, force, box, atom, group, thermo);
+    refresh_endpoint(step, dt, force, box, atom, group, thermo);
   }
 }

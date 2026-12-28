@@ -23,7 +23,6 @@ Major contributors:
 #include "utilities/nep_spin/spin_layout.cuh"
 #include <algorithm>
 #include <cmath>
-#include <fstream>
 #include <limits>
 
 namespace
@@ -302,12 +301,4 @@ bool NEP_Spin_Model_File::read(std::istream& input, std::string& error)
     projection_parameter_count;
   return reader.block("parameters", parameter_count, parameters, false) &&
          reader.block("q_scaler", dim, q_scaler, true) && reader.check_unhandled();
-}
-
-bool NEP_Spin_Model_File::is_spin_model(const std::string& filename)
-{
-  std::ifstream input(filename);
-  std::string model;
-  std::string error;
-  return NEP_File::read_model_name(input, model, error) && model == "nep_spin";
 }
