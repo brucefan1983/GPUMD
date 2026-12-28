@@ -22,9 +22,8 @@ squared magnitudes, and rank-2 spin tensors
 when permitted by :ref:`spin_l_max <kw_spin_l_max>`. Order 4 also includes
 cubic and quartic spin inputs.
 
-This is not an upper bound on the polynomial degree or body order of the
-energy: squared tensor norms and the nonlinear fitting network combine
-these inputs. See :ref:`nep_spin_contractions`.
+The network combines these inputs nonlinearly, so the final energy can contain higher-order terms.
+See :ref:`nep_spin_contractions`.
 
 Output
 ------

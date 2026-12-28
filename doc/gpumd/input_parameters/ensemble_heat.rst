@@ -1,10 +1,13 @@
 .. _kw_ensemble_heat:
+.. _nemd:
+.. index::
+   single: NEMD method
 
 ``ensemble`` (thermal transport)
 ====================================
 
-Heat a source region and cool a sink region for :ref:`nonequilibrium thermal transport <nemd>`.
-For coupling to an electron temperature grid, see :ref:`TTM integrators <kw_ensemble_ttm>`.
+Use two local heat baths for nonequilibrium molecular dynamics (NEMD).
+For thermal transport, we recommend ``heat_lan`` [Li2019]_.
 
 Syntax
 ------
@@ -20,23 +23,20 @@ Syntax
 Parameters
 ----------
 
-* For temperature control, ``T`` is the mean of the two target temperatures, in K.
+* For temperature control, ``T`` is the mean of the two target temperatures in K. Use ``T > 0`` and ``abs(delta_T) < T``.
   The source and sink targets are ``T + delta_T`` and ``T - delta_T``, so their difference is ``2 * delta_T``.
-* ``T_coup`` is the thermostat coupling time in time steps; see :ref:`units and suggested parameters <choice_of_parameters>`.
-* ``label_source`` and ``label_sink`` select groups in grouping method 0.
+* ``T_coup`` is the thermostat coupling time in time steps. See :ref:`units and suggested parameters <choice_of_parameters>`.
+* ``label_source`` and ``label_sink`` select distinct groups in grouping method 0.
 * ``heat_nhc``, ``heat_bdp``, and ``heat_lan`` use :ref:`Nosé-Hoover chain <nose_hoover_chain_thermostat>`, :ref:`Bussi-Donadio-Parrinello <bdp_thermostat>`, and :ref:`Langevin <langevin_thermostat>` thermostats, respectively.
 
 With ``heat_nhc_power``, ``power`` is the positive heating and cooling rate in eV/fs for each entire group.
 The source receives energy and the sink loses energy at the specified rate as long as their kinetic energies allow.
 The required arguments ``T`` and ``T_coup`` must satisfy ``T > 0`` and ``T_coup >= 1`` but do not control the rate.
 
-The last form of ``heat_lan`` selects spatial regions instead of fixed atom groups.
-Each brace-enclosed placeholder represents six numbers, entered without braces:
-``a_min a_max b_min b_max c_min c_max``.
-They are fractional-coordinate bounds along the three cell vectors.
-Each pair must satisfy :math:`0 \leq s_\mathrm{min} < s_\mathrm{max} \leq 1`, and the source and sink regions must not overlap.
-The lower bounds are included and the upper bounds are excluded.
-Region membership is determined from the current atomic positions during integration, so atoms can enter and leave the heat baths.
+For spatial baths, replace each ``heat_lan`` bounds placeholder with six fractional coordinates
+``a_min a_max b_min b_max c_min c_max`` along the cell vectors.
+Use nonoverlapping regions with :math:`0 \leq s_\mathrm{min} < s_\mathrm{max} \leq 1` on each axis.
+Each bath acts on atoms currently in its region, including the lower bound and excluding the upper bound.
 
 Output
 ------
@@ -46,17 +46,30 @@ None.
 Examples
 --------
 
-Apply source and sink targets of 310 K and 290 K to groups 0 and 1::
+In :ref:`model.xyz <model_xyz>`, set the ``pbc`` flag for the transport direction to ``T``.
+In grouping method 0, label the slabs from left to right as 0, 1, 3, 2 and 0.
+:ref:`Fix <kw_fix>` the atoms in group 0 to form adiabatic walls at both ends.
+Apply heat baths at 310 K and 290 K to groups 1 and 2, respectively::
 
-    ensemble heat_lan 300 100 10 0 1
+  fix 0
+  ensemble heat_lan 300 100 10 1 2
 
-Apply Langevin heat baths to two spatial slabs::
+For spatial baths with the outer 10% at each end fixed, replace the ``ensemble`` line with::
 
-  ensemble heat_lan 300 100 10 0 0.1 0 1 0 1 0.5 0.6 0 1 0 1
-
-This places the 310 K source at :math:`0 \leq s_a < 0.1` and the 290 K sink at :math:`0.5 \leq s_a < 0.6`, spanning the full cell along the other two fractional coordinates.
+  ensemble heat_lan 300 100 10 0.1 0.2 0 1 0 1 0.8 0.9 0 1 0 1
 
 Notes
 -----
 
-None.
+Use :ref:`compute <kw_compute>` with ``temperature`` for fixed-group temperatures and cumulative bath energies in :ref:`compute.out <compute_out>`.
+For spatial temperature profiles, use :ref:`compute_chunk <kw_compute_chunk>`.
+
+For steady-state power :math:`\dot Q`, the conductance per unit area and the apparent conductivity are [Li2019]_
+
+.. math::
+
+   G = \frac{\dot Q}{S\Delta T}, \qquad \kappa(L) = G L.
+
+Here :math:`S` is the cross-sectional area and :math:`L` is the source-to-sink distance.
+Use the full bath temperature difference :math:`\Delta T` (``2 * delta_T`` for temperature control).
+With ``heat_nhc_power``, measure the steady-state temperature difference between the two groups.

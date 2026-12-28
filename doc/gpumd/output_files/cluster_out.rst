@@ -5,25 +5,22 @@
 ``cluster.out``
 ===============
 
-This file contains on-the-fly geometric cluster counts, atom-number moments, and optional size histograms.
-It is generated when invoking the :ref:`compute_cluster keyword <kw_compute_cluster>`.
+:ref:`compute_cluster <kw_compute_cluster>` appends two ``#`` lines per run with the settings and column names.
 
 File format
 -----------
 
-At the start of each :ref:`run <kw_run>`, two ``#``-prefixed header lines are written.
-The first records the cutoff and active command settings, and the second lists the column names.
-Each sampled step appends one whitespace-separated row whose first 7 columns are:
+For each sampled step, let :math:`s` be the size in atoms of a cluster meeting ``min_size`` :math:`M`.
+The sums :math:`S_1 = \sum s` and :math:`S_2 = \sum s^2` include only these clusters.
 
-* column 1: :term:`MD` step
-* column 2: ``n_selected`` — total number of active atoms matching the selection criteria
-* column 3: ``n_clusters`` — number of clusters with atom count :math:`s \ge M` (:attr:`min_size`)
-* column 4: ``s_max`` — atom count of the largest cluster with :math:`s \ge M` (``0`` if ``n_clusters == 0``)
-* column 5: ``s_num_avg`` — number-average cluster size :math:`S_n` in atoms
-* column 6: ``s_wt_avg`` — weight-average cluster size :math:`S_w` in atoms
-* column 7: ``s_wt_avg_excl_max`` — reduced weight-average cluster size :math:`S_w'` excluding one ``s_max`` cluster (``0`` when ``n_clusters <= 1``)
+#. MD step.
+#. ``n_selected`` — atoms selected before applying ``min_size``.
+#. ``n_clusters`` — number :math:`n` of qualifying clusters.
+#. ``s_max`` — largest qualifying size :math:`s_{\max}`.
+#. ``s_num_avg`` — number average :math:`S_1/n`.
+#. ``s_wt_avg`` — weight average :math:`S_2/S_1`.
+#. ``s_wt_avg_excl_max`` — weight average excluding one largest cluster, :math:`(S_2-s_{\max}^2)/(S_1-s_{\max})`.
 
-When :attr:`histo` :math:`K` is specified, :math:`K` additional integer columns are appended on the same line:
-
-* columns :math:`8 \dots 7 + K - 1`: cluster counts for exact atom sizes :math:`s = M, M+1, \dots, M + K - 2`
-* column :math:`7 + K`: cluster count for the tail bin :math:`s \ge M + K - 1`
+Empty sets give zero for the maximum and averages.
+With ``histo`` :math:`K`, the next :math:`K-1` columns count clusters of sizes :math:`M,\ldots,M+K-2`.
+The last column counts all clusters of size :math:`s\ge M+K-1`.

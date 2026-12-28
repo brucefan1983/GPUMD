@@ -17,10 +17,7 @@ Syntax
 Parameters
 ----------
 
-``<number_of_neurons>`` corresponds to :math:`N_\mathrm{neu}` in the :ref:`NEP formalism <nep_formalism>` [Fan2022b]_.
-Values must satisfy :math:`1 \leq N_\mathrm{neu} \leq 120`.
-
-The default value is 30, which is relatively small but can lead to relatively high speed.
+The single hidden layer has 1 to 120 neurons per element (default 30).
 
 Output
 ------
@@ -37,4 +34,5 @@ Examples
 Notes
 -----
 
-Larger values rarely lead to a notable improvement.
+For the standard NEP4 energy model [Song2024]_, the number of trainable network parameters is
+:math:`(N_\mathrm{des}+2)N_\mathrm{neu}N_\mathrm{typ}+1`, where :math:`N_\mathrm{des}` is the :ref:`descriptor dimension <nep_model_dimensions>`, :math:`N_\mathrm{neu}` is the number of neurons and :math:`N_\mathrm{typ}` is the number of elements.

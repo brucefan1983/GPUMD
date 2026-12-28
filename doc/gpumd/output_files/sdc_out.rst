@@ -36,5 +36,4 @@ The header records the command parameters, format version, atom count, cell, sam
 Notes
 -----
 
-The results cover all atoms unless a group is selected with ``compute_sdc``.
-Each run contributes a separate block of averages.
+None.

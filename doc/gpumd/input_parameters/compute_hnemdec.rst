@@ -1,11 +1,13 @@
 .. _kw_compute_hnemdec:
+.. _hnemdec:
 .. index::
    single: compute_hnemdec (keyword in run.in)
+   single: HNEMDEC
 
 ``compute_hnemdec``
 =======================
 
-This keyword is used to calculate the multicomponent system thermal conductivity using the :ref:`homogeneous nonequilibrium molecular dynamics Evans-Cummings algorithm <hnemdec>` (:term:`HNEMDEC`) method.
+Compute Onsager coefficients for multicomponent thermal transport using the Evans-Cummings algorithm (HNEMDEC).
 
 Syntax
 ------
@@ -17,60 +19,34 @@ Syntax
 Parameters
 ----------
 
-``driving_force`` determines which type of driving force to use. It could be zero or non zero positive integer, which means thermal driving force or diffusive driving force.
-In the case of zero, heat flux is equivalent to dissipative flux, with driving force :math:`F_e` in the units of Å\ :sup:`-1`.
-For a non zero positive integer such as :math:`i`, a momentum flux of the :math:`ith` element is produced as dissipative flux, with driving force :math:`F_e` in the units of eV/Å. For a compacted multi-element NEP potential, the element order is the active atom type list printed at initialization; otherwise, it is the order in the first line of nep.txt.
+``driving_force`` selects the current driven by the field ``Fe_x Fe_y Fe_z``.
 
-``output_interval`` is the number of MD steps per output block.
-Each row contains coefficients averaged over that block.
+* ``0`` drives the heat current. Enter the field in Å\ :sup:`-1`.
+* A positive index :math:`i` drives the momentum current of the :math:`i`-th element. Enter the field in eV/Å.
+  Count from 1 in the potential file's element list. For a compacted NEP model, use the active type order printed at initialization.
 
-``Fe_x`` is the :math:`x` direction component of the external driving force :math:`F_e`.
-
-``Fe_y`` is the :math:`y` direction component of the external driving force :math:`F_e`.
-
-``Fe_z`` is the :math:`z` direction component of the external driving force :math:`F_e`.
+Include each element in the system and use one mass per element.
+Set ``output_interval`` to a positive number of MD steps per output block.
 
 Output
 ------
 
-The results are written to the :ref:`onsager.out output file <onsager_out>`.
+The block averages are appended to :ref:`onsager.out <onsager_out>`, which describes matrix assembly, unit conversion and calculation of the thermal conductivity.
 
 Examples
 --------
 
-Example 1
-^^^^^^^^^
-
-.. code::
+For a binary system, run these two calculations separately at the same thermodynamic state.
+First apply thermal driving along :math:`x`::
 
    compute_hnemdec 0 1000 0.00001 0 0
 
-This means that
+Save the output, then apply diffusive driving to the first element along the same axis::
 
-* you want to calculate the onsager coefficients using the :term:`HNEMDEC` method with heat flux as dissipative flux;
-* the onsager coefficients will be averaged and output every 1000 steps (the heat current and momentum current is sampled for every step);
-* the external driving force is along the :math:`x` direction and has a magnitude of :math:`10^{-5}` Å\ :sup:`-1`.
-
-Note that one should control the temperature when using this keyword.
-Otherwise, the system will be heated up by the external driving force.
-
-**Important:**
-For this purpose, the :ref:`Nosé-Hoover chain thermostat <nose_hoover_chain_thermostat>` is recommended.
-The :ref:`Langevin thermostat <langevin_thermostat>` cannot be used for this purpose because it will affect the dynamics of the system.
-
-Example 2
-^^^^^^^^^
-
-.. code::
-
-   compute_hnemdec 2 1000 0 0.00001 0
-
-The external driving force is diffusive driving force that will produced a momentum flux of the second element as dissipative flux and has a magnitude of :math:`10^{-5}` eV/Å. The force is applied along the :math:`y` direction.
-
-To obtain the thermal conductivity, combine a thermal-driving calculation with diffusive-driving calculations for :math:`M-1` independent components at the same thermodynamic state.
-See :ref:`onsager.out <onsager_out>` for matrix assembly, unit conversion, and a binary-system example.
+   compute_hnemdec 1 1000 0.00001 0 0
 
 Notes
 -----
 
-None.
+For :math:`M` components, combine one thermal drive with :math:`M-1` independent diffusive drives per direction.
+Use a fixed time step, a weak field and a global thermostat such as ``nvt_nhc`` at constant target temperature.

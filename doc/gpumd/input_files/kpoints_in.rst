@@ -5,48 +5,32 @@
 k-points (``kpoints.in``)
 =========================
 
-This file is used to specify the k points needed for phonon calculations.
+This file specifies the k points for :ref:`compute_phonon <kw_compute_phonon>`.
 
 File format
 -----------
 
-The format of this file must be as follows:
+Give one point per line. The first three columns are fractional coordinates in the reciprocal basis of the cell before replication.
+The fourth column is a label.
 
 .. code::
 
- # high symmetry points
- k_points_x(0) k_points_y(0) k_points_z(0) name(0)
- k_points_x(1) k_points_y(1) k_points_z(1) name(1)
- ...
+ k_x k_y k_z label
 
+For a single-point calculation, specify :math:`\Gamma` as ``0 0 0 G``.
+For a dispersion, list at least two points per path. Each segment between consecutive points is divided into 100 equal intervals.
+Separate disconnected paths with a blank line.
 
 Example
 -------
 
-For example, the command:
+Two disconnected paths, each with a single segment::
 
-.. code::
+   0 0 0 G
+   0.5 0 0.5 X
 
- 0 0 0 G
- 0.5 0 0 M
- 0.333 0.333 0 K
- 0 0 0 G
- 
-or
+   0.375 0.375 0.75 K
+   0 0 0 G
 
-.. code::
-
- 0 0 0 G
- 0.5 0 0.5 X
- 0.625 0.25 0.625 U
- 
- 0.375 0.375 0.75 K
- 0 0 0 G
- 0.5 0.5 0.5 L
- 0.5 0.25 0.75 W
- 0.5 0 0.5 X
-
-Here,
-
-* The first three columns represent the coordinates of high symmetry points. The last column corresponds to names.
-* A blank line must be used to indicate a breakpoint or the start of a second path.
+This gives 201 points. The path length excludes the gap between X and K.
+The first row after X is 1% of the way from K to G.

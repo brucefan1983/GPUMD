@@ -5,22 +5,12 @@
 ``mvac.out``
 ============
 
-This file contains the normalized mass-weighted velocity autocorrelation (:term:`VAC`).
-The file is generated when invoking the :ref:`compute_dos keyword <kw_compute_dos>`.
+:ref:`compute_dos <kw_compute_dos>` appends one block of ``Nc`` rows per selection.
+For group ID ``-1`` consecutive blocks follow ascending group ID from 0, without headers or separators.
 
 File format
 -----------
-The file is organized as follows:
- 
-* column 1: correlation time (in units of ps)
-* column 2: normalized VAC :math:`C_x(t)/C_x(0)` in the :math:`x` direction (dimensionless)
-* column 3: normalized VAC :math:`C_y(t)/C_y(0)` in the :math:`y` direction (dimensionless)
-* column 4: normalized VAC :math:`C_z(t)/C_z(0)` in the :math:`z` direction (dimensionless)
 
-Without the ``group`` option, the output covers all atoms.
-With ``group <group_method> <group>``, it covers the selected group.
-With ``group <group_method> -1``, a separate block of ``Nc`` rows is written for each group, in ascending group-index order starting from group 0.
-The blocks are consecutive, with no headers or blank separators, and each group is normalized by its own zero-time VAC.
-
-For a constant MD time step :math:`\Delta t`, each block contains the correlation times :math:`0, s\Delta t, \ldots, (N_c-1)s\Delta t`, where :math:`s` is ``sample_interval``.
-The results of each run are appended to the file.
+Column 1 gives correlation time in ps, starting at zero and increasing by the velocity sampling time.
+Columns 2–4 give the dimensionless mass-weighted velocity autocorrelations along :math:`x,y,z`.
+Each component is divided by its own zero-time value for the selected atoms.

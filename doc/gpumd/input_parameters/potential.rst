@@ -1,42 +1,74 @@
 .. _kw_potential:
+.. _potentials:
 .. index::
    single: potential (keyword in run.in)
+   single: Interatomic potentials
 
 ``potential``
-=================
+=============
 
-This keyword is used to specify the interatomic potential model for the system.
-To combine several NEP models, specify one ``potential`` command per model followed by :ref:`potential_mode <kw_potential_mode>`.
-Supply auxiliary models for :ref:`active <kw_active>` or :ref:`dump_observer <kw_dump_observer>` directly on the corresponding command line.
-
-The :ref:`interatomic potentials chapter <potentials>` describes model forms and parameter files.
-External integrations are described under :ref:`Deep Potential <use_dp_in_gpumd>` and :ref:`NNAP <use_nnap_in_gpumd>`.
+Load an interatomic potential for molecular dynamics or static calculations.
 
 Syntax
 ------
 
 ::
 
-  potential <potential_filename> [<model_options>]
+   potential <potential_file> [<additional_file>]
 
 Parameters
 ----------
 
-The first parameter, ``potential_filename``, is the filename (including
-relative or absolute path) of the potential file to be used. Some potential
-types require additional parameters, as described in their corresponding
-sections. The :ref:`fixed-topology molecular model <molecular_potential>` takes a topology file as the second parameter.
+Use absolute paths or paths relative to the working directory.
+The first line of ``potential_file`` lists the model family, the atom type count :math:`N` and :math:`N` distinct symbols.
+The potential header must list every species present in :ref:`model.xyz <model_xyz>`.
+Give both files on the same line when a second file is required.
 
-For :ref:`MEAM <meam_potential>`, pass the descriptor as the sole filename.
-The descriptor identifies the MEAM library and parameter file.
+.. list-table::
+   :header-rows: 1
+   :widths: 38 32 30
 
-NEP models must use the :ref:`nep.txt format <nep_txt>` with
-``format_version 1`` and one hidden layer.
-In ordinary :term:`MD`, the last two values on the ``cutoff`` line set the radial and angular neighbor limits per atom.
+   * - Model
+     - First file
+     - Second file
+   * - :ref:`NEP family <potential_nep>`
+     - NEP model
+     - —
+   * - :ref:`Lennard-Jones, Tersoff, SW <potential_classical>`
+     - Parameter file
+     - —
+   * - :ref:`EAM, ADP <potential_eam>`
+     - Parameter file or table
+     - —
+   * - :ref:`MEAM <meam_potential>`
+     - Descriptor file
+     - —
+   * - :ref:`Force constant potential <fcp>`
+     - Driver file
+     - —
+   * - :ref:`Molecular force field <molecular_potential>`
+     - Force-field file
+     - Topology file
+   * - :ref:`ReaxFF <reaxff>`
+     - Configuration file
+     - —
+   * - :ref:`NEP+ILP <nep_ilp>`
+     - ILP file
+     - NEP mapping file
+   * - :ref:`SW+ILP <sw_ilp>`
+     - ILP file
+     - SW parameters
+   * - :ref:`Tersoff+ILP <tersoff_ilp>`
+     - ILP file
+     - Tersoff parameters
+   * - :ref:`Deep Potential <use_dp_in_gpumd>`
+     - Settings file
+     - Frozen model
+   * - :ref:`NNAP <use_nnap_in_gpumd>`
+     - Settings file
+     - NNAP model
 
-For standard NEP, temperature-dependent NEP, and ``nep_spin`` models, supply only
-the filename. Remove any trailing ``x``, ``y``, or ``z`` partition direction from older inputs.
-See :ref:`Long-range models <nep_long_range_models>` for the boundary conditions and usage of charge and vdW NEP models.
+See the `potential files in the GPUMD repository <https://github.com/brucefan1983/GPUMD/tree/master/potentials>`_ for examples.
 
 Output
 ------
@@ -46,11 +78,57 @@ None.
 Examples
 --------
 
-.. code::
+Load a trained NEP model.
 
-   potential Si_NEP.txt
+::
+
+   potential nep.txt
+
+Load a molecular force field and its topology.
+
+::
+
+   potential chain.ff chain.top
 
 Notes
 -----
 
-For NEP-spin input requirements, integrator choices, output, and continuation, see :ref:`NEP-spin runtime use <nep_spin_runtime>`.
+Load potentials after :ref:`replicate <kw_replicate>` (if used) and before the first static calculation, minimization or run.
+To combine NEP models, use one ``potential`` per model followed by :ref:`potential_mode <kw_potential_mode>`.
+List auxiliary models directly in :ref:`active <kw_active>` or :ref:`dump_observer <kw_dump_observer>`.
+
+.. _external_potential_files:
+
+For Deep Potential and NNAP, enable the interface at build time and list elements in model order.
+
+* For an O–H Deep Potential model, put ``dp 2 O H`` in ``dp_settings.txt``.
+
+  ::
+
+     potential dp_settings.txt frozen_model.pb
+
+* For a Cu–Zr NNAP model, put ``nnap 2 Cu Zr`` in ``nnap.txt``.
+
+  ::
+
+     potential nnap.txt CuZr-sphs.json
+
+  For universal ZBL, replace ``nnap`` with ``nnap_zbl`` and add ``zbl <rc_inner> <rc_outer> [<zbl_factor>]`` on the next line.
+  For fixed cutoffs in Å, use ``0 <= rc_inner < rc_outer``.
+  With a positive ``zbl_factor``, the inner cutoff is zero.
+  The outer cutoff is the sum of the covalent radii times ``zbl_factor``, capped at ``rc_outer``.
+
+  Optionally append ``nn_max <count>`` to set the expected maximum neighbors per atom (1 to 819).
+
+.. toctree::
+   :maxdepth: 1
+   :hidden:
+
+   potential_nep
+   potential_classical
+   potential_eam
+   potential_meam
+   potential_fcp
+   potential_molecular
+   potential_reaxff
+   potential_ilp

@@ -5,20 +5,19 @@
 ``type``
 ============
 
-This is a *mandatory* keyword that specifies the chemical species, for which a model is to be constructed.
+List the chemical species. This keyword is required.
 
 Syntax
 ------
 
 ::
 
-  type <number_of_species> [<species>]
+  type <number_of_species> <species_1> ... <species_N>
 
 Parameters
 ----------
 
-``<number_of_species>`` must be an integer and ``[<species>]`` must be a list of ``<number_of_species>`` chemical symbols.
-The latter are case-sensitive and must correspond to species in the periodic table.
+Give a positive count followed by exactly that many case-sensitive chemical symbols.
 
 Output
 ------

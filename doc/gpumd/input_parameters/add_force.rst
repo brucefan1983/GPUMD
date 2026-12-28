@@ -22,23 +22,14 @@ Parameters
 * ``group_method`` and ``group_id``: Select a group defined in :ref:`model.xyz <grouping_methods>`.
 * ``Fx``, ``Fy``, and ``Fz``: Cartesian components of a constant force, in eV/Å, applied to each selected atom.
 * ``add_force_file``: File containing a sequence of force vectors, in eV/Å, applied periodically to each selected atom.
-  Its format is::
-
-    N
-    Fx(0) Fy(0) Fz(0)
-    Fx(1) Fy(1) Fz(1)
-    ...
-    Fx(N-1) Fy(N-1) Fz(N-1)
-
-  The first line gives the number of vectors, :math:`N\geq2`, followed by one vector per line.
-  Vector 0 is used at the initial force evaluation (:math:`t=0`).
-  At :math:`t=n\Delta t`, vector :math:`n\bmod N` is used.
+  Give the number of vectors :math:`N\geq2` on the first line, followed by one ``Fx Fy Fz`` triplet per line.
+  GPUMD uses vector 0 at the initial force evaluation and vector :math:`n\bmod N` after step :math:`n`.
 * ``table``: Read a nonperiodic force history for one group or all groups of the selected grouping method.
   The first line of ``file`` contains ``N G interval components``.
   Here ``N`` is the number of samples (at least two) and ``interval`` is the positive time between samples in fs.
   Each of the next ``N`` lines gives per-atom forces in eV/Å.
   For a single ``group_id``, set ``G`` to 1 and supply only that group's forces.
-  For ``all``, set ``G`` to the highest group ID plus one and supply forces in order from group 0 to group ``G-1``.
+  For ``all``, set ``G`` to the number of groups and supply forces in group ID order.
   For ``x``, ``y``, or ``z``, give one value per group. For ``xyz``, give one x, y, z triplet per group.
 
   GPUMD interpolates linearly between samples. The first sample is at zero.
@@ -70,17 +61,6 @@ For example, ``add_force.txt`` can contain three vectors::
   0.00 0.10 0.00
   0.00 0.00 0.10
 
-Apply a pulse along z to group 1 only::
-
-  add_force 0 1 table single.dat
-
-The file ``single.dat`` contains one value per sample::
-
-  3 1 5 z
-  0.00
-  0.01
-  0.00
-
 Apply opposite pulses along z to two groups over 10 fs::
 
   time_step 1
@@ -95,7 +75,6 @@ The file ``pulse.dat`` contains::
   -0.01  0.01
    0.00  0.00
 
-The two groups receive equal and opposite total forces only if they contain the same number of atoms.
 To split this run after four steps, use ``run 4`` above and continue with::
 
   ensemble nve
@@ -106,4 +85,3 @@ Notes
 -----
 
 This command can be used multiple times for one run.
-Repeat it before each subsequent run that requires the force.

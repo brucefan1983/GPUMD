@@ -6,17 +6,8 @@
 ``mforce_*.out``
 =================
 
-The ``mforce_train.out`` and ``mforce_test.out`` files contain the predicted
-and target magnetic-force components of labeled configurations provided in
-the :ref:`train.xyz and test.xyz input files <train_test_xyz>`. Configurations
-without magnetic-force labels are omitted during training diagnostics.
+For each included atom, the first three columns give the predicted magnetic force in ``x y z`` order and the last three give the target, all in eV/muB.
+Atoms excluded by :ref:`spin_type <kw_spin_type>` have zero predicted magnetic force.
 
-With ``prediction 1``, ``mforce_train.out`` includes every atom in the original
-``train.xyz`` order, including configurations without magnetic-force labels.
-For those configurations the last three columns are zero placeholders, not
-reference measurements; they must not be used to calculate a prediction error.
-
-There are 6 columns. The first three columns are the :math:`x`, :math:`y`, and
-:math:`z` magnetic-force components predicted by the :term:`NEP` model in eV/muB. The last three columns are the corresponding target magnetic
-forces. Each row corresponds to one atom in an included configuration; inactive
-spin-DOF types have zero predicted magnetic force.
+* Training includes only structures with magnetic-force labels.
+* :ref:`Prediction <kw_prediction>` includes every atom in ``train.xyz`` order. For unlabeled structures, exclude the three zero placeholders from error calculations.

@@ -12,7 +12,7 @@
 | [eam_zhou_2004_18Elements_unified.txt](eam_zhou_2004_18Elements_unified.txt) | 18-element Zhou-form potential file with a GPUMD header. |
 | [CuNi.eam.alloy](CuNi.eam.alloy) | Tabulated Cu-Ni potential in `eam/alloy` format, based on Zhou parameters. |
 
-The element-labeled parameter table is reference data; use a potential file with the appropriate header in `run.in`. See the [EAM manual](../../doc/potentials/eam.rst) for file formats and usage.
+The element-labeled parameter table is reference data; use a potential file with the appropriate header in `run.in`. See the [EAM manual](../../doc/gpumd/input_parameters/potential_eam.rst) for file formats and usage.
 
 ## References
 

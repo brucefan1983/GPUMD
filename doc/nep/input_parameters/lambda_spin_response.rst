@@ -17,25 +17,8 @@ Syntax
 Parameters
 ----------
 
-The weight must be finite and non-negative and defaults to 0. A positive value
-requires ``model nep_spin`` and a valid :ref:`response.xyz <response_xyz>` in
-the working directory. With weight 0, the file is not opened. See that file's
-page for required labels, group metadata, and data-splitting rules.
-
-All complete groups are evaluated for every candidate in every SNES generation
-after initialization. Ordinary :ref:`batch <kw_batch>` settings do not split
-response groups. Response frames contribute only this loss and reuse the
-energy reference and scaler obtained from ordinary training data. Test
-reporting and model selection are unchanged; no separate response validation
-loss is added.
-
-The loss compares predicted and target generalized magnetic responses along
-each path. Each group has equal weight. Its uncentered target-response RMS,
-floored at :math:`10^{-6}`, normalizes a centered-shape Huber term and a
-group-mean Huber term; the latter has weight 0.25. Coordinates do not add a
-separate reliability weight. This objective supplements per-component
-magnetic-force RMSE when relative response along a controlled rotation path
-matters. See :ref:`nep_spin_response` for the response and tangent definitions.
+Use a non-negative weight (default 0) with ``model nep_spin``.
+For a positive weight, supply :ref:`response.xyz <response_xyz>` during training.
 
 Output
 ------
@@ -52,4 +35,18 @@ Examples
 Notes
 -----
 
-None.
+.. _nep_spin_response:
+
+Response along a rotation path
+^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+
+For a path parameterized by :math:`\theta`, the loss compares predicted and reference responses
+
+.. math::
+
+   G = -\frac{\partial U}{\partial\theta}
+     = \sum_i \boldsymbol{M}_i \cdot
+       \frac{\partial \boldsymbol{s}_i}{\partial\theta}.
+
+``nep`` estimates the derivatives of the active moments from adjacent frames, including changes in magnitude.
+The loss compares the mean response and the centered curve for each group. All groups have equal weight.

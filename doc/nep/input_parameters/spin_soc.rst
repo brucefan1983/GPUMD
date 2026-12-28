@@ -32,8 +32,7 @@ The flag can be 0 or 1 and defaults to 1. It is used only with
    * - 1
      - joint rotations of positions and axial spin vectors (default)
 
-The flag changes the descriptor's allowed information flow; it does not impose
-a particular analytic SOC Hamiltonian.
+Both settings preserve the energy under simultaneous reversal of all spins.
 
 Output
 ------

@@ -7,11 +7,8 @@
 ``ensemble`` (QTB)
 ======================
 
-The variants of the ``ensemble`` keyword described on this page implement the Quantum Thermal Bath (QTB) method [Dammak2009]_.
-The QTB thermostat is a Langevin-type thermostat that uses colored noise with a quantum Bose-Einstein energy spectrum instead of classical white noise.
-This allows approximate inclusion of nuclear quantum effects (zero-point energy and quantum heat capacity) in otherwise classical MD simulations.
-
-The ``npt_qtb`` variant combines the QTB thermostat with the Parrinello-Rahman (MTTK) barostat [Martyna1994]_, equivalent to LAMMPS ``fix nph`` + ``fix qtb``.
+The quantum thermal bath (QTB) approximates nuclear quantum effects using Langevin dynamics with colored noise [Dammak2009]_.
+``npt_qtb`` adds an :ref:`MTTK barostat <mttk>` [Martyna1994]_.
 
 Syntax
 ------
@@ -19,37 +16,22 @@ Syntax
 ::
 
   ensemble nvt_qtb <T_1> <T_2> <T_coup> [f_max <value>] [N_f <value>]
-  ensemble npt_qtb <direction> <p_1> <p_2> temp <T_1> <T_2> tperiod <tau_T> pperiod <tau_p> [f_max <value>] [N_f <value>]
+  ensemble npt_qtb <direction> <p_1> <p_2> temp <T_1> <T_2> [tperiod <tau_T>] [pperiod <tau_p>] [f_max <value>] [N_f <value>]
 
 Parameters
 ----------
 
-``nvt_qtb``
-^^^^^^^^^^^^^^^
+Use a fixed :ref:`time step <kw_time_step>`.
+The target temperature varies linearly between positive ``T_1`` and ``T_2`` in K.
 
-* ``<T_1>`` and ``<T_2>``: Initial and final target temperature (K). The target temperature varies linearly during the run.
-* ``<T_coup>``: Thermostat coupling parameter (in units of timestep). Controls the friction coefficient: :math:`\gamma = 1 / (\text{T\_coup} \times dt)`.
-* ``f_max``: (Optional, default 200) Maximum frequency of the QTB filter in ps\ :sup:`-1`. Should be larger than the highest phonon frequency in the system.
-* ``N_f``: (Optional, default 100) Number of frequency points in the filter. The filter uses :math:`2 N_f` points total.
-
-``npt_qtb``
-^^^^^^^^^^^^^^^
-
-Pressure control parameters:
-
-* ``<direction>``: One or more of ``iso``, ``aniso``, ``tri``, ``x``, ``y``, ``z``. Same syntax as :ref:`npt_mttk <mttk>`.
-* ``<p_1>`` and ``<p_2>``: Initial and final target pressure (GPa).
-
-Temperature and coupling parameters:
-
-* ``temp <T_1> <T_2>``: Initial and final target temperature (K).
-* ``tperiod <tau_T>``: QTB thermostat coupling period (in units of timestep). Controls friction: :math:`\gamma = 1 / (\text{tperiod} \times dt)`.
-* ``pperiod <tau_p>``: Barostat coupling period (in units of timestep, must be :math:`\geq 200`).
-
-QTB-specific optional parameters (same as ``nvt_qtb``):
-
-* ``f_max``: Maximum frequency (ps\ :sup:`-1`, default 200).
-* ``N_f``: Number of frequency points (default 100).
+* For ``nvt_qtb``, specify ``T_coup`` in steps (at least 1).
+  For ``npt_qtb``, ``tperiod`` sets the corresponding positive period (default 100 steps).
+  A period of :math:`n` steps gives friction :math:`\gamma=1/(n\Delta t)`.
+* For ``npt_qtb``, use ``iso``, ``aniso`` or ``tri``, or specify individual normal components ``x``, ``y`` and ``z``.
+  Give each direction its own initial and final pressures in GPa.
+  The barostat period ``pperiod`` defaults to 1000 steps and must be at least 200.
+* ``f_max`` sets the filter cutoff in ps\ :sup:`-1` (default 200). Choose a value above the highest phonon frequency.
+* ``N_f`` is a positive integer (default 100). The filter uses ``2 * N_f`` points.
 
 Output
 ------
@@ -59,50 +41,18 @@ None.
 Examples
 --------
 
-NVT-QTB
-^^^^^^^^
+Apply a custom filter at fixed volume::
 
-.. code-block:: rst
+  ensemble nvt_qtb 300 300 100 f_max 150 N_f 200
 
-    ensemble nvt_qtb 300 300 100
+Use isotropic pressure control and default coupling periods::
 
-Run at 300 K with QTB thermostat. The coupling parameter is 100 time steps.
-
-.. code-block:: rst
-
-    ensemble nvt_qtb 300 300 100 f_max 150 N_f 200
-
-Same as above but with custom filter parameters.
-
-NPT-QTB
-^^^^^^^^
-
-.. code-block:: rst
-
-    ensemble npt_qtb iso 0 0 temp 300 300 tperiod 100 pperiod 1000
-
-Run at 300 K and 0 GPa with isotropic pressure control.
-
-.. code-block:: rst
-
-    ensemble npt_qtb aniso 0 0 temp 300 300 tperiod 100 pperiod 1000 f_max 200 N_f 100
-
-Anisotropic pressure control with explicit QTB parameters.
-
-.. code-block:: rst
-
-    ensemble npt_qtb x 5 5 y 0 0 z 0 0 temp 300 300 tperiod 100 pperiod 1000
-
-Apply 5 GPa along x and 0 GPa along y and z.
+  ensemble npt_qtb iso 0 0 temp 300 300
 
 Notes
 -----
 
-* The QTB method generates colored noise whose power spectrum matches the quantum energy distribution :math:`E(\omega) = \hbar\omega[\frac{1}{2} + n_{BE}(\omega, T)]`, where :math:`n_{BE}` is the Bose-Einstein distribution.
-* The kinetic temperature reported in ``thermo.out`` will be higher than the target temperature due to zero-point energy contributions. This is expected behavior.
-* For liquid water at 300 K, the kinetic temperature is typically around 1000-1100 K.
-* The ``npt_qtb`` ensemble uses the MTTK (Martyna-Tuckerman-Tobias-Klein) integrator for pressure control, which is the same as :ref:`npt_mttk <mttk>` but with the Nosé-Hoover chain thermostat replaced by the QTB thermostat.
-* The ``f_max`` parameter should be set larger than the highest phonon frequency in the system. For water, 200 ps\ :sup:`-1` is sufficient.
+The kinetic temperature in :ref:`thermo.out <thermo_out>` can exceed the target because the noise spectrum includes zero-point energy.
 
 .. only:: html
 

@@ -6,16 +6,10 @@
 ``stress_*.out``
 ================
 
-The ``stress_train.out`` and ``stress_test.out`` files contain the predicted and target stress components.
+Each row gives six predicted and six target stress components in GPa for one structure.
+Both sets use the order ``xx yy zz xy yz zx``.
+Missing targets are marked ``-1e6``.
 
-There are :math:`N_\mathrm{c}` rows, where :math:`N_\mathrm{c}` is the number of configurations in the :ref:`train.xyz and test.xyz input files <train_test_xyz>`.
-
-There are 12 columns.
-The first 6 columns give the :math:`xx`, :math:`yy`, :math:`zz`, :math:`xy`, :math:`yz`, and :math:`zx` stress components calculated using the :term:`NEP` model.
-The last 6 columns give the corresponding target stress components.
-
-For a structure without target virial or stress, a target value of -1e6 will be output to remind the user about this.
-
-The stress values are in units of GPa.
-Both predicted and target values use :math:`\mathbf{W}/V`, with diagonal components positive under compression, and contain no kinetic contribution.
-This is opposite in sign to the :math:`-\mathbf{W}/V` convention for the ``stress`` field in :ref:`train.xyz and test.xyz <train_test_xyz>`.
+For cell virial :math:`W` and volume :math:`V`, the output uses :math:`W/V`, positive in compression and without kinetic contributions.
+The input ``stress`` in :ref:`train.xyz or test.xyz <train_test_xyz>` uses :math:`-W/V` in eV/Å³.
+For NEP-spin the stress output uses :math:`(W+W^\mathrm{T})/(2V)`, while :ref:`virial_*.out <virial_out>` retains all nine components.

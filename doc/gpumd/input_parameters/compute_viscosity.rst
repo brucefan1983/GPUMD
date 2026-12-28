@@ -5,7 +5,7 @@
 ``compute_viscosity``
 =========================
 
-This keyword can be used to calculate the stress autocorrelation function and viscosity using the Green-Kubo method.
+Calculate stress autocorrelations and running viscosities using the Green-Kubo method.
 
 Syntax
 ------
@@ -17,24 +17,23 @@ Syntax
 Parameters
 ----------
 
-The first parameter is the sampling interval for the stress data.
-The second parameter is the total number of correlation steps.
+* ``sampling_interval`` gives the positive number of MD steps between stress samples.
+* ``correlation_steps`` sets the number of correlation points, from 1 to the number of samples.
 
-Use a fixed time step and establish a positive reference temperature with a thermostatted ensemble.
-For NVE production, first run a thermostatted ensemble in the same GPUMD execution.
-The final target temperature is retained for subsequent NVE runs.
-
-NEP-spin potentials are currently unsupported.
+Use a fixed time step and a positive reference temperature.
+For NVE production, first run a thermostat at the desired temperature in the same execution.
 
 Output
 ------
 
-The results will be written to the :ref:`viscosity.out output file <viscosity_out>`.
+See :ref:`viscosity.out <viscosity_out>` for the tensor components and how to obtain shear and bulk viscosities.
 
 Examples
 --------
 
-None.
+::
+
+  compute_viscosity 5 2000
 
 Notes
 -----

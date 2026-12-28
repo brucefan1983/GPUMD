@@ -6,7 +6,6 @@
 ======================
 
 This file contains the total polarizability tensor of the simulation cell, predicted by the response model specified by :ref:`dump_polarizability <kw_dump_polarizability>`.
-This file is generated when the :ref:`dump_polarizability keyword <kw_dump_polarizability>` is invoked, which also controls the frequency of the output.
 
 File format
 -----------

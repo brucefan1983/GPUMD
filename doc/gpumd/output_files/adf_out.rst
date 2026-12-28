@@ -5,29 +5,21 @@
 ``adf.out``
 ===========
 
-This file contains the Angular Distribution Function (:term:`ADF`). 
-It is generated when the :ref:`compute_adf keyword <kw_compute_adf>` is used.
+:ref:`compute_adf <kw_compute_adf>` appends a header and ``num_bins`` rows at each sample.
+The header gives the zero-based MD step within the run.
 
 File format
 -----------
-For global ADF, the data in this file are organized as follows:
 
-- Column 1: Angular bin centers (in degrees)
-- Column 2: The (:term:`ADF`) for the entire system
+Column 1 gives angular bin centers :math:`(b+1/2)\Delta\theta` in degrees, with :math:`b` starting at 0 and :math:`\Delta\theta=180^\circ/\mathtt{num\_bins}`.
+Bins include their lower edge and exclude their upper edge, except that the last includes 180°.
 
-For local ADF, the data are organized as follows:
+The remaining columns give either the global ADF or one ADF per triple in input order.
+Each column uses its own counts :math:`H_b` accumulated since the start of this run.
+The probability density in degrees\ :sup:`-1` is
 
-- Column 1: Angular bin centers (in degrees)
-- The next Ntriples columns: The (:term:`ADF`) for each specific atom triple
+.. math::
 
+   p_b=\frac{H_b}{\Delta\theta\sum_c H_c}.
 
-Each sampling step appends a header followed by ``num_bins`` rows.
-The ``step`` value in the header is the zero-based MD step index within the run.
-The local columns follow the order of triples in the input command.
-
-The angular bins have width :math:`\Delta\theta=180^\circ/\mathtt{num\_bins}` and centers :math:`(b+1/2)\Delta\theta`, where :math:`b=0,\ldots,\mathtt{num\_bins}-1`.
-The bins include their lower edge and exclude their upper edge, except that :math:`180^\circ` is included in the last bin.
-The ADF values are probability densities in degrees\ :sup:`-1`.
-Each block uses all samples accumulated since the start of the current run, with the normalization described for :ref:`compute_adf <kw_compute_adf>`.
-A column with no valid angles is all zeros.
-Each new run starts a fresh histogram and appends its output to the file.
+A column with no valid angles contains zeros.

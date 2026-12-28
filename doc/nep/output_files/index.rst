@@ -4,50 +4,30 @@
 Output files
 ============
 
-Training writes a model, a restart state, loss history, and predictions for comparison with the reference data.
-The :ref:`loss.out file <loss_out>` and :ref:`descriptor.out <descriptor_out>` use append mode.
-The ``*_train.out`` and ``*_test.out`` prediction files, ``nep.txt``, and ``nep.restart`` are overwritten when updated.
+At each :ref:`output_interval <kw_output_interval>` (default 100 generations), training appends to :ref:`loss.out <loss_out>`, updates the console report and overwrites :ref:`nep.txt <nep_txt>` and :ref:`nep.restart <nep_restart>`.
+See :ref:`save_potential <kw_save_potential>` for numbered snapshots.
 
-During training, the ``*_train.out`` prediction files are updated every 1000 generations.
-The :ref:`loss.out <loss_out>` file and corresponding console output, :ref:`nep.txt <nep_txt>`, :ref:`nep.restart <nep_restart>`, and ``*_test.out`` prediction files are updated at the interval set by :ref:`output_interval <kw_output_interval>` (100 generations by default).
-Test-set prediction files are written only when ``test.xyz`` is provided, and the available prediction files depend on the selected model.
+* Training overwrites ``*_train.out`` every 1000 generations and ``*_test.out`` at each report if ``test.xyz`` is present.
+* :ref:`Prediction <kw_prediction>` overwrites ``*_train.out`` and optionally appends to :ref:`descriptor.out <descriptor_out>`.
 
-In :ref:`prediction mode <kw_prediction>`, evaluation results use the ``*_train.out`` names because the structures are read from ``train.xyz``.
-All these files are plain text. Read their headers and the format descriptions below for column meanings and units.
+Prediction files follow :ref:`input file order <train_test_xyz>` across all batches.
+Within each structure, atomic rows follow atom order.
+The model determines the available quantities.
 
 .. list-table::
    :header-rows: 1
-   :width: 100%
-   :widths: auto
+   :widths: 31 69
 
-   * - File name
-     - Brief description
-   * - :ref:`loss.out <loss_out>`
-     - loss function, regularization terms, and :term:`RMSE` data as a function of generation
-   * - :ref:`nep.txt <nep_txt>`
-     - :term:`NEP` potential parameters
-   * - :ref:`nep.restart <nep_restart>`
-     - restart file
-   * - :ref:`energy_train.out <energy_out>`, :ref:`energy_test.out <energy_out>`
-     - target and predicted energies for training/test data
-   * - :ref:`force_train.out <force_out_nep>`, :ref:`force_test.out <force_out_nep>`
-     - target and predicted forces for training/test data
-   * - :ref:`mforce_train.out <mforce_out_nep>`, :ref:`mforce_test.out <mforce_out_nep>`
-     - target and predicted magnetic forces for training/test data
-   * - :ref:`virial_train.out <virial_out>`, :ref:`virial_test.out <virial_out>`
-     - target and predicted virials for training/test data
-   * - :ref:`stress_train.out <stress_out>`, :ref:`stress_test.out <stress_out>`
-     - target and predicted stress values for training/test data
-   * - :ref:`dipole_train.out <nep_dipole_out>`, :ref:`dipole_test.out <nep_dipole_out>`
-     - target and predicted dipole values for training/test data
-   * - :ref:`polarizability_train.out <nep_polarizability_out>`, :ref:`polarizability_test.out <nep_polarizability_out>`
-     - target and predicted polarizability values for training/test data
-   * - :ref:`charge_train.out <charge_out>`, :ref:`charge_test.out <charge_out>`
-     - predicted charge values for training/test data
-   * - :ref:`bec_train.out <bec_out>`, :ref:`bec_test.out <bec_out>`
-     - target and predicted :term:`BEC` values for training/test data
-   * - :ref:`descriptor.out <descriptor_out>`
-     - descriptor values for training data set in prediction mode
+   * - Model
+     - Prediction files (``*`` stands for ``train`` or ``test``)
+   * - All energy models
+     - :ref:`energy_*.out <energy_out>`, :ref:`force_*.out <force_out_nep>`, :ref:`virial_*.out <virial_out>`, :ref:`stress_*.out <stress_out>`
+   * - NEP-spin
+     - Also :ref:`mforce_*.out <mforce_out_nep>`
+   * - Charge models
+     - Also :ref:`charge_*.out <charge_out>` and, with BEC labels, :ref:`bec_*.out <bec_out>`
+   * - Tensor models
+     - :ref:`dipole_*.out <nep_dipole_out>` or :ref:`polarizability_*.out <nep_polarizability_out>`
 
 .. toctree::
    :maxdepth: 1

@@ -4,14 +4,12 @@
 Output files
 ============
 
-Output files are created by the commands listed below.
 **Append** keeps existing data and adds new results; **Overwrite** replaces existing contents.
-A file page describes its columns, units, and any headers or blocks needed to separate runs.
 
 .. list-table::
    :header-rows: 1
    :width: 100%
-   :widths: auto
+   :widths: 34 27 25 14
 
    * - File name
      - Generating keyword
@@ -27,7 +25,11 @@ A file page describes its columns, units, and any headers or blocks needed to se
      - Overwrite
    * - :ref:`dump.xyz <dump_xyz>`
      - :ref:`dump_xyz <kw_dump_xyz>`
-     - Per-atom data in the extended XYZ format
+     - Extended XYZ trajectory
+     - :ref:`By filename and split option <dump_xyz_writing>`
+   * - :ref:`NetCDF trajectory <netcdf_trajectory>`
+     - :ref:`dump_netcdf <kw_dump_netcdf>`
+     - Per-atom data in a user-named file
      - Append
    * - :ref:`observer.xyz <observer_xyz>`
      - :ref:`dump_observer <kw_dump_observer>`
@@ -59,11 +61,15 @@ A file page describes its columns, units, and any headers or blocks needed to se
      - Append
    * - :ref:`compute.out <compute_out>`
      - :ref:`compute <kw_compute>`
-     - Time and space (group) averaged quantities
+     - Time averages of group totals and temperatures
      - Append
    * - :ref:`compute_chunk.out <compute_chunk_out>`
      - :ref:`compute_chunk <kw_compute_chunk>`
      - Time-averaged quantities in dynamic spatial bins
+     - Append
+   * - :ref:`Reaction statistics <react_count_out>`
+     - :ref:`compute_react_count <kw_compute_react_count>`
+     - Species, bonds, coordination and optional events
      - Append
    * - :ref:`cmass.out <cmass_out>`
      - :ref:`compute_cmass <kw_compute_cmass>`
@@ -84,6 +90,30 @@ A file page describes its columns, units, and any headers or blocks needed to se
    * - :ref:`ttm_electron_temperature.out <ttm_electron_temperature_out>`
      - :ref:`ensemble <kw_ensemble>` with ``ttm`` or ``heat_ttm``
      - Electron temperature snapshots on the TTM grid
+     - Overwrite
+   * - ``ti.csv``
+     - :ref:`ensemble ti <kw_ensemble_ti>`
+     - Fixed coupling
+     - Overwrite
+   * - ``ti_as.csv``
+     - :ref:`ensemble ti_as <kw_ensemble_ti_as>`
+     - Adiabatic switching
+     - Overwrite
+   * - ``ti_rs.csv``
+     - :ref:`ensemble ti_rs <kw_ensemble_ti_rs>`
+     - Reversible scaling
+     - Overwrite
+   * - ``ti_spring.csv``, ``ti_spring.yaml``
+     - :ref:`ensemble ti_spring <kw_ensemble_ti_spring>`
+     - Harmonic reference
+     - Overwrite
+   * - ``ti_liquid.csv``, ``ti_liquid.yaml``
+     - :ref:`ensemble ti_liquid <kw_ensemble_ti_liquid>`
+     - Liquid reference
+     - Overwrite
+   * - ``ti_nep.csv``, ``ti_nep.yaml``
+     - :ref:`ensemble ti_nep <kw_ensemble_ti_nep>`
+     - NEP switching
      - Overwrite
    * - :ref:`hac.out <hac_out>`
      - :ref:`compute_hac <kw_compute_hac>`
@@ -128,6 +158,10 @@ A file page describes its columns, units, and any headers or blocks needed to se
    * - :ref:`cohesive.out <cohesive_out>`
      - :ref:`compute_cohesive <kw_compute_cohesive>`
      - Cohesive energy curve
+     - Overwrite
+   * - :ref:`eigenvector.out <eigenvector_in>`
+     - :ref:`compute_phonon <kw_compute_phonon>`
+     - Modes at the Gamma point
      - Overwrite
    * - :ref:`D.out <D_out>`
      - :ref:`compute_phonon <kw_compute_phonon>`
@@ -265,53 +299,42 @@ A file page describes its columns, units, and any headers or blocks needed to se
 Replica dynamics
 ----------------
 
-Runs with :ref:`multi_replica <kw_multi_replica>` automatically write the diagnostics below.
-Trajectories require :ref:`replica trajectory output <replica_kw_dump_xyz>`.
-Fresh runs overwrite diagnostics and trajectories; resumed runs append.
-Temperature ladders, ladder reports, and restart files are overwritten.
+GPUMD writes diagnostics automatically for :ref:`REMD <replica_remd>` and :ref:`PRD <replica_prd>`.
+Use :ref:`dump_xyz <replica_kw_dump_xyz>` to request trajectories.
+Fresh runs overwrite existing files.
 
 .. list-table::
    :header-rows: 1
-   :widths: auto
+   :widths: 36 39 25
 
    * - File name
-     - Generating keyword
-     - Brief description
+     - Contents
      - Output mode
    * - :ref:`remd_temps.in <replica_remd_temps>`
-     - :ref:`multi_replica remd <replica_remd>`
      - Temperature ladder
      - Overwrite
    * - :ref:`remd_exchange.out <replica_remd_exchange>`
-     - :ref:`multi_replica remd <replica_remd>`
      - Exchange attempts
      - Append on resume
    * - :ref:`remd_temperature_status.out <replica_remd_status>`
-     - :ref:`multi_replica remd <replica_remd>`
      - Replica-to-temperature mapping
      - Append on resume
    * - :ref:`remd_thermo.out <replica_remd_thermo>`
-     - :ref:`multi_replica remd <replica_remd>`
      - Target temperatures, energies, and volumes
      - Append on resume
    * - :ref:`remd_ladder.out <replica_remd_ladder>`
-     - :ref:`multi_replica remd <replica_remd>`
      - Acceptance statistics
      - Overwrite
    * - :ref:`remd_npt_*.out <replica_remd_npt_output>`
-     - :ref:`multi_replica remd <replica_remd_npt>`
      - Temperature-pressure conditions, exchanges, and thermodynamic states
-     - Append on resume; conditions and pair reports overwrite
+     - Append on resume except for conditions and pair reports
    * - :ref:`prd_events.out <replica_prd_events>`
-     - :ref:`multi_replica prd <replica_prd>`
      - Transitions and physical clock
      - Append on resume
    * - :ref:`Replica trajectory files <replica_trajectory>`
-     - :ref:`dump_xyz <replica_kw_dump_xyz>`
      - Atomic configurations
      - Append on resume
    * - :ref:`Replica restart files <replica_restart>`
-     - :ref:`multi_replica <kw_multi_replica>`
      - State for continuing a run
      - Overwrite
 

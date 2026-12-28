@@ -5,40 +5,42 @@
 ``save_potential``
 ======================
 
-This keyword sets the number of generations between writing a ``nep.txt`` checkpoint file.
+Save numbered model snapshots and optional restart files during training.
 
 Syntax
 ------
 
 ::
 
-  save_potential <number_of_generations_between_save_potential> <format> <save_restart>
+  save_potential <interval> <format> <save_restart>
 
 Parameters
 ----------
 
-``number_of_generations_between_save_potential`` sets the checkpoint interval.
-``format`` selects the filename format, and ``save_restart`` controls whether to also save a restart checkpoint.
-
-The default number of generations between saved model files is :math:`N=10^5` and the output file names use the extended format.
+* ``interval`` is a positive number of generations (default 100000).
+* ``format`` selects short names (0) or names with a timestamp (1, default).
+* ``save_restart`` enables numbered restart files (1) or disables them (0, default).
 
 Output
 ------
 
-If ``<format>`` is set to ``0`` the output file name is formatted as ``nep_gen[generation].txt``.
-If ``<format>`` is set to ``1`` the output file name is formatted as ``nep_y[year]_m[month]_d[day]_h[hour]_m[minute]_s[second]_generation[generation].txt``.
-These model files can be used to monitor the training progress of your model.
-Additionally, if ``<save_restart>`` is set to ``1`` the :ref:`nep.restart file <nep_restart>` is also written, following the naming format set by ``<format>``.
-Note that the :ref:`nep.restart file <nep_restart>` is the file that is required to continue training.
+Numbered ``.txt`` files are written at common multiples of ``interval`` and :ref:`output_interval <kw_output_interval>`.
+If enabled, numbered ``.restart`` files are written every ``interval`` generations.
+Choose a multiple of ``output_interval`` to save pairs.
 
 Examples
 --------
 
 ::
 
-  save_potential 1000 0 1
+  output_interval 100
+  save_potential 150 0 1
+
+Generation 150 produces only ``nep_gen150.restart``.
+Generation 300 produces both ``nep_gen300.txt`` and ``nep_gen300.restart``.
+Format 1 uses names such as ``nep_y2026_m01_d10_h08_m15_s00_generation300.txt``.
 
 Notes
 -----
 
-None.
+To resume from a snapshot, copy its restart file to :ref:`nep.restart <nep_restart>` and supply the matching ``nep.txt`` when required.
