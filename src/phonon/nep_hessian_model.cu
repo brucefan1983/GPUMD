@@ -55,15 +55,6 @@ void NEP_Hessian_Model::initialize(const char* file_potential)
   if (model.name != "nep") {
     PRINT_INPUT_ERROR("Analytic Hessian requires the ordinary NEP energy model (nep).");
   }
-  if (model.has_q_123 && model.L_max < 3) {
-    PRINT_INPUT_ERROR("Analytic Hessian: q_123 requires L_max >= 3.");
-  }
-  if (model.has_q_233 && model.L_max < 3) {
-    PRINT_INPUT_ERROR("Analytic Hessian: q_233 requires L_max >= 3.");
-  }
-  if (model.has_q_134 && model.L_max < 4) {
-    PRINT_INPUT_ERROR("Analytic Hessian: q_134 requires L_max >= 4.");
-  }
   paramb.num_types = model.num_types;
   paramb.rc_radial_max = 0.0f;
   for (int t = 0; t < model.num_types; ++t) {

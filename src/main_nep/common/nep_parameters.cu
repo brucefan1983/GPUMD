@@ -28,6 +28,7 @@ Major contributors:
 #include "utilities/common.cuh"
 #include "utilities/error.cuh"
 #include "utilities/gpu_macro.cuh"
+#include "utilities/nep_io/nep_file.cuh"
 #include "utilities/nep_utilities.cuh"
 #include "utilities/read_file.cuh"
 #include <algorithm>
@@ -547,6 +548,9 @@ void NEP_Parameters::parse_l_max(const char** param, int num_param)
     if (!is_valid_int(param[7], &has_q_134)) {
       PRINT_INPUT_ERROR("has_q_134 should be an integer.\n");
     }
+  }
+  if (const char* message = NEP_File::angular_rank_error(L_max, has_q_123, has_q_233, has_q_134)) {
+    PRINT_INPUT_ERROR(message);
   }
 }
 

@@ -198,6 +198,9 @@ bool NEP_Model_File::read_descriptor(
   has_q_123 = flags[3];
   has_q_233 = flags[4];
   has_q_134 = flags[5];
+  if (const char* message = NEP_File::angular_rank_error(L_max, has_q_123, has_q_233, has_q_134)) {
+    return fail(error, message, field->line);
+  }
   layout.dim_radial = n_max_radial + 1;
   layout.dim_angular = (n_max_angular + 1) * (L_max + has_q_222 + has_q_1111 + has_q_112 +
                                               has_q_123 + has_q_233 + has_q_134);

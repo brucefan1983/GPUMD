@@ -42,6 +42,7 @@ public:
   const Block* find_block(const std::string& name) const;
 
   static int atomic_number(const std::string& token);
+  static const char* angular_rank_error(int rank, int q123, int q233, int q134);
   static bool is_nep_header(const std::string& token);
   static bool read_model_name(std::istream& input, std::string& name, std::string& error);
   static bool parse_size(const std::string& token, std::size_t& value);
