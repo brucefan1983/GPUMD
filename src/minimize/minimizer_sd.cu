@@ -62,7 +62,6 @@ void Minimizer_SD::compute(
   const bool partitioned = atoms.size() > 1;
   auto current = evaluate(force, box, atom, position_per_atom, group);
   Atom_State<double, true> saved_position, saved_force;
-  Atom_State<int, true> images;
   bool retry = false;
   double position_step = 0.1;
   printf("\nEnergy minimization started.\n");
@@ -76,8 +75,6 @@ void Minimizer_SD::compute(
     if (!retry) {
       saved_position.initialize(atoms, 3);
       saved_force.initialize(atoms, 3);
-      if (partitioned)
-        images.initialize(atoms, 3);
     }
     for (auto local_atoms : atoms) {
       auto& atom_data = local_atoms.atom;
@@ -89,8 +86,6 @@ void Minimizer_SD::compute(
       if (!retry) {
         position.copy_to_device_async(saved_position.data(p), local_atoms.stream);
         atom_data.force_per_atom.copy_to_device_async(saved_force.data(p), local_atoms.stream);
-        if (partitioned)
-          atom_data.position_image.copy_to_device_async(images.data(p), local_atoms.stream);
       }
       const int* labels =
         fixed_group_ < 0 ? nullptr : local_atoms.group(group, fixed_grouping_method_).label.data();
@@ -109,13 +104,6 @@ void Minimizer_SD::compute(
     if (retry) {
       saved_position.update();
       saved_force.update();
-      if (partitioned) {
-        images.update();
-        for (auto local_atoms : atoms)
-          if (local_atoms.atom.number_of_atoms)
-            local_atoms.atom.position_image.copy_from_device_async(
-              images.data(local_atoms.index), local_atoms.stream);
-      }
       position_step *= decreasing_factor;
     } else {
       current = next;
