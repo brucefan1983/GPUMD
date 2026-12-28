@@ -72,14 +72,11 @@ static void upload_spline(GPU_Vector<double4>& device, const std::vector<double4
   device.copy_from_host(host.data());
 }
 
-ADP::ADP(const char* file_potential, const int number_of_atoms) : Potential("ADP")
-{
-  initialize(file_potential, number_of_atoms);
-}
+ADP::ADP(const char* file_potential) : Potential("ADP") { initialize(file_potential); }
 
 ADP::~ADP() = default;
 
-void ADP::initialize(const char* filename, const int number_of_atoms)
+void ADP::initialize(const char* filename)
 {
   std::ifstream input(filename);
   if (!input) {
@@ -133,7 +130,6 @@ void ADP::initialize(const char* filename, const int number_of_atoms)
   upload_spline(data_.phi_r, phi_r);
   upload_spline(data_.u_r, u_r);
   upload_spline(data_.w_r, w_r);
-  ensure_capacity(number_of_atoms);
 }
 
 void ADP::ensure_capacity(int number_of_atoms)

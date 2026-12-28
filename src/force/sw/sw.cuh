@@ -22,7 +22,7 @@
 class SW : public Potential
 {
 public:
-  SW(FILE*, int num_of_types, const int num_atoms);
+  SW(FILE*, int num_of_types);
   virtual ~SW(void);
 
 private:

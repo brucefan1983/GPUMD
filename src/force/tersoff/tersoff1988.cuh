@@ -22,7 +22,7 @@
 class Tersoff1988 : public Potential
 {
 public:
-  Tersoff1988(FILE*, int sum_of_types, const int num_atoms);
+  Tersoff1988(FILE*, int sum_of_types);
   virtual ~Tersoff1988(void);
 
 protected:

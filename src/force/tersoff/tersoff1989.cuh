@@ -27,7 +27,7 @@ struct Tersoff1989_Parameters {
 class Tersoff1989 : public Potential
 {
 public:
-  Tersoff1989(FILE*, int sum_of_types, const int num_atoms);
+  Tersoff1989(FILE*, int sum_of_types);
   virtual ~Tersoff1989(void);
 
 protected:

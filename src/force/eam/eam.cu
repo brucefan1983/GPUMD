@@ -28,7 +28,7 @@ Major contributors:
 #include <cstring>
 #define BLOCK_SIZE_FORCE 64
 
-EAM::EAM(FILE* fid, char* name, int num_types, const int number_of_atoms) : Potential("EAM")
+EAM::EAM(FILE* fid, char* name, int num_types) : Potential("EAM")
 {
   if (strcmp(name, "eam_zhou_2004") == 0) {
     initialize_eam2004zhou(fid, num_types);
@@ -39,9 +39,6 @@ EAM::EAM(FILE* fid, char* name, int num_types, const int number_of_atoms) : Pote
         "eam_dai_2006 has not been implemented for systems with two or more atom types.");
     }
   }
-
-  eam_data_.Fp.resize(number_of_atoms);
-  eam_data_.NN.resize(number_of_atoms);
 }
 
 void EAM::initialize_eam2004zhou(FILE* fid, int num_types)
