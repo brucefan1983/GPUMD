@@ -29,6 +29,7 @@ Examples
 --------
 
 Copy ``nep.txt`` and the training ``nep.in`` to a separate directory.
+For a fine-tuned model, remove the :ref:`fine_tune <kw_fine_tune>` line from the copy of ``nep.in``.
 Save the evaluation structures there as :ref:`train.xyz <train_test_xyz>` and set the following in ``nep.in``::
 
   prediction 1

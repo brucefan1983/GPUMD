@@ -22,7 +22,6 @@ GPUMD is a high-performance, general-purpose molecular dynamics package accelera
    :maxdepth: 2
    :caption: Backmatter
 
-   credits
    bibliography
    publications
    glossary

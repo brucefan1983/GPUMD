@@ -18,7 +18,7 @@ The ``unwrapped_position_only`` option writes only unwrapped positions in ``pos:
 and adds ``position_mode=unwrapped`` to the frame header.
 
 The frame header describes the whole system even when ``group`` restricts the atom list.
-It includes the time, periodic boundary flags, cell and the following quantities.
+It includes ``Time`` in fs, periodic boundary flags, the cell and the following quantities.
 
 * ``energy`` is the potential energy in eV.
 * ``virial`` is the cell virial in eV with the upper triangle mirrored into the lower triangle.

@@ -7,7 +7,7 @@
 ====================================
 
 Use two local heat baths for nonequilibrium molecular dynamics (NEMD).
-For thermal transport, we recommend ``heat_lan`` [Li2019]_.
+We recommend ``heat_lan`` [Li2019]_ with nonperiodic boundaries along the heat-flow direction and fixed layers at both ends.
 
 Syntax
 ------
@@ -46,15 +46,16 @@ None.
 Examples
 --------
 
-Apply source and sink targets of 310 K and 290 K to groups 0 and 1::
+For heat flow along :math:`x` in an orthogonal cell, set ``pbc="F T T"`` in :ref:`model.xyz <model_xyz>`.
+In grouping method 0, label the slabs from left to right as 0, 1, 3, 2 and 0.
+:ref:`Fix <kw_fix>` both ends and apply heat baths at 310 K and 290 K to groups 1 and 2, respectively::
 
-    ensemble heat_lan 300 100 10 0 1
+  fix 0
+  ensemble heat_lan 300 100 10 1 2
 
-Apply Langevin heat baths to two spatial slabs::
+For spatial baths with the outer 10% at each end fixed, replace the ``ensemble`` line with::
 
-  ensemble heat_lan 300 100 10 0 0.1 0 1 0 1 0.5 0.6 0 1 0 1
-
-This places the 310 K source at :math:`0 \leq s_a < 0.1` and the 290 K sink at :math:`0.5 \leq s_a < 0.6`, spanning the full cell along the other two fractional coordinates.
+  ensemble heat_lan 300 100 10 0.1 0.2 0 1 0 1 0.8 0.9 0 1 0 1
 
 Notes
 -----
@@ -62,13 +63,12 @@ Notes
 Use :ref:`compute <kw_compute>` with ``temperature`` for fixed-group temperatures and cumulative bath energies in :ref:`compute.out <compute_out>`.
 For spatial temperature profiles, use :ref:`compute_chunk <kw_compute_chunk>`.
 
-For a path carrying power :math:`\dot Q`, the conductance per unit area and the apparent conductivity are [Li2019]_
+For steady-state power :math:`\dot Q`, the conductance per unit area and the apparent conductivity are [Li2019]_
 
 .. math::
 
    G = \frac{\dot Q}{S\Delta T}, \qquad \kappa(L) = G L.
 
-Here :math:`S` is the cross-sectional area and :math:`L` is the source-to-sink distance along the path.
-For two equivalent paths in a periodic cell, each carries half the total steady-state power.
+Here :math:`S` is the cross-sectional area and :math:`L` is the source-to-sink distance.
 Use the full bath temperature difference :math:`\Delta T` (``2 * delta_T`` for temperature control).
 With ``heat_nhc_power``, measure the steady-state temperature difference between the two groups.
