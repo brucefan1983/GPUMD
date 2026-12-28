@@ -14,6 +14,7 @@ from tests.common.runtime import resolve_device_environment
 
 BOX_ERROR = 'Orthogonal box lengths must be positive.'
 PAIR_DISTANCE = 1.25
+PHONON_INPUT = 'replicate 1 1 1\n' + POTENTIAL + 'compute_phonon 0.005 2\n'
 RUN_INPUT = (POTENTIAL + 'ensemble nve\ntime_step 0\n'
              'dump_xyz 1 state.xyz force potential precision double\nrun 1\n')
 
@@ -176,6 +177,34 @@ def test_lj_buffered_neighbor_across_boundary(tmp_path, gpumd_command, travel, s
     force = 24 * (r**-7 - 2 * r**-13) * direction
     np.testing.assert_allclose(state[:, 3:6], [force, -force], rtol=1e-5, atol=1e-10)
     np.testing.assert_allclose(state[:, 6], 2 * (r**-12 - r**-6), rtol=1e-5)
+
+
+@pytest.mark.parametrize('points, message', [
+    ('', 'at least one point'),
+    (' \t\n\n', 'at least one point'),
+    ('# path\n  # points\n', 'at least one point'),
+    ('0 0 0 G\n\n0.5 0 0 X\n', 'at least two points'),
+    ('0 0 0 G\n0.5 0 0 X\n\n0.25 0 0 P\n', 'at least two points'),
+    ('0 0 0 G\n\n0.5 0 0 X\n0.25 0 0 P\n', 'at least two points'),
+    ('0 0 0.5 G\n', 'Gamma (0 0 0)'),
+], ids=['empty', 'blank', 'comments', 'isolated', 'trailing', 'leading', 'non-gamma'])
+def test_phonon_rejects_invalid_kpoints(tmp_path, gpumd_command, points, message):
+    inputs = _write_inputs(tmp_path, np.diag([30, 30, 30]))
+    run_dir = tmp_path / 'run'
+    run_dir.mkdir()
+    (run_dir / 'kpoints.in').write_text(points)
+    assert_rejected_input(run_dir, gpumd_command, PHONON_INPUT, message, inputs)
+
+
+def test_phonon_single_gamma(tmp_path, gpumd_command):
+    inputs = _write_inputs(tmp_path, np.diag([30, 30, 30]))
+    run_dir = inputs['model.xyz'].parent
+    (run_dir / 'kpoints.in').write_text('\n# Gamma point\n0 -0.0 0 Center\n\n')
+    (run_dir / 'run.in').write_text(PHONON_INPUT)
+    subprocess.run([gpumd_command], cwd=run_dir, check=True, timeout=120,
+                   env={**os.environ, **resolve_device_environment(None)})
+    modes = np.fromfile(run_dir / 'eigenvector.out', dtype=np.float32)
+    assert modes.size == 6 + 6 * 6 and np.isfinite(modes).all()
 
 
 @pytest.mark.parametrize('cutoff', ['', ' 4.125'], ids=['default', 'custom'])
