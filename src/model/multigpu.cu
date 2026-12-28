@@ -2693,15 +2693,14 @@ evaluate_modes(PPPM::Para para, FFT_Layout layout, bool vdw, gpufftComplex* mesh
     const float z = mode.kz;
     const float ksq = x * x + y * y + z * z;
     const float G = vdw ? dispersion.G : mode.G;
-    const float H =
-      vdw ? dispersion.H : (ksq == 0.0f ? 0.0f : G * (2.0f * para.alpha_factor + 2.0f / ksq));
+    const float H = vdw ? dispersion.H : pppm_charge_H(para.alpha_factor, G, ksq);
     const gpufftComplex S = mesh[i];
     mesh[i] = {S.x * G, S.y * G};
     mesh[i + n] = {S.y * x * G, -S.x * x * G};
     mesh[i + 2 * n] = {S.y * y * G, -S.x * y * G};
     mesh[i + 3 * n] = {S.y * z * G, -S.x * z * G};
-    const float B[6] = {
-      G - H * x * x, G - H * y * y, G - H * z * z, -H * x * y, -H * y * z, -H * z * x};
+    float B[6];
+    pppm_virial_components(G, H, x, y, z, B);
     if (per_atom) {
       for (int d = 0; d < 6; ++d)
         mesh[i + (4 + d) * n] = {B[d] * S.x, B[d] * S.y};
