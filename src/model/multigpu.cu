@@ -2278,7 +2278,6 @@ protected:
     bool has_vdw);
 
 private:
-  class FFT;
   struct Mesh;
   std::unique_ptr<Mesh> mesh_;
 };
@@ -2302,26 +2301,64 @@ struct FFT_Layout {
   __host__ __device__ int grid_size() const { return planes.count * plane_size(); }
   __host__ __device__ int spectrum_size() const { return lines.count * nz; }
 };
+
+struct Mesh_Point {
+  int center[3];
+  float offset[3];
+};
+
+struct Mesh_Bounds {
+  int left;
+  int right;
+  double squared_charge;
+};
+
+struct Mesh_Average {
+  float value[7];
+};
 }
 
-class Force::Collective::FFT
-{
-public:
-  FFT(MultiGPU& devices, const int* dimensions, int fields);
-  ~FFT();
+struct Force::Collective::Mesh {
+  struct FFT {
+    FFT_Layout layout;
+    GPU_Vector<gpufftComplex> grid;
+    GPU_Vector<gpufftComplex> spectrum;
+    gpufftHandle forward_planes, forward_lines, inverse_planes, inverse_lines;
 
-  const FFT_Layout& layout(int p) const;
-  gpufftComplex* grid(int p);
-  gpufftComplex* spectrum(int p);
-  void forward();
-  void inverse();
+    ~FFT()
+    {
+      gpu_detail::Device_Guard guard(grid.device_id());
+      for (auto plan : {forward_planes, forward_lines, inverse_planes, inverse_lines}) {
+        if (gpufftDestroy(plan) != GPUFFT_SUCCESS)
+          fprintf(stderr, "Failed to release a distributed FFT plan.\n");
+      }
+    }
+  };
+
+  struct Workspace {
+    GPU_Vector<Mesh_Point> points;
+    GPU_Vector<Mesh_Bounds> bounds;
+    GPU_Vector<gpufftComplex> halo;
+    GPU_Vector<double> totals;
+    GPU_Event totals_ready;
+  };
+
+  PPPM::Para para = {};
+  std::unique_ptr<FFT[]> fft;
+  Workspace work[MultiGPU::max_partitions];
+  GPU_Pinned_Vector<Mesh_Bounds> extent;
+  GPU_Pinned_Vector<double> host_totals;
+  int fields = 0;
+
+  void reset_fft(MultiGPU& devices);
+  void locate(MultiGPU& devices, const Box& box, const Reciprocal_Atoms* atoms, const char* label);
+  void channel(MultiGPU& devices, const Reciprocal_Atoms* atoms, bool vdw);
 
 private:
-  struct Workspace;
-  std::unique_ptr<Workspace[]> work_;
-  MultiGPU& devices_;
-  int fields_;
-  void transform(bool inverse);
+  void transform(MultiGPU& devices, bool inverse);
+  void exchange(MultiGPU& devices, bool reverse, unsigned* sources);
+  template <int nfields>
+  void apply_mesh(MultiGPU& devices, const Reciprocal_Atoms* atoms, bool vdw, Mesh_Average average);
 };
 
 static FFT_Layout::Range split_range(int size, int p, int partitions)
@@ -2352,26 +2389,15 @@ static void transform_data(gpufftHandle plan, gpufftComplex* values, int directi
     PRINT_INPUT_ERROR("Distributed FFT failed.");
 }
 
-struct Force::Collective::FFT::Workspace {
-  FFT_Layout layout;
-  GPU_Vector<gpufftComplex> grid;
-  GPU_Vector<gpufftComplex> spectrum;
-  gpufftHandle forward_planes, forward_lines, inverse_planes, inverse_lines;
-
-  ~Workspace()
-  {
-    gpu_detail::Device_Guard guard(grid.device_id());
-    for (auto plan : {forward_planes, forward_lines, inverse_planes, inverse_lines}) {
-      if (gpufftDestroy(plan) != GPUFFT_SUCCESS)
-        fprintf(stderr, "Failed to release a distributed FFT plan.\n");
-    }
-  }
-};
-
-Force::Collective::FFT::FFT(MultiGPU& devices, const int* dimensions, int fields)
-  : work_(new Workspace[devices.number_of_partitions()]), devices_(devices), fields_(fields)
+void Force::Collective::Mesh::reset_fft(MultiGPU& devices)
 {
   const int count = devices.number_of_partitions();
+  if (fft) {
+    for (int p = 0; p < count; ++p)
+      devices.partition(p).synchronize_stream(p);
+    fft.reset();
+  }
+  const int* dimensions = para.K;
   const int axis = devices.partition_direction();
   if (axis < 0 || axis > 2 || fields < 1)
     PRINT_INPUT_ERROR("Invalid distributed FFT axis or batch size.");
@@ -2386,8 +2412,9 @@ Force::Collective::FFT::FFT(MultiGPU& devices, const int* dimensions, int fields
   const int nz = dimensions[axis];
   if (nz < count || nx * ny < count)
     PRINT_INPUT_ERROR("The FFT mesh is too small for the GPU partitions.");
+  fft = std::make_unique<FFT[]>(count);
   for (int p = 0; p < count; ++p) {
-    auto& w = work_[p];
+    auto& w = fft[p];
     gpu_detail::Device_Guard guard(devices.device_id(p));
     const auto stream = devices.stream(p);
     w.layout = {axis, nx, ny, nz, split_range(nz, p, count), split_range(nx * ny, p, count)};
@@ -2402,14 +2429,6 @@ Force::Collective::FFT::FFT(MultiGPU& devices, const int* dimensions, int fields
     w.inverse_lines = create_plan(1, line, fields * w.layout.lines.count, stream);
   }
 }
-
-Force::Collective::FFT::~FFT() = default;
-
-const FFT_Layout& Force::Collective::FFT::layout(int p) const { return work_[p].layout; }
-
-gpufftComplex* Force::Collective::FFT::grid(int p) { return work_[p].grid.data(); }
-
-gpufftComplex* Force::Collective::FFT::spectrum(int p) { return work_[p].spectrum.data(); }
 
 static __global__ void unpack_transpose(
   const gpufftComplex* input,
@@ -2439,70 +2458,70 @@ static __global__ void unpack_transpose(
   }
 }
 
-void Force::Collective::FFT::transform(bool inverse)
+void Force::Collective::Mesh::transform(MultiGPU& devices, bool inverse)
 {
-  const int batch = inverse ? fields_ : 1;
+  const int batch = inverse ? fields : 1;
   const int direction = inverse ? GPUFFT_INVERSE : GPUFFT_FORWARD;
-  const int count = devices_.number_of_partitions();
-  const int rows = inverse ? layout(0).plane_size() : layout(0).nz;
-  const int columns = inverse ? layout(0).nz : layout(0).plane_size();
+  const int count = devices.number_of_partitions();
+  const auto& layout = fft[0].layout;
+  const int rows = inverse ? layout.plane_size() : layout.nz;
+  const int columns = inverse ? layout.nz : layout.plane_size();
   const size_t bytes = sizeof(gpufftComplex);
   FFT_Layout::Range source[MultiGPU::max_partitions];
   FFT_Layout::Range target[MultiGPU::max_partitions];
+  gpufftComplex* input[MultiGPU::max_partitions];
+  gpufftComplex* output[MultiGPU::max_partitions];
   for (int p = 0; p < count; ++p) {
-    source[p] = inverse ? layout(p).lines : layout(p).planes;
-    target[p] = inverse ? layout(p).planes : layout(p).lines;
+    auto& w = fft[p];
+    input[p] = inverse ? w.spectrum.data() : w.grid.data();
+    output[p] = inverse ? w.grid.data() : w.spectrum.data();
+    source[p] = inverse ? w.layout.lines : w.layout.planes;
+    target[p] = inverse ? w.layout.planes : w.layout.lines;
   }
   for (int p = 0; p < count; ++p) {
-    gpu_detail::Device_Guard guard(devices_.device_id(p));
-    const auto& w = work_[p];
-    auto* input = inverse ? spectrum(p) : grid(p);
-    auto* send = inverse ? grid(p) : spectrum(p);
-    transform_data(inverse ? w.inverse_lines : w.forward_planes, input, direction);
+    gpu_detail::Device_Guard guard(devices.device_id(p));
+    const auto& w = fft[p];
+    transform_data(inverse ? w.inverse_lines : w.forward_planes, input[p], direction);
     const int height = batch * source[p].count;
     for (int q = 0; q < count; ++q) {
       const auto to = target[q];
       CHECK(gpuMemcpy2DAsync(
-        send + to.begin * height,
+        output[p] + to.begin * height,
         to.count * bytes,
-        input + to.begin,
+        input[p] + to.begin,
         columns * bytes,
         to.count * bytes,
         height,
         gpuMemcpyDeviceToDevice,
-        devices_.stream(p)));
+        devices.stream(p)));
     }
   }
-  devices_.order_partition_streams();
+  devices.order_partition_streams();
   for (int q = 0; q < count; ++q) {
-    gpu_detail::Device_Guard guard(devices_.device_id(q));
+    gpu_detail::Device_Guard guard(devices.device_id(q));
     const auto to = target[q];
-    auto* receive = inverse ? spectrum(q) : grid(q);
     for (int p = 0; p < count; ++p) {
       const auto from = source[p];
-      auto* send = inverse ? grid(p) : spectrum(p);
-      devices_.receive(
+      devices.receive(
         p,
         q,
-        send + to.begin * from.count * batch,
-        receive + from.begin * to.count * batch,
+        output[p] + to.begin * from.count * batch,
+        input[q] + from.begin * to.count * batch,
         bytes * batch * from.count * to.count);
     }
   }
-  devices_.order_partition_streams();
+  devices.order_partition_streams();
   for (int q = 0; q < count; ++q) {
-    gpu_detail::Device_Guard guard(devices_.device_id(q));
-    auto* receive = inverse ? spectrum(q) : grid(q);
-    auto* output = inverse ? grid(q) : spectrum(q);
+    gpu_detail::Device_Guard guard(devices.device_id(q));
     const auto to = target[q];
     const int tiles_x = (to.count + 31) / 32;
     for (int p = 0; p < count; ++p) {
       const auto from = source[p];
       const int tiles_y = (from.count + 31) / 32;
       const int tiles = tiles_x * tiles_y * batch;
-      unpack_transpose<<<std::min(tiles, 65535), dim3(32, 8), 0, devices_.stream(q)>>>(
-        receive + from.begin * to.count * batch,
-        output + from.begin,
+      unpack_transpose<<<std::min(tiles, 65535), dim3(32, 8), 0, devices.stream(q)>>>(
+        input[q] + from.begin * to.count * batch,
+        output[q] + from.begin,
         from.count,
         to.count,
         rows,
@@ -2511,31 +2530,9 @@ void Force::Collective::FFT::transform(bool inverse)
         tiles);
       GPU_CHECK_KERNEL
     }
-    const auto& w = work_[q];
-    transform_data(inverse ? w.inverse_planes : w.forward_lines, output, direction);
+    const auto& w = fft[q];
+    transform_data(inverse ? w.inverse_planes : w.forward_lines, output[q], direction);
   }
-}
-
-void Force::Collective::FFT::forward() { transform(false); }
-
-void Force::Collective::FFT::inverse() { transform(true); }
-
-namespace
-{
-struct Mesh_Point {
-  int center[3];
-  float offset[3];
-};
-
-struct Mesh_Bounds {
-  int left;
-  int right;
-  double squared_charge;
-};
-
-struct Mesh_Average {
-  float value[7];
-};
 }
 
 static __global__ void locate_points(
@@ -2717,31 +2714,6 @@ evaluate_modes(PPPM::Para para, FFT_Layout layout, bool vdw, gpufftComplex* mesh
   }
 }
 
-struct Force::Collective::Mesh {
-  struct Workspace {
-    GPU_Vector<Mesh_Point> points;
-    GPU_Vector<Mesh_Bounds> bounds;
-    GPU_Vector<gpufftComplex> halo;
-    GPU_Vector<double> totals;
-    GPU_Event totals_ready;
-  };
-
-  PPPM::Para para = {};
-  std::unique_ptr<FFT> fft;
-  Workspace work[MultiGPU::max_partitions];
-  GPU_Pinned_Vector<Mesh_Bounds> extent;
-  GPU_Pinned_Vector<double> host_totals;
-  int fields = 0;
-
-  void locate(MultiGPU& devices, const Box& box, const Reciprocal_Atoms* atoms, const char* label);
-  void channel(MultiGPU& devices, const Reciprocal_Atoms* atoms, bool vdw);
-
-private:
-  void exchange(MultiGPU& devices, bool reverse, unsigned* sources);
-  template <int nfields>
-  void apply_mesh(MultiGPU& devices, const Reciprocal_Atoms* atoms, bool vdw, Mesh_Average average);
-};
-
 void Force::Collective::Mesh::locate(
   MultiGPU& devices, const Box& box, const Reciprocal_Atoms* atoms, const char* label)
 {
@@ -2768,7 +2740,7 @@ void Force::Collective::Mesh::locate(
       locate_points<<<(n - 1) / 128 + 1, 128, 0, stream>>>(
         n,
         box,
-        fft->layout(p),
+        fft[p].layout,
         local.atom.position_per_atom.data(),
         label ? atoms[p].charge : nullptr,
         w.points.data(),
@@ -2784,7 +2756,7 @@ void Force::Collective::Mesh::locate(
     devices.partition(p).synchronize_stream(p);
     squared_charge += extent[p].squared_charge;
     const size_t size =
-      static_cast<size_t>(extent[p].left + extent[p].right) * fft->layout(p).plane_size() * fields;
+      static_cast<size_t>(extent[p].left + extent[p].right) * fft[p].layout.plane_size() * fields;
     if (w.halo.size() < size) {
       gpu_detail::Device_Guard guard(devices.device_id(p));
       w.halo.resize(size);
@@ -2804,7 +2776,7 @@ void Force::Collective::Mesh::exchange(MultiGPU& devices, bool reverse, unsigned
     for (int p = 0; p < count; ++p)
       devices.partition(p).send_ready.record(devices.stream(p));
   for (int p = 0; p < count; ++p) {
-    const auto& layout = fft->layout(p);
+    const auto& layout = fft[p].layout;
     const auto& bounds = extent[p];
     const int layers = bounds.left + bounds.right;
     const int plane = layout.plane_size();
@@ -2814,11 +2786,11 @@ void Force::Collective::Mesh::exchange(MultiGPU& devices, bool reverse, unsigned
       const int index = layout.planes.begin + (left ? 0 : layout.planes.count) + slot - bounds.left;
       const int global = (index + layout.nz) % layout.nz;
       const int q = ((global + 1) * count - 1) / layout.nz;
-      const auto& owner = fft->layout(q);
+      const auto& owner = fft[q].layout;
       const int first = global - owner.planes.begin;
       const int planes = std::min(remaining, owner.planes.count - first);
       auto* halo = work[p].halo.data() + slot * plane;
-      auto* grid = fft->grid(q) + first * plane;
+      auto* grid = fft[q].grid.data() + first * plane;
       const int n = planes * plane;
       const size_t bytes = sizeof(gpufftComplex) * n;
       gpu_detail::Device_Guard guard(devices.device_id(reverse ? p : q));
@@ -2828,7 +2800,7 @@ void Force::Collective::Mesh::exchange(MultiGPU& devices, bool reverse, unsigned
           devices.receive(q, p, grid + m * owner.grid_size(), halo + m * layers * plane, bytes);
       } else {
         wait_for_source(devices, p, q, sources);
-        auto* incoming = fft->spectrum(q);
+        auto* incoming = fft[q].spectrum.data();
         devices.receive(p, q, halo, incoming, bytes);
         add_planes<<<(n - 1) / 128 + 1, 128, 0, devices.stream(q)>>>(n, incoming, grid);
         GPU_CHECK_KERNEL
@@ -2845,12 +2817,13 @@ void Force::Collective::Mesh::apply_mesh(
   for (auto local : make_atom_range(&devices)) {
     const int p = local.index;
     const auto stream = local.stream;
-    const auto& layout = fft->layout(p);
+    const auto& layout = fft[p].layout;
     auto& w = work[p];
     const int n = local.atom.number_of_atoms;
     const size_t halo = static_cast<size_t>(extent[p].left + extent[p].right) * layout.plane_size();
     if (nfields == 0) {
-      CHECK(gpuMemsetAsync(fft->grid(p), 0, sizeof(gpufftComplex) * layout.grid_size(), stream));
+      CHECK(
+        gpuMemsetAsync(fft[p].grid.data(), 0, sizeof(gpufftComplex) * layout.grid_size(), stream));
       if (halo)
         CHECK(gpuMemsetAsync(w.halo.data(), 0, sizeof(gpufftComplex) * halo, stream));
     }
@@ -2860,7 +2833,7 @@ void Force::Collective::Mesh::apply_mesh(
         layout,
         extent[p],
         w.points.data(),
-        fft->grid(p),
+        fft[p].grid.data(),
         w.halo.data(),
         atoms[p],
         vdw,
@@ -2879,20 +2852,20 @@ void Force::Collective::Mesh::channel(MultiGPU& devices, const Reciprocal_Atoms*
   apply_mesh<0>(devices, atoms, vdw, {});
   unsigned sources[MultiGPU::max_partitions];
   exchange(devices, false, sources);
-  fft->forward();
+  transform(devices, false);
   for (auto local : make_atom_range(&devices)) {
     const int p = local.index;
     const auto stream = local.stream;
-    const auto& layout = fft->layout(p);
+    const auto& layout = fft[p].layout;
     const int blocks = (layout.spectrum_size() - 1) / 128 + 1;
     auto& w = work[p];
     if (fields == 10) {
       evaluate_modes<true>
-        <<<blocks, 128, 0, stream>>>(para, layout, vdw, fft->spectrum(p), nullptr);
+        <<<blocks, 128, 0, stream>>>(para, layout, vdw, fft[p].spectrum.data(), nullptr);
     } else {
       w.totals.fill_async(0.0, stream);
       evaluate_modes<false>
-        <<<blocks, 128, 0, stream>>>(para, layout, vdw, fft->spectrum(p), w.totals.data());
+        <<<blocks, 128, 0, stream>>>(para, layout, vdw, fft[p].spectrum.data(), w.totals.data());
     }
     GPU_CHECK_KERNEL
     if (fields == 4) {
@@ -2900,7 +2873,7 @@ void Force::Collective::Mesh::channel(MultiGPU& devices, const Reciprocal_Atoms*
       w.totals_ready.record_on_current_device(stream);
     }
   }
-  fft->inverse();
+  transform(devices, true);
   exchange(devices, true, sources);
   record_receives(devices, sources);
   Mesh_Average average = {};
@@ -2940,13 +2913,8 @@ void Force::Collective::compute_pppm(
   mesh.para.alpha = alpha;
   mesh.para.alpha_factor = 0.25f / (alpha * alpha);
   if (mesh.para.update_mesh(box, mesh_spacing) || fields != mesh.fields) {
-    if (mesh.fft) {
-      for (int p = 0; p < devices.number_of_partitions(); ++p)
-        devices.partition(p).synchronize_stream(p);
-      mesh.fft.reset();
-    }
-    mesh.fft.reset(new FFT(devices, mesh.para.K, fields));
     mesh.fields = fields;
+    mesh.reset_fft(devices);
   }
   if (first)
     mesh.para.print_mesh(
