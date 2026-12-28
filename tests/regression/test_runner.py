@@ -171,6 +171,23 @@ class DifferentialRunnerTests(unittest.TestCase):
                 self.recorder,
             )
 
+    def test_run_performance_preserves_other_output(self):
+        line = b"-" * 63 + b"\n"
+        old = b"Time used for this run = 1 second.\nSpeed of this run = 8 atom*step/second.\n"
+        table = (
+            b"Run performance: 8 atoms, 1 step, 1 GPU\n" + line
+            + b"Section  Wall time (s)  ms/step  % Total\n" + line
+            + b"Force 0.6 600 60\nIntegration 0.2 200 20\n"
+            + b"Measurement 0.1 100 10\nOther 0.1 100 10\n" + line
+            + b"Total 1 1000 100\n" + line
+            + b"Throughput 8.00000000e+00 atom*step/s\nSimulation speed 0.0864 ns/day\n"
+        )
+        expected = runner.normalize_stdout(line + old + line)
+        self.assertEqual(runner.normalize_stdout(line + table + line), expected)
+        self.assertEqual(runner.normalize_stdout(table.replace(b"\n", b"\r\n")), b"")
+        extra = table.replace(b"Other", b"Warning: unexpected value\nOther")
+        self.assertEqual(runner.normalize_stdout(extra), extra)
+
     def test_nep_timing_lines_are_the_only_extra_stdout_noise(self):
         data = (
             b"Time used for initialization = 0.123 s.\n"
