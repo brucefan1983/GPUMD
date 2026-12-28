@@ -62,6 +62,8 @@ public:
     Box& box,
     Force& force) override;
 
+  void reapply_force(int, const std::vector<Group>&, Atom&, Box&, Force&) override;
+
   void end_of_step(
     const int number_of_steps,
     const int step,
@@ -112,6 +114,10 @@ protected:
   void prepare_path(Integrate& integrate, Atom& atom, Box& box);
   void calculate_path(int plumed_step, Box& box);
   void calculate(int plumed_step, Box& box, Atom& atom);
+
+private:
+  GPU_Vector<double> force_delta_;
+  void apply_bias(Atom& atom, bool reapply);
 };
 
 #endif

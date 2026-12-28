@@ -18,26 +18,17 @@ Major contributors:
   Chengbing Chen: Initial implementation.
 ------------------------------------------------------------------------------*/
 
-#include "force/single_potential.cuh"
 #include "integrate/spin/spin_ensemble.cuh"
+#include "model/atom.cuh"
 #include "nep_spin.cuh"
-#include "runtime.cuh"
 #include "utilities/error.cuh"
+#include "utilities/nep_io/nep_spin_model_file.cuh"
 #include "utilities/run_input.cuh"
 #include <climits>
 #include <cmath>
 #include <fstream>
 
-Spin_Runtime::Spin_Runtime(const RunInput& input)
-{
-  for (const auto& line : input.lines()) {
-    if (!line.tokens.empty()) {
-      check_command(line.tokens);
-    }
-  }
-}
-
-void Spin_Runtime::check_command(const std::vector<std::string>& tokens) const
+static void check_command(const std::vector<std::string>& tokens)
 {
   bool unsupported = false;
   for (const char* name :
@@ -70,9 +61,10 @@ void Spin_Runtime::check_command(const std::vector<std::string>& tokens) const
   }
 }
 
-void Spin_Runtime::initialize(Atom& atom) const
+void NEP_Spin::initialize_atoms(Atom& atom)
 {
-  if (types_.empty())
+  const auto& active = model_.spin_type_active;
+  if (active.empty())
     return;
   if (!atom.has_spin)
     PRINT_INPUT_ERROR("NEP-spin requires spin:R:3 in model.xyz.");
@@ -81,21 +73,32 @@ void Spin_Runtime::initialize(Atom& atom) const
     const int type = atom.cpu_type[i];
     for (int d = 0; d < 3; ++d) {
       double& velocity = atom.cpu_spin_velocity_per_atom[i + n * d];
-      if (!types_[type])
+      if (!active[type])
         velocity = 0.0;
       else if (atom.spin_velocity_initialized && !std::isfinite(velocity))
         PRINT_INPUT_ERROR("Active spin velocity components must be finite.");
       double& spin = atom.cpu_spin_per_atom[i + n * d];
-      if (!types_[type])
+      if (!active[type])
         spin = 0.0;
       else if (!std::isfinite(spin))
         PRINT_INPUT_ERROR("Active spin components must be finite.");
     }
   }
+  atom.spin_type_active = active;
+  atom.spin_per_atom.copy_from_host(atom.cpu_spin_per_atom.data());
+  atom.spin_velocity_per_atom.copy_from_host(atom.cpu_spin_velocity_per_atom.data());
 }
 
-NEP_Spin_Model_File Spin_Runtime::read_model(const std::string& filename)
+static NEP_Spin_Model_File read_model(const char* filename, const RunInput& run_input)
 {
+  int potentials = 0;
+  for (const auto& line : run_input.lines()) {
+    if (line.tokens.empty())
+      continue;
+    if (line.tokens[0] == "potential" && ++potentials > 1)
+      PRINT_INPUT_ERROR("NEP_Spin must be the only potential in a run.");
+    check_command(line.tokens);
+  }
   std::ifstream input(filename);
   NEP_Spin_Model_File file;
   std::string error;
@@ -104,67 +107,44 @@ NEP_Spin_Model_File Spin_Runtime::read_model(const std::string& filename)
   return file;
 }
 
-std::unique_ptr<Potential>
-Spin_Runtime::create_potential(const NEP_Spin_Model_File& file, int atoms)
+NEP_Spin::NEP_Spin(const char* filename, int num_atoms, const RunInput& input)
+  : NEP_Spin(read_model(filename, input), num_atoms, true)
 {
-  auto potential = std::make_unique<NEP_Spin>(file, atoms, true);
-  if (atoms)
-    neighbors_.initialize_auto(potential->rc, atoms);
-  types_ = potential->spin_types();
-  return potential;
 }
 
-void Spin_Runtime::compute(Potential& potential, Box& box, Atom& atom, gpuStream_t stream)
+static void prepare_spins(
+  const Force_Domain& domain, const GPU_Vector<double>* spin, GPU_Vector<double>* mforce)
 {
-  auto* model = dynamic_cast<NEP_Spin*>(&potential);
-  if (!model)
-    PRINT_INPUT_ERROR("Spin runtime requires a NEP_Spin potential.");
-  const int n = atom.number_of_atoms;
+  if (
+    !spin || !mforce || spin->size() != 3 * domain.position_stride ||
+    mforce->size() != 3 * static_cast<size_t>(domain.num_owned))
+    PRINT_INPUT_ERROR("NEP_Spin requires three spin and mforce components per atom.");
+  mforce->fill_async(0.0, domain.stream);
+  GPU_CHECK_KERNEL
+}
+
+void NEP_Spin::compute(const Force_Input& input)
+{
+  const int n = input.number_of_atoms;
   if (
     n <= 0 || n > INT_MAX / 9 || neighbors_.get_candidate_stride() != static_cast<size_t>(n) ||
-    atom.type.size() != static_cast<size_t>(n) ||
-    atom.position_per_atom.size() != static_cast<size_t>(3 * n) ||
-    atom.spin_per_atom.size() != static_cast<size_t>(3 * n))
+    input.type.size() != static_cast<size_t>(n) ||
+    input.position.size() != static_cast<size_t>(3 * n))
     PRINT_INPUT_ERROR("NEP_Spin input sizes do not match the initialized atom count.");
-  const auto domain = make_force_domain(
-    n,
-    n,
-    n,
-    box,
-    atom.type,
-    atom.position_per_atom,
-    atom.potential_per_atom,
-    atom.force_per_atom,
-    atom.virial_per_atom,
-    stream);
-  if (box.is_small_box(model->rc + NEIGHBOR_SKIN)) {
+  const auto domain = input.domain();
+  if (input.box.is_small_box(rc + NEIGHBOR_SKIN)) {
+    prepare_spins(domain, input.spin, input.mforce);
     neighbors_.invalidate();
-    model->compute_small_box(domain, atom.spin_per_atom.data(), atom.mforce_per_atom.data());
+    compute_small_box(domain, input.spin->data(), input.mforce->data());
   } else {
-    neighbors_.update(n, box, atom.position_per_atom, stream);
-    model->compute_large_box(
-      domain,
-      candidate_list(neighbors_, n),
-      atom.spin_per_atom.data(),
-      atom.mforce_per_atom.data());
+    neighbors_.update(n, input.box, input.position, input.stream);
+    compute_forces(domain, candidate_list(neighbors_, n), input.context());
   }
-  model->save_force_snapshot(atom, 0, stream);
 }
 
-void Spin_Potential::save_force_snapshot(Atom& atom, int p, gpuStream_t stream)
+void NEP_Spin::compute_forces(
+  const Force_Domain& domain, const Candidate_List& candidates, const Force_Context& context)
 {
-  if (!snapshots_)
-    return;
-  auto& snapshot = (*snapshots_)[p];
-  const size_t n = atom.number_of_atoms;
-  if (snapshot.size() != 16 * n)
-    snapshot.resize_reuse(16 * n);
-  if (n) {
-    atom.force_per_atom.copy_to_device_async(snapshot.data(), stream);
-    atom.mforce_per_atom.copy_to_device_async(snapshot.data() + 3 * n, stream);
-    atom.potential_per_atom.copy_to_device_async(snapshot.data() + 6 * n, stream);
-    atom.virial_per_atom.copy_to_device_async(snapshot.data() + 7 * n, stream);
-  }
-  if (static_cast<size_t>(p) + 1 == snapshots_->size())
-    snapshots_ = nullptr;
+  prepare_spins(domain, context.spin, context.mforce);
+  compute_large_box(domain, candidates, context.spin->data(), context.mforce->data());
 }

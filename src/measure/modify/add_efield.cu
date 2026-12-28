@@ -86,14 +86,8 @@ void Add_Efield::setup_force(
     apply_field(0, local_atoms.groups(group), local_atoms.atom, force, local_atoms.stream);
 }
 
-void Add_Efield::post_force(
-  const int step,
-  const double,
-  Integrate&,
-  std::vector<Group>& group,
-  Atom& atom,
-  Box&,
-  Force& force)
+void Add_Efield::reapply_force(
+  int step, const std::vector<Group>& group, Atom& atom, Box&, Force& force)
 {
   for (auto local_atoms : get_local_atoms(atom))
     apply_field(step + 1, local_atoms.groups(group), local_atoms.atom, force, local_atoms.stream);

@@ -40,7 +40,7 @@ Major contributors:
 
 const double ENERGY_UNIT_CONVERSION = N_A * E_C / 1000;
 
-static __global__ void gpu_add_plumed_virial(
+static __global__ void gpu_apply_plumed_bias(
   const int N,
   const double vxx,
   const double vyy,
@@ -51,28 +51,29 @@ static __global__ void gpu_add_plumed_virial(
   const double vyx,
   const double vzx,
   const double vzy,
-  double* g_sxx,
-  double* g_syy,
-  double* g_szz,
-  double* g_sxy,
-  double* g_sxz,
-  double* g_syz,
-  double* g_syx,
-  double* g_szx,
-  double* g_szy)
+  double* force,
+  double* force_delta,
+  bool reapply,
+  double* virial)
 {
   const int i = blockIdx.x * blockDim.x + threadIdx.x;
   if (i < N) {
+    if (force_delta) {
+      for (int d = 0; d < 3; ++d) {
+        const int k = i + d * N;
+        if (reapply) {
+          force[k] += force_delta[k];
+        } else {
+          const double result = force_delta[k];
+          force_delta[k] = result - force[k];
+          force[k] = result;
+        }
+      }
+    }
     const double inv_N = 1.0 / N;
-    g_sxx[i] += vxx * inv_N;
-    g_syy[i] += vyy * inv_N;
-    g_szz[i] += vzz * inv_N;
-    g_sxy[i] += vxy * inv_N;
-    g_sxz[i] += vxz * inv_N;
-    g_syz[i] += vyz * inv_N;
-    g_syx[i] += vyx * inv_N;
-    g_szx[i] += vzx * inv_N;
-    g_szy[i] += vzy * inv_N;
+    const double values[9] = {vxx, vyy, vzz, vxy, vxz, vyz, vyx, vzx, vzy};
+    for (int d = 0; d < 9; ++d)
+      virial[i + size_t(d) * N] += values[d] * inv_N;
   }
 }
 
@@ -102,6 +103,8 @@ void PLUMED::pre_run(
   }
   cpu_f_vector_ = std::vector<double>(3 * n_atom_);
   cpu_q_vector_ = std::vector<double>(3 * n_atom_);
+  if (interval == 1 && !uses_path_bias() && integrate.repeats_force())
+    force_delta_.resize(cpu_f_vector_.size());
 
   temperature_ramp_ = uses_path_bias() && integrate.get_type() == EnsembleType::PIMD &&
                       integrate.get_temperature1() != integrate.get_temperature2();
@@ -236,9 +239,20 @@ void PLUMED::calculate(int plumed_step, Box& box, Atom& atom)
   plumed_cmd(plumed_main_, "performCalc", NULL);
   plumed_cmd(plumed_main_, "getBias", &bias_energy_);
 
-  atom.force_per_atom.copy_from_host(cpu_f_vector_.data());
+  auto& result = force_delta_.size() ? force_delta_ : atom.force_per_atom;
+  result.copy_from_host(cpu_f_vector_.data());
+  apply_bias(atom, false);
+}
 
-  gpu_add_plumed_virial<<<(n_atom_ - 1) / 128 + 1, 128>>>(
+void PLUMED::reapply_force(int, const std::vector<Group>&, Atom& atom, Box&, Force&)
+{
+  if (force_delta_.size())
+    apply_bias(atom, true);
+}
+
+void PLUMED::apply_bias(Atom& atom, bool reapply)
+{
+  gpu_apply_plumed_bias<<<(n_atom_ - 1) / 128 + 1, 128>>>(
     n_atom_,
     -cpu_v_vector_[0],
     -cpu_v_vector_[4],
@@ -249,15 +263,10 @@ void PLUMED::calculate(int plumed_step, Box& box, Atom& atom)
     -cpu_v_vector_[3],
     -cpu_v_vector_[6],
     -cpu_v_vector_[7],
-    atom.virial_per_atom.data() + n_atom_ * 0,
-    atom.virial_per_atom.data() + n_atom_ * 1,
-    atom.virial_per_atom.data() + n_atom_ * 2,
-    atom.virial_per_atom.data() + n_atom_ * 3,
-    atom.virial_per_atom.data() + n_atom_ * 4,
-    atom.virial_per_atom.data() + n_atom_ * 5,
-    atom.virial_per_atom.data() + n_atom_ * 6,
-    atom.virial_per_atom.data() + n_atom_ * 7,
-    atom.virial_per_atom.data() + n_atom_ * 8);
+    atom.force_per_atom.data(),
+    force_delta_.data(),
+    reapply,
+    atom.virial_per_atom.data());
   GPU_CHECK_KERNEL
 }
 

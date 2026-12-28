@@ -48,6 +48,7 @@ public:
 
   void prepare(const int number_of_atoms);
   void calculate(const Box& box, Atom& atom, const bool collect_output_energy);
+  void apply_bias(Atom& atom);
   void check();
 
   void write_header(FILE* fid) const;

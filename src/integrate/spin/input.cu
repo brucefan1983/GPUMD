@@ -102,11 +102,7 @@ bool Spin_Ensemble::supports(const std::string& name)
 }
 
 Spin_Ensemble::Spin_Ensemble(
-  const std::vector<std::string>& tokens,
-  const Atom& atom,
-  const std::vector<Group>& group,
-  Force& force)
-  : force_(force)
+  const std::vector<std::string>& tokens, const Atom& atom, const std::vector<Group>& group)
 {
   if (!atom.has_spin)
     PRINT_INPUT_ERROR("A spin ensemble requires NEP-spin and spin:R:3.");

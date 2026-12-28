@@ -14,7 +14,6 @@
 */
 
 #pragma once
-#include "force/nep_spin/nep_spin.cuh"
 #include "integrate/ensemble.cuh"
 #include "integrate/langevin_state.cuh"
 #include "model/box.cuh"
@@ -27,8 +26,9 @@ class Spin_Ensemble final : public Ensemble
 {
 public:
   static bool supports(const std::string& name);
-  Spin_Ensemble(const std::vector<std::string>&, const Atom&, const std::vector<Group>&, Force&);
+  Spin_Ensemble(const std::vector<std::string>&, const Atom&, const std::vector<Group>&);
   ~Spin_Ensemble() override;
+  bool repeats_force() const override { return !use_spin_tspin_; }
   double get_temperature1() const { return temperature1_; }
   double get_temperature2() const { return temperature2_; }
   void initialize_run(double, Atom&, Box&, const std::vector<Group>&) override;
@@ -42,8 +42,6 @@ public:
 
 private:
   class Lattice_MTTK;
-  Force& force_;
-  Spin_Potential* potential_ = nullptr;
   std::vector<GPU_Vector<double>> pressure_virial_;
   Langevin_State momentum_;
   std::unique_ptr<Ensemble> lattice_;
@@ -63,7 +61,6 @@ private:
   int spin_glsd_midpoint_max_iter_ = 4;
   bool use_spin_tspin_ = false, use_spin_sib_ = false, use_spin_glsd_ = false,
        spin_lattice_enabled_ = true;
-  Atom_State<double, true> modifiers_;
   void prepare_pressure_virial(Atom& atom);
   void find_spin_thermo(
     const std::vector<Group>& group,
@@ -75,8 +72,8 @@ private:
   Box start_box_;
   Atom_State<double, true> saved_position_;
   Atom_State<int, true> endpoint_images_;
-  void evaluate(Force& force, Box& box, Atom& atom, const std::vector<Group>& group);
-  void evaluate_midpoint(Force& force, Box& box, Atom& atom, const std::vector<Group>& group);
   void
-  refresh_endpoint(double, Force&, Box&, Atom&, const std::vector<Group>&, GPU_Vector<double>&);
+  evaluate_midpoint(int step, Force& force, Box& box, Atom& atom, const std::vector<Group>& group);
+  void refresh_endpoint(
+    int, double, Force&, Box&, Atom&, const std::vector<Group>&, GPU_Vector<double>&);
 };

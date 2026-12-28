@@ -182,7 +182,8 @@ static void __global__ gpu_add_spring_ghost_atom_couple(
     g_fy[atom_id] += local_fy;
     g_fz[atom_id] += local_fz;
   }
-  reduce_spring(local_fx, local_fy, local_fz, local_e, sums);
+  if (sums)
+    reduce_spring(local_fx, local_fy, local_fz, local_e, sums);
 }
 
 static void __global__ gpu_add_spring_ghost_atom_decouple(
@@ -219,7 +220,8 @@ static void __global__ gpu_add_spring_ghost_atom_decouple(
     g_fy[atom_id] += local_fy;
     g_fz[atom_id] += local_fz;
   }
-  reduce_spring(local_fx, local_fy, local_fz, local_e, sums);
+  if (sums)
+    reduce_spring(local_fx, local_fy, local_fz, local_e, sums);
 }
 
 static void __global__ gpu_add_spring_com_com_force(
@@ -800,15 +802,20 @@ void Add_Spring::advance_ghost()
 void Add_Spring::setup_force(
   const double, Integrate&, std::vector<Group>& group, Atom& atom, Box&, Force&)
 {
-  apply_force(group, atom);
+  update_force(group, atom);
 }
 
 void Add_Spring::post_force(
   const int step, const double, Integrate&, std::vector<Group>& group, Atom& atom, Box&, Force&)
 {
   advance_ghost();
-  apply_force(group, atom);
+  update_force(group, atom);
   write_output(step);
+}
+
+void Add_Spring::reapply_force(int, const std::vector<Group>& groups, Atom& atom, Box&, Force&)
+{
+  add_force(atom, groups[grouping_method_], false);
 }
 
 void Add_Spring::post_run(const int, const double, Integrate&, Atom&, Box&)
@@ -862,7 +869,7 @@ void Add_Spring::find_center_of_mass(
   }
 }
 
-void Add_Spring::apply_ghost_atom(Atom& atom, const Group& group)
+void Add_Spring::apply_ghost_atom(Atom& atom, const Group& group, bool collect)
 {
   const int count = group.cpu_size[group_id_];
   const int n = atom.number_of_atoms;
@@ -885,7 +892,8 @@ void Add_Spring::apply_ghost_atom(Atom& atom, const Group& group)
       ghost);
     GPU_CHECK_KERNEL
   }
-  sums_.fill(0.0);
+  if (collect)
+    sums_.fill(0.0);
   if (stiffness_mode_ == STIFFNESS_COUPLE) {
     gpu_add_spring_ghost_atom_couple<<<blocks, 64, 64 * 4 * sizeof(double)>>>(
       count,
@@ -900,7 +908,7 @@ void Add_Spring::apply_ghost_atom(Atom& atom, const Group& group)
       f,
       f + n,
       f + 2 * n,
-      sums_.data());
+      collect ? sums_.data() : nullptr);
   } else {
     gpu_add_spring_ghost_atom_decouple<<<blocks, 64, 64 * 4 * sizeof(double)>>>(
       count,
@@ -916,9 +924,11 @@ void Add_Spring::apply_ghost_atom(Atom& atom, const Group& group)
       f,
       f + n,
       f + 2 * n,
-      sums_.data());
+      collect ? sums_.data() : nullptr);
   }
   GPU_CHECK_KERNEL
+  if (!collect)
+    return;
   double values[4];
   sums_.copy_to_host(values);
   for (int d = 0; d < 3; ++d) {
@@ -928,7 +938,7 @@ void Add_Spring::apply_ghost_atom(Atom& atom, const Group& group)
   init_origin_ = true;
 }
 
-void Add_Spring::apply_force(std::vector<Group>& groups, Atom& atom)
+void Add_Spring::update_force(const std::vector<Group>& groups, Atom& atom)
 {
   if (!sums_.size()) {
     sums_.resize(4);
@@ -937,14 +947,12 @@ void Add_Spring::apply_force(std::vector<Group>& groups, Atom& atom)
     printf("Warning: unwrapped_position size is less than position_per_atom size.\n");
   }
   const auto& group = groups[grouping_method_];
-  if (mode_ == MODE_GHOST_ATOM) {
-    apply_ghost_atom(atom, group);
-  } else {
-    double center[3], inverse_mass;
-    find_center_of_mass(atom, group, group_id_, center, inverse_mass);
-    double target[3], inverse_mass2 = 0.0;
+  if (mode_ != MODE_GHOST_ATOM) {
+    double center[3];
+    find_center_of_mass(atom, group, group_id_, center, inverse_mass_);
+    double target[3];
     if (mode_ == MODE_COM_COM) {
-      find_center_of_mass(atom, group, group_id_2_, target, inverse_mass2);
+      find_center_of_mass(atom, group, group_id_2_, target, inverse_mass2_);
     } else {
       for (int d = 0; d < 3; ++d) {
         if (!init_origin_) {
@@ -975,7 +983,16 @@ void Add_Spring::apply_force(std::vector<Group>& groups, Atom& atom)
       energy_ =
         0.5 * (k_decouple_[0] * dx * dx + k_decouple_[1] * dy * dy + k_decouple_[2] * dz * dz);
     }
+  }
+  add_force(atom, group, true);
+  total_force_ = sqrt(force_[0] * force_[0] + force_[1] * force_[1] + force_[2] * force_[2]);
+}
 
+void Add_Spring::add_force(Atom& atom, const Group& group, bool collect)
+{
+  if (mode_ == MODE_GHOST_ATOM) {
+    apply_ghost_atom(atom, group, collect);
+  } else {
     const int count = group.cpu_size[group_id_];
     const int count2 = mode_ == MODE_COM_COM ? group.cpu_size[group_id_2_] : 0;
     const int max_size = std::max(count, count2);
@@ -996,15 +1013,15 @@ void Add_Spring::apply_force(std::vector<Group>& groups, Atom& atom)
         f,
         f + n,
         f + 2 * n,
-        inverse_mass,
-        inverse_mass2);
+        inverse_mass_,
+        inverse_mass2_);
     } else {
       gpu_add_force_to_group_mass_weighted<<<blocks, 64>>>(
         count,
         group.cpu_size_sum[group_id_],
         group.contents.data(),
         atom.mass.data(),
-        inverse_mass,
+        inverse_mass_,
         force_[0],
         force_[1],
         force_[2],
@@ -1014,5 +1031,4 @@ void Add_Spring::apply_force(std::vector<Group>& groups, Atom& atom)
     }
     GPU_CHECK_KERNEL
   }
-  total_force_ = sqrt(force_[0] * force_[0] + force_[1] * force_[1] + force_[2] * force_[2]);
 }

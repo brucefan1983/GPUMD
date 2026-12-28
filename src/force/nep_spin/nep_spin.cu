@@ -1383,8 +1383,10 @@ NEP_Spin::NEP_Spin(const NEP_Spin_Model_File& file, int num_atoms, bool print_mo
 
   rc = std::max({model_.cutoff_radial, model_.cutoff_angular, model_.spin_cutoff});
   neighbor_status_.resize(1, {});
-  if (num_atoms > 0)
+  if (num_atoms > 0) {
     resize_domain(num_atoms);
+    neighbors_.initialize_auto(rc, num_atoms);
+  }
   std::vector<float> spin_cutoff_pair(
     static_cast<std::size_t>(model_.num_types) * model_.num_types);
   for (int type_i = 0; type_i < model_.num_types; ++type_i) {
@@ -1601,8 +1603,6 @@ void NEP_Spin::initialize_model(const NEP_Spin_Model_File& file)
 
   c_type_pair_ = data_.parameters.data() + model_.ann_parameter_count;
 }
-
-void NEP_Spin::compute(const Force_Input&) { PRINT_INPUT_ERROR("NEP_Spin requires spin inputs."); }
 
 void NEP_Spin::check_neighbors(gpuStream_t stream)
 {

@@ -42,6 +42,8 @@ public:
     Box& box,
     Force& force) override;
 
+  void reapply_force(int, const std::vector<Group>&, Atom&, Box&, Force&) override;
+
   void post_run(
     const int number_of_steps,
     const double time_step,
@@ -59,8 +61,9 @@ private:
   void advance_ghost();
   void find_center_of_mass(
     Atom& atom, const Group& group, int label, double center[3], double& inverse_mass);
-  void apply_ghost_atom(Atom& atom, const Group& group);
-  void apply_force(std::vector<Group>& groups, Atom& atom);
+  void apply_ghost_atom(Atom& atom, const Group& group, bool collect);
+  void add_force(Atom& atom, const Group& group, bool collect);
+  void update_force(const std::vector<Group>& groups, Atom& atom);
   void write_output(const int step);
 
   SpringMode mode_ = MODE_GHOST_COM;
@@ -86,6 +89,7 @@ private:
 
   GPU_Vector<double> sums_;
 
+  double inverse_mass_ = 0.0, inverse_mass2_ = 0.0;
   double energy_ = 0.0;
   double force_[3] = {0.0, 0.0, 0.0};
   double total_force_ = 0.0;

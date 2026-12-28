@@ -146,8 +146,7 @@ void Add_Force::setup_force(
     apply_force(0, group, local_atoms);
 }
 
-void Add_Force::post_force(
-  const int step, const double, Integrate&, std::vector<Group>& group, Atom& atom, Box&, Force&)
+void Add_Force::reapply_force(int step, const std::vector<Group>& group, Atom& atom, Box&, Force&)
 {
   for (auto local_atoms : get_local_atoms(atom))
     apply_force(step + 1, group, local_atoms);

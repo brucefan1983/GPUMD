@@ -33,6 +33,7 @@ public:
   std::vector<float> cpu_charge;
   std::vector<double> cpu_position_per_atom;
   std::vector<double> cpu_velocity_per_atom;
+  std::vector<int> spin_type_active;
   std::vector<double> cpu_spin_per_atom;
   std::vector<double> cpu_spin_velocity_per_atom;
   GPU_Vector<int> type;

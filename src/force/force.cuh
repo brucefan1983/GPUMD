@@ -29,7 +29,6 @@
 #include <vector>
 
 class RunInput;
-class Spin_Runtime;
 class Atom;
 
 class NeighborManager;
@@ -62,7 +61,9 @@ public:
     GPU_Vector<double>& potential_per_atom,
     GPU_Vector<double>& force_per_atom,
     GPU_Vector<double>& virial_per_atom,
-    int* position_image = nullptr);
+    int* position_image = nullptr,
+    const GPU_Vector<double>* spin = nullptr,
+    GPU_Vector<double>* mforce = nullptr);
 
   void compute(Box& box, Atom& atom, const std::vector<Group>& group);
 
@@ -98,24 +99,14 @@ private:
   double temperature_ = 0;
   double delta_T_ = 0;
   std::vector<std::unique_ptr<Potential>> potentials_;
-  std::unique_ptr<Spin_Runtime> spin_runtime_;
   bool is_fcp_ = false;
   bool has_non_nep_ = false;
   bool is_short_range_nep_ = false;
 
-  void prepare_compute(
-    const int number_of_atoms,
-    Box& box,
-    GPU_Vector<double>& position_per_atom,
-    GPU_Vector<double>& potential_per_atom,
-    GPU_Vector<double>& force_per_atom,
-    GPU_Vector<double>& virial_per_atom,
-    int* position_image);
   void average_properties(
     int n,
     GPU_Vector<double>& potential,
     GPU_Vector<double>& force,
     GPU_Vector<double>& virial,
     gpuStream_t stream);
-  void compute_potentials(Force_Input input);
 };
