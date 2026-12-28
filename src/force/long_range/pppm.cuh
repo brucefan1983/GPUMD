@@ -35,7 +35,6 @@ public:
     float alpha;
     float alpha_factor;
     float two_pi_over_V;
-    float potential_factor;
     float b[3][3];
     float two_pi_over_K[3];
 
@@ -54,18 +53,31 @@ public:
       const char* label) const;
   };
 
-  struct Workspace {
-    GPU_Vector<float> kx, ky, kz;
-    GPU_Vector<gpufftComplex> mesh_G, mesh_x, mesh_y, mesh_z, mesh_virial;
+  struct Channel {
+    const float* source;
+    float* derivative;
+    float* G;
+    gpufftComplex* mesh;
+    float* vdw_H = nullptr;
+  };
 
+  struct Workspace {
     ~Workspace();
     void destroy_plans();
     bool prepare(Para& para, const Force_Domain& domain, double spacing, bool peratom_virial);
-    bool box_changed() const { return box_changed_; }
-    void forward(const Para& para, const GPU_Vector<float>& G, GPU_Vector<gpufftComplex>& mesh);
-    void inverse();
+    void compute(const Para& para, const Force_Domain& domain, Channel charge, Channel vdw);
 
   private:
+    GPU_Vector<float> kx_, ky_, kz_;
+    GPU_Vector<gpufftComplex> mesh_G_, mesh_x_, mesh_y_, mesh_z_, mesh_virial_;
+    template <bool has_charge, bool has_vdw>
+    void assign_mesh(const Para& para, const Force_Domain& domain, Channel charge, Channel vdw);
+    template <bool per_atom>
+    void interpolate(const Para& para, const Force_Domain& domain, Channel channel);
+    template <bool charge_only>
+    void solve_channel(const Para& para, const Force_Domain& domain, Channel channel);
+    void forward(const Para& para, Channel channel);
+    void inverse();
     gpuStream_t stream_ = nullptr;
     gpufftHandle plan_, plan_virial_;
     bool plan_initialized_ = false;
