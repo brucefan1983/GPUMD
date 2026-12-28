@@ -23,7 +23,6 @@ Write one combination per line::
 * An optional positive weight (default 1) multiplies the squared error.
 
 Include at least two structures and balance each element's atom count.
-For each element the coefficient-weighted sum of counts must vanish within :math:`10^{-6}` atoms.
 
 Use distinct structures, accounting for atom permutations and lattice translations.
 For identical geometries, vary the electronic temperature for ``nep_temperature`` or the :ref:`active moments <kw_spin_type>` for ``nep_spin``.

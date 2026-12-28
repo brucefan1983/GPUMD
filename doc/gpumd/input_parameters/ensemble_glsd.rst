@@ -76,7 +76,6 @@ Output
 
 The log reports mean and maximum iteration counts and the number of steps accepted without convergence.
 If any steps fail to converge, reduce :ref:`time_step <kw_time_step>` or increase ``midpoint_max_iter`` and check the sensitivity of the observables.
-Tight tolerances can reach the model's precision limit.
 
 Examples
 --------
@@ -97,5 +96,4 @@ Couple spins and atoms at 300 K and save magnetic moments and forces::
 Notes
 -----
 
-Check time step and midpoint convergence for your system.
-The potential must cover the range of moment magnitudes visited. Even zero moments can evolve under a field or noise.
+Zero moments can evolve under a field or noise.

@@ -20,7 +20,6 @@ Syntax
 Parameters
 ----------
 
-Specify ``model`` at most once.
 For prediction, match the ``model`` field in :ref:`nep.txt <nep_txt>`.
 
 .. list-table::

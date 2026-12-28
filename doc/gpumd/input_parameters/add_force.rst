@@ -75,7 +75,6 @@ The file ``pulse.dat`` contains::
   -0.01  0.01
    0.00  0.00
 
-The two groups receive equal and opposite total forces only if they contain the same number of atoms.
 To split this run after four steps, use ``run 4`` above and continue with::
 
   ensemble nve
@@ -86,4 +85,3 @@ Notes
 -----
 
 This command can be used multiple times for one run.
-Repeat it before each subsequent run that requires the force.

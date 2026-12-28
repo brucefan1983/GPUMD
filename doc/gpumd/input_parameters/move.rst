@@ -39,4 +39,3 @@ Notes
 -----
 
 Use ``nvt_ber``, ``nvt_nhc``, ``nvt_bdp`` or ``heat_lan``.
-Repeat both ``fix`` and ``move`` before each run that needs them.

@@ -26,7 +26,7 @@ Cell and atoms
   Extra declared columns are ignored.
   Symbols must match :ref:`type <kw_nesk_type>` in training or ``nesk.txt`` in prediction.
 * ``pbc="T T T"`` is the default.
-  All three directions must be periodic. Each flag accepts ``T``, ``true`` or ``1``, ignoring case.
+  All three directions must be periodic.
   Include vacuum for layers and wires.
 
 K-points and bands
@@ -51,5 +51,3 @@ Use this single structure with the :ref:`nesk.in example <nesk_in>`::
   1
   Lattice="3 0 0 0 3 0 0 0 3" Properties=species:S:1:pos:R:3 nkpoints=1 kpoints="0 0 0" nbands=1 bands="-3"
   Si 0 0 0
-
-Use calculated energies for training. To predict without references, omit ``nbands`` and ``bands`` from the header.

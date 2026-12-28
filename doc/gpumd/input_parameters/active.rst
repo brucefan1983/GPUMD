@@ -30,7 +30,6 @@ Output
 
 Each check appends the time and uncertainty to :ref:`active.out <active_out>`.
 GPUMD appends the structure to :ref:`active.xyz <active_xyz>` if :math:`\sigma_f > \delta` or any atomic uncertainty is NaN.
-The check leaves the trajectory unchanged.
 
 Examples
 --------
@@ -47,9 +46,8 @@ Check a committee of five models every ten steps and save structures with a forc
 Notes
 -----
 
-* Repeat this command before each run that needs it. You can use a different set of auxiliary models for :ref:`dump_observer <kw_dump_observer>` in the same run.
+* You can use a different set of auxiliary models for :ref:`dump_observer <kw_dump_observer>` in the same run.
 * Use a single NEP energy model as the main potential.
-* Inspect selected structures for unphysical configurations before adding them to the training set.
 
 Uncertainty
 ^^^^^^^^^^^

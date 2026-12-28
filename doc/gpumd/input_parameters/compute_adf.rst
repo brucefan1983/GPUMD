@@ -26,7 +26,6 @@ Parameters
   Use the zero-based active types printed at initialization.
 
 Each window accepts :math:`r_{\min}\le r<r_{\max}` with :math:`0\le r_{\min}<r_{\max}`.
-Zero-length bonds are excluded.
 Each periodic box thickness must exceed twice the largest outer radius.
 For each center and distribution, a pair of distinct neighbors counts once if either assignment satisfies both type and distance criteria.
 

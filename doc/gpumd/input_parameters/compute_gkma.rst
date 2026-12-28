@@ -60,8 +60,5 @@ Here :math:`\boldsymbol e_{i,n}` is the part of the mass-weighted eigenvector fo
 with mass :math:`m_i`, velocity :math:`\boldsymbol v_i` and virial :math:`\mathbf W_i`.
 The in-plane and out-of-plane currents use the same :math:`\dot X_n`, projected from all three velocity components.
 
-Choose one modal analysis per run, either ``compute_gkma`` or ``compute_hnema``.
 For ``f_bin_size`` of width :math:`\Delta f`, the bin index is :math:`\lfloor\sqrt{|\omega^2|}/(2\pi\Delta f)\rfloor`.
 The output spans the lowest through highest occupied bins, including empty bins between them.
-Selecting fewer modes reduces eigenvector storage.
-Larger bins reduce the output file size.

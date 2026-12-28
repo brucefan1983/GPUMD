@@ -23,7 +23,6 @@ Use a positive replica count and a fixed-temperature :ref:`nvt_bdp <replica_kw_e
 * ``event`` sets the positive interval in MD steps between basin checks.
 * ``dephase`` sets the nonnegative number of consecutive steps required in the basin before parallel dynamics.
   Escaping replicas return to their starting configuration and retry with new velocities.
-  Velocities are randomized once per attempt.
 * ``correlate`` sets the nonnegative number of consecutive steps without escape required before dephasing, initially and after each transition.
   A zero count disables the corresponding correlation or dephasing stage.
 * ``distance`` sets the positive escape threshold in Å.
@@ -33,7 +32,6 @@ Use a positive replica count and a fixed-temperature :ref:`nvt_bdp <replica_kw_e
 The same line can include the following options.
 
 * ``quench <force_tolerance> <max_steps>`` sets the FIRE tolerance in eV/Å and step limit (both positive, default ``1e-4 1000``).
-  Choose enough steps to bring the largest absolute force component below the tolerance.
 * ``max_dephase_retries <number>`` limits dephasing rounds, including the first attempt (positive, default 1000).
 * ``resume <prefix>`` restores the :ref:`restart files <replica_restart>`.
 

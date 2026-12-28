@@ -32,7 +32,7 @@ Here :math:`E_i` and :math:`E_i^\mathrm{tar}` are predicted and target total ene
 Balancing the element counts cancels element-specific energy offsets.
 Structure weights ``weight`` and ``energy_weight`` do not affect this term.
 
-Omit ``lambda_d`` to disable this term (default). Prediction skips ``ediff.in``.
+Omit ``lambda_d`` to disable this term (default).
 
 Output
 ------

@@ -58,4 +58,3 @@ For the selected direction :math:`\alpha`, the correlation is [Gabourie2021]_
 
 The sum runs over the selected atoms, with per-atom virials :math:`\mathbf W_i` and velocities :math:`\boldsymbol v_i`.
 For in-plane and out-of-plane analysis, orient the basal plane in the :math:`xy` plane.
-For large systems, select only the groups of interest to reduce memory use.

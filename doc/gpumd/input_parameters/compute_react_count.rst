@@ -33,7 +33,6 @@ Atoms :math:`i` and :math:`j` are candidates if their minimum-image distance sat
 
 * ``cutoff`` sets the positive scale factor :math:`\eta` (default ``1.2``).
 * ``max_neigh`` limits each atom's list to the nearest candidates ranked by :math:`d_{ij}/R_{ij}` (default ``10``).
-  Atom index breaks ties.
 * ``perception reax`` (default) visits atoms in index order and accepts candidates in ranked order while both atoms have free valence.
   Keep atom order fixed when comparing runs, since earlier bonds can change later choices.
 * ``perception mutual`` lets each atom select up to its valence from its list.
@@ -48,7 +47,6 @@ Element settings
   Use chemical symbols or ``X`` for an undefined element.
 * ``radius E:r`` sets the nonnegative radius :math:`r` in Å for element ``E``.
   Zero excludes that element from the analysis.
-  If all radii are zero, GPUMD skips the analysis and leaves existing files untouched.
 * ``valence E:v`` sets the maximum number of bonds (nonnegative integer).
   ``valence *:v`` sets a common value, with individual overrides taking precedence.
 * ``order`` sets the element order in formulas (default ``C,H,N,O``).
@@ -150,5 +148,3 @@ Notes
   Path-integral runs use centroid positions.
 * Each periodic box thickness must exceed twice the largest bond cutoff.
   In skewed cells, the minimum image is taken componentwise in fractional coordinates.
-* For large systems, increase ``interval`` to reduce analysis time.
-  Large valences and event tracking in highly fragmented systems can require substantial memory.

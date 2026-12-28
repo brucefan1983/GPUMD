@@ -34,7 +34,6 @@ Output
 
 Each frame contains atom types (``type``) and positions (``coordinates``, Å).
 The ``time`` (ps), ``cell_lengths`` (Å) and ``cell_angles`` (degrees) are always double precision.
-Check the ``units`` attributes when comparing AMBER and GPUMD quantities.
 
 .. list-table::
    :header-rows: 1
@@ -111,9 +110,8 @@ Notes
 
 * Build GPUMD with :ref:`NetCDF support <netcdf_setup>`.
   View trajectories with `VMD <https://www.ks.uiuc.edu/Research/vmd/>`_ or `OVITO <https://ovito.org/>`_.
-* Use a distinct filename for each command in a run. Repeat the command for each run to append frames.
+* Use a distinct filename for each command in a run.
   Appending requires the same atom count, group, position mode, quantities, precision and compression settings.
-  Choose a new filename when changing these settings.
 * Across separate executions, frame numbering continues in an existing file but simulation time restarts.
 * ``charge`` uses the model charges when available, otherwise the charges in :ref:`model.xyz <model_xyz>`.
-  ``bec`` requires qNEP. For meaningful :term:`BEC` values, use a model trained and validated for this target.
+  For ``bec``, use a qNEP model trained on :term:`BEC` data.

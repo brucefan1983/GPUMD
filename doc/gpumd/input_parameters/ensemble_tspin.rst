@@ -86,7 +86,6 @@ Control pressure isotropically at 0 GPa::
 Notes
 -----
 
-Check spin and lattice temperature stability when choosing the mass factor and time step.
 In NVE, add the spin kinetic energy :math:`\sum_i m_i f_i |\dot{\boldsymbol S}_i|^2/2` to the potential and lattice kinetic energies from :ref:`thermo.out <thermo_out>`.
 Here :math:`m_i` is the atomic mass in Da and :math:`f_i` the mass factor.
 Multiply spin velocities from ``dump_xyz`` by 10.18051 before evaluating the formula in eV.

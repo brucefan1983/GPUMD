@@ -22,7 +22,6 @@ Within a group, keep atom order, species, positions and cell fixed.
 Supply at least three frames per group, each with a unique, finite ``response_coordinate``. Use radians for angles.
 At least one active magnetic moment must vary along the path.
 ``nep`` sorts each path by coordinate and determines the :ref:`response <nep_spin_response>` from the final moments.
-Omit ``spin_tangent``.
 Keep angular separations within each three-point stencil below :math:`\pi` by inserting intermediate frames if needed.
 
 Data separation

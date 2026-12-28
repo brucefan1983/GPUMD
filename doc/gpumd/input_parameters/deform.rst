@@ -58,7 +58,7 @@ Combine tension, compression and shear::
 Notes
 -----
 
-* Repeat ``deform`` for each run that needs it. The final cell carries over.
+* The final cell carries over to the next run.
 * Use NVE, :ref:`standard NVT <kw_ensemble_standard>`, ``nvt_qtb``, ``npt_ber`` or ``npt_scr``.
 * For NPT, use three or six target pressure components. Three require an orthogonal box and diagonal deformation. Six require the component form.
   Pressure control is disabled on deformed components.

@@ -24,7 +24,7 @@ Parameters
 ``maximal_number_of_steps``
   Positive integer limit on the number of iterations.
 
-The four flags below take ``0`` or ``1``. Supply all preceding flags when setting an optional flag.
+The four flags below take ``0`` or ``1``.
 
 ``variable_magnitude``
   Use ``0`` to relax spin directions at fixed magnitudes. Zero moments remain zero.
@@ -49,12 +49,7 @@ Output
 The log reports energy (eV), ``max_mforce`` (eV/muB) and the optimization step ``dt``.
 Joint relaxation also reports ``max_force`` (eV/Å) and ``max_stress_GPa``.
 Stress affects convergence only when the cell is relaxed.
-
-Check the final status and residuals:
-
-* ``converged`` means all active force and stress criteria are satisfied.
-* ``maximum_steps`` means the iteration limit was reached. If the residuals are still decreasing, continue with more steps.
-* ``stalled`` means progress stopped. Inspect ``stagnation``, the initial configuration and the force precision of the model.
+The final status is ``converged`` when all active criteria are met, ``maximum_steps`` at the iteration limit or ``stalled`` when progress stops.
 
 Examples
 --------
@@ -81,10 +76,6 @@ Restore a positive :ref:`time step <kw_time_step>` before starting MD.
 Notes
 -----
 
-* Individual steps may increase the energy. Force convergence identifies a
-  stationary point, not necessarily the global minimum or a particular phase.
-* Variable-magnitude and joint relaxation require a potential fitted over the
-  relevant moments, atomic configurations and cell deformations.
 * Atomic velocities and physical spin velocities (``spin_vel``) are preserved.
 * Spin-only relaxation includes the active moments of atoms in :ref:`fixed groups <kw_fix>`.
 * External fields from :ref:`add_mfield <kw_add_mfield>` apply only during MD runs.

@@ -36,4 +36,4 @@ Save the evaluation structures there as :ref:`train.xyz <train_test_xyz>` and se
 Notes
 -----
 
-Only ``train.xyz`` is evaluated. If present, ``test.xyz`` is also checked at startup.
+None.

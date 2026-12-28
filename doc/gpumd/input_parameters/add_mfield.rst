@@ -44,5 +44,5 @@ Apply the same field in the first half of the cell along a::
 Notes
 -----
 
-* Declare fields before each ``run`` that uses them. Overlapping fields add. Fields apply during dynamics only, even when declared before ``minimize spin_fire``.
+* Overlapping fields add. Fields apply during dynamics only, even when declared before ``minimize spin_fire``.
 * An atom crossing a region boundary experiences an abrupt change in Zeeman energy without a compensating impulse. This can change the total energy.

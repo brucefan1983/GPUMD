@@ -48,8 +48,6 @@ To restrain this distance, change the interval to 1 and append this line to ``pl
 Notes
 -----
 
-Repeat ``plumed`` before each run that uses it.
-
 Path-integral bias
 ^^^^^^^^^^^^^^^^^^
 
@@ -81,7 +79,7 @@ Path requirements
 * For fixed-cell ``pimd`` (including ``eco``), ``rpmd`` and ``trpmd``, use a fully periodic or fully nonperiodic orthogonal or triclinic box.
   Pressure-controlled ``pimd`` or ``pimd_scr`` requires full periodicity.
 * Each atom's path, unwrapped relative to bead 0, must span less than half the cell along each periodic fractional coordinate.
-* Use a fixed time step and one path bias per run. Omit ``fix``, ``move``, ``deform`` and energy-dependent PLUMED actions.
+* Use a fixed time step and one path bias per run.
 * During a temperature ramp, give temperature-dependent PLUMED actions an explicit ``TEMP`` in ``plumed.dat``.
 
 Interpreting biased path output

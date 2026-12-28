@@ -36,4 +36,4 @@ Examples
 Notes
 -----
 
-Specify ``flip_charge`` at most once.
+None.

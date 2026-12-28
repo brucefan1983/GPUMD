@@ -76,7 +76,6 @@ The default target architecture is ``gfx1100``. To build for a different archite
 
 The executables are written to ``src``.
 After changing build options, clean with ``make -f makefile.hip clean`` before rebuilding.
-CMake builds for AMD GPUs are not yet supported.
 
 Running a program
 =================
@@ -95,7 +94,6 @@ GPU selection
 
 Ordinary MD uses the first visible GPU. NeSK uses one GPU.
 NEP training uses all visible GPUs, and :ref:`replica dynamics <kw_multi_replica>` distributes complete replicas across them.
-On managed clusters, use the GPUs assigned by the scheduler.
 
 On CUDA systems, select devices with ``CUDA_VISIBLE_DEVICES``.
 For example, run MD on GPU 1::
@@ -165,7 +163,6 @@ For uncompressed output only, a minimal build from the netCDF-C source directory
   make -j
   make install
 
-If configuration reports a missing ``xml2-config``, try ``--disable-libxml2`` to use the bundled parser.
 Add these GPUMD build flags:
 
 .. code:: make
@@ -228,7 +225,6 @@ For headers in ``<path>/include/deepmd`` and libraries in ``<path>/lib``, add th
    LDFLAGS += -L<path>/lib -Xlinker=-rpath -Xlinker=<path>/lib
    LIBS += -ldeepmd_cc
 
-Adjust the paths to match your installation.
 If backend libraries are in a separate directory, add it to ``LD_LIBRARY_PATH``.
 See the `C++ interface documentation <https://docs.deepmodeling.com/projects/deepmd/en/stable/inference/cxx.html>`_ for runtime dependencies.
 Load the model with the :ref:`Deep Potential settings <external_potential_files>`.

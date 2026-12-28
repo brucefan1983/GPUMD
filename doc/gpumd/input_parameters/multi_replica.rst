@@ -29,7 +29,7 @@ Choose :ref:`remd <replica_remd>` or :ref:`prd <replica_prd>` and supply the cor
 .. _replica_batched_integration:
 
 ``number`` is the total replica count.
-GPUMD distributes replicas round-robin across visible GPUs on one node and automatically batches eligible NVT REMD and PRD runs.
+GPUMD distributes replicas across the visible GPUs on one node.
 The optional capacity ``per_gpu`` defaults to the minimum required, the replica count divided by the number of visible GPUs and rounded up.
 
 Output
@@ -53,7 +53,6 @@ For eight NVT replicas at geometrically spaced temperatures from 300 to 450 K, u
   run 2000000
 
 Each replica runs 200000 equilibration and 2000000 production steps.
-Four visible GPUs would each hold two replicas.
 See also the :ref:`PRD example <replica_prd>`.
 
 Notes
@@ -64,7 +63,6 @@ Notes
 Input files
 ^^^^^^^^^^^
 
-Run ``gpumd`` in the directory containing :ref:`run.in <run_in>`, :ref:`model.xyz <model_xyz>` and the potential files.
 Fresh runs use the same structure, masses and box for all replicas and generate new velocities, even when ``model.xyz`` contains velocities.
 Resumed runs restore each replica from its checkpoint.
 

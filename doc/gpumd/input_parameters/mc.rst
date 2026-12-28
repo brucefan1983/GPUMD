@@ -91,7 +91,7 @@ The following options can follow the species list.
 * ``seed <value>`` sets a nonnegative integer random seed.
 * ``group <method> <id>`` assigns inserted atoms to this group and restricts deletions to its members.
   Use an existing group ID or the next consecutive ID. In all other grouping methods, inserted atoms join group 0.
-  Without ``group``, any listed species can be deleted and inserted atoms join group 0 in every grouping method. Check any ``fix`` or ``move`` applied to group 0.
+  Without ``group``, any listed species can be deleted and inserted atoms join group 0 in every grouping method.
 * ``overlap_cutoff <count> <species> <d> ...`` supplies ``count`` species-distance pairs.
   Reject an insertion or deletion if the atom is closer than ``d`` Å to another atom. Use distances from zero to the NEP radial cutoff.
 
@@ -105,7 +105,6 @@ After each block, group IDs in every :ref:`grouping method <grouping_methods>` m
 If the exchange group may lose all its atoms, give it the highest ID.
 
 * GPUMD saves the original :ref:`model.xyz <model_xyz>` as ``model.xyz.original`` and updates ``model.xyz`` after each block.
-  Reserve the filenames ``model.xyz.original`` and ``gcmc_subrun.xyz`` for GPUMD.
 * To continue, copy the final ``model.xyz`` to a new directory. It contains the state after the last MC trials, which follow the MD output.
 * Put ``replicate``, ``velocity``, ``change_box``, ``minimize``, ``velocity_ramp`` and static calculations before ``run``. They execute only in the first block.
 * :ref:`Standard <kw_ensemble_standard>`, :ref:`QTB <kw_ensemble_qtb>` and :ref:`MTTK <kw_ensemble_mttk>` target ramps span the full run.

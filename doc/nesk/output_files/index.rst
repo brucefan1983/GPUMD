@@ -7,7 +7,7 @@ Output files
 
 Training writes the band file and model at the end of the run using the final parameters.
 :ref:`Prediction <kw_nesk_prediction>` writes only ``band_train.out``.
-Each run replaces the files it writes and leaves other files unchanged.
+Each run overwrites its output files.
 
 .. list-table::
    :header-rows: 1

@@ -41,4 +41,3 @@ Notes
 -----
 
 The first correction precedes the first integration step.
-Repeat this command before each run that needs it.

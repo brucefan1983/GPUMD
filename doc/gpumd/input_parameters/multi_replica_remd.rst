@@ -57,8 +57,6 @@ Each replica evolves its own box with BDP [Bussi2007b]_ and isotropic SCR [Berne
 * Set ``p_hydro`` to the lowest pressure in the grid and ``C_hydro`` to the estimated bulk modulus in GPa, with :math:`0<C_{\rm hydro}\le 2000`.
 * ``pcouple_interval <steps>`` sets the positive interval between barostat updates (default 10 steps).
   Set ``p_coup`` to at least twice this interval.
-  Check stability and sampling accuracy when increasing the interval.
-  Keep changes in cell lengths within 5% per update.
 
 Output
 ------

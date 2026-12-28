@@ -64,4 +64,3 @@ The signatures for a center atom determine its class.
 With ``diamond``, GPUMD first checks whether all four nearest neighbors include the center among their own four nearest neighbors.
 A complete 12-atom second shell with FCC or HCP signatures gives ``CUBIC_DIAMOND`` or ``HEX_DIAMOND``, respectively.
 All remaining atoms undergo the usual adaptive test.
-Atom index breaks distance ties.

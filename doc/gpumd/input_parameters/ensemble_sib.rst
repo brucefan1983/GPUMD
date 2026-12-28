@@ -87,4 +87,4 @@ Notes
 -----
 
 For coupled ``nve_sib lattice on`` dynamics, monitor the sum of lattice kinetic and potential energies.
-A zero spin remains zero. For variable magnitudes, see :ref:`GLSD <kw_ensemble_glsd>`.
+For variable magnitudes, see :ref:`GLSD <kw_ensemble_glsd>`.

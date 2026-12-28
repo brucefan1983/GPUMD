@@ -34,4 +34,4 @@ Write a row every 1,000 steps::
 Notes
 -----
 
-Repeat this command before each run that needs this output.
+None.

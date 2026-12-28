@@ -42,7 +42,7 @@ See :ref:`dump.xyz <dump_xyz>` for fields and units.
 * Trailing ``*`` — replace the star with the step number in the current run and write one file per frame.
   Step numbers restart with each run, so using the same prefix can overwrite earlier frames.
 * ``split`` — create numbered files such as ``trajectory_0001.xyz`` and ``trajectory_0002.xyz`` for ``trajectory.xyz``.
-  Existing numbers are skipped. The last file may be shorter.
+  Existing numbers are skipped.
 
 Examples
 --------
@@ -59,6 +59,6 @@ Notes
 -----
 
 * ``charge`` uses the model charges when available, otherwise the charges in :ref:`model.xyz <model_xyz>`.
-  ``bec`` requires qNEP. For meaningful :term:`BEC` values, use a model trained and validated for this target.
+  For ``bec``, use a qNEP model trained on :term:`BEC` data.
 * ``spin`` and ``mforce`` require a NEP-spin model and ``spin:R:3`` in ``model.xyz``.
   ``spin_velocity`` additionally requires spin velocities initialized by TSPIN or supplied as ``spin_vel:R:3`` in ``model.xyz``.

@@ -32,8 +32,6 @@ With just the main model, it writes :ref:`observer.out <observer_out>` and :ref:
 With auxiliary models, GPUMD writes the results of the main model to ``observer0.out`` and ``observer0.xyz``.
 The auxiliary models are numbered from 1 in the order listed on the ``dump_observer`` line.
 
-The model evaluations leave the trajectory unchanged.
-
 Examples
 --------
 
@@ -54,6 +52,6 @@ To evaluate only the main model, omit the auxiliary filenames::
 Notes
 -----
 
-* Repeat this command before each run that needs it. Each run appends to the output files.
+* Each run appends to the output files.
 * Use a single NEP energy model as the main potential.
 * To drive the dynamics with a sum or average of NEP models, use :ref:`potential_mode <kw_potential_mode>`.

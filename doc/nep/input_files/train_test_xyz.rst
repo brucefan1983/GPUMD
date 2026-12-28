@@ -76,9 +76,6 @@ For energy models, optionally supply one of the following tensors in the header.
 * ``stress`` gives :math:`\sigma=-W/V` in eV/Å³ for cell volume :math:`V`. Positive diagonal components indicate tension.
   The ``stress`` in :ref:`dump.xyz <dump_xyz>` has the opposite sign convention and includes a kinetic contribution.
 
-If both fields are present, ``virial`` takes precedence.
-During training the converted values must agree to :math:`10^{-3}` eV/atom per independent component.
-
 For NEP-spin, use only ``virial``.
 Supply all nine components of :math:`W_{ij}=-\partial U/\partial F_{ji}` at unit deformation gradient :math:`F=I` with Cartesian spins held fixed.
 This tensor can be asymmetric.

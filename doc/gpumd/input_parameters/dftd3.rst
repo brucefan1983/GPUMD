@@ -43,5 +43,5 @@ For zero damping, append ``zero``.
 Notes
 -----
 
-* Specify ``dftd3`` at most once. Check convergence with both cutoffs.
+* Check convergence with both cutoffs.
 * For ``qnep1``, ``qnep2`` and ``qnep3``, omit the damping argument to use the required BJ damping.

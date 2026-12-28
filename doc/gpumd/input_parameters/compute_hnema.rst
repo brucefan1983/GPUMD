@@ -41,4 +41,3 @@ Notes
 
 Use a fixed time step and a global thermostat at constant target temperature.
 This command supplies the driving field and uses the :ref:`modal current projection <modal_current>`.
-Use ``compute_hnema`` as the only modal analysis and driving command in this run.

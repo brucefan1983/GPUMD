@@ -6,7 +6,6 @@
 ==================
 
 In :ref:`prediction mode <kw_prediction>` for energy models, :ref:`output_descriptor <kw_output_descriptor>` appends normalized descriptors in ``train.xyz`` order.
-Rename or remove the file before running to keep only new results.
 
 File format
 -----------

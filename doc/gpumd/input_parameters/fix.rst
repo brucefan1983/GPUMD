@@ -41,6 +41,6 @@ Notes
 -----
 
 * To hold a group fixed during energy minimization, specify ``fix`` before :ref:`minimize sd <kw_minimize>`. Ordinary FIRE ignores this constraint.
-* The constraint remains active until the end of the next :ref:`run <kw_run>`. Repeat ``fix`` for each subsequent run that requires it.
+* The constraint remains active until the end of the next :ref:`run <kw_run>`.
 * When used with :ref:`move <kw_move>`, the fixed and moving groups must be different and must use the same grouping method.
 * For local Langevin heat baths (``heat_lan``), keep the fixed atoms outside the heat source and sink.

@@ -18,8 +18,7 @@ Parameters
 ----------
 
 Set ``sampling_interval`` to a positive number of MD steps and use a fixed :ref:`time step <kw_time_step>`.
-This command requires a charge NEP model.
-Use a model trained and validated for BECs.
+Use a qNEP model trained on BEC data.
 
 Output
 ------

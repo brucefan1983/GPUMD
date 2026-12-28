@@ -52,7 +52,6 @@ Built-in form factors
 
 Use exact chemical symbols for sampled atoms, from H to Cf.
 The neutral-atom form factors cover :math:`0\le s=\sin\theta/\lambda\le 6` Å⁻¹.
-If the requested range exceeds this limit, increase the wavelength or reduce the maximum scattering angle.
 
 The coefficients use the fit in [Waasmaier1995]_.
 The numbers are taken from the
@@ -68,5 +67,4 @@ Explicit spacing stays fixed.
 With explicit spacing or noninteger scale factors, the grid can be incommensurate with the periodic box.
 In that case, changing an atom's periodic image can change its phase.
 
-For more than ten million candidate mesh points, increase the spacing.
 Path-integral runs use bead 0.

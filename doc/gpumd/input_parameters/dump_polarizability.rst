@@ -36,4 +36,4 @@ Predict the polarizability every 100 steps::
 Notes
 -----
 
-* Repeat this command before each run that needs it.
+None.
