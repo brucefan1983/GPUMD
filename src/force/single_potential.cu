@@ -81,7 +81,8 @@ static Potential_Model non_nep_model(const std::string& name)
   return external_potential(name);
 }
 
-Potential_Model read_potential_model(const std::string& filename, const Atom& atom)
+Potential_Model
+read_potential_model(const std::string& filename, const Atom& atom, float* radial_cutoff)
 {
   const auto header = get_potential_header(filename);
   if (!std::equal(
@@ -91,18 +92,21 @@ Potential_Model read_potential_model(const std::string& filename, const Atom& at
                        filename)
                         .c_str());
   }
-  return read_potential_model(filename, header.front());
+  return read_potential_model(filename, header.front(), radial_cutoff);
 }
 
-Potential_Model read_potential_model(const std::string& filename, const std::string& header)
+Potential_Model
+read_potential_model(const std::string& filename, const std::string& header, float* radial_cutoff)
 {
   if (!NEP_File::is_nep_header(header)) {
+    if (radial_cutoff)
+      *radial_cutoff = 0.0f;
     return non_nep_model(header);
   }
   std::ifstream input(filename);
   std::string model;
   std::string error;
-  if (!NEP_File::read_model_name(input, model, error)) {
+  if (!NEP_File::read_model_name(input, model, error, radial_cutoff)) {
     PRINT_INPUT_ERROR(error.c_str());
   }
   return nep_model(model);
