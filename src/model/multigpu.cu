@@ -2798,8 +2798,7 @@ std::unique_ptr<Potential> Force::create_partitioned_potential(
     } else if (model.is_nep) {
       if (!p || multigpu_->device_id(p) != multigpu_->device_id(0))
         parts.models.push_back(std::make_unique<NEP_Model>(file, p == 0));
-      local = std::make_unique<NEP>(*parts.models.back(), 1);
-      CHECK(gpuStreamSynchronize(nullptr));
+      local = std::make_unique<NEP>(*parts.models.back(), 0);
     } else {
       local = create_single_potential(model, tokens, box, atom, input);
     }

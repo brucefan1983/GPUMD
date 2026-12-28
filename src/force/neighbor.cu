@@ -1125,6 +1125,19 @@ void Neighbor::find_local_neighbor_from_global(
     domain, {N, NN.size(), NN.data(), NL.data(), NL.size() / NN.size()}, rc, NN_local, NL_local);
 }
 
+int get_initial_neighbor_capacity(double rc, int num_neighbors)
+{
+  if (num_neighbors == 0)
+    return 1;
+  const double rc_plus_skin = rc + NEIGHBOR_SKIN;
+  const double capacity =
+    floor(num_neighbors * rc_plus_skin * rc_plus_skin * rc_plus_skin / (rc * rc * rc));
+  if (!std::isfinite(capacity) || capacity < 1.0 || capacity > get_neighbor_sort_limit()) {
+    report_neighbor_error("Neighbor sorting exceeds the shared memory limit.");
+  }
+  return static_cast<int>(capacity);
+}
+
 void Neighbor::initialize(const double rc, const int num_atoms, const int num_neighbors)
 {
   invalidate();
@@ -1133,16 +1146,7 @@ void Neighbor::initialize(const double rc, const int num_atoms, const int num_ne
     PRINT_INPUT_ERROR(
       "Neighbor lists require a positive cutoff and atom count and a nonnegative capacity.");
   }
-  int MN = 1;
-  if (num_neighbors > 0) {
-    const double rc_plus_skin = rc + NEIGHBOR_SKIN;
-    const double capacity =
-      floor(num_neighbors * rc_plus_skin * rc_plus_skin * rc_plus_skin / (rc * rc * rc));
-    if (!std::isfinite(capacity) || capacity < 1.0 || capacity > get_neighbor_sort_limit()) {
-      report_neighbor_error("Neighbor sorting exceeds the shared memory limit.");
-    }
-    MN = static_cast<int>(capacity);
-  }
+  const int MN = get_initial_neighbor_capacity(rc, num_neighbors);
   NN.resize(num_atoms);
   NL.resize(static_cast<size_t>(num_atoms) * MN);
   cell_count_.resize(num_atoms);

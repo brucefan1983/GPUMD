@@ -64,6 +64,11 @@ NEP::NEP(const char* file_potential, int num_atoms, const RunInput& input)
 NEP::NEP(const NEP_Model& model, int num_atoms, const RunInput* input) : model_(model)
 {
   rc = model_.paramb.rc_radial_max;
+  if (!input && num_atoms == 0) {
+    get_initial_neighbor_capacity(rc, model_.paramb.MN_radial);
+    CHECK(gpuStreamSynchronize(nullptr));
+    return;
+  }
   if (input)
     initialize_dftd3(*input);
   initialize(num_atoms);
