@@ -5,22 +5,15 @@
 nesk executable
 ***************
 
-The ``nesk`` executable trains Neural Slater-Koster (NeSK) tight-binding models and predicts electronic bands.
-NeSK uses NEP descriptors of atomic environments to learn onsite energies and hopping integrals in a Slater-Koster Hamiltonian.
-See the :ref:`model description <nesk_model>` for the basis, Hamiltonian, and training objective.
+Use ``nesk`` to train a :ref:`Neural Slater-Koster model <nesk_model>` or predict electronic bands.
 
-For training:
+Prepare :ref:`train.xyz <nesk_train_xyz>` with structures and k-points.
 
-1. Prepare :ref:`train.xyz <nesk_train_xyz>` with atomic structures, k points, and reference band energies.
-2. Write :ref:`nesk.in <nesk_in>` to specify the chemical species, orbital basis, and training settings.
-   The :ref:`keyword reference <nesk_input_parameters>` groups the settings by purpose.
-3. Run ``nesk`` in the directory containing the input files.
-4. Inspect :ref:`loss.out <nesk_loss_out>` and :ref:`band_train.out <nesk_band_out>` to assess the model.
-   The trained model is written to :ref:`nesk.txt <nesk_txt>`.
+* For training, include reference bands in ``train.xyz`` and specify the species and training settings in :ref:`nesk.in <nesk_in>`.
+* For :ref:`prediction <kw_nesk_prediction>`, use a saved :ref:`nesk.txt <nesk_txt>` model and set ``prediction 1`` in ``nesk.in``. Reference bands are optional.
 
-To predict with an existing model, write :ref:`prediction 1 <kw_nesk_prediction>` in ``nesk.in`` and provide ``nesk.txt``. The model architecture is read from ``nesk.txt``.
-The structures and k points to evaluate are read from ``train.xyz``; reference band energies are optional in this mode.
-Run ``nesk`` from that directory and read the predictions in ``band_train.out``.
+Run ``nesk`` in the input directory and read the bands in :ref:`band_train.out <nesk_band_out>`.
+Training also writes :ref:`loss.out <nesk_loss_out>` and ``nesk.txt``.
 
 .. toctree::
    :maxdepth: 2

@@ -583,6 +583,7 @@ void Measure::pre_run(
       after_force_.push_back(action.get());
     sample_.synchronize();
   }
+  integrate.set_force_actions(after_force_);
 }
 
 void Measure::setup_force(

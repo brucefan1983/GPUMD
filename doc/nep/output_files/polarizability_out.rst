@@ -6,16 +6,8 @@
 ``polarizability_*.out``
 ========================
 
-The ``polarizability_train.out`` and ``polarizability_test.out`` files contain the predicted and target polarizability values.
+Each row gives 6 predicted polarizability components followed by 6 targets.
+Both sets use the order ``xx yy zz xy yz zx``.
 
-The rows depend on :ref:`atomic_v <kw_atomic_v>`:
-
-* With ``atomic_v 0`` (the default), there is one row per configuration in the corresponding :ref:`train.xyz or test.xyz input file <train_test_xyz>`.
-* With ``atomic_v 1``, there is one row per atom, in configuration order and then atom order within each configuration.
-
-There are 12 columns.
-The first 6 columns give the :math:`xx`, :math:`yy`, :math:`zz`, :math:`xy`, :math:`yz`, and :math:`zx` polarizability components calculated using the :term:`NEP` model.
-The last 6 columns give the corresponding target values.
-
-With ``atomic_v 0``, both predicted and target polarizability values are divided by the number of atoms in the configuration.
-With ``atomic_v 1``, the values are atomic quantities and are not divided by the number of atoms.
+* :ref:`atomic_v 0 <kw_atomic_v>` (default) writes one row per structure. Predictions and targets are divided by the number of atoms. Missing targets in prediction mode are marked ``-1e6``.
+* ``atomic_v 1`` writes direct atomic values, one row per atom in :ref:`input order <train_test_xyz>`.

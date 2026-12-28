@@ -5,7 +5,7 @@
 ``batch``
 =============
 
-This keyword sets the size of each batch used during the :ref:`optimization procedure <nep_optimization_procedure>`.
+Set the target number of structures per :ref:`optimization <nep_optimization_procedure>` batch.
 
 Syntax
 ------
@@ -17,8 +17,10 @@ Syntax
 Parameters
 ----------
 
-Here, ``<batch_size>`` sets the batch size :math:`N_\mathrm{bat}`, which must satisfy :math:`N_\mathrm{bat}\geq 1` and defaults to :math:`N_\mathrm{bat}=1000`.
-This setting does not control :ref:`response.xyz <response_xyz>` data.
+Give a positive integer (default 1000).
+A value at least as large as the training set selects the full set.
+Ungrouped training structures are split as evenly as possible across batches.
+All :ref:`magnetic response groups <kw_lambda_spin_response>` are evaluated together regardless of batch size.
 
 Output
 ------
@@ -28,16 +30,14 @@ None.
 Examples
 --------
 
-::
+Split 10 ungrouped structures into batches of 4, 3 and 3::
 
-  batch 1000
+  batch 4
 
 Notes
 -----
 
-Each generation uses a subset of the training structures. A batch size at least as large as the training set uses the full set.
-Smaller batches reduce memory use and work per generation; larger batches can make the loss less noisy and may improve GPU utilization.
-
-Batch sizes of 100--1000 are often a useful starting point. More diverse data may need larger batches.
-Check both convergence and memory use for the chosen dataset and GPU.
-Persistent oscillations in the training RMSE can indicate that the batch is too small.
+Start with 100–1000 structures.
+Smaller batches reduce memory use and work per generation.
+Try larger batches if the training RMSE fluctuates persistently or GPU utilization is low.
+See :ref:`lambda_d <kw_lambda_d>` for groups that must stay together.

@@ -64,6 +64,17 @@ Bibliography
    | J. Chem. Phys. **133**, 124104 (2010)
    | DOI: `10.1063/1.3489925 <https://doi.org/10.1063/1.3489925>`_
 
+.. [ChenSpin2026]
+   | Chengbing Chen, Zheyong Fan, and Ben Xu
+   | *NEP-Spin: A spin-dependent neuroevolution potential for large-scale spin--lattice simulations*
+   | `arXiv:2611.30076 <https://arxiv.org/abs/2611.30076>`_ (2026)
+
+.. [Chenoweth2008]
+   | Kimberly Chenoweth, Adri C. T. van Duin, and William A. Goddard III
+   | *ReaxFF reactive force field for molecular dynamics simulations of hydrocarbon oxidation*
+   | J. Phys. Chem. A **112**, 1040–1053 (2008)
+   | DOI: `10.1021/jp709896w <https://doi.org/10.1021/jp709896w>`_
+
 .. [Coleman2013]
    | S. P. Coleman, D. E. Spearot, and L. Capolungo
    | *Virtual diffraction analysis of Ni [0 1 0] symmetric tilt grain boundaries*
@@ -239,6 +250,12 @@ Bibliography
    | Journal of Applied Physics, **52**, 7182-7190 (1981)
    | DOI: `10.1063/1.328693 <https://doi.org/10.1063/1.328693>`
 
+.. [Pun2015]
+   | G. P. Purja Pun, K. A. Darling, L. J. Kecskes, and Y. Mishin
+   | *Angular-dependent interatomic potential for the Cu–Ta system and its application to structural stability of nano-crystalline alloys*
+   | Acta Materialia **100**, 377–391 (2015)
+   | DOI: `10.1016/j.actamat.2015.08.052 <https://doi.org/10.1016/j.actamat.2015.08.052>`_
+
 .. [Rahm2021]
    | J. Magnus Rahm, Joakim Löfgren, Erik Fransson, and Paul Erhart
    | *A tale of two phase diagrams: Interplay of ordering and hydrogen uptake in Pd–Au–H*
@@ -293,6 +310,12 @@ Bibliography
    | *Charge-Optimized Electrostatic Interaction Atom-Centered Neural Network Algorithm*
    | Journal of Chemical Theory and Computation **20**, 2088-2097 (2024)
    | DOI: `10.1021/acs.jctc.3c01254 <https://doi.org/10.1021/acs.jctc.3c01254>`_
+
+.. [Starikov2018]
+   | S. V. Starikov, L. N. Kolotova, A. Y. Kuksin, D. E. Smirnova, and V. I. Tseplyaev
+   | *Atomistic simulation of cubic and tetragonal phases of U-Mo alloy: Structure and thermodynamic properties*
+   | Journal of Nuclear Materials **499**, 451–463 (2018)
+   | DOI: `10.1016/j.jnucmat.2017.11.047 <https://doi.org/10.1016/j.jnucmat.2017.11.047>`_
 
 .. [Sugita1999]
    | Yuji Sugita and Yuko Okamoto

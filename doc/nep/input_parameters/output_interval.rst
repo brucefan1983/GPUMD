@@ -17,22 +17,24 @@ Syntax
 Parameters
 ----------
 
-Here, ``<number_of_generations>`` must be a positive integer and defaults to :math:`100`.
+Give a positive integer (default 100).
 
 Output
 ------
 
-Updates :ref:`loss.out <loss_out>`, the corresponding console output, :ref:`nep.txt <nep_txt>`, :ref:`nep.restart <nep_restart>`, and test-set prediction files.
+At each complete interval, ``nep`` updates :ref:`loss.out <loss_out>`, the console report, :ref:`nep.txt <nep_txt>`, :ref:`nep.restart <nep_restart>`, and test-set prediction files.
 The ``*_train.out`` prediction files retain their fixed interval of 1000 generations.
 
 Examples
 --------
 
-::
+With these settings, the last update of ``nep.txt`` and ``nep.restart`` is at generation 200::
 
+  generation 250
   output_interval 100
 
 Notes
 -----
 
-None.
+To save the final generation, set :ref:`generation <kw_generation>` to a multiple of ``output_interval``.
+See :ref:`save_potential <kw_save_potential>` for numbered snapshots.

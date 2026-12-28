@@ -42,6 +42,8 @@ public:
     Box& box,
     Force& force) override;
 
+  void reapply_force(int, const std::vector<Group>&, Atom&, Box&, Force&) override;
+
   void end_of_step(
     const int number_of_steps,
     const int step,
@@ -67,15 +69,12 @@ private:
   double energy_interval_;
   double stopping_power_loss_ = 0.0;
   std::vector<double> stopping_power_cpu_;
-  struct Workspace {
-    GPU_Vector<double> power, force, loss;
-  };
-  std::vector<Workspace> work_;
+  std::vector<GPU_Vector<double>> power_;
+  Atom_State<double, true> stopping_;
   std::vector<GPU_Vector<double>> sums_;
+  bool repeat_ = false;
 
-  void
-  compute_stopping_force(const double time_step, Atom& atom, Workspace& work, gpuStream_t stream);
-
+  void compute_stopping_force(double time_step, const Local_Atoms& local_atoms);
   void apply_stopping_force(const double time_step, Atom& atom);
   void accumulate_stopping_loss(Atom& atom);
 };

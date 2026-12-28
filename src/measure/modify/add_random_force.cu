@@ -19,6 +19,7 @@ Major contributors:
 ------------------------------------------------------------------------------*/
 
 #include "add_random_force.cuh"
+#include "integrate/integrate.cuh"
 #include "measure/transport/reduction.cuh"
 #include "model/atom.cuh"
 #include "utilities/gpu_macro.cuh"
@@ -30,16 +31,19 @@ static __global__ void add_random_force(
   const int N,
   const double force_variance,
   gpurandState* g_state,
-  double* g_fx,
-  double* g_fy,
-  double* g_fz)
+  double* force,
+  double* random_force)
 {
   int n = blockIdx.x * blockDim.x + threadIdx.x;
   if (n < N) {
     gpurandState state = g_state[n];
-    g_fx[n] += force_variance * gpurand_normal_double(&state);
-    g_fy[n] += force_variance * gpurand_normal_double(&state);
-    g_fz[n] += force_variance * gpurand_normal_double(&state);
+    for (int d = 0; d < 3; ++d) {
+      const int i = d * N + n;
+      const double previous = force[i];
+      force[i] += force_variance * gpurand_normal_double(&state);
+      if (random_force)
+        random_force[i] = force[i] - previous;
+    }
     g_state[n] = state;
   }
 }
@@ -55,7 +59,11 @@ void Add_Random_Force::apply_random_force(Atom& atom)
     const auto stream = view.stream;
     auto* f = view.atom.force_per_atom.data();
     add_random_force<<<(n - 1) / 64 + 1, 64, 0, stream>>>(
-      n, force_variance_, curand_states_.data(p), f, f + n, f + 2 * n);
+      n,
+      force_variance_,
+      curand_states_.data(p),
+      f,
+      random_force_.fields().empty() ? nullptr : random_force_.data(p));
     GPU_CHECK_KERNEL
     sum_components(n, 3, f, sums_[p].data(), 1, stream);
   }
@@ -68,16 +76,20 @@ void Add_Random_Force::apply_random_force(Atom& atom)
     const auto stream = view.stream;
     auto* f = view.atom.force_per_atom.data();
     remove_mean_force(n, atom.number_of_atoms, f, sums_[p].data(), stream);
+    if (!random_force_.fields().empty())
+      remove_mean_force(n, atom.number_of_atoms, random_force_.data(p), sums_[p].data(), stream);
   }
 }
 
 void Add_Random_Force::setup_force(
-  const double, Integrate&, std::vector<Group>&, Atom& atom, Box&, Force&)
+  const double, Integrate& integrate, std::vector<Group>&, Atom& atom, Box&, Force&)
 {
   curand_states_.initialize(get_local_atoms(atom), seed_);
   sums_.resize(local_count());
   for (auto local_atoms : get_local_atoms(atom))
     sums_[local_atoms.index].resize(3);
+  if (integrate.repeats_force())
+    random_force_.initialize(get_local_atoms(atom), 3);
   apply_random_force(atom);
 }
 
@@ -85,6 +97,11 @@ void Add_Random_Force::post_force(
   const int, const double, Integrate&, std::vector<Group>&, Atom& atom, Box&, Force&)
 {
   apply_random_force(atom);
+}
+
+void Add_Random_Force::reapply_force(int, const std::vector<Group>&, Atom& atom, Box&, Force&)
+{
+  add_atom_forces(atom, random_force_);
 }
 
 Add_Random_Force::Add_Random_Force(const std::vector<std::string>& tokens, int)

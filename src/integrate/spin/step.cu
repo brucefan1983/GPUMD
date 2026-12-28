@@ -20,6 +20,7 @@ Major contributors:
 
 #include "glsd.cuh"
 #include "integrator.cuh"
+#include "measure/action.cuh"
 #include "spin_ensemble.cuh"
 #include "utilities/gpu_macro.cuh"
 #include <cmath>
@@ -56,62 +57,6 @@ __global__ void midpoint_position(
     saved_images[k] = images[k];
     images[k] = 0;
     position[k] = r[d];
-  }
-}
-
-__global__ void capture_modifiers(
-  int n,
-  const double* spin,
-  const double* force,
-  const double* field,
-  const double* energy,
-  const double* virial,
-  double* df,
-  double* db,
-  double* de,
-  double* dv)
-{
-  const int i = blockIdx.x * blockDim.x + threadIdx.x;
-  if (i >= n)
-    return;
-  de[i] = energy[i] - de[i];
-  for (int d = 0; d < 3; ++d) {
-    const int k = d * n + i;
-    df[k] = force[k] - df[k];
-    db[k] = field[k] - db[k];
-    de[i] += db[k] * spin[k];
-  }
-  for (int d = 0; d < 9; ++d) {
-    const size_t k = size_t(d) * n + i;
-    dv[k] = virial[k] - dv[k];
-  }
-}
-__global__ void restore_modifiers(
-  int n,
-  const double* df,
-  const double* db,
-  const double* de,
-  const double* dv,
-  const double* spin,
-  double* force,
-  double* mforce,
-  double* potential,
-  double* virial)
-{
-  const int i = blockIdx.x * blockDim.x + threadIdx.x;
-  if (i < n) {
-    double zeeman = 0.0;
-    for (int d = 0; d < 3; ++d) {
-      const int k = i + d * n;
-      force[k] += df[k];
-      mforce[k] += db[k];
-      zeeman -= db[k] * spin[k];
-    }
-    potential[i] += de[i] + zeeman;
-    for (int d = 0; d < 9; ++d) {
-      const size_t k = size_t(d) * n + i;
-      virial[k] += dv[k];
-    }
   }
 }
 
@@ -163,36 +108,14 @@ void Spin_Ensemble::find_spin_thermo(
     pressure_virial_.empty() ? nullptr : pressure_virial_.data());
 }
 
-void Spin_Ensemble::evaluate(Force& force, Box& box, Atom& atom, const std::vector<Group>& group)
+void Spin_Ensemble::evaluate_midpoint(
+  int step, Force& force, Box& box, Atom& atom, const std::vector<Group>& group)
 {
   force.compute(box, atom, group);
-  modifiers_.update();
-  for (auto local_atoms : get_local_atoms(atom)) {
-    const int p = local_atoms.index;
-    auto& atom_data = local_atoms.atom;
-    const int n = atom_data.number_of_atoms;
-    if (!n)
-      continue;
-    const double* delta = modifiers_.data(p);
-    restore_modifiers<<<(n + 127) / 128, 128, 0, local_atoms.stream>>>(
-      n,
-      delta,
-      delta + 3 * n,
-      delta + 6 * n,
-      delta + 7 * n,
-      atom_data.spin_per_atom.data(),
-      atom_data.force_per_atom.data(),
-      atom_data.mforce_per_atom.data(),
-      atom_data.potential_per_atom.data(),
-      atom_data.virial_per_atom.data());
-    GPU_CHECK_KERNEL
+  for (auto* action : force_actions_) {
+    if (action->adds_magnetic_field())
+      action->reapply_force(step, group, atom, box, force);
   }
-}
-
-void Spin_Ensemble::evaluate_midpoint(
-  Force& force, Box& box, Atom& atom, const std::vector<Group>& group)
-{
-  evaluate(force, box, atom, group);
   spin_integrator_->update_initial();
   if (uses_lattice_midpoint()) {
     saved_position_.update();
@@ -201,6 +124,7 @@ void Spin_Ensemble::evaluate_midpoint(
 }
 
 void Spin_Ensemble::refresh_endpoint(
+  int step,
   double dt,
   Force& force,
   Box& box,
@@ -208,27 +132,6 @@ void Spin_Ensemble::refresh_endpoint(
   const std::vector<Group>& group,
   GPU_Vector<double>& thermo)
 {
-  modifiers_.initialize(get_local_atoms(atom), 16);
-  for (auto local_atoms : get_local_atoms(atom)) {
-    const int p = local_atoms.index;
-    const auto& atom_data = local_atoms.atom;
-    const int n = atom_data.number_of_atoms;
-    if (!n)
-      continue;
-    double* delta = modifiers_.data(p);
-    capture_modifiers<<<(n + 127) / 128, 128, 0, local_atoms.stream>>>(
-      n,
-      atom_data.spin_per_atom.data(),
-      atom_data.force_per_atom.data(),
-      atom_data.mforce_per_atom.data(),
-      atom_data.potential_per_atom.data(),
-      atom_data.virial_per_atom.data(),
-      delta,
-      delta + 3 * n,
-      delta + 6 * n,
-      delta + 7 * n);
-    GPU_CHECK_KERNEL
-  }
   spin_integrator_->update_initial();
   const bool midpoint = uses_lattice_midpoint();
   const Box endpoint_box = box;
@@ -254,7 +157,7 @@ void Spin_Ensemble::refresh_endpoint(
         atom_data.position_image.data());
       GPU_CHECK_KERNEL
     }
-    evaluate_midpoint(force, box, atom, group);
+    evaluate_midpoint(step, force, box, atom, group);
   }
   if (use_spin_sib_)
     spin_integrator_->compute2(dt);
@@ -266,7 +169,7 @@ void Spin_Ensemble::refresh_endpoint(
         glsd.finish_step();
         break;
       }
-      evaluate_midpoint(force, box, atom, group);
+      evaluate_midpoint(step, force, box, atom, group);
     }
   }
   if (midpoint) {
@@ -279,7 +182,9 @@ void Spin_Ensemble::refresh_endpoint(
         endpoint_images_.data(p), local_atoms.stream);
     }
   }
-  evaluate(force, box, atom, group);
+  force.compute(box, atom, group);
+  for (auto* action : force_actions_)
+    action->reapply_force(step, group, atom, box, force);
   update_unwrapped_position(atom, box);
   if (midpoint && !lattice_)
     return;

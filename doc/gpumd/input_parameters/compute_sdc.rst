@@ -37,5 +37,4 @@ Sample velocities every 5 steps and calculate 200 correlation points for group 1
 Notes
 -----
 
-The run must provide at least ``Nc`` velocity samples.
-Repeat this command before each run that requires the calculation; each run accumulates its own averages.
+Use a fixed :ref:`time step <kw_time_step>` and collect at least ``Nc`` velocity samples per run.

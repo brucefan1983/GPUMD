@@ -58,6 +58,8 @@ struct Potential_Model {
   bool second_file = false;
   Factory create = nullptr;
 
+  bool uses_spin() const { return type == Spin; }
+  bool supports_compaction() const { return is_nep && !uses_spin(); }
   bool is_energy_nep() const { return is_nep && type != Spin && type != Unknown; }
   bool uses_reciprocal_space() const { return type == Charge || type == Vdw; }
 };
@@ -65,6 +67,7 @@ struct Potential_Model {
 Potential_Model external_potential(const std::string& name);
 
 Potential_Model read_potential_model(const std::string& filename, const Atom& atom);
+Potential_Model read_potential_model(const std::string& filename, const std::string& header);
 
 std::unique_ptr<Potential> create_single_potential(
   const Potential_Model& model,

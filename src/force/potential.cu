@@ -75,7 +75,7 @@ void Potential::compute(const Force_Input& input)
     neighbors_->initialize_auto(cutoff, n);
   }
   neighbors_->check_cutoff(cutoff);
-  compute_domain(input.domain(), input.neighbors(*neighbors_), {input.group, input.temperature});
+  compute_domain(input.domain(), input.neighbors(*neighbors_), input.context());
 }
 
 void Potential::compute_domain(

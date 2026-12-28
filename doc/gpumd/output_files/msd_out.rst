@@ -5,29 +5,18 @@
 ``msd.out``
 ===========
 
-This file contains the mean-square displacement (:term:`MSD`) and self diffusion coefficient (:term:`SDC`).
-It is generated when invoking the :ref:`compute_msd keyword <kw_compute_msd>`.
+:ref:`compute_msd <kw_compute_msd>` appends one block per run.
+Intermediate files use the same format.
 
 File format
 -----------
-Each run appends a block beginning with comment lines marked by ``#``.
-These record the command parameters, format version, atom and group counts, atom counts per group, initial cell vectors, sampling time interval, and column labels.
-The header is followed by ``Nc`` data rows.
-Intermediate files named ``msd_step[step].out``, produced with ``save_every``, use the same format.
 
-The data columns are organized as follows:
+The ``#`` header records the command, format version, atom and group counts, group sizes, initial cell vectors, sampling time and column labels.
+Each block contains ``Nc`` data rows.
 
-* column 1: correlation time (in units of ps)
-* column 2: MSD (in units of Å\ :sup:`2`) in the :math:`x` direction
-* column 3: MSD (in units of Å\ :sup:`2`) in the :math:`y` direction
-* column 4: MSD (in units of Å\ :sup:`2`) in the :math:`z` direction
-* column 5: SDC (in units of Å\ :sup:`2`/ps) in the :math:`x` direction
-* column 6: SDC (in units of Å\ :sup:`2`/ps) in the :math:`y` direction
-* column 7: SDC (in units of Å\ :sup:`2`/ps) in the :math:`z` direction
+* Column 1 gives correlation time in ps, starting at zero and increasing by the sampling time.
+* Columns 2–4 give the MSD in Å² along :math:`x,y,z`.
+* Columns 5–7 give the SDC in Å²/ps along :math:`x,y,z`.
 
-For a constant MD time step :math:`\Delta t`, the correlation times are :math:`0, s\Delta t, \ldots, (N_c-1)s\Delta t`, where :math:`s` is ``sample_interval``.
-Without a grouping option, the output covers all atoms; with ``group``, it covers only the selected group.
-
-With ``all_groups``, one set of six MSD and SDC columns is written for each group in ascending group-index order, starting from group 0, with a shared time column.
-For example, in a system with three groups, a total of 19 columns will be written.
-The first column is the time, columns 2-7 are the :term:`MSD` and :term:`SDC` for group 0, columns 8-13 for group 1, and columns 14-19 for group 2.
+With ``all_groups`` the six result columns repeat for each group in ascending order from group 0.
+For :math:`M` groups there are :math:`1+6M` columns, including the shared time column.

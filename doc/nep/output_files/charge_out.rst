@@ -6,8 +6,6 @@
 ``charge_*.out``
 ================
 
-The ``charge_train.out`` and ``charge_test.out`` files contain the predicted partial charges of the configurations provided in the :ref:`train.xyz and test.xyz input files <train_test_xyz>`.
-
-There is a single column.
-Each row gives the predicted charge of one atom in units of the elementary charge e.
-The order of the atoms is consistent with the training/test dataset for the prediction mode or the full-batch training mode.
+Each row gives the predicted partial charge of one atom in units of :math:`e`.
+These values are written before the uniform shift that enforces the specified total charge for electrostatics.
+The single column follows :ref:`train.xyz or test.xyz <train_test_xyz>` order across all batches.

@@ -19,8 +19,6 @@ Major contributors:
 ------------------------------------------------------------------------------*/
 
 #include "add_mfield.cuh"
-#include "force/force.cuh"
-#include "force/nep_spin/nep_spin.cuh"
 #include "model/box.cuh"
 #include "utilities/error.cuh"
 #include "utilities/gpu_macro.cuh"
@@ -35,16 +33,11 @@ Spin_Magnetic_Field::Spin_Magnetic_Field(
 }
 
 void Spin_Magnetic_Field::pre_run(
-  const int, const double, Integrate&, std::vector<Group>&, Atom& atom, Box&, Force& force)
+  const int, const double, Integrate&, std::vector<Group>&, Atom& atom, Box&, Force&)
 {
-  const Spin_Potential* spin = nullptr;
-  if (force.get_number_of_potentials() == 1) {
-    spin = dynamic_cast<const Spin_Potential*>(&force.get_potential(0));
-  }
-  if (!spin || !atom.has_spin) {
+  const auto& types = atom.spin_type_active;
+  if (types.empty() || !atom.has_spin)
     PRINT_INPUT_ERROR("add_mfield requires a Spin potential and spin:R:3.");
-  }
-  const auto& types = spin->spin_types();
   active_types_.resize(local_count());
   for (auto local_atoms : get_local_atoms(atom)) {
     const int p = local_atoms.index;
@@ -59,8 +52,8 @@ void Spin_Magnetic_Field::setup_force(
   compute(box, group, atom);
 }
 
-void Spin_Magnetic_Field::post_force(
-  const int, const double, Integrate&, std::vector<Group>& group, Atom& atom, Box& box, Force&)
+void Spin_Magnetic_Field::reapply_force(
+  int, const std::vector<Group>& group, Atom& atom, Box& box, Force&)
 {
   compute(box, group, atom);
 }

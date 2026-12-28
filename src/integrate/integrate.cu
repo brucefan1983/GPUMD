@@ -329,7 +329,6 @@ void Integrate::parse_ensemble(
   const Atom& atom,
   const Box& box,
   const std::vector<Group>& group,
-  Force& force,
   const RunInput& run_input)
 {
   if (tokens.size() < 2) {
@@ -350,7 +349,7 @@ void Integrate::parse_ensemble(
     ensemble_ = std::make_unique<Ensemble_NVE>(tokens);
   } else if (spin) {
     ensemble_ = entry.with_temperatures(
-      std::make_unique<Spin_Ensemble>(tokens, atom, group, force), temperature1_, temperature2_);
+      std::make_unique<Spin_Ensemble>(tokens, atom, group), temperature1_, temperature2_);
     type_ = ensemble_->type;
   } else if (method == EnsembleType::NVT_BER || method == EnsembleType::NPT_BER) {
     auto ber = std::make_unique<Ensemble_BER>(tokens, box);

@@ -5,46 +5,17 @@
 ``hac.out``
 ===========
 
-This file contains the heat current autocorrelation (:term:`HAC`) function and the running thermal conductivity (:term:`RTC`) from the :ref:`EMD method for heat transport <green_kubo_method>`.
-It is produced when invoking the :ref:`compute_hac keyword <kw_compute_hac>` in the :ref:`run.in input file <run_in>`.
-
-Results are appended to the file.
+:ref:`compute_hac <kw_compute_hac>` appends the heat current autocorrelation (:term:`HAC`) and running thermal conductivity (:term:`RTC`).
 
 File format
 -----------
-The columns are:
 
-* column 1: correlation time (in units of ps)
-* column 2: :math:`\langle J_x^{\text{in}}(0)J_x^{\text{tot}}(t)\rangle` (in units of eV\ :math:`^3`/amu)
-* column 3: :math:`\langle J_x^{\text{out}}(0)J_x^{\text{tot}}(t)\rangle` (in units of eV\ :math:`^3`/amu)
-* column 4: :math:`\langle J_y^{\text{in}}(0)J_y^{\text{tot}}(t)\rangle` (in units of eV\ :math:`^3`/amu)
-* column 5: :math:`\langle J_y^{\text{out}}(0)J_y^{\text{tot}}(t)\rangle` (in units of eV\ :math:`^3`/amu)
-* column 6: :math:`\langle J_z^{\text{tot}}(0)J_z^{\text{tot}}(t)\rangle` (in units of eV\ :math:`^3`/amu)
-* column 7: :math:`\kappa_x^{\text{in}}(t)` (in units of W/mK)
-* column 8: :math:`\kappa_x^{\text{out}}(t)` (in units of W/mK)
-* column 9: :math:`\kappa_y^{\text{in}}(t)` (in units of W/mK)
-* column 10: :math:`\kappa_y^{\text{out}}(t)` (in units of W/mK)
-* column 11: :math:`\kappa_z^{\text{tot}}(t)` (in units of W/mK)
+* Column 1 gives the midpoint of the output interval in ps.
+  With ``output_interval`` set to 1, the zero-lag row is labeled with half the sampling interval.
+* Columns 2–6 give HACs :math:`\langle J_\alpha^p(0)J_\alpha^{\rm tot}(t)\rangle` in eV³/amu.
+* Columns 7–11 give the corresponding RTCs in W/(m K).
 
-Note that the :term:`HAC` and the :term:`RTC` are decomposed as described in [Fan2017]_.
-This decomposition is useful for 2D materials but not necessary for 3D materials.
-For 3D materials, one can sum up some columns to get the conventional data.
-For example:
-
-.. math::
-
-   \langle J_x^{\text{tot}}(0)J_x^{\text{tot}}(t) \rangle
-   = \langle J_x^{\text{in}}(0)J_x^{\text{tot}}(t) \rangle
-   + \langle J_x^{\text{out}}(0)J_x^{\text{tot}}(t) \rangle
-
-and
-
-.. math::
-
-   \kappa_x^{\text{tot}}(t) = \kappa_x^{\text{in}}(t) + \kappa_x^{\text{out}}(t).
-
-Note that the cross term introduced in [Fan2017]_ has been evenly attributed to the in-plane and out-of-plane components.
-This has been justified in [Fan2019]_.
-
-Only the potential part of the heat current is included.
-If the convective part of the heat current is important in your system, you can use the :ref:`compute keyword <kw_compute>` to calculate and output the heat current data and post-process it by yourself.
+Both sets use the order :math:`x_{\rm in},x_{\rm out},y_{\rm in},y_{\rm out},z_{\rm tot}`.
+Here ``in`` and ``out`` denote in-plane (:math:`x,y`) and out-of-plane (:math:`z`) velocity contributions to the potential heat current [Fan2017]_ [Fan2019]_.
+Add columns 2 and 3 for the full :math:`x` HAC and 4 and 5 for :math:`y`.
+For the corresponding RTCs add 7 and 8, or 9 and 10.

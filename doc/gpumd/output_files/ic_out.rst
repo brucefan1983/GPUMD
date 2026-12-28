@@ -5,19 +5,10 @@
 ``ic.out``
 ===========
 
-This file contains the Nernst--Einstein estimate of the ionic conductivity (:term:`IC`) based on the self mean-square displacement (:term:`MSD`).
-It is generated when invoking the :ref:`compute_ic keyword <kw_compute_ic>`.
-The definition and the omission of correlations between different ions are explained on that keyword's page.
-
-Results are appended to the file.
+:ref:`compute_ic <kw_compute_ic>` appends ``Nc`` rows per run for the selected atom type.
 
 File format
 -----------
-The data in this file are organized as follows:
 
-* column 1: correlation time (in units of ps)
-* column 2: IC (in units of mS/cm) in the :math:`x` direction
-* column 3: IC (in units of mS/cm) in the :math:`y` direction
-* column 4: IC (in units of mS/cm) in the :math:`z` direction
-
-Only atoms of the type selected by the ``type_iex`` argument of :ref:`compute_ic <kw_compute_ic>` contribute to this output.
+Column 1 gives correlation time in ps, starting at zero and increasing by the sampling time.
+Columns 2–4 give the Nernst–Einstein ionic conductivities along :math:`x,y,z` in mS/cm.

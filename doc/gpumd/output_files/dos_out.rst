@@ -5,19 +5,20 @@
 ``dos.out``
 ===========
 
-This file contains the data of the phonon density of states (:term:`PDOS`).
-It is produced when invoking :ref:`compute_dos keyword <kw_compute_dos>` in the :ref:`run.in input file <run_in>`.
+:ref:`compute_dos <kw_compute_dos>` appends one block of ``num_dos_points`` rows per selection.
+Blocks follow the same group order as :ref:`mvac.out <mvac_out>`, without headers or separators.
 
 File format
 -----------
-The file is organized as follows:
 
-* column 1: angular frequency :math:`\omega` (in units of THz)
-* column 2: :term:`DOS` (in units of 1/THz) in the :math:`x` direction
-* column 3: :term:`DOS` (in units of 1/THz) in the :math:`y` direction
-* column 4: :term:`DOS` (in units of 1/THz) in the :math:`z` direction
+* Column 1 gives angular frequency :math:`\omega` in rad/ps, from ``omega_max / num_dos_points`` to ``omega_max`` in equal steps.
+* Columns 2–4 give the phonon density of states :math:`g_x,g_y,g_z` in THz⁻¹.
 
-Without the ``group`` option, the output covers all atoms; with a selected group, it covers only that group.
-With ``group <group_method> -1`` in the :ref:`compute_dos keyword <kw_compute_dos>`, data are written group by group, in ascending group-index order starting from group 0.
-Each group occupies ``num_dos_points`` consecutive rows, with no headers or blank separators.
-The results of each run are appended to the file.
+Integrate over ordinary frequency :math:`f=\omega/(2\pi)` in THz.
+For :math:`N` selected atoms and sampling time :math:`\delta t` in ps, the full positive-frequency spectrum satisfies
+
+.. math::
+
+   \int_0^{1/(2\delta t)}(g_x+g_y+g_z)\,df = 3N.
+
+The numerical integral can differ because of the finite grid, the omitted zero-frequency point or a lower ``omega_max``.

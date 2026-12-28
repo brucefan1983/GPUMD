@@ -5,7 +5,7 @@
 ``force_delta``
 ===================
 
-This keyword can be used to bias the loss function to put more emphasis on obtaining accurate predictions for smaller forces.
+Give smaller reference forces more relative weight in the :ref:`training loss <nep_loss_function>`.
 
 Syntax
 ------
@@ -17,7 +17,7 @@ Syntax
 Parameters
 ----------
 
-``<delta>`` sets the parameter :math:`\delta`, which must satisfy :math:`\delta \geq 0` eV/A and defaults to :math:`\delta = 0` eV/A (i.e., no bias).
+Give a non-negative force scale in eV/Å. The default 0 disables this weighting.
 
 Output
 ------
@@ -34,16 +34,11 @@ Examples
 Notes
 -----
 
-When :math:`\delta = 0` eV/A, the :ref:`loss term associated with the forces <nep_loss_function>` is proportional to the :term:`RMSE` of the forces:
+For :math:`\delta>0`, the squared force error of atom :math:`i` is multiplied by
 
 .. math::
 
-   \sqrt{\frac{1}{3N}\sum_{i=1}^{N}\left(\boldsymbol{F}_i^\mathrm{NEP} - \boldsymbol{F}_i^\mathrm{tar}\right)^2}
+   \frac{\delta}{\delta+\|\boldsymbol{F}_i^\mathrm{tar}\|}.
 
-When :math:`\delta > 0` eV/Å, this expression is modified to read:
-
-.. math::
-
-   \sqrt{\frac{1}{3N}\sum_{i=1}^{N}\left(\boldsymbol{F}_i^\mathrm{NEP} - \boldsymbol{F}_i^\mathrm{tar}\right)^2 \frac{1}{1+\|\boldsymbol{F}_i^\mathrm{tar}\| / \delta} }
-
-In this case, a smaller :math:`\delta` implies a larger weight on smaller forces.
+Smaller :math:`\delta` suppresses the contribution of large forces more strongly.
+The reported force RMSE is unchanged by this weighting.

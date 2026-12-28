@@ -5,7 +5,7 @@
 ``lambda_1``
 ================
 
-This keyword sets the weight :math:`\lambda_1` of the :math:`\mathcal{L}_1`-norm regularization term in the :ref:`loss function <nep_loss_function>`.
+Weight the :math:`\mathcal{L}_1` regularization term in the :ref:`training loss <nep_loss_function>`.
 
 Syntax
 ------
@@ -17,8 +17,8 @@ Syntax
 Parameters
 ----------
 
-Here, ``<weight>`` represents :math:`\lambda_1`, which can be set to any non-negative values.
-The default value is :math:`\lambda_1 = \sqrt{N_\mathrm{par}/N_\mathrm{typ}}/1000`, where :math:`N_\mathrm{par}` is the total number of training parameters and :math:`N_\mathrm{typ}` is the number of atom types.
+Give a non-negative weight.
+The default is :math:`\sqrt{N_\mathrm{par}/N_\mathrm{typ}}/1000` for :math:`N_\mathrm{par}` fitted parameters and :math:`N_\mathrm{typ}` atom types.
 
 Output
 ------

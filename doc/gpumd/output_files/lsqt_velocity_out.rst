@@ -5,18 +5,10 @@
 ``lsqt_velocity.out``
 =====================
 
-This file contains the electron group velocity from linear-scaling quantum transport (:term:`LSQT`) calculations.
-It is produced when invoking the :ref:`compute_lsqt keyword <kw_compute_lsqt>` in the :ref:`run.in input file <run_in>`.
-
-Results are appended to the file.
+:ref:`compute_lsqt <kw_compute_lsqt>` appends root-mean-square electron velocities in m/s along the selected direction.
 
 File format
 -----------
 
-* Each row contains the electron group velocity values (in units of m/s) for the specified energies.
-
-* The number of columns equals the number of energy points.
-
-* Different rows are from different time points in the :term:`MD` simulation (supposed to be an equilibrium one), which can be averaged.
-
-* Data within band gaps are not reliable and should not be trusted.
+Each MD step gives one row with the same energy grid as :ref:`lsqt_dos.out <lsqt_dos_out>`.
+Average over equilibrium samples and exclude energies in band gaps, where the estimates are unreliable.

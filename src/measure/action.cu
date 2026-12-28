@@ -71,3 +71,24 @@ void Action::accumulate_locals(std::vector<GPU_Vector<double>>& partial, double*
   for (int i = 0; i < width; ++i)
     total[i] += host_values_[i];
 }
+
+static __global__ void gpu_add_atom_forces(int n, const double* contribution, double* force)
+{
+  const int i = blockIdx.x * blockDim.x + threadIdx.x;
+  if (i < n)
+    for (int d = 0; d < 3; ++d)
+      force[d * n + i] += contribution[d * n + i];
+}
+
+void Action::add_atom_forces(Atom& atom, Atom_State<double, true>& forces)
+{
+  forces.update();
+  for (auto local_atoms : get_local_atoms(atom)) {
+    const int n = local_atoms.atom.number_of_atoms;
+    if (!n)
+      continue;
+    gpu_add_atom_forces<<<(n - 1) / 128 + 1, 128, 0, local_atoms.stream>>>(
+      n, forces.data(local_atoms.index), local_atoms.atom.force_per_atom.data());
+    GPU_CHECK_KERNEL
+  }
+}

@@ -87,7 +87,9 @@ Potential_Model read_replica_potential(
   hash = hash_file(tokens[1]);
   tokens[1] = get_compact_nep_filename(tokens[1]);
   const auto model = read_potential_model(tokens[1], atom);
-  if (model.type == Potential_Model::Spin || model.type == Potential_Model::Temperature)
+  if (
+    model.replica == Potential_Model::Disabled && model.is_nep &&
+    model.type != Potential_Model::Unknown)
     PRINT_INPUT_ERROR("Replica dynamics requires a temperature-independent model without spin.");
   if (model.replica == Potential_Model::Disabled)
     PRINT_INPUT_ERROR("This external potential does not support replica streams.");

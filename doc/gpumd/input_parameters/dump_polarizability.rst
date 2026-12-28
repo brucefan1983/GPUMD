@@ -5,8 +5,7 @@
 ``dump_polarizability``
 ===========================
 
-Predicts the polarizability for the current configuration of atoms during MD using a separate ``nep_polarizability`` model.
-The response model is read by this keyword and is independent of the potential used to run the MD.
+Predict the polarizability during MD using a response model independent of the potential driving the simulation.
 
 Syntax
 ------
@@ -18,7 +17,7 @@ Syntax
 Parameters
 ----------
 
-``interval`` parameter is a positive integer giving the output interval (number of steps) for evaluating and writing the polarizability.
+``interval`` is the positive number of MD steps between predictions.
 
 ``nep_file`` is a :ref:`NEP model file <nep_txt>` with ``model nep_polarizability``.
 
@@ -30,17 +29,11 @@ The time step and predicted polarizability are written to :ref:`polarizability.o
 Examples
 --------
 
-Example 1
-^^^^^^^^^
-To use `nep.txt` to propagate the MD and `nep_polarizability.txt` to compute and write the polarizability every 100 steps, write::
+Predict the polarizability every 100 steps::
 
-  potential nep.txt
-  ...
-  dump_polarizability 100 nep_polarizability.txt
-
-before the :ref:`run keyword <kw_run>`. This will generate a `polarizability.out` output file containing the time step and predicted polarizability at that time step.
+   dump_polarizability 100 nep_polarizability.txt
 
 Notes
 -----
 
-* Repeat this command before each run that needs it.
+None.

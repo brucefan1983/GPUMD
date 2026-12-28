@@ -5,30 +5,20 @@
 ``mcmd.out``
 ============
 
-This file records MC acceptance ratios and species concentrations.
-It is generated when invoking the :ref:`mc keyword <kw_mc>`.
-
-Results are appended to the file.
+Each :ref:`mc <kw_mc>` command appends two comment lines starting with ``#`` (command and column descriptions), then one row per MC call.
 
 File format
 -----------
-The data in this file are organized as follows:
 
-* column 1: number of :term:`MD` steps
-* column 2: acceptance ratio of the :term:`MC` trials
-* column 3 and more: species concentrations in the specified order
+Columns 1 and 2 give the MD step number and the overall trial acceptance ratio for that call.
+The remaining columns depend on the mode.
 
-For ``mc sgc`` and ``mc vcsgc``, each concentration is the number of atoms of the corresponding species in the MC sampling region divided by the total number of atoms in that region.
-The MC sampling region is the specified group if the ``group`` option is used, or the entire system otherwise.
-Atoms of species not participating in MC trials are included in the denominator.
-Therefore, the sum of the reported concentrations can be less than one.
+* ``canonical`` has only these two columns.
+* ``sgc`` and ``vcsgc`` add one concentration per listed species in input order.
+  Divide each species count by the total number of atoms in the sampling group or, by default, the whole system.
+  Unlisted species count in the denominator, so the sum can be less than one.
+* ``gcmc`` gives the trial count in column 3.
+  Each species in input order then contributes its atom count, insertion acceptance ratio and deletion acceptance ratio.
+  With ``overlap_cutoff``, each species block ends with the combined number of insertion and deletion trials rejected for overlap.
 
-For ``mc gcmc``, the columns are:
-
-* column 1: number of :term:`MD` steps
-* column 2: acceptance ratio of all the insertion and deletion trials of this call
-* column 3: number of trials of this call, which is ``num_sweeps`` times the number of cells chosen in each sweep
-* column 4 and more: for each species in the specified order, the number of atoms, the acceptance ratio of the insertions, and the acceptance ratio of the deletions;
-  if ``overlap_cutoff`` is used, the number of insertions and deletions rejected by the overlap check is added after the deletion acceptance ratio of each species
-
-An acceptance ratio is written as 0 when no trial of that kind was made.
+An acceptance ratio of zero is reported when no trials of that kind were attempted.

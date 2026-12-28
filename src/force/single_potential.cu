@@ -21,6 +21,7 @@ Major contributors:
 #include "force/nep/nep.cuh"
 #include "force/nep_charge/nep_charge.cuh"
 #include "force/nep_charge_vdw/nep_charge_vdw.cuh"
+#include "force/nep_spin/nep_spin.cuh"
 #include "model/atom.cuh"
 #include "single_potential.cuh"
 #include "utilities/error.cuh"
@@ -38,7 +39,7 @@ static Potential_Model nep_model(const std::string& name)
   if (name == "nep_temperature")
     return {name, true, Model::Temperature, Model::Collective};
   if (name == "nep_spin")
-    return {name, true, Model::Spin, Model::Collective};
+    return {name, true, Model::Spin, Model::Domain};
   if (name == "qnep1" || name == "qnep2" || name == "qnep3")
     return {name, true, Model::Charge, Model::Collective, Model::Slot};
   if (name == "nep_vdw" || name == "qnep3_vdw")
@@ -90,8 +91,13 @@ Potential_Model read_potential_model(const std::string& filename, const Atom& at
                        filename)
                         .c_str());
   }
-  if (!NEP_File::is_nep_header(header.front())) {
-    return non_nep_model(header.front());
+  return read_potential_model(filename, header.front());
+}
+
+Potential_Model read_potential_model(const std::string& filename, const std::string& header)
+{
+  if (!NEP_File::is_nep_header(header)) {
+    return non_nep_model(header);
   }
   std::ifstream input(filename);
   std::string model;
@@ -111,6 +117,8 @@ std::unique_ptr<Potential> create_nep(
   if (model.type == Potential_Model::Nep || model.type == Potential_Model::Temperature) {
     return std::make_unique<NEP>(filename.c_str(), number_of_atoms, run_input);
   }
+  if (model.type == Potential_Model::Spin)
+    return std::make_unique<NEP_Spin>(filename.c_str(), number_of_atoms, run_input);
   if (model.type == Potential_Model::Charge) {
     return std::make_unique<NEP_Charge>(filename.c_str(), number_of_atoms, run_input);
   }

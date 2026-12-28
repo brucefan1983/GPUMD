@@ -32,7 +32,7 @@ class RunInput;
 struct MolecularInput;
 struct NEP_Model;
 class NEP_Model_File;
-class Spin_Runtime;
+struct NEP_Spin_Model_File;
 class Atom;
 class MultiGPU;
 class NeighborManager;
@@ -75,7 +75,9 @@ public:
     GPU_Vector<double>& potential_per_atom,
     GPU_Vector<double>& force_per_atom,
     GPU_Vector<double>& virial_per_atom,
-    int* position_image = nullptr);
+    int* position_image = nullptr,
+    const GPU_Vector<double>* spin = nullptr,
+    GPU_Vector<double>* mforce = nullptr);
 
   enum class Evaluation { Synchronized, Step, StreamVerlet, Minimization };
   Evaluation step_evaluation(bool nve, bool updates) const;
@@ -124,9 +126,9 @@ private:
     Atom& atom,
     const RunInput& input,
     Potential_Partitions& parts);
-  void compute_spin_partitions(Box& box);
   std::unique_ptr<MolecularInput> molecular_input_;
   std::unique_ptr<NEP_Model_File> first_nep_input_;
+  std::unique_ptr<NEP_Spin_Model_File> spin_input_;
   std::unique_ptr<Potential> first_domain_potential_;
   MultiGPU* multigpu_ = nullptr;
   std::vector<Potential_Partitions> partitioned_;
@@ -142,25 +144,15 @@ private:
   double temperature_ = 0;
   double delta_T_ = 0;
   std::vector<std::unique_ptr<Potential>> potentials_;
-  std::unique_ptr<Spin_Runtime> spin_runtime_;
   bool is_fcp_ = false;
   bool has_non_nep_ = false;
   bool is_short_range_nep_ = false;
   bool stream_verlet_ = false;
 
-  void prepare_compute(
-    const int number_of_atoms,
-    Box& box,
-    GPU_Vector<double>& position_per_atom,
-    GPU_Vector<double>& potential_per_atom,
-    GPU_Vector<double>& force_per_atom,
-    GPU_Vector<double>& virial_per_atom,
-    int* position_image);
   void average_properties(
     int n,
     GPU_Vector<double>& potential,
     GPU_Vector<double>& force,
     GPU_Vector<double>& virial,
     gpuStream_t stream);
-  void compute_potentials(Force_Input input);
 };

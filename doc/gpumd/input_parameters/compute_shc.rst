@@ -1,11 +1,12 @@
 .. _kw_compute_shc:
 .. index::
    single: compute_shc (keyword in run.in)
+   single: Spectral heat current
 
 ``compute_shc``
 ===================
 
-The ``compute_shc`` keyword is used to compute the nonequilibrium virial-velocity correlation function :math:`K(t)` and the spectral heat current (:term:`SHC`) :math:`J_q(\omega)`, in a given direction, for a group of atoms, as defined in Eq. (18) and the left part of Eq. (20) of [Fan2019]_.
+Compute the virial-velocity correlation and spectral heat current (:term:`SHC`) during a nonequilibrium run [Fan2019]_.
 
 Syntax
 ------
@@ -17,90 +18,43 @@ Syntax
 Parameters
 ----------
 
-``sample_interval`` is the sampling interval (number of steps) between two correlation steps.
-This parameter must be an integer that is :math:`\geq 1` and :math:`\leq 50`.
+* ``sample_interval`` is the number of MD steps between samples (1 to 50).
+  Use a fixed :ref:`time step <kw_time_step>`.
+* ``Nc`` is the number of correlation points at nonnegative times (100 to 1000).
+  The run must contain at least ``Nc`` samples.
+* ``transport_direction`` selects the measured component (0, 1 or 2 for :math:`x,y,z`).
+* ``num_omega`` sets the number of frequency points. Set it to zero for the time correlation alone.
+* ``max_omega`` is the positive maximum angular frequency in rad/ps.
+  For a spectrum, the grid runs from ``max_omega / num_omega`` to ``max_omega`` in equal steps.
 
-``Nc`` is the total number of correlation steps.
-This parameter must be an integer that is :math:`\geq 100` and :math:`\leq 1000`.
-
-``transport_direction`` is the direction of heat transport to be measured.
-It can only be 0, 1, and 2, corresponding to the :math:`x`, :math:`y`, and :math:`z` directions, respectively.
-
-``num_omega`` is the number of frequency points one wants to consider.
-
-``max_omega`` is the maximum angular frequency (in units of THz) one wants to consider.
-The angular frequency data will be ``max_omega/num_omega, 2*max_omega/num_omega, ..., max_omega``.
-
-``<optional_arg>`` can only be ``group``, which requires two parameters::
-
-   group <grouping_method> <group_id>
-
-This means that :math:`K(t)` will be calculated for atoms in group ``group_id`` of grouping method ``grouping_method``.
-Usually, ``group_id`` should be :math:`\geq 0` and smaller than the number of groups in grouping method ``grouping_method``.
-If ``grouping_method`` is assigned and ``group_id`` is -1, it means to calculate the :math:`K(t)` for every ``group_id`` except for ``group_id`` 0 in the assigned ``grouping_method``.
-Since it is very time and memory consuming to calculate the all group :math:`K(t)` for a large system, so one can assign the part that don't want to calculate to ``group_id`` 0.
-Also, grouping method ``grouping_method`` must be defined in the :ref:`simulation model input file <model_xyz>`.
-If this option is missing, it means computing :math:`K(t)` for the whole system.
+By default, the sum includes all atoms. Use ``group <grouping_method> <group_id>`` to select a group in :ref:`model.xyz <model_xyz>`.
+Set ``group_id`` to ``-1`` to calculate separate results for every group except group 0.
 
 Output
 ------
 
-The results are written to the :ref:`shc.out output file <shc_out>`.
+The results are written to :ref:`shc.out <shc_out>`.
 
 Examples
 --------
 
-Example 1
-^^^^^^^^^
-
-The command::
+For :ref:`HNEMD <kw_compute_hnemd>`, sample the whole system along :math:`x` every two steps::
 
   compute_shc 2 250 0 1000 400.0
 
-means that
+In the :ref:`NEMD example <kw_ensemble_heat>`, sample the heat current along :math:`x` in group 3 between the baths::
 
-* you want to calculate :math:`K(t)` for the whole system
-* the sampling interval is 2
-* the maximum number of correlation steps is 250
-* the transport direction is :math:`x`
-* you want to consider 1000 frequency points
-* the maximum angular frequency is 400 THz
-
-Example 2
-^^^^^^^^^
-
-The command::
-
-  compute_shc 1 500 1 500 200.0 group 0 4
-
-means that
-
-* you want to calculate :math:`K(t)` for atoms in group ``4`` defined in grouping method ``0``
-* the sampling interval is 1 (sample the data at each time step)
-* the maximum number of correlation steps is 500
-* the transport direction is :math:`y`
-* you want to consider 500 frequency points
-* the maximum angular frequency is 200 THz
-
-Example 3
-^^^^^^^^^
-
-The command::
-
-  compute_shc 1 500 1 500 200.0 group 1 -1
-
-means that
-
-* you want to calculate :math:`K(t)` for all ``group_id`` except for ``group_id`` 0 defined in grouping method ``1``
-* the sampling interval is 1 (sample the data at each time step)
-* the maximum number of correlation steps is 500
-* the transport direction is :math:`y`
-* you want to consider 500 frequency points
-* the maximum angular frequency is 200 THz
+  compute_shc 1 500 0 500 200.0 group 0 3
 
 Notes
 -----
 
-This computation can be memory consuming.
+For the selected direction :math:`\alpha`, the correlation is [Gabourie2021]_
 
-If you want to use the in-out decomposition for 2D materials, you need to make the basal plane in the :math:`xy` directions.
+.. math::
+
+   K_\alpha(t) = \sum_i \left\langle
+   [\mathbf W_i(0)\cdot\boldsymbol v_i(t)]_\alpha \right\rangle.
+
+The sum runs over the selected atoms, with per-atom virials :math:`\mathbf W_i` and velocities :math:`\boldsymbol v_i`.
+For in-plane and out-of-plane analysis, orient the basal plane in the :math:`xy` plane.

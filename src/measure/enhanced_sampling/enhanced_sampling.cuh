@@ -52,6 +52,8 @@ public:
     Box& box,
     Force& force) override;
 
+  void reapply_force(int, const std::vector<Group>&, Atom&, Box&, Force&) override;
+
   void end_of_step(
     const int number_of_steps,
     const int step,

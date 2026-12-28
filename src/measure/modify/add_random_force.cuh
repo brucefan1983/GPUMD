@@ -42,8 +42,11 @@ public:
     Box& box,
     Force& force) override;
 
+  void reapply_force(int, const std::vector<Group>&, Atom&, Box&, Force&) override;
+
 private:
   Langevin_State curand_states_;
+  Atom_State<double, true> random_force_;
   std::vector<GPU_Vector<double>> sums_;
   int seed_;
   double force_variance_ = 0.0;

@@ -17,7 +17,7 @@ Syntax
 Parameters
 ----------
 
-Here, ``<version_number>`` must be an integer, which can only be 4, corresponding to NEP4.
+The default and only supported value is ``4`` (NEP4).
 This selects the model version, independently of ``format_version 1`` in :ref:`nep.txt <nep_txt>`.
 
 Output
@@ -35,4 +35,4 @@ Examples
 Notes
 -----
 
-More information about the :term:`NEP` formalism can be found :ref:`here <nep_formalism>`.
+None.

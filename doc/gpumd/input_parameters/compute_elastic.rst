@@ -5,7 +5,7 @@
 ``compute_elastic``
 =======================
 
-This keyword computes static elastic constants from potential-energy changes under small deformations, relaxing the atomic positions at each fixed deformed cell.
+Compute static elastic constants from potential-energy changes under small deformations, relaxing the atomic positions at each fixed deformed cell.
 
 Syntax
 ------
@@ -17,8 +17,7 @@ Syntax
 Parameters
 ----------
 
-``strain_value`` is the dimensionless amount of strain to be applied in the calculations and must lie in the interval :math:`[0.005, 0.1]`.
-The lower bound limits the effect of numerical regularization in the energy fit.
+Use a dimensionless ``strain_value`` in :math:`[0.005, 0.1]`.
 
 Output
 ------
@@ -37,14 +36,12 @@ It can be read directly with NumPy::
 Examples
 --------
 
-For example, the command::
+Apply a strain of 1%::
 
   compute_elastic 0.01
-
-means that one wants to compute the elastic constants with a strain of 0.01.
 
 Notes
 -----
 
-This keyword must occur after the :ref:`potential keyword <kw_potential>`.
+Load the :ref:`potential <kw_potential>` first.
 Use a relaxed reference cell with negligible residual stress, and check convergence with respect to the strain magnitude.

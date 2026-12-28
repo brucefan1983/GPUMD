@@ -539,8 +539,7 @@ all are required except `spin_type` and `spin_wall`.
 
 Entries in `spin_type` must be distinct elements from the first line. This
 selection does not change the element order or the sizes of parameter arrays.
-All atom types are energy centers. For descriptor definitions and units, see
-[the Spin potential documentation](../../doc/potentials/nep_spin.rst).
+All atom types are energy centers.
 
 A `spin_wall` record contains exactly `4*T` finite nonnegative numbers. For
 each element on the first line, write
@@ -551,9 +550,7 @@ Zero stiffness disables the corresponding side, which is written as `0 0`.
 Elements excluded by `spin_type` have both sides disabled (`0 0 0 0`). Each
 enabled side requires a positive threshold. If both sides are enabled for an
 element, its lower threshold must be strictly below its upper threshold.
-Omitting the record disables all walls. The record adds no parameters or
-scalers. See [the spin wall documentation](../../doc/nep/input_parameters/spin_wall.rst)
-for the energy and magnetic-force formulas.
+Omitting the record disables all walls. The record adds no parameters or scalers.
 
 Version 1 requires one hidden layer (`ann H 0`, `1 <= H <= 120`) and uniform
 structural cutoffs with `3 <= rc_angular <= rc_radial <= 100`. Structural

@@ -6,7 +6,6 @@
 ==============
 
 This file contains the total dipole vector of the simulation cell, predicted by the response model specified by :ref:`dump_dipole <kw_dump_dipole>`.
-This file is generated when the :ref:`dump_dipole keyword <kw_dump_dipole>` is invoked, which also controls the frequency of the output.
 
 File format
 -----------

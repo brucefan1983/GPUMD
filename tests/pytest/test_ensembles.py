@@ -764,7 +764,64 @@ def test_glsd_rejects_invalid_midpoint_controls(tmp_path, options):
     assert "Input Error" in result.stdout + result.stderr
 
 
+@pytest.mark.parametrize("ensemble", ["nve_sib alpha 0", "nve_glsd damping 0"])
+def test_spin_region_field_at_lattice_midpoint(tmp_path, ensemble):
+    if not GPUMD.is_file():
+        pytest.skip("GPUMD executable is not built")
+    (tmp_path / "nep.txt").write_text(analytic_model(False))
+    (tmp_path / "model.xyz").write_text(
+        '4\nLattice="20 0 0 0 20 0 0 0 20" pbc="T T T" '
+        'Properties=species:S:1:pos:R:3:vel:R:3:spin:R:3\n'
+        'Fe  9.85 2 2  .02 0 0 1 0 .5\n'
+        'Fe 10.15 4 2 -.02 0 0 1 0 .5\n'
+        'Fe  9.95 6 2  .02 0 0 1 0 .5\n'
+        'Fe 10.05 8 2 -.02 0 0 1 0 .5\n')
+    (tmp_path / "run.in").write_text(
+        "potential nep.txt\n"
+        f"ensemble {ensemble} lattice on gamma 3 stemp -1\ntime_step 10\n"
+        "add_mfield region 0.5 1 0 1 0 1 0 0 10000\n"
+        "dump_xyz 1 state.xyz precision double force spin mforce potential\nrun 1\n")
+    result = subprocess.run([str(GPUMD)], cwd=tmp_path, capture_output=True, text=True)
+    assert result.returncode == 0, result.stdout + result.stderr
+    state = frame(tmp_path / "state.xyz")
+    x = np.array([9.85, 10.15, 9.95, 10.05])
+    dx = np.array([.2, -.2, .2, -.2])
+    midpoint_field = (x + .5 * dx >= 10)[:, None] * FIELD
+    endpoint_field = (x + dx >= 10)[:, None] * FIELD
+    expected = _spin_cayley(np.tile([1., 0., .5], (4, 1)), 3 * 10 / 1000 * midpoint_field)
+    np.testing.assert_allclose(state["pos"][:, 0], x + dx, rtol=0, atol=1e-12)
+    np.testing.assert_allclose(state["spin"], expected, rtol=0, atol=1e-12)
+    np.testing.assert_allclose(state["force"], 0, rtol=0, atol=1e-12)
+    np.testing.assert_allclose(state["mforce"], endpoint_field, rtol=0, atol=1e-12)
+    np.testing.assert_allclose(state["potential"].ravel(), -(expected * endpoint_field).sum(axis=1),
+                               rtol=0, atol=1e-12)
+
+
+def test_spin_corrector_applies_mechanical_forces_once(tmp_path):
+    if not GPUMD.is_file():
+        pytest.skip("GPUMD executable is not built")
+    (tmp_path / "nep.txt").write_text(analytic_model(False))
+    (tmp_path / "model.xyz").write_text(
+        '2\nLattice="20 0 0 0 20 0 0 0 20" pbc="T T T" '
+        'Properties=species:S:1:pos:R:3:vel:R:3:spin:R:3:charge:R:1:group:I:1\n'
+        'Fe 2 2 2  .02 0 0 1 0 0  1 0\n'
+        'Fe 5 2 2 -.02 0 0 1 0 0 -1 0\n')
+    (tmp_path / "stop.in").write_text("2 .001 10\n.25 .25\n.25 .25\n")
+    (tmp_path / "run.in").write_text(
+        "potential nep.txt\nensemble nve_sib alpha 0 gamma 3 stemp -1\n"
+        "time_step .1\nelectron_stop stop.in\nadd_efield 0 0 0 0 .125\n"
+        "add_spring ghost_atom 0 0 0 .01 0 couple 2 0 0 0 0\n"
+        "dump_xyz 3 state.xyz precision double force\nrun 3\n")
+    result = subprocess.run([str(GPUMD)], cwd=tmp_path, capture_output=True, text=True)
+    assert result.returncode == 0, result.stdout + result.stderr
+    expected = [[-.25, .03, .125], [.25, .03, -.125]]
+    np.testing.assert_allclose(frame(tmp_path / "state.xyz")["force"], expected, rtol=0, atol=1e-12)
+    loss = re.search(r"Total electron stopping power loss = (\S+) eV", result.stdout)
+    assert loss and float(loss[1]) == pytest.approx(2 * 3 * .1 * .02 * .25)
+
+
 @pytest.mark.parametrize('ensemble, length', [
+    pytest.param('nve_sib alpha 0 gamma 3 stemp -1 seed 731', 20, id='sib-large-box'),
     pytest.param('nve_glsd damping .01 gamma 3 stemp -1 seed 731', 8, id='glsd-small-box'),
 ])
 def test_corrector_preserves_force_modifiers(tmp_path, ensemble, length):
@@ -796,6 +853,7 @@ def test_corrector_preserves_force_modifiers(tmp_path, ensemble, length):
             "dump_xyz 1 cleared.xyz precision double force potential spin mforce virial\nrun 1\n")
         result = subprocess.run([str(GPUMD)], cwd=case, capture_output=True, text=True)
         assert result.returncode == 0, result.stdout + result.stderr
+        np.testing.assert_array_equal(np.loadtxt(case / "bias.out", usecols=0), [0, 1, 2, 3])
         state, cleared = frame(case / "state.xyz"), frame(case / "cleared.xyz")
         assert all(np.isfinite(value).all() for data in (state, cleared) for value in data.values())
         for key in ("force", "mforce", "potential", "virial"):

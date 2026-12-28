@@ -5,9 +5,7 @@
 ``compute_xrd``
 ===================
 
-Calculate kinematic X-ray diffraction intensities on a reciprocal-space grid.
-For the reciprocal grid and kinematic diffraction convention, see
-[Coleman2013]_.
+Calculate kinematic X-ray diffraction intensities on a reciprocal-space grid [Coleman2013]_.
 
 Syntax
 ------
@@ -19,9 +17,7 @@ Syntax
 Parameters
 ----------
 
-The sampling interval is a positive integer in MD steps and the wavelength is
-in Å. Declare the command before each ``run`` that uses it. The first sample is
-at step ``interval`` of that run.
+Use an axis-aligned orthogonal box, a positive wavelength in Å and an integer sampling interval in MD steps from 1 to the run length.
 
 * ``two_theta <min> <max>`` sets the scattering-angle range in degrees
   (default 1 to 179). The input must satisfy
@@ -39,17 +35,14 @@ at step ``interval`` of that run.
 Output
 ------
 
-Write one intensity for each sampled point to :ref:`xrd.out <xrd_out>` in the working directory.
-To obtain a powder pattern, sum the intensities in bins of equal scattering
-angle.
-See :ref:`xrd.out <xrd_out>` for the normalization of the stored intensity.
+See :ref:`xrd.out <xrd_out>` for the intensity at each mesh point and how to obtain a powder pattern.
 
 Examples
 --------
 
-For example, use ``compute_xrd 1000 1.5406 two_theta 10 100``.
+Sample every 1000 steps at a wavelength of 1.5406 Å::
 
-See the `worked examples in GPUMD-Tutorials <https://github.com/brucefan1983/GPUMD-Tutorials>`_.
+   compute_xrd 1000 1.5406 two_theta 10 100
 
 Notes
 -----
@@ -57,17 +50,8 @@ Notes
 Built-in form factors
 ^^^^^^^^^^^^^^^^^^^^^
 
-GPUMD looks up the built-in neutral-atom X-ray form factor for each
-sampled element using the exact symbol in ``model.xyz``. The table covers
-98 elements, H through Cf (atomic numbers 1–98), using the plain element
-labels in the source data (for example, ``Si`` for silicon).
-
-The five-Gaussian fit is :math:`f_0(s)=c+\sum_{i=1}^{5}a_i\exp(-b_i s^2)`,
-where :math:`s=\sin(\theta)/\lambda` in Å⁻¹ and
-:math:`0 \le s \le 6` Å⁻¹. If the requested angle range extends past
-this limit, adjust the wavelength or upper scattering-angle bound. Every
-sampled element must be in the table. The form factors describe normal
-elastic scattering by neutral atoms.
+Use exact chemical symbols for sampled atoms, from H to Cf.
+The neutral-atom form factors cover :math:`0\le s=\sin\theta/\lambda\le 6` Å⁻¹.
 
 The coefficients use the fit in [Waasmaier1995]_.
 The numbers are taken from the
@@ -75,50 +59,12 @@ The numbers are taken from the
 whose `data license <https://github.com/xraypy/XrayDB/blob/96911505a105549100d183a6268cb3fdfd6445d3/LICENSE>`_
 is CC0 1.0.
 
-Structure factor and intensity
-^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
-
-For mesh indices :math:`(h,k,l)` and spacings :math:`(g_x,g_y,g_z)`,
-the reciprocal vector is :math:`\mathbf{g}=(h g_x,k g_y,l g_z)`
-in cycles per Å. For wavelength :math:`\lambda` in Å, the Bragg angle and
-the form-factor argument satisfy
-
-.. math::
-
-   2\theta = 2\arcsin\left(\frac{\lambda|\mathbf{g}|}{2}\right),
-   \qquad s = \frac{\sin\theta}{\lambda} = \frac{|\mathbf{g}|}{2}.
-
-Let :math:`\mathbf{r}_j` be the Cartesian position in Å of sampled atom
-:math:`j`, :math:`f_j(s)` its atomic form factor and
-:math:`N_{\mathrm{sel}}` the number of sampled atoms. The structure factor
-and the uncorrected kinematic intensity are
-
-.. math::
-
-   F(\mathbf{g}) =
-   \sum_{j=1}^{N_{\mathrm{sel}}} f_j(s)
-   \exp\!\left(2\pi i\,\mathbf{g}\cdot\mathbf{r}_j\right),
-   \qquad I_{\mathrm{kin}}(\mathbf{g}) = |F(\mathbf{g})|^2.
-
-The multiplier for the Lorentz–polarization option is
-
-.. math::
-
-   L_P(\theta) =
-   \begin{cases}
-      \dfrac{1+\cos^2(2\theta)}{\cos\theta\,\sin^2\theta}, & \text{if lp is 1},\\
-      1, & \text{if lp is 0}.
-   \end{cases}
-
 Sampling conventions
 ^^^^^^^^^^^^^^^^^^^^
 
-Use an axis-aligned orthogonal box. Automated spacing is based on the whole
-simulation box, including when a group is selected, and updates when the box
-lengths change. Explicit spacing stays fixed. If the grid is incommensurate
-with a periodic box, shifting an atom by a periodic box length can change
-its phase. This can occur with user-specified spacing or noninteger scale.
-The calculation uses the coordinate images supplied by the simulation.
+Automatic spacing follows the full box dimensions even when sampling a group.
+Explicit spacing stays fixed.
+With explicit spacing or noninteger scale factors, the grid can be incommensurate with the periodic box.
+In that case, changing an atom's periodic image can change its phase.
 
-For PIMD, RPMD and TRPMD, GPUMD samples bead 0, following the convention
-of :ref:`compute_rdf <kw_compute_rdf>`.
+Path-integral runs use bead 0.

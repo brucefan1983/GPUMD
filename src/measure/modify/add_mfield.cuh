@@ -38,14 +38,8 @@ public:
     Atom& atom,
     Box& box,
     Force& force) override;
-  void post_force(
-    const int step,
-    const double time_step,
-    Integrate& integrate,
-    std::vector<Group>& group,
-    Atom& atom,
-    Box& box,
-    Force& force) override;
+  bool adds_magnetic_field() const override { return true; }
+  void reapply_force(int, const std::vector<Group>&, Atom&, Box&, Force&) override;
 
 private:
   void parse(const std::vector<std::string>& tokens, const std::vector<Group>& group);

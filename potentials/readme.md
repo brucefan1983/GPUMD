@@ -1,7 +1,7 @@
 # Potential files
 
 This directory contains potential files and interface examples for GPUMD.
-See the [potential documentation](../doc/potentials/index.rst) for formats and usage.
+See the [potential documentation](../doc/gpumd/input_parameters/potential.rst) for formats and usage.
 
 | Directory | Contents |
 | --- | --- |

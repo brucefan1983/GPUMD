@@ -15,6 +15,7 @@
 
 #pragma once
 #include "model/atom.cuh"
+#include "model/atom_state.cuh"
 #include "model/box.cuh"
 #include "model/group.cuh"
 #include "model/local_atoms.cuh"
@@ -88,7 +89,13 @@ public:
   {
   }
 
-  virtual void post_force(int, double, Integrate&, std::vector<Group>&, Atom&, Box&, Force&) {}
+  virtual void post_force(
+    int step, double, Integrate&, std::vector<Group>& group, Atom& atom, Box& box, Force& force)
+  {
+    reapply_force(step, group, atom, box, force);
+  }
+  virtual void reapply_force(int, const std::vector<Group>&, Atom&, Box&, Force&) {}
+  virtual bool adds_magnetic_field() const { return false; }
 
   virtual void post_run(const int, const double, Integrate&, Atom&, Box&) {}
 
@@ -96,6 +103,7 @@ protected:
   Local_Atom_Range get_local_atoms(Atom& atom) const { return make_atom_range(atom); }
   int local_count() const;
   bool distributed() const;
+  void add_atom_forces(Atom& atom, Atom_State<double, true>& forces);
   void accumulate_locals(std::vector<GPU_Vector<double>>& partial, double* total, int width);
   void share_sum(std::vector<GPU_Vector<double>>& partial, size_t width, bool broadcast = true);
   const GPU_Vector<float>& model_bec(Atom& atom, Force& force) const;

@@ -1,7 +1,6 @@
 # Tersoff potential files
 
-For the potential forms and file formats, see the [Tersoff (1988)](../../doc/potentials/tersoff_1988.rst)
-and [Tersoff (1989)](../../doc/potentials/tersoff_1989.rst) documentation.
+See the [Tersoff 1988 and 1989 file formats](../../doc/gpumd/input_parameters/potential_classical.rst).
 
 | Files | Reference |
 | --- | --- |

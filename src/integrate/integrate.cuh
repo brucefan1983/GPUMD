@@ -54,6 +54,12 @@ private:
 
 public:
   bool has_ensemble() const;
+  bool repeats_force() const { return ensemble_ && ensemble_->repeats_force(); }
+  void set_force_actions(const std::vector<Action*>& actions)
+  {
+    if (repeats_force())
+      ensemble_->set_force_actions(actions);
+  }
   double neighbor_cutoff() const { return ensemble_->neighbor_cutoff(); }
   EnsembleType get_type() const;
   int get_fixed_group() const;
@@ -109,7 +115,6 @@ public:
     const Atom& atom,
     const Box& box,
     const std::vector<Group>& group,
-    Force& force,
     const RunInput& run_input);
   void parse_fix(const std::vector<std::string>& tokens, const std::vector<Group>& group);
   void parse_move(const std::vector<std::string>& tokens, const std::vector<Group>& group);
