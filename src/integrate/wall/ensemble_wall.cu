@@ -16,6 +16,7 @@
 /*----------------------------------------------------------------------------80
 Major contributors:
   Shuning Pan: Initial implementation.
+  Zheyong Fan: Corrected harmonic wall forces.
 ------------------------------------------------------------------------------*/
 
 #include "ensemble_wall.cuh"
@@ -55,7 +56,7 @@ static __global__ void gpu_wall_verlet(
 {
   const int i = blockIdx.x * blockDim.x + threadIdx.x;
   if (i < number_of_particles) {
-    if (type == EnsembleType::WALL_HARMONIC && g_x[i] < wall_pos_left)
+    if (!is_step1 && type == EnsembleType::WALL_HARMONIC && g_x[i] < wall_pos_left)
       g_fx[i] += k * (wall_pos_left - g_x[i]);
     const double time_step_half = time_step * 0.5;
     double vx = g_vx[i];
