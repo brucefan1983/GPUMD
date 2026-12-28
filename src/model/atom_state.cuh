@@ -40,7 +40,6 @@ public:
       PRINT_INPUT_ERROR("Atom state size mismatch.");
     fields_[0].copy_from_host(values.data(), values.size());
   }
-  void update() {}
   int global_id(int, int i) const { return i; }
   Local_Atom_Range get_local_atoms(Atom& atom) const { return make_atom_range(atom); }
   std::vector<GPU_Vector<T>>& fields() { return fields_; }

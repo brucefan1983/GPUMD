@@ -184,7 +184,6 @@ void Ensemble_Wall::compute2(
 
 void Ensemble_Wall::propagate(bool first_step, double time_step, Atom& atom)
 {
-  wall_.update();
   for (auto local_atoms : get_local_atoms(atom)) {
     auto& atoms = local_atoms.atom;
     const int n = atoms.number_of_atoms;

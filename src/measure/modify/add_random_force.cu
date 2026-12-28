@@ -50,7 +50,6 @@ static __global__ void add_random_force(
 
 void Add_Random_Force::apply_random_force(Atom& atom)
 {
-  curand_states_.update();
   for (auto view : get_local_atoms(atom)) {
     const int p = view.index;
     const int n = view.atom.number_of_atoms;

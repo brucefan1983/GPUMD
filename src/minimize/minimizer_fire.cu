@@ -130,7 +130,6 @@ void Minimizer_FIRE::reset_velocity(Atom& atom, gpuStream_t stream)
 bool Minimizer_FIRE::advance(
   Atom& atom, GPU_Vector<double>& position, Step& control, gpuStream_t stream, Cell* cell)
 {
-  velocity_.update();
   bool include_cell = cell != nullptr;
   for (auto local_atoms : get_local_atoms(atom, stream)) {
     const int n = local_atoms.atom.number_of_atoms;

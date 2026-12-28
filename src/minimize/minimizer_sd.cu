@@ -102,8 +102,6 @@ void Minimizer_SD::compute(
     const auto next = evaluate(force, box, atom, position_per_atom, group);
     retry = next.energy > current.energy;
     if (retry) {
-      saved_position.update();
-      saved_force.update();
       position_step *= decreasing_factor;
     } else {
       current = next;
