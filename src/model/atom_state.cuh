@@ -27,7 +27,6 @@ public:
   void initialize(Local_Atom_Range atoms, size_t width = 1)
   {
     bind(atoms.partitions());
-    generation_ = multi_ ? multi_->atom_generation() : 0;
     width_ = width;
     fields_.resize(atoms.size());
     for (auto local_atoms : atoms) {
@@ -59,15 +58,7 @@ public:
     else
       fields_[0].copy_from_host(values.data(), values.size());
   }
-  void update()
-  {
-    if (!multi_ || generation_ == multi_->atom_generation())
-      return;
-    if (generation_ + 1 != multi_->atom_generation())
-      PRINT_INPUT_ERROR("Per-atom state missed a migration.");
-    multi_->migrate_state(fields_, width_, component_major);
-    generation_ = multi_->atom_generation();
-  }
+  void update() {}
 
   Local_Atom_Range get_local_atoms(Atom& atom) const { return make_atom_range(atom); }
   std::vector<GPU_Vector<T>>& fields() { return fields_; }
@@ -75,7 +66,7 @@ public:
   T* data(int p) { return fields_[p].data(); }
 
 private:
-  void migrate() override { update(); }
+  void migrate() override { multi_->migrate_state(fields_, width_, component_major); }
 
   void check_scalar_layout() const
   {
@@ -84,6 +75,5 @@ private:
   }
 
   size_t width_ = 1;
-  size_t generation_ = 0;
   std::vector<GPU_Vector<T>> fields_;
 };
