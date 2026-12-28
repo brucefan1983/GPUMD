@@ -31,6 +31,8 @@ Major contributors:
 #include <string>
 #include <vector>
 
+struct Local_Atoms;
+
 class MultiGPU
 {
 public:
@@ -168,24 +170,40 @@ public:
   int partition_direction() const { return partition_direction_; }
   Partition& partition(int p);
 
-  struct Atom_Samples {
-    std::vector<std::vector<int>> ids;
+  class Atom_Samples
+  {
+  public:
+    struct Block {
+      int partition;
+      size_t offset, size;
+      double* fields[6];
+      const double* sum;
+    };
+    void bind(MultiGPU* devices) { gpu = devices; }
+    bool distributed() const { return gpu != nullptr; }
+    int number_of_atoms() const { return gpu->number_of_atoms(); }
+    void select(int n, const int* selected);
+    size_t size() const { return blocks.size(); }
+    Block& output(size_t i) { return blocks[i]; }
+    int global_id(size_t i, size_t j) const;
+    Local_Atoms local(size_t i) const;
+    void sample(GPU_Vector<double> Atom::* field, int direction);
+    Local_Atoms store(size_t i, int step) const;
+    const double* read_block(size_t i, size_t width, GPU_Pinned_Vector<double>& partial) const;
+
+  private:
+    void build_routes();
+    MultiGPU* gpu = nullptr;
+    std::vector<std::vector<int>> target;
     std::vector<State_Route> routes;
     std::vector<GPU_Vector<int>> pack, unpack;
+    std::vector<Block> blocks;
     int width = 0;
     size_t generation = 0;
   };
-  struct Sample_Block {
-    int partition;
-    size_t offset, size;
-    double* fields[6];
-  };
-  void sample_atoms(Atom_Samples& samples, GPU_Vector<double> Atom::* field, int direction);
-  void store_sample(const Atom_Samples& samples, const Sample_Block& block, int step);
 
 private:
   void order_partition_streams(const State_Route* routes);
-  void build_routes(Atom_Samples& samples);
   void pack_state(int p, const void* field, size_t size, size_t bytes, size_t planes);
   void transfer_state(
     const State_Route* route, size_t bytes, void* const* target = nullptr, size_t planes = 1);

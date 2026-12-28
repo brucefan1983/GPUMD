@@ -321,3 +321,37 @@ void MultiGPU::reduce_locals(
       break;
   }
 }
+
+int MultiGPU::Atom_Samples::global_id(size_t i, size_t j) const
+{
+  const auto& block = blocks[i];
+  return target[block.partition][block.offset + j];
+}
+
+Local_Atoms MultiGPU::Atom_Samples::local(size_t i) const
+{
+  const int p = blocks[i].partition;
+  return Local_Atoms(gpu->partition(p), p);
+}
+
+const double*
+MultiGPU::Atom_Samples::read_block(size_t i, size_t width, GPU_Pinned_Vector<double>& partial) const
+{
+  const size_t batch = gpu->number_of_partitions();
+  if (!i)
+    partial.resize(width * std::min(batch, blocks.size()));
+  if (i % batch == 0) {
+    for (size_t j = i; j < std::min(i + batch, blocks.size()); ++j) {
+      auto atoms = local(j);
+      CHECK(gpuMemcpyAsync(
+        partial.data() + (j - i) * width,
+        blocks[j].sum,
+        width * sizeof(double),
+        gpuMemcpyDeviceToHost,
+        atoms.stream));
+    }
+  }
+  auto atoms = local(i);
+  CHECK(gpuStreamSynchronize(atoms.stream));
+  return partial.data() + (i % batch) * width;
+}

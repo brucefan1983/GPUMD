@@ -49,7 +49,6 @@ public:
 
 private:
   struct Block {
-    MultiGPU::Sample_Block output{};
     int group = 0;
     size_t count = 0;
     gpuStream_t stream = nullptr;
@@ -67,7 +66,6 @@ private:
     void find_k(int steps, int step, int n, size_t start, size_t result);
   };
 
-  MultiGPU* devices_ = nullptr;
   MultiGPU::Atom_Samples samples_;
   std::vector<Block> blocks_;
   Block single_;
