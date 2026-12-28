@@ -92,6 +92,17 @@ int NEP_File::atomic_number(const std::string& token)
   return 0;
 }
 
+const char* NEP_File::angular_rank_error(int rank, int q123, int q233, int q134)
+{
+  if ((q123 || q233) && rank < 3) {
+    return "q_123 and q_233 require structural l_max >= 3.";
+  }
+  if (q134 && rank < 4) {
+    return "q_134 requires structural l_max >= 4.";
+  }
+  return nullptr;
+}
+
 static int next_line(std::istream& input, std::string& line)
 {
   line.clear();
