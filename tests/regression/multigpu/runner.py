@@ -15,7 +15,7 @@ from checks import CheckError, exact, require_metrics
 
 REPO = Path(__file__).resolve().parents[3]
 sys.path.insert(0, str(REPO / 'tests'))
-from common.output_checks import sha256_file
+from common.output_checks import RUN_PERFORMANCE_RE, sha256_file
 from common.runtime import require_executable
 
 
@@ -58,14 +58,16 @@ def validate_log(case, kind, p, status, log, backend):
     exact('DEBUG is on:' in log, 'Use -DDEBUG for reproducible GPUMD comparisons')
     visible = p if kind == 'physical' else 1
     exact(re.findall(r'number of GPUs = (\d+)', log) == [str(visible)], 'Incorrect visible GPU count')
+    raw = log.encode()
+    reports = list(RUN_PERFORMANCE_RE.finditer(raw))
     limit = case.spec.get('neighbor_limit')
     if case.kind in NEGATIVE:
         exact(status != 0 and not finished, 'Expected failure, GPUMD succeeded')
         exact(status > 0 and 'Input Error' in log and case.reason in log,
               f'Expected input error containing {case.reason!r}')
         if case.name == 'geometry_shrink':
-            exact(f'GPU partitions along x = {p}.' in log and log.count('Speed of this run') == 1
-                  and log.find('Change box:') > log.find('Speed of this run'),
+            exact(f'GPU partitions along x = {p}.' in log and len(reports) == 1
+                  and raw.find(b'Change box:') >= reports[0].end(),
                   'Expected first run to complete before shrinking the box')
         if limit is None:
             return {}
@@ -99,10 +101,15 @@ def validate_log(case, kind, p, status, log, backend):
         steps = [1, 1]
     actual = [int(x) for x in re.findall(r'^Run (\d+) steps\.', log, re.M)]
     exact(actual == steps and steps, f'Expected run steps {steps}, got {actual}')
-    rates = [float(x) for x in re.findall(r'Speed of this run = (\S+) atom\*step/second\.', log)]
-    elapsed = [float(x) for x in re.findall(r'Time used for this run = (\S+) second\.', log)]
-    exact(len(rates) == len(elapsed) == len(steps) and
-          all(math.isfinite(x) and x > 0 for x in rates + elapsed), 'Missing or invalid timing records')
+    layout = '1 GPU'
+    if distributed:
+        layout = f'{p} GPUs' if kind == 'physical' else f'1 GPU, {p} logical partitions'
+        layout += f' along {case.axis}'
+    exact([int(m['steps']) for m in reports] == steps and
+          all(m['devices'].decode() == layout for m in reports), 'Unexpected run performance header')
+    rates = [float(m['rate']) for m in reports]
+    elapsed = [float(m['elapsed']) for m in reports]
+    exact(all(math.isfinite(x) and x > 0 for x in rates + elapsed), 'Invalid timing records')
     info.update(rates=rates, elapsed=elapsed)
     return info
 

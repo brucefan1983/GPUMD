@@ -17,7 +17,7 @@ def performance_rate(directory, timing, atoms):
           all(math.isfinite(x) and x > 0 for values in timing for x in values),
           'Expected warmup and measured run timings')
     expected = atoms * cases.STEPS / elapsed[1]
-    exact(abs(rates[1] / expected - 1) < 5e-5, 'Inconsistent atom-step/s timing')
+    exact(math.isclose(rates[1], expected, rel_tol=1e-4), 'Inconsistent atom-step/s timing')
     return rates[1]
 
 

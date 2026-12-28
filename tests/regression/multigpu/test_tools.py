@@ -37,7 +37,23 @@ import runner
 from specs import Case
 
 # A zero-force temporary executable exercises controller behavior, not NEP physics.
-EMULATOR = r'''
+REPORT = '''Run performance: {atoms} atoms, {steps} steps, {layout}
+---------------------------------------------------------------
+Section               Wall time (s)        ms/step      % Total
+---------------------------------------------------------------
+Force {elapsed:.4e} {ms:.4e} 100.00
+Integration 0 0 0
+Measurement 0 0 0
+Other 0 0 0
+---------------------------------------------------------------
+Total {elapsed:.4e} {ms:.4e} 100.00
+---------------------------------------------------------------
+Throughput {rate:.4e} atom*step/s
+Simulation speed {speed:.4e} ns/day
+---------------------------------------------------------------
+'''
+
+EMULATOR = f'REPORT = {REPORT!r}\n' + r'''
 import os, re
 from pathlib import Path
 if os.environ.get('NEP_TEST_EMULATOR_FAIL'):
@@ -114,8 +130,13 @@ for line in Path('run.in').read_text().splitlines():
                 xyz('restart.xyz', atoms, t, is_restart=True)
         print('Run %d steps.' % steps)
         elapsed = .02 if partitions == 3 else .01
-        print('Time used for this run = %g second.' % elapsed)
-        print('Speed of this run = %g atom*step/second.' % (len(atoms) * steps / elapsed))
+        layout = '1 GPU'
+        if partitions > 1:
+            layout = f'{gpus} GPUs' if gpus > 1 else f'1 GPU, {partitions} logical partitions'
+            layout += ' along x'
+        print(REPORT.format(atoms=len(atoms), steps=steps, layout=layout, elapsed=elapsed,
+                            ms=elapsed * 1000 / steps, rate=len(atoms) * steps / elapsed,
+                            speed=dt * steps * .0864 / elapsed))
         dumps, thermo, restart = [], 0, 0
 print('Finished running GPUMD.')
 '''
@@ -333,6 +354,8 @@ class ToolTests(unittest.TestCase):
         path.write_text(' '.join(['0'] * 18) + '\n')
         sample = ([999, 2000], [.1, .5])
         self.assertEqual(performance.performance_rate(self.root, sample, 10), 2000)
+        rounded = ([999, 1.0279e7], [.1, 1.0758e1])
+        self.assertEqual(performance.performance_rate(self.root, rounded, 1105920), 1.0279e7)
         with self.assertRaises(checks.CheckError):
             performance.performance_rate(self.root, sample, 11)
         path.unlink()
@@ -517,20 +540,24 @@ class ToolTests(unittest.TestCase):
 
     def test_dispatch_and_peer_logs(self):
         case = Case('positive', 'partition', {'run.in': 'run 5\n'})
-        end = ('Run 5 steps.\nTime used for this run = .01 second.\n'
-               'Speed of this run = 5000 atom*step/second.\nFinished running GPUMD.\n')
+        table = REPORT.format(atoms=10, steps=5, layout='1 GPU', elapsed=.01,
+                              ms=2, rate=5000, speed=4.32)
+        end = 'Run 5 steps.\n' + table + 'Finished running GPUMD.\n'
+        physical = end.replace('1 GPU', '2 GPUs along x')
+        logical = end.replace('1 GPU', '1 GPU, 2 logical partitions along x')
         single = 'DEBUG is on:\nnumber of GPUs = 1\n'
         two = 'DEBUG is on:\nnumber of GPUs = 2\n'
         axis = 'GPU partitions along x = 2.\n'
         peers = 'GPU-0 can access GPU-1.\nGPU-1 cannot access GPU-0.\n'
         fallback = 'Using GPU 0 only: mc.\n'
-        normal = two + axis + peers + end
+        normal = two + axis + peers + physical
         info = runner.validate_log(case, 'physical', 2, 0, normal, 'cuda')
         self.assertEqual(len(info['peers']), 2)
-        runner.validate_log(case, 'logical', 2, 0, single + axis + end, 'cuda')
+        runner.validate_log(case, 'logical', 2, 0, single + axis + logical, 'cuda')
         for bad in (normal.replace('is on:', 'is off:'), normal.replace('x =', 'z ='), normal.replace('x = 2', 'x = 3'), normal + peers,
-                    two + axis + end, two + fallback + end, normal + fallback, single + axis + peers + end,
-                    normal.replace('5 steps', '2 steps'), normal.replace('5000', 'nan'),
+                    two + axis + physical, two + fallback + end, normal + fallback,
+                    single + axis + peers + physical, two + axis + peers + logical,
+                    normal.replace('5 steps', '2 steps'), normal.replace('5.0000e+03', 'nan'),
                     normal.replace('Finished running GPUMD.', ''), normal + 'CUDA Error'):
             with self.assertRaises(checks.CheckError):
                 runner.validate_log(case, 'physical', 2, 0, bad, 'cuda')
