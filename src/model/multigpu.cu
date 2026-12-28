@@ -2236,7 +2236,6 @@ int Force::select_partitions(int partitions, const RunInput& run_input, const Bo
 namespace
 {
 struct Reciprocal_Atoms {
-  int stride;
   const float* charge;
   const float* C6;
   float* D_real;
@@ -2649,23 +2648,16 @@ static __global__ void mesh_values(
     return;
 
   const float prefactor = vdw ? 1.0f : K_C_SP;
-  const float factor = prefactor * source;
   float* D = vdw ? atoms.D_C6 : atoms.D_real;
-  D[i] = 2.0f * prefactor * values[0];
-  for (int d = 0; d < 3; ++d)
-    atoms.force[i + d * atoms.stride] += 2.0f * factor * values[d + 1];
-  const int order[9] = {0, 1, 2, 3, 5, 4, 3, 5, 4};
-  for (int d = 0; d < 9; ++d) {
-    const int j = order[d];
-    atoms.virial[i + d * atoms.stride] += fields == 10 ? factor * values[4 + j] : average.value[j];
+  pppm_add_fields<fields == 10>(
+    i, n, prefactor, source, values, D, atoms.force, atoms.virial, atoms.potential);
+  if (fields == 4) {
+    for (int d = 0; d < 6; ++d)
+      pppm_add_virial(i, n, d, average.value[d], atoms.virial);
+    atoms.potential[i] += average.value[6];
   }
-  atoms.potential[i] += fields == 10 ? factor * values[0] : average.value[6];
-  if (vdw) {
-    const float alpha2 = alpha * alpha;
-    const float alpha6 = alpha2 * alpha2 * alpha2;
-    atoms.potential[i] += double(alpha6) * source * source / 12.0;
-    D[i] += alpha6 * source / 6.0f;
-  }
+  if (vdw)
+    pppm_add_vdw_self(alpha, source, D[i], atoms.potential[i]);
 }
 
 template <bool per_atom>
@@ -3060,7 +3052,6 @@ public:
       model.compute_descriptors(local, work.ann, data);
       field[p] = data.charge.data();
       atoms[p] = {
-        n,
         field[p],
         data.C6.data(),
         data.D_real.data(),
@@ -3467,7 +3458,6 @@ void Force::Molecular_Partitions::compute_partitions(const Batch& batch)
     if (!has_charge)
       continue;
     atoms[p] = {
-      n,
       atom.charge.data(),
       nullptr,
       work.charge_derivative_.data(),
