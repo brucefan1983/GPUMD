@@ -152,7 +152,13 @@ struct MultiGPU::Partition {
   template <typename T>
   const T* finish_readback(GPU_Vector<T>& source, std::vector<T>& scratch);
 
-  Force_Domain force_domain(const Box& box);
+  Candidate_List candidates() const { return candidate_list(neighbor_manager, num_centers); }
+  Force_Domain force_domain(const Box& box, Neighbor_Error* pending = nullptr);
+  void read_neighbor_error()
+  {
+    if (neighbor_error.size())
+      neighbor_error.copy_to_host_async(host_neighbor_error.data(), stream.get());
+  }
 
   void check_neighbor_error(int p) const;
   void synchronize_stream(int p) const;
@@ -190,7 +196,7 @@ Structure_Data Structure_Data::Partition::bind(MultiGPU& gpu, int p)
   const auto& local = gpu.partition(p);
   groups = &local.group;
   global_ids = &local.cpu_global_id;
-  cells.candidates = candidate_list(local.neighbor_manager, local.num_centers);
+  cells.candidates = local.candidates();
   cells.global_id = local.local_id.data();
   return {local.local_type, local.local_position, cells, local.atom.number_of_atoms, nullptr, this};
 }
@@ -218,7 +224,7 @@ const T* MultiGPU::Partition::finish_readback(GPU_Vector<T>& source, std::vector
   return scratch.data();
 }
 
-Force_Domain MultiGPU::Partition::force_domain(const Box& box)
+Force_Domain MultiGPU::Partition::force_domain(const Box& box, Neighbor_Error* pending)
 {
   return make_force_domain(
     atom.number_of_atoms,
@@ -231,7 +237,7 @@ Force_Domain MultiGPU::Partition::force_domain(const Box& box)
     atom.force_per_atom,
     atom.virial_per_atom,
     stream.get(),
-    mapped_error);
+    pending ? pending : mapped_error);
 }
 
 void MultiGPU::Partition::check_neighbor_error(int p) const
@@ -2120,7 +2126,25 @@ bool MultiGPU::scale_ghosts_for_sampling(int components, const double* factors) 
 }
 
 #ifndef GPUMD_WPE_ENABLED
-static double required_cutoff(const RunInput& input)
+static bool supports_command(const std::vector<std::string>& tokens, double& cutoff)
+{
+  static const char* const supported[] = {
+    "replicate",
+    "potential",
+    "potential_mode",
+    "kspace",
+    "velocity",
+    "fix",
+    "move",
+    "time_step",
+    "change_box"};
+  for (const auto* command : supported)
+    if (tokens[0] == command)
+      return true;
+  return Action::supports_partitions(tokens, tokens.size() > 1 ? &cutoff : nullptr);
+}
+
+static double required_cutoff(const RunInput& input, const RunInputLine*& unsupported)
 {
   double required = 0.0, cutoff = 0.0;
   bool scale = false, mirror = false;
@@ -2135,38 +2159,27 @@ static double required_cutoff(const RunInput& input)
       required = std::max(required, scale ? cutoff / 0.95 : cutoff);
       cutoff = 0.0;
       scale = mirror = false;
-    } else if (t.size() > 1) {
-      if (key == "ensemble") {
-        MultiGPU::structure_options(t[1], scale, mirror);
-      } else {
-        Action::supports_partitions(t, &cutoff);
-      }
+      continue;
     }
+    bool supported;
+    if (key == "ensemble")
+      supported = t.size() < 2 || MultiGPU::supports_ensemble(t[1], scale, mirror);
+    else if (key == "minimize")
+      supported = t.size() < 2 || t[1] == "sd" || t[1] == "fire" || t[1] == "spin_fire";
+    else
+      supported = supports_command(t, cutoff);
+    if (!supported && !unsupported)
+      unsupported = &line;
   }
   return required;
 }
-
-static bool supports_command(const std::vector<std::string>& tokens)
-{
-  static const char* const supported[] = {
-    "replicate",
-    "potential",
-    "potential_mode",
-    "kspace",
-    "velocity",
-    "fix",
-    "move",
-    "run",
-    "time_step",
-    "change_box"};
-  for (const auto* command : supported)
-    if (tokens[0] == command)
-      return true;
-  return Action::supports_partitions(tokens);
-}
 #endif
 
-Force::Partition_Mode Force::partition_mode(const Potential_Model& model)
+namespace
+{
+enum class Partition_Mode { Single, Domain, Spin, Reciprocal, Molecular };
+
+Partition_Mode partition_mode(const Potential_Model& model)
 {
   using Model = Potential_Model;
   if (model.layout == Model::Domain || model.type == Model::Nep || model.type == Model::Temperature)
@@ -2179,13 +2192,15 @@ Force::Partition_Mode Force::partition_mode(const Potential_Model& model)
     return Partition_Mode::Molecular;
   return Partition_Mode::Single;
 }
+}
 
 std::string Force::single_gpu_reason(const RunInput& run_input, const Box& box, Atom& atom)
 {
 #ifdef GPUMD_WPE_ENABLED
   return "WPE";
 #else
-  const double required = required_cutoff(run_input);
+  const RunInputLine* unsupported = nullptr;
+  const double required = required_cutoff(run_input, unsupported);
   const auto* first_potential = run_input.find_first("potential");
   if (required < 0)
     return "structure analysis with a moving mirror";
@@ -2196,18 +2211,8 @@ std::string Force::single_gpu_reason(const RunInput& run_input, const Box& box, 
     if (tokens.empty())
       continue;
     const auto& key = tokens[0];
-    if (key == "ensemble") {
-      if (tokens.size() > 1 && !MultiGPU::supports_ensemble(tokens[1]))
-        return "ensemble " + tokens[1];
-      continue;
-    }
-    if (key == "minimize") {
-      if (tokens.size() > 1 && tokens[1] != "sd" && tokens[1] != "fire" && tokens[1] != "spin_fire")
-        return "minimize " + tokens[1];
-      continue;
-    }
-    if (!supports_command(tokens))
-      return key;
+    if (&line == unsupported)
+      return key == "ensemble" || key == "minimize" ? key + " " + tokens[1] : key;
     if (key == "kspace" && tokens.size() >= 2)
       ewald = tokens[1] == "ewald";
     if (key != "potential" || tokens.size() < 2)
@@ -2315,11 +2320,7 @@ public:
 
     Force_Domain domain(int p) const { return devices.partition(p).force_domain(box); }
 
-    Candidate_List candidates(int p) const
-    {
-      auto& part = devices.partition(p);
-      return candidate_list(part.neighbor_manager, part.num_centers);
-    }
+    Candidate_List candidates(int p) const { return devices.partition(p).candidates(); }
   };
 
   virtual void compute_partitions(const Batch& batch) = 0;
@@ -3044,7 +3045,7 @@ public:
       const auto local = batch.domain(p);
       auto& part = devices.partition(p);
       model.find_neighbors(local, batch.candidates(p), data, part.neighbor_error.data());
-      part.neighbor_error.copy_to_host_async(part.host_neighbor_error.data(), local.stream);
+      part.read_neighbor_error();
       model.compute_descriptors(local, work.ann, data);
       field[p] = data.charge.data();
       atoms[p] = {
@@ -3259,14 +3260,6 @@ private:
   std::vector<int> index_, mapped_, ghosts_;
   void update(MultiGPU& devices, int p);
 };
-
-std::unique_ptr<Potential> Force::create_cached_molecular(Atom& atom)
-{
-  if (multigpu_)
-    return bind_collective(
-      std::make_unique<Molecular_Partitions>(std::move(*molecular_input_), atom));
-  return std::make_unique<Molecular>(std::move(*molecular_input_), atom);
-}
 
 static int local_atom(const std::vector<int>& index, int id)
 {
@@ -3549,15 +3542,13 @@ void Force::compute_on_partition_streams(Box& box, Evaluation evaluation)
       auto& part = multigpu.partition(p);
       auto& model = partition_potential(i, p);
       part.neighbor_manager.check_cutoff(model.domain_cutoff());
-      auto domain = part.force_domain(box);
-      if (part.neighbor_error.size())
-        domain.pending_error = part.neighbor_error.data();
+      auto domain = part.force_domain(box, part.neighbor_error.data());
       model.compute_domain(
         domain,
-        candidate_list(part.neighbor_manager, part.num_centers),
+        part.candidates(),
         {part.group, static_cast<float>(temperature_), part.local_id.data(), rebuilt});
-      if (part.neighbor_error.size() && i + 1 == potentials_.size())
-        part.neighbor_error.copy_to_host_async(part.host_neighbor_error.data(), local_atoms.stream);
+      if (i + 1 == potentials_.size())
+        part.read_neighbor_error();
     }
   }
   if (potential_mode_ == PotentialMode::Average) {
@@ -3579,13 +3570,31 @@ void Force::compute_on_partition_streams(Box& box, Evaluation evaluation)
 }
 
 std::unique_ptr<Potential> Force::create_partitioned_potential(
-  Partition_Mode mode,
   const Potential_Model& model,
   const std::vector<std::string>& tokens,
   const Box& box,
   Atom& atom,
   const RunInput& input)
 {
+  partitioned_.emplace_back();
+  const auto mode = partition_mode(model);
+  if (mode == Partition_Mode::Spin) {
+    const auto file = Spin_Runtime::read_model(tokens[1]);
+    auto potential = spin_runtime_->create_potential(file, 0);
+    for (int p = 1; p < multigpu_->number_of_partitions(); ++p) {
+      gpu_detail::Device_Guard guard(multigpu_->device_id(p));
+      partitioned_.back().copies.push_back(std::make_unique<NEP_Spin>(file, 0, false));
+    }
+    return potential;
+  }
+  if (
+    mode == Partition_Mode::Molecular && molecular_input_ && tokens.size() == 3 &&
+    !input.contains("dftd3")) {
+    auto potential =
+      bind_collective(std::make_unique<Molecular_Partitions>(std::move(*molecular_input_), atom));
+    molecular_input_.reset();
+    return potential;
+  }
   if (mode == Partition_Mode::Reciprocal) {
     const char* filename = tokens[1].c_str();
     if (model.type == Potential_Model::Charge)
@@ -3633,16 +3642,6 @@ std::unique_ptr<Potential> Force::create_partitioned_potential(
   return primary;
 }
 
-std::unique_ptr<Potential> Force::create_spin_partitions(const NEP_Spin_Model_File& file)
-{
-  auto potential = spin_runtime_->create_potential(file, 0);
-  for (int p = 1; p < multigpu_->number_of_partitions(); ++p) {
-    gpu_detail::Device_Guard guard(multigpu_->device_id(p));
-    partitioned_.back().copies.push_back(std::make_unique<NEP_Spin>(file, 0, false));
-  }
-  return potential;
-}
-
 void Force::compute_spin_partitions(Box& box)
 {
   auto& primary = static_cast<NEP_Spin&>(partition_potential(0, 0));
@@ -3654,10 +3653,7 @@ void Force::compute_spin_partitions(Box& box)
       auto& model = static_cast<NEP_Spin&>(partition_potential(0, p));
       const auto domain = part.force_domain(box);
       model.compute_large_box(
-        domain,
-        candidate_list(part.neighbor_manager, domain.num_centers),
-        part.local_spin.data(),
-        atom.mforce_per_atom.data());
+        domain, part.candidates(), part.local_spin.data(), atom.mforce_per_atom.data());
     }
     primary.save_force_snapshot(atom, p, local_atoms.stream);
   }

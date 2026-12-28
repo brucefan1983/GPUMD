@@ -97,8 +97,7 @@ public:
   void reduce_locals(
     GPU_Vector<double>* partial, std::vector<double>& values, size_t width, Result result);
   enum class Integration { Single, Synchronized, HostThermo, Streams, ScaleAfterThermo };
-  static bool supports_ensemble(const std::string& name);
-  static void structure_options(const std::string& name, bool& scale, bool& mirror);
+  static bool supports_ensemble(const std::string& name, bool& scale, bool& mirror);
   void configure_integration(Integration mode);
   void prepare_thermo(bool last_step = false, bool sample = false);
   void finish_updates(bool updated = true);

@@ -304,18 +304,13 @@ Ensemble_Entry find_ensemble(const std::string& name)
 
 EnsembleType parse_ensemble_type(const std::string& name) { return find_ensemble(name).type; }
 
-bool MultiGPU::supports_ensemble(const std::string& name)
-{
-  const auto entry = find_ensemble(name);
-  return entry.type == EnsembleType::UNKNOWN ? Spin_Ensemble::supports(name)
-                                             : entry.mode != Integration::Single;
-}
-
-void MultiGPU::structure_options(const std::string& name, bool& scale, bool& mirror)
+bool MultiGPU::supports_ensemble(const std::string& name, bool& scale, bool& mirror)
 {
   const auto entry = find_ensemble(name);
   scale = entry.has(Ensemble_Entry::Scale);
   mirror = entry.has(Ensemble_Entry::Mirror);
+  return entry.type == EnsembleType::UNKNOWN ? Spin_Ensemble::supports(name)
+                                             : entry.mode != Integration::Single;
 }
 
 void Integrate::parse_ensemble(
