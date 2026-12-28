@@ -17,7 +17,7 @@
 #include "local_atoms.cuh"
 
 template <typename T, bool component_major = false>
-class Atom_State
+class Atom_State : private MultiGPU::State
 {
   static_assert(
     !component_major || sizeof(T) == 1 || sizeof(T) == 4 || sizeof(T) == 8,
@@ -26,7 +26,7 @@ class Atom_State
 public:
   void initialize(Local_Atom_Range atoms, size_t width = 1)
   {
-    multi_ = atoms.partitions();
+    bind(atoms.partitions());
     generation_ = multi_ ? multi_->atom_generation() : 0;
     width_ = width;
     fields_.resize(atoms.size());
@@ -75,13 +75,14 @@ public:
   T* data(int p) { return fields_[p].data(); }
 
 private:
+  void migrate() override { update(); }
+
   void check_scalar_layout() const
   {
     if (width_ != 1)
       PRINT_INPUT_ERROR("Expected one scalar per atom.");
   }
 
-  MultiGPU* multi_ = nullptr;
   size_t width_ = 1;
   size_t generation_ = 0;
   std::vector<GPU_Vector<T>> fields_;

@@ -51,6 +51,24 @@ private:
 public:
   struct Partition;
 
+  class State
+  {
+  public:
+    State(const State&) = delete;
+    State& operator=(const State&) = delete;
+    void bind(MultiGPU* multi);
+    virtual void migrate() = 0;
+
+  protected:
+    State() = default;
+    virtual ~State()
+    {
+      if (multi_)
+        bind(nullptr);
+    }
+    MultiGPU* multi_ = nullptr;
+  };
+
   MultiGPU();
   ~MultiGPU();
   static int requested_partitions();
@@ -181,6 +199,7 @@ private:
   bool sample_thermo_ = false;
   size_t validated_generation_ = size_t(-1);
   size_t atom_generation_ = 0;
+  std::vector<State*> states_;
   State_Route migration_[max_partitions];
   GPU_Vector<unsigned char> state_send_[max_partitions], state_receive_[max_partitions];
   Atom* atom_ = nullptr;

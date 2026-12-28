@@ -246,11 +246,26 @@ void MultiGPU::Partition::synchronize_stream(int p) const
   check_neighbor_error(p);
 }
 
+void MultiGPU::State::bind(MultiGPU* multi)
+{
+  if (multi_ == multi)
+    return;
+  if (multi)
+    multi->states_.push_back(this);
+  if (multi_) {
+    auto& states = multi_->states_;
+    states.erase(std::remove(states.begin(), states.end(), this), states.end());
+  }
+  multi_ = multi;
+}
+
 MultiGPU::MultiGPU() = default;
 
 MultiGPU::~MultiGPU()
 {
   synchronize();
+  while (!states_.empty())
+    states_.back()->bind(nullptr);
   if (atom_ && atom_->partitions == this)
     atom_->partitions = nullptr;
 }
@@ -1055,6 +1070,8 @@ void MultiGPU::migrate(Box& box)
       GPU_CHECK_KERNEL
     }
   }
+  for (auto* state : states_)
+    state->migrate();
 }
 
 static __device__ void pack_ghost_values(
