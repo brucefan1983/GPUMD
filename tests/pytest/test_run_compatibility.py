@@ -203,6 +203,18 @@ def test_canonical_mc_respects_fixed_group(tmp_path, gpumd_command, selection, a
         _assert_error(result, 'mc canonical cannot exchange fixed and mobile atoms within a run.')
 
 
+@pytest.mark.parametrize('labels,method,missing', [
+    (['1', '1', '1'], 0, 0),
+    (['0 2', '1 0', '0 2'], 1, 1),
+])
+def test_model_rejects_empty_groups(tmp_path, gpumd_command, labels, method, missing):
+    rows = [f'Cu {5 + 2 * i} 5 5 {label}' for i, label in enumerate(labels)]
+    _write_grouped_atoms(tmp_path / 'model.xyz', rows, len(labels[0].split()))
+    result = _execute(tmp_path, gpumd_command, POTENTIAL + NVE + 'run 1\n',
+                      {'potential.txt': CU_INPUTS['potential.txt']})
+    _assert_error(result, f'Group {missing} of grouping method {method} is empty.')
+
+
 def test_dump_cg_requires_nonempty_beads(tmp_path, gpumd_command):
     _write_grouped_atoms(tmp_path / 'model.xyz', [
         'Cu 5 5 5 0', 'Cu 7.5 5 5 2', 'Cu 10 5 5 2',
@@ -210,7 +222,7 @@ def test_dump_cg_requires_nonempty_beads(tmp_path, gpumd_command):
     (tmp_path / 'bead_name.txt').write_text('Cu\nCu\nCu\n')
     run = POTENTIAL + 'velocity 300 seed 20260916\n' + NVE + 'dump_cg 1 0\nrun 1\n'
     result = _execute(tmp_path, gpumd_command, run, {'potential.txt': CU_INPUTS['potential.txt']})
-    _assert_error(result, 'dump_cg requires consecutive bead labels starting from zero.')
+    _assert_error(result, 'Group 1 of grouping method 0 is empty.')
     assert not (tmp_path / 'train.xyz').exists()
 
 

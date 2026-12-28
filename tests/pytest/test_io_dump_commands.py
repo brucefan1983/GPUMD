@@ -1686,19 +1686,6 @@ def test_dump_netcdf_old_positional_form_is_rejected(
 @io_models(REPRESENTATIVE_MODELS)
 def test_dump_netcdf_rejects_an_empty_group(
         tmp_path, structure, model_path, model_type, gpumd_command):
-    """An empty group must be refused rather than written, and this is the case where leaving the
-    check out would be silent rather than loud. NC_UNLIMITED is 0, so defining the atom dimension
-    with a length of zero does not fail. Removing the check and rerunning this case confirms both
-    halves of that: with `compression deflate 1` gpumd exits 0 and writes a NETCDF4 file whose
-    `atom` dimension is a second unlimited dimension of length zero and whose coordinates have
-    shape (frames, 0, 3), and without compression the run gets as far as the first frame before
-    dying with "NC_UNLIMITED size already in use", because the classic format allows only one
-    unlimited dimension. parse_group checks the bounds but not the size, so dump_netcdf checks
-    after calling it.
-
-    The grouping puts every atom in group 1, which leaves group 0 of the same grouping method
-    empty while keeping it in bounds -- GPUMD takes the number of groups from the largest label
-    it sees."""
     case = CommandIOCase(
         name='dump_netcdf_empty_group',
         run_in_lines=[('dump_netcdf', [1, 'empty.nc', 'group', 0, 0])],
@@ -1709,7 +1696,7 @@ def test_dump_netcdf_rejects_an_empty_group(
     output = result.stdout + result.stderr
     _skip_without_netcdf(output)
     assert result.returncode != 0, 'an empty group should be refused'
-    assert 'cannot output an empty group' in output, output
+    assert 'Group 0 of grouping method 0 is empty.' in output, output
     assert not (tmp_path / 'empty.nc').exists(), 'a file was written for an empty group'
 
 

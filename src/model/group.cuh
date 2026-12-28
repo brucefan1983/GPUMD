@@ -39,6 +39,8 @@ public:
   void print_size(const int grouping_method) const;
 };
 
+void check_group_sizes(int method, const std::vector<int>& sizes);
+
 struct Group_Selection {
   int count;
   const int* ids;

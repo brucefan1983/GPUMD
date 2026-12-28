@@ -19,8 +19,22 @@ Major contributors:
 ------------------------------------------------------------------------------*/
 
 #include "group.cuh"
+#include "utilities/error.cuh"
 #include <cstdio>
+#include <string>
 #include <vector>
+
+void check_group_sizes(int method, const std::vector<int>& sizes)
+{
+  for (int id = 0; id < static_cast<int>(sizes.size()); ++id) {
+    if (sizes[id] == 0) {
+      const std::string message = "Group " + std::to_string(id) + " of grouping method " +
+                                  std::to_string(method) +
+                                  " is empty. Group IDs must be consecutive and start at zero.";
+      PRINT_INPUT_ERROR(message.c_str());
+    }
+  }
+}
 
 void Group::update()
 {

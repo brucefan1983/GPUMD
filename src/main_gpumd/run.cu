@@ -260,7 +260,76 @@ void Run::compute_force(Force::Evaluation evaluation)
   } else {
     force_.compute(box_, atom_, group_, evaluation);
   }
-  make_atom_range(atom_).finish_force(box_, evaluation == Force::Evaluation::Synchronized);
+}
+
+using RunClock = std::chrono::steady_clock;
+
+static void add_elapsed_time(RunClock::time_point& start, RunClock::duration& elapsed)
+{
+  const auto now = RunClock::now();
+  elapsed += now - start;
+  start = now;
+}
+
+static void
+print_run_section(const char* name, RunClock::duration elapsed, int steps, double inverse_seconds)
+{
+  const double seconds = std::chrono::duration<double>(elapsed).count();
+  printf(
+    "%-17s%18.4e%15.4e%13.2f\n",
+    name,
+    seconds,
+    seconds * 1000.0 / steps,
+    seconds * 100.0 * inverse_seconds);
+}
+
+static void print_run_performance(
+  int atoms,
+  int steps,
+  const MultiGPU* multi,
+  double simulated_fs,
+  RunClock::duration total,
+  RunClock::duration force,
+  RunClock::duration integration,
+  RunClock::duration measurement)
+{
+  const auto other = total - force - integration - measurement;
+  const char* line = "---------------------------------------------------------------";
+  const double seconds = std::chrono::duration<double>(total).count();
+  const double inverse_seconds = seconds > 0.0 ? 1.0 / seconds : 0.0;
+
+  printf(
+    "Run performance: %d atom%s, %d step%s, ",
+    atoms,
+    atoms == 1 ? "" : "s",
+    steps,
+    steps == 1 ? "" : "s");
+  if (multi) {
+    const int count = multi->number_of_partitions();
+    const char axis = "xyz"[multi->partition_direction()];
+    if (multi->device_id(0) == multi->device_id(count - 1))
+      printf("1 GPU, %d logical partitions along %c\n", count, axis);
+    else
+      printf("%d GPUs along %c\n", count, axis);
+  } else {
+    puts("1 GPU");
+  }
+  puts(line);
+  printf("%-17s%18s%15s%13s\n", "Section", "Wall time (s)", "ms/step", "% Total");
+  puts(line);
+  print_run_section("Force", force, steps, inverse_seconds);
+  print_run_section("Integration", integration, steps, inverse_seconds);
+  print_run_section("Measurement", measurement, steps, inverse_seconds);
+  print_run_section("Other", other, steps, inverse_seconds);
+  puts(line);
+  print_run_section("Total", total, steps, inverse_seconds);
+  puts(line);
+  printf(
+    "%-17s%18.4e atom*step/s\n",
+    "Throughput",
+    static_cast<double>(atoms) * steps * inverse_seconds);
+  printf(
+    "%-17s%18.4e ns/day\n", "Simulation speed", simulated_fs * 1.0e-6 * 86400.0 * inverse_seconds);
 }
 
 void Run::perform_a_run(const int number_of_steps)
@@ -286,6 +355,7 @@ void Run::perform_a_run(const int number_of_steps)
     number_of_steps, time_step_, adaptive_time_step, integrate_, group_, atom_, box_, force_);
 
   compute_force();
+  atoms.update_unwrapped_position(box_);
   measure_.setup_force(time_step_, integrate_, group_, atom_, box_, force_);
 
   const auto evaluation = force_.step_evaluation(type == EnsembleType::NVE, measure_.has_updates());
@@ -297,11 +367,15 @@ void Run::perform_a_run(const int number_of_steps)
       max_v2_[local_atoms.index].resize(1);
   }
 
-  const auto time_begin = std::chrono::high_resolution_clock::now();
+  RunClock::duration force_time{}, integration_time{}, measurement_time{};
+  const double initial_time = global_time_;
+  const auto time_begin = RunClock::now();
 
   for (int step = 0; step < number_of_steps; ++step) {
-
+    auto start = RunClock::now();
     const auto sample = measure_.plan(step);
+    add_elapsed_time(start, measurement_time);
+
     velocity_.correct_velocity(step, group_, atoms);
 
     if (adaptive_time_step)
@@ -310,24 +384,38 @@ void Run::perform_a_run(const int number_of_steps)
     global_time_ += time_step_;
 
     integrate_.compute1(time_step_, step, number_of_steps, group_, box_, atom_, thermo_);
-
     if (multi)
       multi->finish_updates();
+    add_elapsed_time(start, integration_time);
+
     measure_.post_integrate1(step, time_step_, integrate_, group_, atom_, box_, force_);
+    add_elapsed_time(start, measurement_time);
 
     force_.advance_temperature();
+    add_elapsed_time(start, force_time);
 
     measure_.pre_force(number_of_steps, step, time_step_, integrate_, group_, atom_, box_, force_);
-    compute_force(sample.atoms ? Force::Evaluation::Step : evaluation);
+    add_elapsed_time(start, measurement_time);
+
+    const auto step_evaluation = sample.atoms ? Force::Evaluation::Step : evaluation;
+    compute_force(step_evaluation);
+    add_elapsed_time(start, force_time);
+
+    atoms.finish_force(box_, step_evaluation == Force::Evaluation::Synchronized);
+    add_elapsed_time(start, integration_time);
+
     measure_.post_force(step, time_step_, integrate_, group_, atom_, box_, force_);
+    add_elapsed_time(start, measurement_time);
 
     if (multi)
       multi->prepare_thermo(step + 1 == number_of_steps, sample.thermo);
     integrate_.compute2(time_step_, step, number_of_steps, group_, box_, atom_, thermo_, force_);
     multigpu_.finish_integration(box_, sample.atoms, sample.unwrapped);
+    add_elapsed_time(start, integration_time);
 
     measure_.end_of_step(
       number_of_steps, step, global_time_, integrate_, group_, atom_, box_, thermo_, force_);
+    add_elapsed_time(start, measurement_time);
 
     if ((step + 1) % progress_interval == 0) {
       printf("    %d steps completed.\n", step + 1);
@@ -337,18 +425,24 @@ void Run::perform_a_run(const int number_of_steps)
 
   if (multi)
     multi->synchronize();
+  auto output_start = RunClock::now();
   measure_.finish_output();
+  add_elapsed_time(output_start, measurement_time);
   if (!multi && gpu_error_check()) {
     CHECK(gpuStreamSynchronize(nullptr));
     check_gpu_errors();
   }
   print_line_1();
-  const auto time_finish = std::chrono::high_resolution_clock::now();
-  const std::chrono::duration<double> time_used = time_finish - time_begin;
-
-  printf("Time used for this run = %g second.\n", time_used.count());
-  double run_speed = atom_.number_of_atoms * (number_of_steps * 1.0 / time_used.count());
-  printf("Speed of this run = %g atom*step/second.\n", run_speed);
+  const auto total = RunClock::now() - time_begin;
+  print_run_performance(
+    atom_.number_of_atoms,
+    number_of_steps,
+    multi,
+    (global_time_ - initial_time) * TIME_UNIT_CONVERSION,
+    total,
+    force_time,
+    integration_time,
+    measurement_time);
   print_line_2();
 
   measure_.post_run(number_of_steps, time_step_, integrate_, atom_, box_);

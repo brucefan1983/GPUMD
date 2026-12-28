@@ -157,10 +157,19 @@ void Hessian::create_kpoints(const Box& box)
     hsp_names_.push_back(k_names);
   }
 
-  num_kpoints_ = 1 - hsps.size();
-  for (const auto& hsp : hsps)
-    num_kpoints_ += hsp.size();
-  num_kpoints_ = (num_kpoints_ - 1) * 100 + 1;
+  if (hsps.empty()) {
+    PRINT_INPUT_ERROR("kpoints.in must contain at least one point.");
+  }
+  num_kpoints_ = 1;
+  for (const auto& path : hsps) {
+    if (hsps.size() > 1 && path.size() < 2) {
+      PRINT_INPUT_ERROR("Each dispersion path in kpoints.in must contain at least two points.");
+    }
+    num_kpoints_ += (path.size() - 1) * 100;
+  }
+  if (num_kpoints_ == 1 && hsps[0][0] != Vec3{}) {
+    PRINT_INPUT_ERROR("A single point in kpoints.in must be Gamma (0 0 0).");
+  }
   kpoints_.resize(num_kpoints_ * 3);
   kpath_.resize(num_kpoints_);
 

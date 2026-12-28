@@ -251,7 +251,7 @@ static __global__ void apply_velocity_correction(
   }
 }
 
-static __host__ __device__ double
+static __device__ double
 interpolate_velocity(double r, double clo, double chi, double vlo, double vhi)
 {
   if (r <= clo)
