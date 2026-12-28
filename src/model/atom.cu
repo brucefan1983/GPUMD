@@ -20,11 +20,13 @@ Major contributors:
 
 #include "atom.cuh"
 #include "box.cuh"
-#include "local_atoms.cuh"
 #include "measure/modify/deform.cuh"
+#include "multigpu.cuh"
+#include "read_xyz.cuh"
 #include "utilities/error.cuh"
 #include "utilities/gpu_macro.cuh"
 #include <algorithm>
+#include <climits>
 #include <cmath>
 #include <cstring>
 #include <map>
@@ -244,6 +246,263 @@ void Atom::update_unwrapped_position(const Box& box, gpuStream_t stream)
     unwrapped_position.data());
   GPU_CHECK_KERNEL
 }
+
+template <typename T>
+void MultiGPU::Partition::select_field(
+  const std::vector<T>& source, std::vector<T>& local, size_t width, size_t stride) const
+{
+  const size_t n = cpu_global_id.size();
+  local.resize(n * width);
+  for (size_t i = 0; i < n; ++i)
+    for (size_t d = 0; d < width; ++d)
+      local[i + d * n] = source[cpu_global_id[i] + d * stride];
+}
+
+void MultiGPU::Partition::update_groups(const std::vector<Group>& groups)
+{
+  group.resize(groups.size());
+  for (size_t m = 0; m < group.size(); ++m) {
+    auto& local = group[m];
+    local.number = groups[m].number;
+    select_field(groups[m].cpu_label, local.cpu_label);
+    local.update();
+  }
+}
+
+void MultiGPU::Partition::initialize_atoms(
+  const Atom& global, const std::vector<Group>& groups, GPU_Vector<double>& thermo)
+{
+  const size_t N = global.number_of_atoms;
+  const int n = static_cast<int>(cpu_global_id.size());
+  if (n > INT_MAX / 9)
+    PRINT_INPUT_ERROR("Too many atoms in one GPU partition.");
+  atom.number_of_atoms = n;
+  atom.type_symbols = global.type_symbols;
+  update_groups(groups);
+  select_field(global.cpu_type, atom.cpu_type);
+  select_field(global.cpu_mass, atom.cpu_mass);
+  select_field(global.cpu_charge, atom.cpu_charge);
+  select_field(global.cpu_position_per_atom, atom.cpu_position_per_atom, 3, N);
+  select_field(global.cpu_velocity_per_atom, atom.cpu_velocity_per_atom, 3, N);
+  atom.has_spin = global.has_spin;
+  atom.spin_velocity_initialized = global.spin_velocity_initialized;
+  if (atom.has_spin) {
+    select_field(global.cpu_spin_per_atom, atom.cpu_spin_per_atom, 3, N);
+    select_field(global.cpu_spin_velocity_per_atom, atom.cpu_spin_velocity_per_atom, 3, N);
+  }
+
+  gpu_detail::Device_Guard guard(device_id);
+  create_streams();
+  allocate_memory_gpu(group, atom, thermo);
+  atom.position_image.resize(3 * n, 0);
+  global_id.resize(n);
+  global_id.copy_from_host(cpu_global_id.data());
+  CHECK(gpuStreamSynchronize(nullptr));
+
+  std::vector<int>().swap(atom.cpu_type);
+  std::vector<double>().swap(atom.cpu_mass);
+  std::vector<float>().swap(atom.cpu_charge);
+  std::vector<double>().swap(atom.cpu_position_per_atom);
+  std::vector<double>().swap(atom.cpu_velocity_per_atom);
+  std::vector<double>().swap(atom.cpu_spin_per_atom);
+  std::vector<double>().swap(atom.cpu_spin_velocity_per_atom);
+}
+
+void MultiGPU::Partition::resize_owned(int n)
+{
+  if (atom.number_of_atoms == n)
+    return;
+  atom.number_of_atoms = n;
+  resize_field(global_id, n);
+  resize_field(atom.type, n);
+  resize_field(atom.mass, n);
+  resize_field(atom.charge, n);
+  resize_field(atom.position_per_atom, 3 * n);
+  resize_field(atom.velocity_per_atom, 3 * n);
+  resize_field(atom.position_image, 3 * n);
+  resize_field(atom.potential_per_atom, n);
+  resize_field(atom.force_per_atom, 3 * n);
+  resize_field(atom.virial_per_atom, 9 * n);
+  if (atom.has_spin) {
+    resize_field(atom.spin_per_atom, 3 * n);
+    resize_field(atom.spin_velocity_per_atom, 3 * n);
+    resize_field(atom.mforce_per_atom, 3 * n);
+  }
+}
+
+void MultiGPU::update_metadata()
+{
+  for (int p = 0; p < number_of_partitions_; ++p) {
+    auto& moved = partitions_[p].exchange.moved;
+    if (moved.empty())
+      continue;
+    auto& ids = partitions_[p].cpu_global_id;
+    for (int& index : moved) {
+      const int id = ids[index];
+      ids[index] = -1;
+      index = id;
+    }
+    ids.erase(std::remove(ids.begin(), ids.end(), -1), ids.end());
+  }
+  for (int p = 0; p < number_of_partitions_; ++p) {
+    const auto& route = migration_[p];
+    if (!route.active)
+      continue;
+    auto& part = partitions_[p];
+    auto& ids = part.cpu_global_id;
+    if (ids.size() != size_t(route.kept))
+      PRINT_INPUT_ERROR("Invalid migration of global atom indices.");
+    ids.resize(route.count);
+    for (int q = 0; q < number_of_partitions_; ++q) {
+      const auto& block = route.incoming[q];
+      if (block.size)
+        std::copy_n(
+          partitions_[q].exchange.moved.data() + block.start,
+          block.size,
+          ids.data() + block.offset);
+    }
+    part.update_groups(*group_);
+    gpu_detail::Device_Guard guard(part.device_id);
+    for (auto& g : part.group) {
+      resize_field(g.label, g.cpu_label.size());
+      resize_field(g.contents, g.cpu_contents.size());
+      g.label.copy_from_host_async(g.cpu_label.data(), part.stream.get());
+      g.size.copy_from_host_async(g.cpu_size.data(), part.stream.get());
+      g.size_sum.copy_from_host_async(g.cpu_size_sum.data(), part.stream.get());
+      g.contents.copy_from_host_async(g.cpu_contents.data(), part.stream.get());
+    }
+  }
+}
+
+template <typename T>
+void MultiGPU::Partition::begin_readback(GPU_Vector<T>& source)
+{
+  constexpr size_t limit = 32 * 1024 * 1024;
+  const size_t bytes = source.size() * sizeof(T);
+  if (bytes > limit)
+    return;
+  if (bytes > readback.size())
+    readback.resize(std::min(bytes + bytes / 8, limit));
+  source.copy_to_host_async(reinterpret_cast<T*>(readback.data()), stream.get());
+}
+
+template <typename T>
+const T* MultiGPU::Partition::finish_readback(GPU_Vector<T>& source, std::vector<T>& scratch)
+{
+  CHECK(gpuStreamSynchronize(stream.get()));
+  if (source.size() * sizeof(T) <= readback.size())
+    return reinterpret_cast<const T*>(readback.data());
+  scratch.resize(source.size());
+  source.copy_to_host(scratch.data());
+  return scratch.data();
+}
+
+void MultiGPU::validate_order()
+{
+  if (validated_generation_ == atom_generation_)
+    return;
+  const size_t total = number_of_atoms();
+  std::vector<unsigned char> seen(total, 0);
+  size_t count = 0;
+  for (int p = 0; p < number_of_partitions_; ++p) {
+    auto& part = partitions_[p];
+    if (part.cpu_global_id.size() != size_t(part.atom.number_of_atoms))
+      PRINT_INPUT_ERROR("Invalid partition data size.");
+    for (size_t id : part.cpu_global_id) {
+      if (id >= total || seen[id])
+        PRINT_INPUT_ERROR("Invalid global atom index.");
+      seen[id] = 1;
+      ++count;
+    }
+  }
+  if (count != total)
+    PRINT_INPUT_ERROR("Missing atoms in partition data.");
+  validated_generation_ = atom_generation_;
+}
+
+template <typename T>
+void MultiGPU::gather(
+  GPU_Vector<T> Atom::* field,
+  std::vector<T>& values,
+  GPU_Vector<T>* source,
+  std::vector<T>* scratch,
+  bool ready)
+{
+  validate_order();
+  if (!ready)
+    synchronize();
+  const size_t total = number_of_atoms();
+  size_t width = 0;
+  for (int p = 0; p < number_of_partitions_; ++p) {
+    auto& part = partitions_[p];
+    const size_t n = part.atom.number_of_atoms;
+    if (!n)
+      continue;
+    auto& data = source ? source[p] : part.atom.*field;
+    if (!width)
+      width = data.size() / n;
+    if (!width || data.size() != width * n)
+      PRINT_INPUT_ERROR("Invalid partition data size.");
+    gpu_detail::Device_Guard guard(part.device_id);
+    part.begin_readback(data);
+  }
+  values.resize(width * total);
+  std::vector<T> buffer;
+  for (int p = 0; p < number_of_partitions_; ++p) {
+    auto& part = partitions_[p];
+    const size_t n = part.atom.number_of_atoms;
+    if (!n)
+      continue;
+    auto& data = source ? source[p] : part.atom.*field;
+    gpu_detail::Device_Guard guard(part.device_id);
+    const auto* local = part.finish_readback(data, scratch ? *scratch : buffer);
+    for (size_t i = 0; i < n; ++i)
+      for (size_t d = 0; d < width; ++d)
+        values[part.cpu_global_id[i] + d * total] = local[i + d * n];
+  }
+}
+
+template void MultiGPU::gather(
+  GPU_Vector<double> Atom::*,
+  std::vector<double>&,
+  GPU_Vector<double>*,
+  std::vector<double>*,
+  bool);
+template void MultiGPU::gather(
+  GPU_Vector<float> Atom::*, std::vector<float>&, GPU_Vector<float>*, std::vector<float>*, bool);
+template void MultiGPU::gather(
+  GPU_Vector<int> Atom::*, std::vector<int>&, GPU_Vector<int>*, std::vector<int>*, bool);
+
+template <typename T>
+void MultiGPU::scatter(
+  GPU_Vector<T> Atom::* field, const std::vector<T>& values, GPU_Vector<T>* target)
+{
+  validate_order();
+  if (!target)
+    synchronize();
+  const size_t total = number_of_atoms();
+  const size_t width = values.size() / total;
+  std::vector<T> local;
+  for (int p = 0; p < number_of_partitions_; ++p) {
+    auto& part = partitions_[p];
+    const size_t n = part.atom.number_of_atoms;
+    if (!n)
+      continue;
+    auto& data = target ? target[p] : part.atom.*field;
+    if (!width || values.size() != width * total || data.size() != width * n)
+      PRINT_INPUT_ERROR("Invalid distributed atom field.");
+    gpu_detail::Device_Guard guard(part.device_id);
+    part.select_field(values, local, width, total);
+    data.copy_from_host_async(local.data(), part.stream.get());
+    CHECK(gpuStreamSynchronize(part.stream.get()));
+  }
+}
+
+template void
+MultiGPU::scatter(GPU_Vector<double> Atom::*, const std::vector<double>&, GPU_Vector<double>*);
+template void
+MultiGPU::scatter(GPU_Vector<float> Atom::*, const std::vector<float>&, GPU_Vector<float>*);
+template void MultiGPU::scatter(GPU_Vector<int> Atom::*, const std::vector<int>&, GPU_Vector<int>*);
 
 void Local_Atom_Range::gather(GPU_Vector<double> Atom::* field, std::vector<double>& values) const
 {

@@ -109,6 +109,15 @@ struct MultiGPU::Partition {
   NeighborManager neighbor_manager;
   GPU_Pinned_Vector<unsigned char> readback;
 
+  void create_streams();
+  void initialize_atoms(
+    const Atom& global, const std::vector<Group>& groups, GPU_Vector<double>& thermo);
+  void resize_owned(int n);
+  void update_groups(const std::vector<Group>& groups);
+
+  template <typename T>
+  void select_field(
+    const std::vector<T>& source, std::vector<T>& local, size_t width = 1, size_t stride = 0) const;
   template <typename T>
   void begin_readback(GPU_Vector<T>& source);
 
