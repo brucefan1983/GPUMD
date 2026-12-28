@@ -46,7 +46,7 @@ None.
 Examples
 --------
 
-For heat flow along :math:`x` in an orthogonal cell, keep the default ``pbc="T T T"`` in :ref:`model.xyz <model_xyz>`.
+In :ref:`model.xyz <model_xyz>`, set the ``pbc`` flag for the transport direction to ``T``.
 In grouping method 0, label the slabs from left to right as 0, 1, 3, 2 and 0.
 :ref:`Fix <kw_fix>` the atoms in group 0 to form adiabatic walls at both ends.
 Apply heat baths at 310 K and 290 K to groups 1 and 2, respectively::
