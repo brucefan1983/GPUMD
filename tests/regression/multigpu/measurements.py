@@ -334,6 +334,12 @@ def cases(repo, p):
                    kind='fallback' if actions is selected else 'distributed',
                    reason='structure cutoff.' if actions is selected else '')
 
+    yield case('cna_diamond_limit', ['compute_cna 1 adaptive rc_max 2.5 diamond group 0 1'], ['cna.out'],
+               partitions=(2,), steps=2, dt='1e-10', verify=partial(check_cna, True))
+    yield case('adf_later_wide', ['compute_adf 1 40 0 0 0 .1 3 .1 3 0 0 0 .1 3 3 5.01'], ['adf.out'],
+               prefix=('time_step .05', 'ensemble nve', 'run 1'), partitions=(2,), steps=1,
+               kind='fallback', reason='structure cutoff.', verify=partial(check_shape, 'adf.out', 40, 3))
+
     for method in ('npt_ber', 'npt_scr'):
         ensemble = method + ' 300 300 100 0 100 1000'
         yield case(method + '_structure', ['compute_rdf 4.75 48 1', 'compute_cna 1 cutoff 3 group 0 1',
