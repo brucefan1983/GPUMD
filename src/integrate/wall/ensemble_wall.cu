@@ -16,6 +16,7 @@
 /*----------------------------------------------------------------------------80
 Major contributors:
   Shuning Pan: Initial implementation.
+  Zheyong Fan: Corrected harmonic wall forces and moving mirror reflections.
 ------------------------------------------------------------------------------*/
 
 #include "ensemble_wall.cuh"
@@ -55,7 +56,7 @@ static __global__ void gpu_wall_verlet(
 {
   const int i = blockIdx.x * blockDim.x + threadIdx.x;
   if (i < number_of_particles) {
-    if (type == EnsembleType::WALL_HARMONIC && g_x[i] < wall_pos_left)
+    if (!is_step1 && type == EnsembleType::WALL_HARMONIC && g_x[i] < wall_pos_left)
       g_fx[i] += k * (wall_pos_left - g_x[i]);
     const double time_step_half = time_step * 0.5;
     double vx = g_vx[i];
@@ -83,10 +84,10 @@ static __global__ void gpu_wall_verlet(
       g_x[i] += vx * time_step;
       g_y[i] += vy * time_step;
       g_z[i] += vz * time_step;
-    }
-    if (type == EnsembleType::WALL_MIRROR && g_x[i] < wall_pos_left) {
-      g_x[i] = 2 * wall_pos_left - g_x[i];
-      g_vx[i] = 2 * vp - g_vx[i];
+      if (type == EnsembleType::WALL_MIRROR && g_x[i] < wall_pos_left) {
+        g_x[i] = 2 * wall_pos_left - g_x[i];
+        g_vx[i] = 2 * vp - g_vx[i];
+      }
     }
     if (type == EnsembleType::WALL_HARMONIC && g_x[i] < 0) {
       g_x[i] = -g_x[i];
@@ -163,6 +164,8 @@ void Ensemble_Wall::compute1(
   Atom& atoms,
   GPU_Vector<double>&)
 {
+  if (type != EnsembleType::WALL_PISTON)
+    wall_pos_left_ += time_step * vp_;
   propagate(true, time_step, atoms);
 }
 
@@ -176,8 +179,6 @@ void Ensemble_Wall::compute2(
   GPU_Vector<double>&,
   Force&)
 {
-  if (type != EnsembleType::WALL_PISTON)
-    wall_pos_left_ += time_step * vp_;
   propagate(false, time_step, atoms);
 }
 
