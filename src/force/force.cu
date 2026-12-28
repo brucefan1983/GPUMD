@@ -209,11 +209,6 @@ void Force::parse_potential(
     Potential_Partitions parts;
     potential = create_partitioned_potential(model, tokens, box, atom, run_input, parts);
     partitioned_.push_back(std::move(parts));
-  } else if (
-    model.type == Potential_Model::Molecular && molecular_input_ && tokens.size() == 3 &&
-    !run_input.contains("dftd3")) {
-    potential = std::make_unique<Molecular>(std::move(*molecular_input_), atom);
-    molecular_input_.reset();
   } else {
     potential = create_single_potential(model, tokens, box, atom, run_input);
   }

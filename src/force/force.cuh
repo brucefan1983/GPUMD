@@ -29,7 +29,6 @@
 #include <vector>
 
 class RunInput;
-struct MolecularInput;
 struct NEP_Model;
 class Atom;
 class MultiGPU;
@@ -48,7 +47,7 @@ class Force
 public:
   Force(void);
   ~Force();
-  int select_partitions(int partitions, const RunInput& input, const Box& box, Atom& atom);
+  int select_partitions(int partitions, const RunInput& input, const Box& box, Atom& atom) const;
 
   void request_neighbors(double cutoff);
   void initialize_partitions(const Box& box);
@@ -107,7 +106,6 @@ public:
 private:
   Potential& partition_potential(size_t index, int p);
   void compute_on_partition_streams(Box& box, Evaluation evaluation);
-  std::string single_gpu_reason(const RunInput& input, const Box& box, Atom& atom);
   class Collective;
   struct Potential_Partitions {
     std::vector<std::unique_ptr<NEP_Model>> models;
@@ -124,8 +122,6 @@ private:
     Atom& atom,
     const RunInput& input,
     Potential_Partitions& parts);
-  std::unique_ptr<MolecularInput> molecular_input_;
-  std::unique_ptr<Potential> first_domain_potential_;
   MultiGPU* multigpu_ = nullptr;
   std::vector<Potential_Partitions> partitioned_;
   Neighbor_Request request_;

@@ -1439,16 +1439,14 @@ Partition_Mode partition_mode(const Potential_Model& model)
     return Partition_Mode::Molecular;
   return Partition_Mode::Single;
 }
-}
 
-std::string Force::single_gpu_reason(const RunInput& run_input, const Box& box, Atom& atom)
+std::string single_gpu_reason(const RunInput& run_input, const Box& box, Atom& atom)
 {
 #ifdef GPUMD_WPE_ENABLED
   return "WPE";
 #else
   const RunInputLine* unsupported = nullptr;
   const double required = required_cutoff(run_input, unsupported);
-  const auto* first_potential = run_input.find_first("potential");
   if (required < 0)
     return "structure analysis with a moving mirror";
   double cutoff = 0;
@@ -1473,33 +1471,26 @@ std::string Force::single_gpu_reason(const RunInput& run_input, const Box& box, 
       return "potential " + model.name;
     if (model.is_nep) {
       cutoff = std::max<double>(cutoff, radial_cutoff);
-      continue;
+    } else if (mode == Partition_Mode::Molecular) {
+      if (tokens.size() != 3)
+        continue;
+      const auto input = read_molecular_input(tokens[1].c_str(), tokens[2].c_str(), atom);
+      cutoff = std::max(cutoff, input.cutoff_);
+      if (!input.pppm_spacing_)
+        for (float charge : input.charges_)
+          if (charge != 0.0f)
+            return "molecular Ewald";
+      if (
+        MultiGPU::neighbor_cells(box, input.cutoff_) >
+        std::max(1048576.0, 64.0 * atom.number_of_atoms))
+        return "sparse molecular grid";
+    } else if (need_cutoff) {
+      gpu_detail::Device_Guard guard(MultiGPU::partition_device(0));
+      auto potential = create_non_nep_potential(model, tokens, box, atom, run_input, 1);
+      if (!potential)
+        PRINT_INPUT_ERROR("Potential creation failed.");
+      cutoff = std::max(cutoff, potential->rc);
     }
-    if (mode != Partition_Mode::Molecular) {
-      if (need_cutoff) {
-        gpu_detail::Device_Guard guard(MultiGPU::partition_device(0));
-        auto potential = create_non_nep_potential(model, tokens, box, atom, run_input, 1);
-        if (!potential)
-          PRINT_INPUT_ERROR("Potential creation failed.");
-        cutoff = std::max(cutoff, potential->rc);
-        if (&line == first_potential && !model.create && !run_input.contains("change_box"))
-          first_domain_potential_ = std::move(potential);
-      }
-      continue;
-    }
-    if (tokens.size() != 3)
-      continue;
-    molecular_input_ = std::make_unique<MolecularInput>(
-      read_molecular_input(tokens[1].c_str(), tokens[2].c_str(), atom));
-    cutoff = std::max<double>(cutoff, molecular_input_->cutoff_);
-    if (!molecular_input_->pppm_spacing_)
-      for (float charge : molecular_input_->charges_)
-        if (charge != 0.0f)
-          return "molecular Ewald";
-    if (
-      MultiGPU::neighbor_cells(box, molecular_input_->cutoff_) >
-      std::max(1048576.0, 64.0 * atom.number_of_atoms))
-      return "sparse molecular grid";
   }
   if (required > cutoff)
     return "structure cutoff";
@@ -1510,15 +1501,16 @@ std::string Force::single_gpu_reason(const RunInput& run_input, const Box& box, 
   return {};
 #endif
 }
+}
 
-int Force::select_partitions(int partitions, const RunInput& run_input, const Box& box, Atom& atom)
+int Force::select_partitions(
+  int partitions, const RunInput& run_input, const Box& box, Atom& atom) const
 {
   if (partitions <= 1)
     return partitions;
   const auto reason = single_gpu_reason(run_input, box, atom);
   if (reason.empty())
     return partitions;
-  first_domain_potential_.reset();
   printf("Using GPU 0 only: %s.\n", reason.c_str());
   return 1;
 }
@@ -2772,11 +2764,9 @@ std::unique_ptr<Potential> Force::create_partitioned_potential(
 {
   const auto mode = partition_mode(model);
   std::unique_ptr<Collective> collective;
-  if (
-    mode == Partition_Mode::Molecular && molecular_input_ && tokens.size() == 3 &&
-    !input.contains("dftd3")) {
-    collective = std::make_unique<Molecular_Partitions>(std::move(*molecular_input_), atom);
-    molecular_input_.reset();
+  if (mode == Partition_Mode::Molecular && tokens.size() == 3 && !input.contains("dftd3")) {
+    collective = std::make_unique<Molecular_Partitions>(
+      read_molecular_input(tokens[1].c_str(), tokens[2].c_str(), atom), atom);
   } else if (mode == Partition_Mode::Reciprocal) {
     const char* filename = tokens[1].c_str();
     if (model.type == Potential_Model::Charge)
@@ -2810,8 +2800,6 @@ std::unique_ptr<Potential> Force::create_partitioned_potential(
         parts.models.push_back(std::make_unique<NEP_Model>(file, p == 0));
       local = std::make_unique<NEP>(*parts.models.back(), 1);
       CHECK(gpuStreamSynchronize(nullptr));
-    } else if (p == 0 && first_domain_potential_) {
-      local = std::move(first_domain_potential_);
     } else {
       local = create_non_nep_potential(model, tokens, box, atom, input, 1);
     }
