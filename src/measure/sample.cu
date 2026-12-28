@@ -124,10 +124,7 @@ void Measure_Sample::prepare_virial(int components)
     return;
   total_.resize(components);
   partial_.resize(gpu ? gpu->number_of_partitions() : 1);
-  for (size_t p = 0; p < partial_.size(); ++p) {
-    gpu_detail::Device_Guard guard(gpu ? gpu->device_id(p) : 0, gpu != nullptr);
-    partial_[p].resize(components);
-  }
+  Local_Atom_Range::resize_partials(partial_, components);
 }
 
 const std::vector<double>& Measure_Sample::virial(GPU_Vector<double>& data, size_t components)
@@ -138,19 +135,26 @@ const std::vector<double>& Measure_Sample::virial(GPU_Vector<double>& data, size
   if (virial_ready_ >= components)
     return total_;
   const size_t count = components - virial_ready_;
-  for (size_t p = 0; p < partial_.size(); ++p) {
-    auto& local_atoms = gpu ? gpu->local_atom(p).virial_per_atom : data;
-    const int n = gpu ? gpu->local_atom(p).number_of_atoms : local_atoms.size() / 9;
-    if (!n)
-      continue;
-    gpu_detail::Device_Guard guard(gpu ? gpu->device_id(p) : 0, gpu != nullptr);
-    const auto stream = gpu ? gpu->stream(p) : nullptr;
-    sum_components(n, count, local_atoms.data() + virial_ready_ * n, partial_[p].data(), 1, stream);
-  }
-  if (gpu)
-    gpu->reduce_sum(partial_.data(), total_.data(), total_.size());
-  else
+  if (gpu) {
+    auto atoms = make_atom_range(gpu);
+    for (auto local : atoms) {
+      const int n = local.atom.number_of_atoms;
+      if (n)
+        sum_components(
+          n,
+          count,
+          local.atom.virial_per_atom.data() + virial_ready_ * n,
+          partial_[local.index].data(),
+          1,
+          local.stream);
+    }
+    atoms.reduce_sum(partial_.data(), total_.data(), total_.size());
+  } else {
+    const int n = data.size() / 9;
+    if (n)
+      sum_components(n, count, data.data() + virial_ready_ * n, partial_[0].data(), 1, nullptr);
     partial_[0].copy_to_host(total_.data() + virial_ready_, count);
+  }
   virial_ready_ = components;
   return total_;
 }
@@ -303,7 +307,7 @@ Structure_Data Measure_Sample::partition_data(int p)
     PRINT_INPUT_ERROR("Structure cutoff exceeds the partition neighbor radius.");
   if (parts_.empty())
     parts_ = std::vector<Structure_Data::Partition>(gpu_->number_of_partitions());
-  return parts_[p].bind(gpu_->partition(p));
+  return parts_[p].bind(*gpu_, p);
 }
 
 GPU_Vector<double>& Structure_Data::Partition::clear_histogram(size_t n)

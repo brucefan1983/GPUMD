@@ -185,8 +185,9 @@ Local_Atoms::Local_Atoms(MultiGPU::Partition& part, int p)
 {
 }
 
-Structure_Data Structure_Data::Partition::bind(const MultiGPU::Partition& local)
+Structure_Data Structure_Data::Partition::bind(MultiGPU& gpu, int p)
 {
+  const auto& local = gpu.partition(p);
   groups = &local.group;
   global_ids = &local.cpu_global_id;
   cells.candidates = candidate_list(local.neighbor_manager, local.num_centers);

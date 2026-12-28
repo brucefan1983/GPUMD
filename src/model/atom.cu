@@ -290,3 +290,34 @@ void Local_Atom_Range::reduce_sum(
   else
     read_partials(partial, totals, width, include_empty);
 }
+
+void Local_Atom_Range::resize_partials(std::vector<GPU_Vector<double>>& partial, size_t width)
+{
+  const int count = static_cast<int>(partial.size());
+  for (int p = 0; p < count; ++p) {
+    gpu_detail::Device_Guard guard(MultiGPU::partition_device(p), count > 1);
+    partial[p].resize(width);
+  }
+}
+
+void MultiGPU::reduce_locals(
+  GPU_Vector<double>* partial, std::vector<double>& values, size_t width, Result result)
+{
+  std::vector<double> previous_broadcast;
+  if (width > values.size()) {
+    previous_broadcast.swap(values);
+    values.resize(width);
+  }
+  reduce_sum(partial, values.data(), width);
+  if (result == Result::Host)
+    return;
+  for (auto local : make_atom_range(this)) {
+    if (!local.atom.number_of_atoms && local.index != 0)
+      continue;
+    partial[local.index].copy_from_host_async(values.data(), width, local.stream);
+    if (result == Result::Root || !local.atom.number_of_atoms)
+      CHECK(gpuStreamSynchronize(local.stream));
+    if (result == Result::Root)
+      break;
+  }
+}

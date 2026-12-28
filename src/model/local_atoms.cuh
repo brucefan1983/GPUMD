@@ -91,6 +91,9 @@ public:
   read_partials(const GPU_Vector<double>* partial, size_t width, bool include_empty = false);
   void reduce_sum(
     const GPU_Vector<double>* partial, double* totals, size_t width, bool include_empty = false);
+  enum class Result { Host, Root, All };
+  void reduce_locals(
+    GPU_Vector<double>* partial, std::vector<double>& values, size_t width, Result result);
   enum class Integration { Single, Synchronized, HostThermo, Streams, ScaleAfterThermo };
   static bool supports_ensemble(const std::string& name);
   static void structure_options(const std::string& name, bool& scale, bool& mirror);
@@ -298,6 +301,7 @@ public:
     else
       global().enable_unwrapped_position();
   }
+  static void resize_partials(std::vector<GPU_Vector<double>>& partial, size_t width);
   const double* read_partials(
     const GPU_Vector<double>* partial,
     double* single,

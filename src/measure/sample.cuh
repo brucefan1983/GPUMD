@@ -33,7 +33,7 @@ struct Structure_Data {
     Structure_Cells cells;
     const std::vector<Group>* groups = nullptr;
     const std::vector<int>* global_ids = nullptr;
-    Structure_Data bind(const MultiGPU::Partition& local);
+    Structure_Data bind(MultiGPU& gpu, int p);
     std::vector<double> host;
     GPU_Vector<double>& clear_histogram(size_t n);
     void

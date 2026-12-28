@@ -77,10 +77,7 @@ void Minimizer::initialize_reduction(int width, bool pinned)
   const int count = static_cast<int>(totals_.size());
   if (count > 1 || pinned)
     partial_.resize(width * count);
-  for (int p = 0; p < count; ++p) {
-    gpu_detail::Device_Guard guard(MultiGPU::partition_device(p), count > 1);
-    totals_[p].resize(width);
-  }
+  Local_Atom_Range::resize_partials(totals_, width);
 }
 
 void Minimizer::collect(int p, int width, gpuStream_t stream)
