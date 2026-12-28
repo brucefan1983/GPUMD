@@ -727,6 +727,25 @@ static __global__ void unpack_atoms(
   }
 }
 
+template <typename T, typename Block>
+static void receive_block(
+  MultiGPU& gpu,
+  int from,
+  int to,
+  const Block& block,
+  const GPU_Vector<T>& source,
+  T* target,
+  size_t width = 1)
+{
+  if (block.size)
+    gpu.receive(
+      from,
+      to,
+      source.data() + width * block.start,
+      target + width * block.offset,
+      sizeof(T) * width * block.size);
+}
+
 void MultiGPU::migrate(Box& box)
 {
   const int count = number_of_partitions_;
@@ -790,24 +809,14 @@ void MultiGPU::migrate(Box& box)
     gpu_detail::Device_Guard guard(part.device_id);
     const int kept = route.kept;
     for (int q = 0; q < count; ++q) {
-      const auto& block = route.incoming[q];
+      auto block = route.incoming[q];
       if (!block.size)
         continue;
       const auto& src = partitions_[q].exchange;
-      const int offset = block.offset - kept;
-      receive(
-        q,
-        p,
-        src.send.data() + block.start,
-        data.receive.data() + offset,
-        sizeof(MigratingAtom) * block.size);
+      block.offset -= kept;
+      receive_block(*this, q, p, block, src.send, data.receive.data());
       if (part.atom.has_spin)
-        receive(
-          q,
-          p,
-          src.send_values.data() + 6 * block.start,
-          data.receive_values.data() + 6 * offset,
-          6 * sizeof(double) * block.size);
+        receive_block(*this, q, p, block, src.send_values, data.receive_values.data(), 6);
     }
     const int outgoing = data.starts[count];
     const int n = route.count;
@@ -1164,12 +1173,7 @@ bool MultiGPU::update_partitions(Box& box)
           rebuild ? part.stream : part.communication);
       }
       if (rebuild)
-        receive(
-          block.from,
-          p,
-          src.send_metadata.data() + block.start,
-          data.receive_metadata.data() + block.offset,
-          sizeof(int2) * block.size);
+        receive_block(*this, block.from, p, block, src.send_metadata, data.receive_metadata.data());
     }
     if (part.num_local == 0) {
       continue;
@@ -1283,16 +1287,13 @@ void MultiGPU::exchange_inner(float* const* field)
     if (!n)
       continue;
     gpu_detail::Device_Guard guard(device_id(p));
-    for (const auto& block : partitions_[p].exchange.ghosts) {
+    for (auto block : partitions_[p].exchange.ghosts) {
       if (!block.inner)
         break;
       wait_for_source(*this, block.from, p, sources);
-      receive(
-        block.from,
-        p,
-        partitions_[block.from].exchange.send_field.data() + block.start,
-        field[p] + n + block.offset,
-        sizeof(float) * block.inner);
+      block.size = block.inner;
+      const auto& src = partitions_[block.from].exchange;
+      receive_block(*this, block.from, p, block, src.send_field, field[p] + n);
     }
   }
   record_receives(*this, sources);
@@ -1571,16 +1572,8 @@ void MultiGPU::transfer_state(
     const size_t kept = route[p].kept * bytes;
     if (kept)
       receive(p, p, part.state_send.data() + part.state_send.size() - kept, dst, kept);
-    for (int q = 0; q < count; ++q) {
-      const auto& block = route[p].incoming[q];
-      if (block.size)
-        receive(
-          q,
-          p,
-          partitions_[q].state_send.data() + block.start * bytes,
-          dst + block.offset * bytes,
-          block.size * bytes);
-    }
+    for (int q = 0; q < count; ++q)
+      receive_block(*this, q, p, route[p].incoming[q], partitions_[q].state_send, dst, bytes);
     if (planes > 1 && n)
       reorder_state<false>(n, bytes, planes, nullptr, dst, target[p], stream(p));
   }
