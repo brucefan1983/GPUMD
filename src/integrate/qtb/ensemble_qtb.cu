@@ -322,7 +322,6 @@ void QTB_Bath::refresh_colored_random_force(Local_Atom_Range atoms)
 
 void QTB_Bath::apply_half_step(Local_Atom_Range atoms)
 {
-  fran_.update();
   for (auto local_atoms : atoms) {
     const int p = local_atoms.index;
     const int n = local_atoms.atom.number_of_atoms;
@@ -348,9 +347,6 @@ void QTB_Bath::apply_half_step(Local_Atom_Range atoms)
 
 void QTB_Bath::compute1(Local_Atom_Range atoms, double temperature)
 {
-  local_states_.update();
-  for (auto& history : history_)
-    history.update();
   if (counter_mu_ == 0) {
     update_time_filter(atoms, temperature);
     refresh_colored_random_force(atoms);

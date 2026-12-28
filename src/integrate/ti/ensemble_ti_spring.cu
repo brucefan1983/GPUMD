@@ -225,7 +225,6 @@ bool Ensemble_TI_Spring::find_lambda(const int step, const Box& box, Atom& atom)
   bool need_output = false;
 
   if (step < t_equil_ && auto_k_) {
-    update_springs();
     for (auto local_atoms : get_local_atoms(atom)) {
       const int p = local_atoms.index;
       const int n = local_atoms.atom.number_of_atoms;

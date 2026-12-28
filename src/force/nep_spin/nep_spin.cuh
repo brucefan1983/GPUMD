@@ -154,6 +154,7 @@ private:
   };
 
 public:
+  static NEP_Spin_Model_File read_model(const char* filename, const RunInput& input);
   NEP_Spin(const char* filename, int num_atoms, const RunInput& input);
   NEP_Spin(const NEP_Spin_Model_File& file, int num_atoms, bool print_model);
   ~NEP_Spin() override;

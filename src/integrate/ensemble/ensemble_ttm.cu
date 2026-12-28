@@ -867,7 +867,6 @@ void Ensemble_TTM::apply_ttm_force_half(
 
 void Ensemble_TTM::update_ttm_force(double time_step, const std::vector<Group>& group, Atom& atom)
 {
-  local_states_.update();
   for (auto local_atoms : get_local_atoms(atom)) {
     const int p = local_atoms.index;
     auto& work = work_[p];

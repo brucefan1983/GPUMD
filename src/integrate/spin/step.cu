@@ -116,11 +116,6 @@ void Spin_Ensemble::evaluate_midpoint(
     if (action->adds_magnetic_field())
       action->reapply_force(step, group, atom, box, force);
   }
-  spin_integrator_->update_initial();
-  if (uses_lattice_midpoint()) {
-    saved_position_.update();
-    endpoint_images_.update();
-  }
 }
 
 void Spin_Ensemble::refresh_endpoint(
@@ -132,11 +127,9 @@ void Spin_Ensemble::refresh_endpoint(
   const std::vector<Group>& group,
   GPU_Vector<double>& thermo)
 {
-  spin_integrator_->update_initial();
   const bool midpoint = uses_lattice_midpoint();
   const Box endpoint_box = box;
   if (midpoint) {
-    saved_position_.update();
     endpoint_images_.initialize(get_local_atoms(atom), 3);
     for (int i = 0; i < 9; ++i)
       box.cpu_h[i] = 0.5 * (start_box_.cpu_h[i] + endpoint_box.cpu_h[i]);

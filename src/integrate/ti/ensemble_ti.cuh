@@ -34,7 +34,6 @@ protected:
   void set_spring_constants(const Atom& atom, bool zero = false);
   void add_spring_force(const Box& box, Atom& atom);
   double get_espring_sum(Atom& atom);
-  void update_springs();
 
   double lambda_ = 0;
   std::map<std::string, double> spring_map_;
