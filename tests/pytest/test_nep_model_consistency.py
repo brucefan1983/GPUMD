@@ -18,6 +18,7 @@ import subprocess
 import pytest
 
 from conftest import MODELS_DIR, STRUCTURES_DIR, TRAINING_DIR
+from input_validation_helpers import assert_rejected_input
 
 pytestmark = pytest.mark.fast
 
@@ -203,6 +204,25 @@ def test_legacy_model_keywords_are_rejected(tmp_path, nep_command, keyword, valu
     result = run_nep(tmp_path, nep_command, keywords_for('nep', **{keyword: value}))
     assert result.returncode != 0
     assert f'{keyword} is not supported by this model.' in result.stderr
+
+
+@pytest.mark.parametrize(
+    'l_max, minimum',
+    [('2 0 0 1 1 0 0', 3), ('2 0 0 1 0 1 0', 3),
+     ('2 0 0 1 0 0 1', 4), ('3 0 0 0 0 0 1', 4)],
+    ids=['q123_L2', 'q233_L2', 'q134_L2', 'q134_L3'],
+)
+def test_insufficient_angular_rank(tmp_path, nep_command, gpumd_command, l_max, minimum):
+    message = f'l_max >= {minimum}.'
+    result = run_nep(tmp_path, nep_command, {'type': '3 Ba Ti O', 'l_max': l_max})
+    assert result.returncode == 1 and message in result.stderr, result.stdout + result.stderr
+
+    model = (MODELS_DIR / 'nep_BaTiO3.txt').read_text()
+    (tmp_path / 'nep.txt').write_text(model.replace('l_max 4 0 0', f'l_max {l_max}'))
+    assert_rejected_input(
+        tmp_path, gpumd_command, 'potential nep.txt\n', message,
+        {'model.xyz': STRUCTURES_DIR / 'BaTiO3-nat40-rattled.xyz'},
+    )
 
 
 def test_prediction_with_mismatched_nep_txt_is_fatal(tmp_path, nep_command, train_once):
