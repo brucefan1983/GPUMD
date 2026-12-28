@@ -25,10 +25,7 @@ Parameters
 Output
 ------
 
-After each ordinary MD run, GPUMD reports throughput in ``atom*step/s`` and simulation speed in ``ns/day``.
-The section times include waits on the host and may differ from GPU execution times.
-
-Measurement and dump commands control the :doc:`output files <../output_files/index>`.
+Output is controlled by the measurement and dump commands enabled for this run; see :doc:`../output_files/index`.
 
 Examples
 --------

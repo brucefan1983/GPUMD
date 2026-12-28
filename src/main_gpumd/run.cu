@@ -275,7 +275,7 @@ print_run_section(const char* name, RunClock::duration elapsed, int steps, doubl
 {
   const double seconds = std::chrono::duration<double>(elapsed).count();
   printf(
-    "%-17s%18.8f%15.6f%13.2f\n",
+    "%-17s%18.4e%15.4e%13.2f\n",
     name,
     seconds,
     seconds * 1000.0 / steps,
@@ -313,11 +313,11 @@ static void print_run_performance(
   print_run_section("Total", total, steps, inverse_seconds);
   puts(line);
   printf(
-    "%-17s%18.8e atom*step/s\n",
+    "%-17s%18.4e atom*step/s\n",
     "Throughput",
     static_cast<double>(atoms) * steps * inverse_seconds);
   printf(
-    "%-17s%18.8g ns/day\n", "Simulation speed", simulated_fs * 1.0e-6 * 86400.0 * inverse_seconds);
+    "%-17s%18.4e ns/day\n", "Simulation speed", simulated_fs * 1.0e-6 * 86400.0 * inverse_seconds);
 }
 
 void Run::perform_a_run(const int number_of_steps)
