@@ -1553,19 +1553,6 @@ int Force::select_partitions(int partitions, const RunInput& run_input, const Bo
   return 1;
 }
 
-namespace
-{
-struct Reciprocal_Atoms {
-  const float* charge;
-  const float* C6;
-  float* D_real;
-  float* D_C6;
-  double* potential;
-  double* force;
-  double* virial;
-};
-}
-
 class Force::Collective : public Potential
 {
 public:
@@ -1583,10 +1570,17 @@ public:
   virtual void compute_partitions(const Batch& batch) = 0;
 
 protected:
+  struct Reciprocal_Atoms {
+    float* charge[MultiGPU::max_partitions];
+    const float* C6[MultiGPU::max_partitions];
+    float* D_real[MultiGPU::max_partitions];
+    float* D_C6[MultiGPU::max_partitions];
+  };
+
   void compute_pppm(
     MultiGPU& devices,
     const Box& box,
-    const Reciprocal_Atoms* atoms,
+    const Reciprocal_Atoms& atoms,
     float alpha,
     bool need_peratom_virial,
     double mesh_spacing,
@@ -1664,14 +1658,14 @@ struct Force::Collective::Mesh {
   int fields = 0;
 
   void reset_fft(MultiGPU& devices);
-  void locate(MultiGPU& devices, const Box& box, const Reciprocal_Atoms* atoms, const char* label);
-  void channel(MultiGPU& devices, const Reciprocal_Atoms* atoms, bool vdw);
+  void locate(MultiGPU& devices, const Box& box, const Reciprocal_Atoms& atoms, const char* label);
+  void channel(MultiGPU& devices, const Reciprocal_Atoms& atoms, bool vdw);
 
 private:
   void transform(MultiGPU& devices, bool inverse);
   void exchange(MultiGPU& devices, bool reverse, unsigned* sources);
   template <int nfields>
-  void apply_mesh(MultiGPU& devices, const Reciprocal_Atoms* atoms, bool vdw, Mesh_Average average);
+  void apply_mesh(MultiGPU& devices, const Reciprocal_Atoms& atoms, bool vdw, Mesh_Average average);
 };
 
 static gpufftHandle create_plan(int rank, int* dimensions, int batch, gpuStream_t stream)
@@ -1907,7 +1901,11 @@ static __global__ void mesh_values(
   const Mesh_Point* points,
   gpufftComplex* grid,
   gpufftComplex* halo,
-  Reciprocal_Atoms atoms,
+  const float* source_field,
+  float* D,
+  double* potential,
+  double* force,
+  double* virial,
   bool vdw,
   float alpha,
   Mesh_Average average)
@@ -1916,7 +1914,7 @@ static __global__ void mesh_values(
   if (i >= n)
     return;
   const Mesh_Point point = points[i];
-  const float source = vdw ? atoms.C6[i] : atoms.charge[i];
+  const float source = source_field[i];
   const int axis = layout.axis;
   const int x = (axis + 1) % 3;
   const int y = (axis + 2) % 3;
@@ -1957,16 +1955,14 @@ static __global__ void mesh_values(
     return;
 
   const float prefactor = vdw ? 1.0f : K_C_SP;
-  float* D = vdw ? atoms.D_C6 : atoms.D_real;
-  pppm_add_fields<fields == 10>(
-    i, n, prefactor, source, values, D, atoms.force, atoms.virial, atoms.potential);
+  pppm_add_fields<fields == 10>(i, n, prefactor, source, values, D, force, virial, potential);
   if (fields == 4) {
     for (int d = 0; d < 6; ++d)
-      pppm_add_virial(i, n, d, average.value[d], atoms.virial);
-    atoms.potential[i] += average.value[6];
+      pppm_add_virial(i, n, d, average.value[d], virial);
+    potential[i] += average.value[6];
   }
   if (vdw)
-    pppm_add_vdw_self(alpha, source, D[i], atoms.potential[i]);
+    pppm_add_vdw_self(alpha, source, D[i], potential[i]);
 }
 
 template <bool per_atom>
@@ -2027,7 +2023,7 @@ evaluate_modes(PPPM::Para para, FFT_Layout layout, bool vdw, gpufftComplex* mesh
 }
 
 void Force::Collective::Mesh::locate(
-  MultiGPU& devices, const Box& box, const Reciprocal_Atoms* atoms, const char* label)
+  MultiGPU& devices, const Box& box, const Reciprocal_Atoms& atoms, const char* label)
 {
   const int count = devices.number_of_partitions();
   if (!extent.size())
@@ -2054,7 +2050,7 @@ void Force::Collective::Mesh::locate(
         box,
         fft[p].layout,
         local.atom.position_per_atom.data(),
-        label ? atoms[p].charge : nullptr,
+        label ? atoms.charge[p] : nullptr,
         w.points.data(),
         w.bounds.data(),
         devices.partition(p).mapped_error);
@@ -2124,7 +2120,7 @@ void Force::Collective::Mesh::exchange(MultiGPU& devices, bool reverse, unsigned
 
 template <int nfields>
 void Force::Collective::Mesh::apply_mesh(
-  MultiGPU& devices, const Reciprocal_Atoms* atoms, bool vdw, Mesh_Average average)
+  MultiGPU& devices, const Reciprocal_Atoms& atoms, bool vdw, Mesh_Average average)
 {
   for (auto local : make_atom_range(&devices)) {
     const int p = local.index;
@@ -2147,7 +2143,11 @@ void Force::Collective::Mesh::apply_mesh(
         w.points.data(),
         fft[p].grid.data(),
         w.halo.data(),
-        atoms[p],
+        vdw ? atoms.C6[p] : atoms.charge[p],
+        vdw ? atoms.D_C6[p] : atoms.D_real[p],
+        local.atom.potential_per_atom.data(),
+        local.atom.force_per_atom.data(),
+        local.atom.virial_per_atom.data(),
         vdw,
         para.alpha,
         average);
@@ -2158,7 +2158,7 @@ void Force::Collective::Mesh::apply_mesh(
   }
 }
 
-void Force::Collective::Mesh::channel(MultiGPU& devices, const Reciprocal_Atoms* atoms, bool vdw)
+void Force::Collective::Mesh::channel(MultiGPU& devices, const Reciprocal_Atoms& atoms, bool vdw)
 {
   const int count = devices.number_of_partitions();
   apply_mesh<0>(devices, atoms, vdw, {});
@@ -2210,7 +2210,7 @@ void Force::Collective::Mesh::channel(MultiGPU& devices, const Reciprocal_Atoms*
 void Force::Collective::compute_pppm(
   MultiGPU& devices,
   const Box& box,
-  const Reciprocal_Atoms* atoms,
+  const Reciprocal_Atoms& atoms,
   float alpha,
   bool need_peratom_virial,
   double mesh_spacing,
@@ -2289,9 +2289,7 @@ public:
     if (!box.pbc_z)
       prepare_slab(batch);
 
-    const int count = devices.number_of_partitions();
-    Reciprocal_Atoms atoms[MultiGPU::max_partitions] = {};
-    float* field[MultiGPU::max_partitions] = {};
+    Reciprocal_Atoms atoms{};
     const auto atoms_by_partition = make_atom_range(&devices);
     for (auto local_atoms : atoms_by_partition) {
       const int p = local_atoms.index;
@@ -2312,21 +2310,16 @@ public:
       model.find_neighbors(local, batch.candidates(p), data, part.neighbor_error.data());
       part.read_neighbor_error();
       model.compute_descriptors(local, work.ann, data);
-      field[p] = data.charge.data();
-      atoms[p] = {
-        field[p],
-        data.C6.data(),
-        data.D_real.data(),
-        data.D_C6.data(),
-        local.potential,
-        local.force,
-        local.virial};
+      atoms.charge[p] = data.charge.data();
+      atoms.C6[p] = data.C6.data();
+      atoms.D_real[p] = data.D_real.data();
+      atoms.D_C6[p] = data.D_C6.data();
     }
 
     if (has_charge) {
-      remove_mean(devices, field);
+      remove_mean(devices, atoms.charge);
       if (needs_ghost_charge_)
-        devices.exchange_inner(field);
+        devices.exchange_inner(atoms.charge);
     }
 
     compute_pppm(
@@ -2347,7 +2340,6 @@ public:
         auto& work = partitions_[p];
         const auto local = batch.domain(p);
         model.compute_charge_terms(local, work.data);
-        field[p] = atoms[p].D_real;
         if (batch.publish) {
           local_atoms.atom.model_charge.copy_from_device_async(
             work.data.charge.data(), local.stream);
@@ -2357,14 +2349,11 @@ public:
       }
       if (!box.pbc_z)
         correct_slab(batch, atoms);
-      remove_mean(devices, field);
-      devices.exchange_inner(field);
+      remove_mean(devices, atoms.D_real);
+      devices.exchange_inner(atoms.D_real);
     }
-    if (dispersion) {
-      for (int p = 0; p < count; ++p)
-        field[p] = atoms[p].D_C6;
-      devices.exchange_inner(field);
-    }
+    if (dispersion)
+      devices.exchange_inner(atoms.D_C6);
 
     for (auto local_atoms : atoms_by_partition) {
       if (!local_atoms.atom.number_of_atoms)
@@ -2444,7 +2433,7 @@ private:
     slab_origin_ = bounds[0];
   }
 
-  void correct_slab(const Batch& batch, const Reciprocal_Atoms* atoms)
+  void correct_slab(const Batch& batch, const Reciprocal_Atoms& atoms)
   {
     auto& devices = batch.devices;
     const auto range = make_atom_range(&devices);
@@ -2453,7 +2442,7 @@ private:
         continue;
       const int p = local_atoms.index;
       NEP_Slab::compute_moments(
-        batch.domain(p), atoms[p].charge, 1, sums_[p].data(), slab_origin_, false);
+        batch.domain(p), atoms.charge[p], 1, sums_[p].data(), slab_origin_, false);
     }
     double sums[3];
     devices.reduce_sum(sums_, sums, 3);
@@ -2465,7 +2454,7 @@ private:
         continue;
       const int p = local_atoms.index;
       NEP_Slab::correct(
-        batch.domain(p), atoms[p].charge, atoms[p].D_real, nullptr, slab_origin_, sums);
+        batch.domain(p), atoms.charge[p], atoms.D_real[p], nullptr, slab_origin_, sums);
     }
   }
 
@@ -2524,69 +2513,64 @@ private:
   std::unique_ptr<Partition[]> partitions_;
   std::vector<int> index_, mapped_, ghosts_;
   void update(MultiGPU& devices, int p);
-};
 
-static int local_atom(const std::vector<int>& index, int id)
-{
-  if (index[id] < 0)
-    PRINT_INPUT_ERROR("A molecular topology atom is outside the partition ghost region.");
-  return index[id];
-}
-
-static void remap_term(const std::vector<int>& index, MolecularAngle& angle)
-{
-  angle.first_ = local_atom(index, angle.first_);
-  angle.center_ = local_atom(index, angle.center_);
-  angle.last_ = local_atom(index, angle.last_);
-}
-
-static void remap_term(const std::vector<int>& index, MolecularDihedral& term)
-{
-  for (int& id : term.atoms_)
-    id = local_atom(index, id);
-}
-
-template <int roles, typename T>
-static void local_terms(
-  int owned,
-  const std::vector<int>& ids,
-  const std::vector<int>& index,
-  std::vector<int>& mapped,
-  const std::vector<T>& terms,
-  const std::vector<int>& offsets,
-  const std::vector<int>& indices,
-  std::vector<T>& local,
-  std::vector<int>& local_offsets,
-  std::vector<int>& local_indices)
-{
-  if (terms.empty())
-    return;
-  local_offsets.push_back(0);
-  for (int i = 0; i < owned; ++i) {
-    int id = ids[i];
-    for (int j = offsets[id]; j < offsets[id + 1]; ++j) {
-      const int t = indices[j] / roles;
-      if (mapped[t] < 0) {
-        mapped[t] = static_cast<int>(local.size());
-        local.push_back(terms[t]);
-        remap_term(index, local.back());
-      }
-      local_indices.push_back(roles * mapped[t] + indices[j] % roles);
-    }
-    local_offsets.push_back(static_cast<int>(local_indices.size()));
+  int local_atom(int id) const
+  {
+    if (index_[id] < 0)
+      PRINT_INPUT_ERROR("A molecular topology atom is outside the partition ghost region.");
+    return index_[id];
   }
-  for (int i = 0; i < owned; ++i)
-    for (int j = offsets[ids[i]]; j < offsets[ids[i] + 1]; ++j)
-      mapped[indices[j] / roles] = -1;
-}
+
+  void remap_term(MolecularAngle& angle) const
+  {
+    angle.first_ = local_atom(angle.first_);
+    angle.center_ = local_atom(angle.center_);
+    angle.last_ = local_atom(angle.last_);
+  }
+
+  void remap_term(MolecularDihedral& term) const
+  {
+    for (int& id : term.atoms_)
+      id = local_atom(id);
+  }
+
+  template <int roles, typename T>
+  void local_terms(
+    const Partition& part,
+    const std::vector<T>& terms,
+    const std::vector<int>& offsets,
+    const std::vector<int>& indices,
+    std::vector<T>& local,
+    std::vector<int>& local_offsets,
+    std::vector<int>& local_indices)
+  {
+    if (terms.empty())
+      return;
+    local_offsets.push_back(0);
+    for (int i = 0; i < part.owned; ++i) {
+      const int id = part.ids[i];
+      for (int j = offsets[id]; j < offsets[id + 1]; ++j) {
+        const int t = indices[j] / roles;
+        if (mapped_[t] < 0) {
+          mapped_[t] = static_cast<int>(local.size());
+          local.push_back(terms[t]);
+          remap_term(local.back());
+        }
+        local_indices.push_back(roles * mapped_[t] + indices[j] % roles);
+      }
+      local_offsets.push_back(static_cast<int>(local_indices.size()));
+    }
+    for (int i = 0; i < part.owned; ++i)
+      for (int j = offsets[part.ids[i]]; j < offsets[part.ids[i] + 1]; ++j)
+        mapped_[indices[j] / roles] = -1;
+  }
+};
 
 void Force::Molecular_Partitions::update(MultiGPU& devices, int p)
 {
   auto& local_partition = partitions_[p];
   auto& ids = local_partition.ids;
   const auto& input = input_;
-  auto& index = index_;
-  auto& mapped = mapped_;
   auto& part = devices.partition(p);
   const int n = part.atom.number_of_atoms;
   const size_t count = part.num_local;
@@ -2613,7 +2597,7 @@ void Force::Molecular_Partitions::update(MultiGPU& devices, int p)
     local.charges_.reserve(count);
   for (size_t i = 0; i < ids.size(); ++i) {
     int id = ids[i];
-    index[id] = static_cast<int>(i);
+    index_[id] = static_cast<int>(i);
     local.types_.push_back(input.types_[id]);
     if (!input.charges_.empty())
       local.charges_.push_back(input.charges_[id]);
@@ -2625,10 +2609,10 @@ void Force::Molecular_Partitions::update(MultiGPU& devices, int p)
       for (int j = input.offsets_[id]; j < input.offsets_[id + 1]; ++j) {
         int partner = input.partners_[j];
         if (
-          index[partner] < 0 && input.lj_weights_[j] == 0.0f &&
+          index_[partner] < 0 && input.lj_weights_[j] == 0.0f &&
           (input.charges_.empty() || input.charges_[id] == 0.0f || input.charges_[partner] == 0.0f))
           continue;
-        local.partners_.push_back(local_atom(index, partner));
+        local.partners_.push_back(local_atom(partner));
         local.lj_weights_.push_back(input.lj_weights_[j]);
         local.coulomb_weights_.push_back(input.coulomb_weights_[j]);
       }
@@ -2640,17 +2624,14 @@ void Force::Molecular_Partitions::update(MultiGPU& devices, int p)
     for (int i = 0; i < owned; ++i) {
       int id = ids[i];
       for (int j = input.bond_offsets_[id]; j < input.bond_offsets_[id + 1]; ++j) {
-        local.bond_partners_.push_back(local_atom(index, input.bond_partners_[j]));
+        local.bond_partners_.push_back(local_atom(input.bond_partners_[j]));
         local.bond_types_.push_back(input.bond_types_[j]);
       }
       local.bond_offsets_.push_back(static_cast<int>(local.bond_partners_.size()));
     }
   }
   local_terms<1>(
-    owned,
-    ids,
-    index,
-    mapped,
+    local_partition,
     input.angles_,
     input.angle_offsets_,
     input.angle_indices_,
@@ -2658,10 +2639,7 @@ void Force::Molecular_Partitions::update(MultiGPU& devices, int p)
     local.angle_offsets_,
     local.angle_indices_);
   local_terms<4>(
-    owned,
-    ids,
-    index,
-    mapped,
+    local_partition,
     input.dihedrals_,
     input.dihedral_offsets_,
     input.dihedral_indices_,
@@ -2669,10 +2647,7 @@ void Force::Molecular_Partitions::update(MultiGPU& devices, int p)
     local.dihedral_offsets_,
     local.dihedral_indices_);
   local_terms<4>(
-    owned,
-    ids,
-    index,
-    mapped,
+    local_partition,
     input.impropers_,
     input.improper_offsets_,
     input.improper_indices_,
@@ -2680,7 +2655,7 @@ void Force::Molecular_Partitions::update(MultiGPU& devices, int p)
     local.improper_offsets_,
     local.improper_indices_);
   for (int id : ids)
-    index[id] = -1;
+    index_[id] = -1;
   local_partition.work.upload_topology(local, owned);
   CHECK(gpuStreamSynchronize(nullptr));
 }
@@ -2695,7 +2670,7 @@ void Force::Molecular_Partitions::compute_partitions(const Batch& batch)
     partitions_ = std::make_unique<Partition[]>(devices.number_of_partitions());
   if (batch.rebuilt)
     devices.synchronize();
-  Reciprocal_Atoms atoms[MultiGPU::max_partitions] = {};
+  Reciprocal_Atoms atoms{};
   for (auto local : make_atom_range(&devices)) {
     const int p = local.index;
     auto& part = devices.partition(p);
@@ -2709,16 +2684,10 @@ void Force::Molecular_Partitions::compute_partitions(const Batch& batch)
     const auto domain = batch.domain(p);
     work.compute_pairs(domain, part.local_id.data(), batch.candidates(p));
     work.compute_bonded(domain);
-    if (!has_charge)
-      continue;
-    atoms[p] = {
-      atom.charge.data(),
-      nullptr,
-      work.charge_derivative_.data(),
-      nullptr,
-      domain.potential,
-      domain.force,
-      domain.virial};
+    if (has_charge) {
+      atoms.charge[p] = atom.charge.data();
+      atoms.D_real[p] = work.charge_derivative_.data();
+    }
   }
   if (has_charge)
     compute_pppm(devices, batch.box, atoms, alpha_, true, input_.pppm_spacing_, true, false);
