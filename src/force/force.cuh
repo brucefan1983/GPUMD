@@ -59,7 +59,6 @@ public:
   {
     return cutoff <= request_.coverage ? request_.list : Candidate_List{};
   }
-  bool can_stream_verlet() const;
   Candidate_List requested_neighbors() const { return request_.list; }
 
   void parse_potential(
@@ -80,6 +79,7 @@ public:
     int* position_image = nullptr);
 
   enum class Evaluation { Synchronized, Step, StreamVerlet, Minimization };
+  Evaluation step_evaluation(bool nve, bool updates) const;
   void compute(
     Box& box,
     Atom& atom,

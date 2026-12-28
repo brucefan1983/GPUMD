@@ -21,6 +21,7 @@ Major contributors:
 #include "atom.cuh"
 #include "box.cuh"
 #include "local_atoms.cuh"
+#include "measure/modify/deform.cuh"
 #include "utilities/error.cuh"
 #include "utilities/gpu_macro.cuh"
 #include <algorithm>
@@ -354,4 +355,39 @@ MultiGPU::Atom_Samples::read_block(size_t i, size_t width, GPU_Pinned_Vector<dou
   auto atoms = local(i);
   CHECK(gpuStreamSynchronize(atoms.stream));
   return partial.data() + (i % batch) * width;
+}
+
+void MultiGPU::change_box(const Box& box, const double deformation_matrix[3][3])
+{
+  if (distributed() && !initialized()) {
+    auto& x = atom_->cpu_position_per_atom;
+    const int n = atom_->number_of_atoms;
+    for (int i = 0; i < n; ++i) {
+      double old[3] = {x[i], x[i + n], x[i + 2 * n]};
+      for (int d = 0; d < 3; ++d)
+        x[i + d * n] = deformation_matrix[d][0] * old[0] + deformation_matrix[d][1] * old[1] +
+                       deformation_matrix[d][2] * old[2];
+    }
+  } else {
+    check_box(box);
+    deform_atoms(make_atom_range(*atom_), deformation_matrix);
+    synchronize();
+  }
+}
+
+void Local_Atom_Range::scale_positions(
+  int components,
+  const double* factors,
+  void (*scale)(int, double*, int, const double*, gpuStream_t)) const
+{
+  const bool sample = multi_ && multi_->scale_ghosts_for_sampling(components, factors);
+  for (auto local : *this) {
+    auto& atom = local.atom;
+    scale(atom.number_of_atoms, atom.position_per_atom.data(), components, factors, local.stream);
+    if (sample) {
+      auto& position = multi_->local_position(local.index);
+      scale(
+        static_cast<int>(position.size() / 3), position.data(), components, factors, local.stream);
+    }
+  }
 }

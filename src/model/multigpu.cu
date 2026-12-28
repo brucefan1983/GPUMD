@@ -2076,9 +2076,9 @@ void MultiGPU::prepare_thermo(bool last_step, bool sample)
   sample_thermo_ = on_host && sample;
 }
 
-void MultiGPU::synchronize_mixed_streams()
+void MultiGPU::finish_updates(bool updated)
 {
-  if (!uses_partition_streams())
+  if (updated && !uses_partition_streams())
     synchronize();
 }
 
@@ -2088,7 +2088,7 @@ void MultiGPU::finish_integration(const Box& box, bool read_atoms, bool unwrappe
     atom_->update_unwrapped_position(box);
     return;
   }
-  synchronize_mixed_streams();
+  finish_updates();
   if (unwrapped_enabled_ && (unwrapped || atom_->has_spin))
     update_unwrapped_position(box);
   else if (
@@ -3478,12 +3478,15 @@ void Force::initialize_partitions(const Box& box)
   multigpu_->initialize(box, cutoff, !has_non_nep_ && !spin_runtime_);
 }
 
-bool Force::can_stream_verlet() const
+Force::Evaluation Force::step_evaluation(bool nve, bool updates) const
 {
-  if (!multigpu_ || multigpu_->global_atom().has_spin)
-    return false;
-  return is_short_range_nep_ ||
-         (has_non_nep_ && !partitioned_.empty() && !partitioned_.front().copies.empty());
+  if (!nve || !multigpu_ || multigpu_->global_atom().has_spin || updates)
+    return Evaluation::Step;
+  if (
+    is_short_range_nep_ ||
+    (has_non_nep_ && !partitioned_.empty() && !partitioned_.front().copies.empty()))
+    return Evaluation::StreamVerlet;
+  return Evaluation::Step;
 }
 
 Potential& Force::partition_potential(size_t index, int p)

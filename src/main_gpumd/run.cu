@@ -26,7 +26,6 @@ Major contributors:
 #include "integrate/replica/replica.cuh"
 #include "mc/gcmc_driver.cuh"
 #include "measure/measure.cuh"
-#include "measure/modify/deform.cuh"
 #include "minimize/minimize.cuh"
 #include "model/atom.cuh"
 #include "model/box.cuh"
@@ -261,8 +260,7 @@ void Run::compute_force(Force::Evaluation evaluation)
   } else {
     force_.compute(box_, atom_, group_, evaluation);
   }
-  if (evaluation == Force::Evaluation::Synchronized || !atom_.partitions || atom_.has_spin)
-    make_atom_range(atom_).update_unwrapped_position(box_);
+  make_atom_range(atom_).finish_force(box_, evaluation == Force::Evaluation::Synchronized);
 }
 
 void Run::perform_a_run(const int number_of_steps)
@@ -290,8 +288,7 @@ void Run::perform_a_run(const int number_of_steps)
   compute_force();
   measure_.setup_force(time_step_, integrate_, group_, atom_, box_, force_);
 
-  const bool stream_verlet =
-    type == EnsembleType::NVE && force_.can_stream_verlet() && !measure_.has_updates();
+  const auto evaluation = force_.step_evaluation(type == EnsembleType::NVE, measure_.has_updates());
   const double initial_time_step = time_step_;
   const int progress_interval = std::max(1, number_of_steps / 10);
   if (adaptive_time_step && max_v2_.empty()) {
@@ -314,13 +311,14 @@ void Run::perform_a_run(const int number_of_steps)
 
     integrate_.compute1(time_step_, step, number_of_steps, group_, box_, atom_, thermo_);
 
+    if (multi)
+      multi->finish_updates();
     measure_.post_integrate1(step, time_step_, integrate_, group_, atom_, box_, force_);
 
     force_.advance_temperature();
 
     measure_.pre_force(number_of_steps, step, time_step_, integrate_, group_, atom_, box_, force_);
-    compute_force(
-      stream_verlet && !sample.atoms ? Force::Evaluation::StreamVerlet : Force::Evaluation::Step);
+    compute_force(sample.atoms ? Force::Evaluation::Step : evaluation);
     measure_.post_force(step, time_step_, integrate_, group_, atom_, box_, force_);
 
     if (multi)
@@ -699,20 +697,7 @@ void Run::parse_change_box(const std::vector<std::string>& tokens)
   }
   box_ = new_box;
 
-  if (multigpu_.distributed() && !multigpu_.initialized()) {
-    auto& x = atom_.cpu_position_per_atom;
-    const int n = atom_.number_of_atoms;
-    for (int i = 0; i < n; ++i) {
-      double old[3] = {x[i], x[i + n], x[i + 2 * n]};
-      for (int d = 0; d < 3; ++d)
-        x[i + d * n] = deformation_matrix[d][0] * old[0] + deformation_matrix[d][1] * old[1] +
-                       deformation_matrix[d][2] * old[2];
-    }
-  } else {
-    multigpu_.check_box(box_);
-    deform_atoms(make_atom_range(atom_), deformation_matrix);
-    multigpu_.synchronize();
-  }
+  multigpu_.change_box(box_, deformation_matrix);
 
   printf("    Changed box h = [a, b, c] is\n");
   for (int d1 = 0; d1 < 3; ++d1) {

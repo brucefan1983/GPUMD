@@ -101,7 +101,8 @@ public:
   static void structure_options(const std::string& name, bool& scale, bool& mirror);
   void configure_integration(Integration mode);
   void prepare_thermo(bool last_step = false, bool sample = false);
-  void synchronize_mixed_streams();
+  void finish_updates(bool updated = true);
+  void change_box(const Box& box, const double deformation_matrix[3][3]);
   void finish_integration(const Box& box, bool read_atoms, bool unwrapped);
   bool scale_ghosts_for_sampling(int components, const double* factors) const;
   bool find_thermo(
@@ -304,6 +305,15 @@ public:
   int size() const { return multi_ ? multi_->number_of_partitions() : 1; }
   void gather(GPU_Vector<double> Atom::* field, std::vector<double>& values) const;
   void scatter(GPU_Vector<double> Atom::* field, const std::vector<double>& values) const;
+  void finish_force(const Box& box, bool synchronized) const
+  {
+    if (synchronized || !multi_ || global_.has_spin)
+      update_unwrapped_position(box);
+  }
+  void scale_positions(
+    int components,
+    const double* factors,
+    void (*scale)(int, double*, int, const double*, gpuStream_t)) const;
   void update_unwrapped_position(const Box& box) const
   {
     if (multi_) {

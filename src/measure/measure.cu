@@ -566,6 +566,8 @@ void Measure::pre_run(
   Force& force)
 {
   sample_.bind(atom.partitions);
+  if (atom.partitions)
+    atom.partitions->structure_cutoff = 0.0;
   check_compatibility(adaptive_time_step, integrate, group, force);
   samples_.reserve(actions_.size());
   for (auto& action : actions_) {
@@ -680,6 +682,6 @@ void Measure::post_force(
 {
   for (auto* action : after_force_)
     action->post_force(step, time_step, integrate, group, atom, box, force);
-  if (!after_force_.empty() && sample_.multigpu())
-    sample_.multigpu()->synchronize_mixed_streams();
+  if (sample_.multigpu())
+    sample_.multigpu()->finish_updates(!after_force_.empty());
 }

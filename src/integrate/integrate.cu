@@ -221,8 +221,6 @@ void Integrate::compute1(
   if (atom.partitions)
     atom.partitions->prepare_thermo();
   ensemble.compute1(time_step, step, number_of_steps, group, box, atom, thermo);
-  if (atom.partitions)
-    atom.partitions->synchronize_mixed_streams();
 }
 
 void Integrate::compute2(

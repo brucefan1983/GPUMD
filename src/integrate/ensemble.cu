@@ -877,25 +877,6 @@ scale_npt_coordinates(int n, double* x, int components, const double* factors, g
 
 void Ensemble::scale_positions_npt(Atom& atom, const double* factors)
 {
-  const int components = num_target_pressure_components;
-  const bool sample =
-    atom.partitions && atom.partitions->scale_ghosts_for_sampling(components, factors);
-  for (auto local_atoms : get_local_atoms(atom)) {
-    auto& local = local_atoms.atom;
-    scale_npt_coordinates(
-      local.number_of_atoms,
-      local.position_per_atom.data(),
-      components,
-      factors,
-      local_atoms.stream);
-    if (sample) {
-      auto& position = atom.partitions->local_position(local_atoms.index);
-      scale_npt_coordinates(
-        static_cast<int>(position.size() / 3),
-        position.data(),
-        components,
-        factors,
-        local_atoms.stream);
-    }
-  }
+  get_local_atoms(atom).scale_positions(
+    num_target_pressure_components, factors, scale_npt_coordinates);
 }
