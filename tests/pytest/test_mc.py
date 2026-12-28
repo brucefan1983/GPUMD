@@ -5,6 +5,7 @@ GCMC additionally verifies insertion/deletion, local trial energy, particle
 selection and preservation of user input files. No tests invoke private kernels.
 """
 from collections import Counter
+from functools import partial
 from pathlib import Path
 import re
 import shutil
@@ -246,6 +247,49 @@ def test_gcmc_keeps_an_existing_subrun_file(tmp_path, gpumd_command):
     assert 'gcmc_subrun.xyz already exists' in result.stdout + result.stderr
     assert subrun.read_text() == 'keep\n'
     assert not (tmp_path / 'model.xyz.original').exists()
+
+def test_gcmc_rejects_skipped_group_id(tmp_path, gpumd_command):
+    run = _gcmc_run_in('mc gcmc 10 1 300 300 0.5 1 1 C 0 12.011 auto group 0 3')
+    result = _run(tmp_path, gpumd_command, run, write_model=_write_grouped_model)
+    assert result.returncode == 1
+    assert 'existing group ID or the next consecutive ID' in result.stderr
+    assert not (tmp_path / 'model.xyz.original').exists()
+
+
+@pytest.mark.parametrize('last_labels,missing_method', [
+    ('2 0', 0),
+    ('0 2', 1),
+    ('0 0', None),
+])
+def test_gcmc_group_deletion(tmp_path, gpumd_command, last_labels, missing_method):
+    def write_model(path):
+        path.write_text(
+            '4\nLattice="20 0 0 0 20 0 0 0 20" pbc="T T T" Properties=species:S:1:pos:R:3:group:I:2\n'
+            'C 5 5 5 0 0\nC 5 15 15 0 0\nC 15 5 5 1 1\n'
+            f'C 15 15 15 {last_labels}\n'
+        )
+
+    setup = 'potential nep_C.txt\ntime_step 0.000001\nensemble nve\n'
+    delete = 'mc gcmc 1 128 300 300 0.001 1 1 C -100 12.011 auto seed 3 group 0 1\nrun 1\n'
+    result = _run(tmp_path, gpumd_command, setup + delete, write_model=write_model)
+    model = tmp_path / 'model.xyz'
+    if missing_method is not None:
+        assert result.returncode == 1, result.stdout + result.stderr
+        assert f'Group 1 of grouping method {missing_method} is empty.' in result.stderr
+        original = read(tmp_path / 'model.xyz.original', format='extxyz')
+        np.testing.assert_array_equal(read(model).arrays['group'], original.arrays['group'])
+        return
+
+    assert result.returncode == 0, result.stdout + result.stderr
+    np.testing.assert_array_equal(read(model).arrays['group'], np.zeros((3, 2), dtype=int))
+    restart = tmp_path / 'restart'
+    restart.mkdir()
+    insert = 'mc gcmc 1 1 300 300 0.999 1 1 C 100 12.011 auto seed 3 group 0 1\nrun 1\n'
+    result = _run(restart, gpumd_command, setup + insert, write_model=partial(shutil.copyfile, model))
+    assert result.returncode == 0, result.stdout + result.stderr
+    np.testing.assert_array_equal(read(restart / 'model.xyz').arrays['group'],
+                                  [[0, 0], [0, 0], [0, 0], [1, 0]])
+
 
 def test_gcmc_writes_outputs_at_the_steps_of_the_whole_run(tmp_path, gpumd_command):
     run_in = (

@@ -409,6 +409,7 @@ void initialize_position(
   const int num_grouping_methods = static_cast<int>(group.size());
   for (int m = 0; m < num_grouping_methods; ++m) {
     group[m].update();
+    check_group_sizes(m, group[m].cpu_size);
     group[m].print_size(m);
   }
 

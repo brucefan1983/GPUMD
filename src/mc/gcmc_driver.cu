@@ -220,13 +220,27 @@ void write_model(
   atom.velocity_per_atom.copy_to_host(atom.cpu_velocity_per_atom.data());
 
   int num_atoms = 0;
+  int num_inserted = 0;
   for (int n = 0; n < cap; ++n) {
     if (atom.cpu_type[n] >= 0) {
       ++num_atoms;
+      if (n >= num_original_atoms)
+        ++num_inserted;
     }
   }
   if (num_atoms < 2) {
     PRINT_INPUT_ERROR("mc gcmc left fewer than 2 atoms, which the next sub-run cannot use.\n");
+  }
+  for (int m = 0; m < (int)groups.size(); ++m) {
+    std::vector<int> sizes(groups[m].number + 1, 0);
+    sizes[m == grouping_method ? group_id : 0] = num_inserted;
+    for (int n = 0; n < num_original_atoms; ++n) {
+      if (atom.cpu_type[n] >= 0)
+        ++sizes[groups[m].cpu_label[n]];
+    }
+    while (!sizes.empty() && sizes.back() == 0)
+      sizes.pop_back();
+    check_group_sizes(m, sizes);
   }
 
   FILE* fid = my_fopen(filename.c_str(), "w");
@@ -618,6 +632,9 @@ void GCMC_Driver::initialize(const RunInput& run_input)
   if (grouping_method_ >= num_grouping_methods_) {
     PRINT_INPUT_ERROR("grouping method of mc gcmc should be less than the number of grouping "
                       "methods in model.xyz.\n");
+  }
+  if (grouping_method_ >= 0 && group_id_ > groups[grouping_method_].number) {
+    PRINT_INPUT_ERROR("mc gcmc requires an existing group ID or the next consecutive ID.");
   }
 
   create_ensemble(run_input, atom);
