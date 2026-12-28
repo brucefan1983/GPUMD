@@ -215,6 +215,11 @@ void Force::parse_potential(
     const auto file = Spin_Runtime::read_model(tokens[1]);
     potential = multigpu_ ? create_spin_partitions(file)
                           : spin_runtime_->create_potential(file, atom.number_of_atoms);
+  } else if (
+    mode == Partition_Mode::Molecular && molecular_input_ && tokens.size() == 3 &&
+    !run_input.contains("dftd3")) {
+    potential = create_cached_molecular(atom);
+    molecular_input_.reset();
   } else if (multigpu_) {
     potential = create_partitioned_potential(mode, model, tokens, box, atom, run_input);
   } else {

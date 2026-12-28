@@ -20,6 +20,8 @@ Major contributors:
 
 #include "force/force.cuh"
 #include "force/long_range/pppm_kernels.cuh"
+#include "force/molecular/input.cuh"
+#include "force/molecular/molecular.cuh"
 #include "force/neighbor.cuh"
 #include "force/nep/nep.cuh"
 #include "force/nep/nep_model.cuh"
@@ -32,6 +34,7 @@ Major contributors:
 #include "force/single_potential.cuh"
 #include "integrate/thermo.cuh"
 #include "measure/action.cuh"
+#include "measure/sample.cuh"
 #include "model/box.cuh"
 #include "model/local_atoms.cuh"
 #include "model/read_xyz.cuh"
@@ -47,6 +50,7 @@ Major contributors:
 #include <climits>
 #include <cmath>
 #include <cstdlib>
+#include <fstream>
 #include <memory>
 #include <utility>
 #ifndef USE_HIP
@@ -81,6 +85,7 @@ struct MultiGPU::Partition {
   GPU_Vector<double> local_position;
   GPU_Vector<double> local_spin;
   GPU_Vector<int> local_type;
+  GPU_Vector<int> local_id;
   NeighborManager neighbor_manager;
   GPU_Pinned_Vector<unsigned char> readback;
 
@@ -137,8 +142,8 @@ struct MultiGPU::Exchange {
   GPU_Event host_ready;
   GPU_Vector<double> send_values;
   GPU_Vector<double> receive_values;
-  GPU_Vector<int> send_type;
-  GPU_Vector<int> receive_type;
+  GPU_Vector<int2> send_metadata;
+  GPU_Vector<int2> receive_metadata;
   GPU_Vector<float> send_field;
   int starts[max_partitions + 1] = {};
   int size(int k) const { return starts[k + 1] - starts[k]; }
@@ -159,6 +164,8 @@ Atom& MultiGPU::local_atom(int p) { return partitions_[p].atom; }
 
 MultiGPU::Partition& MultiGPU::partition(int p) { return partitions_[p]; }
 
+GPU_Vector<double>& MultiGPU::local_position(int p) { return partitions_[p].local_position; }
+
 void MultiGPU::receive(int from, int to, const void* src, void* dst, size_t bytes)
 {
   transfer_to_current(from, to, src, dst, bytes, partitions_[to].stream);
@@ -172,6 +179,15 @@ Local_Atoms::Local_Atoms(MultiGPU::Partition& part, int p)
     index(p),
     groups_(&part.group)
 {
+}
+
+Structure_Data Structure_Data::Partition::bind(const MultiGPU::Partition& local)
+{
+  groups = &local.group;
+  global_ids = &local.cpu_global_id;
+  cells.candidates = candidate_list(local.neighbor_manager, local.num_centers);
+  cells.global_id = local.local_id.data();
+  return {local.local_type, local.local_position, cells, local.atom.number_of_atoms, nullptr, this};
 }
 
 template <typename T>
@@ -498,6 +514,18 @@ static int find_partition_direction(const Box& box, const Atom& atom, int count,
   if (best < 0)
     PRINT_INPUT_ERROR("Each GPU partition must have at least 8 cells.");
   return best;
+}
+
+double MultiGPU::neighbor_cells(const Box& box, double cutoff)
+{
+  const double width = get_buffered_cell_size(cutoff + NEIGHBOR_SKIN);
+  const int periodic[] = {box.pbc_x, box.pbc_y, box.pbc_z};
+  const double volume = box.get_volume();
+  double cells = 1;
+  for (int d = 0; d < 3; ++d)
+    if (periodic[d])
+      cells *= std::max(1.0, std::floor(volume / box.get_area(d) / width));
+  return cells;
 }
 
 void MultiGPU::check_box(const Box& box)
@@ -1044,18 +1072,19 @@ static __global__ void pack_ghosts(
   int size,
   int n,
   const int* order,
+  const int* id,
   const int* type,
   const double* position,
   const double* spin,
   int* send_index,
   double* values,
-  int* send_type)
+  int2* metadata)
 {
   const int i = blockIdx.x * blockDim.x + threadIdx.x;
   if (i < size) {
     const int j = order[i];
     send_index[j] = i;
-    send_type[i] = type[j];
+    metadata[i] = make_int2(type[j], id[j]);
     pack_ghost_values(n, j, i, position, spin, values);
   }
 }
@@ -1065,12 +1094,14 @@ static __global__ void assemble_atoms(
   int end,
   int owned,
   int local,
+  const int* id,
   const int* type,
   const double* position,
   const double* spin,
   const double* values,
-  const int* ghost_type,
+  const int2* metadata,
   double* local_spin,
+  int* local_id,
   int* local_type,
   double* local_position)
 {
@@ -1078,8 +1109,10 @@ static __global__ void assemble_atoms(
   if (i < end) {
     const int j = i - owned;
     const size_t offset = i < owned ? 0 : size_t(j) * (local_spin ? 6 : 3);
-    if (local_type)
-      local_type[i] = i < owned ? type[i] : ghost_type[j];
+    if (local_id) {
+      local_id[i] = i < owned ? id[i] : metadata[j].y;
+      local_type[i] = i < owned ? type[i] : metadata[j].x;
+    }
     for (int d = 0; d < 3; ++d) {
       local_position[i + d * local] = i < owned ? position[i + d * owned] : values[offset + d];
       if (local_spin)
@@ -1098,13 +1131,15 @@ void MultiGPU::Exchange::assemble(
     end,
     part.atom.number_of_atoms,
     part.num_local,
+    part.global_id.data(),
     part.atom.type.data(),
     part.atom.position_per_atom.data(),
     part.atom.spin_per_atom.data(),
     receive_values.data(),
-    receive_type.data(),
+    receive_metadata.data(),
     part.local_spin.data(),
-    rebuild ? part.local_type.data() : nullptr,
+    rebuild ? part.local_id.data() : nullptr,
+    part.local_type.data(),
     part.local_position.data());
   GPU_CHECK_KERNEL
 }
@@ -1180,6 +1215,7 @@ static void resize_local(MultiGPU::Partition& part)
     PRINT_INPUT_ERROR("Too many local and ghost atoms.");
   if (part.local_type.size() != n) {
     MultiGPU::resize_field(part.local_type, n);
+    MultiGPU::resize_field(part.local_id, n);
     MultiGPU::resize_field(part.local_position, 3 * n);
     if (part.atom.has_spin)
       MultiGPU::resize_field(part.local_spin, 3 * n);
@@ -1303,18 +1339,19 @@ bool MultiGPU::update_partitions(Box& box)
       const auto stream = part.stream.get();
       const int n = part.atom.number_of_atoms;
       data.prepare_indices(n, 4, false, stream);
-      ensure_capacity(data.send_type, outgoing);
+      ensure_capacity(data.send_metadata, outgoing);
       ensure_capacity(data.send_values, width * outgoing);
       pack_ghosts<<<(outgoing - 1) / 128 + 1, 128, 0, stream>>>(
         outgoing,
         n,
         data.order.data(),
+        part.global_id.data(),
         part.atom.type.data(),
         part.atom.position_per_atom.data(),
         part.atom.spin_per_atom.data(),
         data.bucket.data(),
         data.send_values.data(),
-        data.send_type.data());
+        data.send_metadata.data());
       GPU_CHECK_KERNEL
       if (use_transfer_events)
         part.send_ready.record_on_current_device(stream);
@@ -1332,7 +1369,7 @@ bool MultiGPU::update_partitions(Box& box)
     if (rebuild) {
       resize_local(part);
       ensure_capacity(data.receive_values, width * (part.num_local - n));
-      ensure_capacity(data.receive_type, part.num_local - n);
+      ensure_capacity(data.receive_metadata, part.num_local - n);
     }
     for (const auto& block : data.ghosts) {
       auto& src = exchanges_[block.from];
@@ -1359,9 +1396,9 @@ bool MultiGPU::update_partitions(Box& box)
         receive(
           block.from,
           p,
-          src.send_type.data() + block.start,
-          data.receive_type.data() + block.offset,
-          sizeof(int) * block.size);
+          src.send_metadata.data() + block.start,
+          data.receive_metadata.data() + block.offset,
+          sizeof(int2) * block.size);
     }
     if (part.num_local == 0) {
       continue;
@@ -1593,6 +1630,8 @@ template void MultiGPU::gather(
   bool);
 template void MultiGPU::gather(
   GPU_Vector<float> Atom::*, std::vector<float>&, GPU_Vector<float>*, std::vector<float>*, bool);
+template void MultiGPU::gather(
+  GPU_Vector<int> Atom::*, std::vector<int>&, GPU_Vector<int>*, std::vector<int>*, bool);
 
 template <typename T>
 void MultiGPU::scatter(
@@ -1630,11 +1669,144 @@ template void
 MultiGPU::scatter(GPU_Vector<float> Atom::*, const std::vector<float>&, GPU_Vector<float>*);
 template void MultiGPU::scatter(GPU_Vector<int> Atom::*, const std::vector<int>&, GPU_Vector<int>*);
 
+void MultiGPU::build_routes(State_Route* routes, const std::vector<std::vector<int>>& target)
+{
+  const int count = number_of_partitions_;
+  std::vector<int> owner(number_of_atoms(), -1), index(number_of_atoms());
+  std::vector<int> send[max_partitions], receive[max_partitions];
+  for (int p = 0; p < count; ++p) {
+    auto& route = routes[p];
+    const auto& ids = partitions_[p].cpu_global_id;
+    route.active = true;
+    route.count = target[p].size();
+    send[p].reserve(ids.size());
+    receive[p].resize(target[p].size());
+    for (size_t i = 0; i < ids.size(); ++i) {
+      const int id = ids[i];
+      if (id < 0 || id >= number_of_atoms() || owner[id] != -1)
+        PRINT_INPUT_ERROR("Invalid global atom index in partition layout.");
+      owner[id] = p;
+      index[id] = i;
+    }
+  }
+  for (int p = 0; p < count; ++p) {
+    auto* incoming = routes[p].incoming;
+    for (int q = 0; q < count; ++q)
+      incoming[q] = {static_cast<int>(send[q].size()), 0, 0};
+    for (size_t i = 0; i < target[p].size(); ++i) {
+      const int id = target[p][i];
+      if (id < 0 || id >= number_of_atoms() || owner[id] < 0)
+        PRINT_INPUT_ERROR("Per-atom state lost an atom during migration.");
+      const int q = owner[id];
+      receive[p][i] = incoming[q].size++;
+      send[q].push_back(index[id]);
+    }
+    for (int q = 1; q < count; ++q)
+      incoming[q].offset = incoming[q - 1].offset + incoming[q - 1].size;
+    for (size_t i = 0; i < target[p].size(); ++i)
+      receive[p][i] += incoming[owner[target[p][i]]].offset;
+  }
+  for (int p = 0; p < count; ++p) {
+    auto& route = routes[p];
+    gpu_detail::Device_Guard guard(device_id(p));
+    MultiGPU::resize_field(route.pack, send[p].size());
+    MultiGPU::resize_field(route.unpack, receive[p].size());
+    route.pack.copy_from_host_async(send[p].data(), stream(p));
+    route.unpack.copy_from_host_async(receive[p].data(), stream(p));
+  }
+  for (int p = 0; p < count; ++p)
+    partitions_[p].synchronize_stream(p);
+}
+
 static unsigned char* state_buffer(GPU_Vector<unsigned char>& buffer, size_t bytes)
 {
   if (buffer.size() != bytes)
     MultiGPU::resize_field(buffer, bytes);
   return buffer.data();
+}
+
+static __global__ void pack_samples(
+  size_t count,
+  size_t n,
+  const int* index,
+  const double* values,
+  const double* virial,
+  int virial_count,
+  int direction,
+  double* send)
+{
+  const size_t i = blockIdx.x * blockDim.x + threadIdx.x;
+  if (i >= count)
+    return;
+  const size_t atom = index[i];
+  double* packet = send + i * (3 + virial_count);
+  for (int d = 0; d < 3; ++d)
+    packet[d] = values[d * n + atom];
+  const int tensor[3][3] = {{0, 3, 4}, {6, 1, 5}, {7, 8, 2}};
+  for (int d = 0; d < virial_count; ++d) {
+    const int component = tensor[direction][d];
+    packet[3 + d] = virial[component * n + atom];
+  }
+}
+
+static __global__ void unpack_samples(
+  MultiGPU::Sample_Block block, const int* index, const double* receive, int width, int step)
+{
+  const size_t i = blockIdx.x * blockDim.x + threadIdx.x;
+  if (i >= block.size)
+    return;
+  const size_t atom = index[block.offset + i];
+  for (int d = 0; d < width; ++d)
+    block.fields[d][step * block.size + i] = receive[atom * width + d];
+}
+
+void MultiGPU::sample_atoms(Atom_Samples& samples, GPU_Vector<double> Atom::* field, int direction)
+{
+  if (direction >= 3)
+    PRINT_INPUT_ERROR("Invalid virial components for atom sampling.");
+  if (samples.routes.empty() || samples.generation != atom_generation_) {
+    samples.routes.resize(number_of_partitions_);
+    build_routes(samples.routes.data(), samples.ids);
+    samples.generation = atom_generation_;
+  }
+  const int virial_count = direction < 0 ? 0 : 3;
+  samples.width = 3 + virial_count;
+  const size_t bytes = samples.width * sizeof(double);
+  for (int p = 0; p < number_of_partitions_; ++p) {
+    gpu_detail::Device_Guard guard(device_id(p));
+    const auto& route = samples.routes[p];
+    const auto& atom = local_atom(p);
+    const size_t n = atom.number_of_atoms;
+    const size_t count = route.pack.size();
+    auto* send = state_buffer(state_send_[p], count * bytes);
+    if (!count)
+      continue;
+    if ((atom.*field).size() != 3 * n || (virial_count && atom.virial_per_atom.size() != 9 * n))
+      PRINT_INPUT_ERROR("Invalid partition data size for transport sampling.");
+    pack_samples<<<(count + 127) / 128, 128, 0, stream(p)>>>(
+      count,
+      n,
+      route.pack.data(),
+      (atom.*field).data(),
+      atom.virial_per_atom.data(),
+      virial_count,
+      direction,
+      reinterpret_cast<double*>(send));
+    GPU_CHECK_KERNEL
+  }
+  transfer_state(samples.routes.data(), bytes);
+}
+
+void MultiGPU::store_sample(const Atom_Samples& samples, const Sample_Block& block, int step)
+{
+  const int p = block.partition;
+  unpack_samples<<<(block.size + 127) / 128, 128, 0, stream(p)>>>(
+    block,
+    samples.routes[p].unpack.data(),
+    reinterpret_cast<const double*>(state_receive_[p].data()),
+    samples.width,
+    step);
+  GPU_CHECK_KERNEL
 }
 
 template <bool pack, typename T>
@@ -1707,24 +1879,24 @@ void MultiGPU::pack_state(
     reorder_state<true>(n, bytes, planes, route.pack.data(), field, send, stream(p));
 }
 
-void MultiGPU::transfer_state(size_t bytes, void* const* target, size_t planes)
+void MultiGPU::transfer_state(
+  const State_Route* route, size_t bytes, void* const* target, size_t planes)
 {
   const int count = number_of_partitions_;
-  order_partition_streams(migration_);
+  order_partition_streams(route);
   for (int p = 0; p < count; ++p) {
-    const auto& route = migration_[p];
-    if (!route.active)
+    if (!route[p].active)
       continue;
     auto& part = partitions_[p];
     gpu_detail::Device_Guard guard(part.device_id);
-    const size_t n = route.count;
-    auto* dst = planes == 1 ? static_cast<unsigned char*>(target[p])
-                            : state_buffer(state_receive_[p], n * bytes);
-    const size_t kept = route.kept * bytes;
+    const size_t n = route[p].count;
+    auto* dst = target && planes == 1 ? static_cast<unsigned char*>(target[p])
+                                      : state_buffer(state_receive_[p], n * bytes);
+    const size_t kept = route[p].kept * bytes;
     if (kept)
       receive(p, p, state_send_[p].data() + state_send_[p].size() - kept, dst, kept);
     for (int q = 0; q < count; ++q) {
-      const auto& block = route.incoming[q];
+      const auto& block = route[p].incoming[q];
       if (block.size)
         receive(
           q,
@@ -1736,7 +1908,7 @@ void MultiGPU::transfer_state(size_t bytes, void* const* target, size_t planes)
     if (planes > 1 && n)
       reorder_state<false>(n, bytes, planes, nullptr, dst, target[p], stream(p));
   }
-  order_partition_streams(migration_);
+  order_partition_streams(route);
 }
 
 const double*
@@ -1868,8 +2040,55 @@ void MultiGPU::finish_integration(const Box& box, bool read_atoms, bool unwrappe
   check_box(box);
 }
 
+bool MultiGPU::scale_ghosts_for_sampling(int components, const double* factors) const
+{
+  if (!(structure_cutoff > 0))
+    return false;
+  double minimum = factors[0];
+  if (components == 3)
+    minimum = std::min({factors[0], factors[1], factors[2]});
+  if (components == 6) {
+    double distortion = 0;
+    for (int i = 0; i < 9; ++i) {
+      double change = factors[i] - (i % 4 == 0);
+      distortion += change * change;
+    }
+    minimum = 1.0 - sqrt(distortion);
+  }
+  if (!(minimum * cutoff() >= structure_cutoff))
+    PRINT_INPUT_ERROR("NPT deformation exceeds the structure neighbor margin. Reduce the time "
+                      "step or analysis cutoff, or use one GPU.");
+  return true;
+}
+
 #ifndef GPUMD_WPE_ENABLED
-static bool supports_command(const std::string& name)
+static double required_cutoff(const RunInput& input)
+{
+  double required = 0.0, cutoff = 0.0;
+  bool scale = false, mirror = false;
+  for (const auto& line : input.lines()) {
+    const auto& t = line.tokens;
+    if (t.empty())
+      continue;
+    const auto& key = t[0];
+    if (key == "run") {
+      if (mirror && cutoff > 0)
+        return -1;
+      required = std::max(required, scale ? cutoff / 0.95 : cutoff);
+      cutoff = 0.0;
+      scale = mirror = false;
+    } else if (t.size() > 1) {
+      if (key == "ensemble") {
+        MultiGPU::structure_options(t[1], scale, mirror);
+      } else {
+        Action::supports_partitions(t, &cutoff);
+      }
+    }
+  }
+  return required;
+}
+
+static bool supports_command(const std::vector<std::string>& tokens)
 {
   static const char* const supported[] = {
     "replicate",
@@ -1883,9 +2102,9 @@ static bool supports_command(const std::string& name)
     "time_step",
     "change_box"};
   for (const auto* command : supported)
-    if (name == command)
+    if (tokens[0] == command)
       return true;
-  return Action::supports_partitions(name);
+  return Action::supports_partitions(tokens);
 }
 #endif
 
@@ -1898,14 +2117,21 @@ Force::Partition_Mode Force::partition_mode(const Potential_Model& model)
     return Partition_Mode::Spin;
   if (model.uses_reciprocal_space())
     return Partition_Mode::Reciprocal;
+  if (model.type == Model::Molecular)
+    return Partition_Mode::Molecular;
   return Partition_Mode::Single;
 }
 
-std::string Force::single_gpu_reason(const RunInput& run_input, const Box& box, const Atom& atom)
+std::string Force::single_gpu_reason(const RunInput& run_input, const Box& box, Atom& atom)
 {
 #ifdef GPUMD_WPE_ENABLED
   return "WPE";
 #else
+  const double required = required_cutoff(run_input);
+  const auto* first_potential = run_input.find_first("potential");
+  if (required < 0)
+    return "structure analysis with a moving mirror";
+  double cutoff = 0;
   bool ewald = false;
   for (const auto& line : run_input.lines()) {
     const auto& tokens = line.tokens;
@@ -1922,7 +2148,7 @@ std::string Force::single_gpu_reason(const RunInput& run_input, const Box& box, 
         return "minimize " + tokens[1];
       continue;
     }
-    if (!supports_command(key))
+    if (!supports_command(tokens))
       return key;
     if (key == "kspace" && tokens.size() >= 2)
       ewald = tokens[1] == "ewald";
@@ -1930,9 +2156,62 @@ std::string Force::single_gpu_reason(const RunInput& run_input, const Box& box, 
       continue;
     const auto filename = get_compact_nep_filename(tokens[1]);
     const auto model = read_potential_model(filename, atom);
-    if (partition_mode(model) == Partition_Mode::Single)
+    const auto mode = partition_mode(model);
+    if (mode == Partition_Mode::Single)
       return "potential " + model.name;
+    if (mode != Partition_Mode::Molecular) {
+      if (required > cutoff) {
+        const bool first = &line == first_potential;
+        if (mode == Partition_Mode::Spin) {
+          const auto file = Spin_Runtime::read_model(filename);
+          cutoff = std::max<double>(
+            cutoff,
+            std::max(
+              {file.rc_radial,
+               file.rc_angular,
+               *std::max_element(file.spin_cutoff.begin(), file.spin_cutoff.end())}));
+        } else if (model.is_nep) {
+          NEP_Model_File file;
+          if (mode == Partition_Mode::Domain) {
+            file = NEP_Model::read(filename.c_str());
+          } else {
+            std::ifstream input(filename);
+            std::string error;
+            if (!file.read(input, error) || !file.validate_md(error))
+              PRINT_INPUT_ERROR(error.c_str());
+          }
+          cutoff = std::max<double>(
+            cutoff, *std::max_element(file.rc_radial.begin(), file.rc_radial.end()));
+          if (first && mode == Partition_Mode::Domain)
+            first_nep_input_ = std::make_unique<NEP_Model_File>(std::move(file));
+        } else {
+          gpu_detail::Device_Guard guard(MultiGPU::partition_device(0));
+          auto potential = create_non_nep_potential(model, tokens, box, atom, run_input, 1);
+          if (!potential)
+            PRINT_INPUT_ERROR("Potential creation failed.");
+          cutoff = std::max(cutoff, potential->rc);
+          if (first && !model.create && !run_input.contains("change_box"))
+            first_domain_potential_ = std::move(potential);
+        }
+      }
+      continue;
+    }
+    if (tokens.size() != 3)
+      continue;
+    molecular_input_ = std::make_unique<MolecularInput>(
+      read_molecular_input(tokens[1].c_str(), tokens[2].c_str(), atom));
+    cutoff = std::max<double>(cutoff, molecular_input_->cutoff_);
+    if (!molecular_input_->pppm_spacing_)
+      for (float charge : molecular_input_->charges_)
+        if (charge != 0.0f)
+          return "molecular Ewald";
+    if (
+      MultiGPU::neighbor_cells(box, molecular_input_->cutoff_) >
+      std::max(1048576.0, 64.0 * atom.number_of_atoms))
+      return "sparse molecular grid";
   }
+  if (required > cutoff)
+    return "structure cutoff";
   if (ewald)
     return "kspace ewald";
   if (!box.pbc_x && !box.pbc_y && !box.pbc_z)
@@ -1941,14 +2220,15 @@ std::string Force::single_gpu_reason(const RunInput& run_input, const Box& box, 
 #endif
 }
 
-int Force::select_partitions(
-  int partitions, const RunInput& run_input, const Box& box, const Atom& atom)
+int Force::select_partitions(int partitions, const RunInput& run_input, const Box& box, Atom& atom)
 {
   if (partitions <= 1)
     return partitions;
   const auto reason = single_gpu_reason(run_input, box, atom);
   if (reason.empty())
     return partitions;
+  first_nep_input_.reset();
+  first_domain_potential_.reset();
   printf("Using GPU 0 only: %s.\n", reason.c_str());
   return 1;
 }
@@ -1974,6 +2254,7 @@ public:
     MultiGPU& devices;
     Box& box;
     bool publish;
+    bool rebuilt = false;
 
     Force_Domain domain(int p) const { return devices.partition(p).force_domain(box); }
 
@@ -2967,6 +3248,239 @@ std::unique_ptr<Potential> Force::bind_collective(std::unique_ptr<Collective> po
   return potential;
 }
 
+class Force::Molecular_Partitions : public Collective
+{
+public:
+  Molecular_Partitions(MolecularInput input, Atom& atom) : input_(std::move(input))
+  {
+    rc = input_.cutoff_;
+    alpha_ = Molecular::prepare_charges(input_, atom);
+    index_.resize(atom.number_of_atoms, -1);
+    mapped_.resize(
+      std::max({input_.angles_.size(), input_.dihedrals_.size(), input_.impropers_.size()}), -1);
+  }
+  void compute_partitions(const Batch& batch) override;
+
+private:
+  struct Partition {
+    Molecular::Workspace work;
+    int owned = 0;
+    std::vector<int> ids;
+  };
+  MolecularInput input_;
+  float alpha_;
+  std::unique_ptr<Partition[]> partitions_;
+  std::vector<int> index_, mapped_, ghosts_;
+  void update(MultiGPU& devices, int p);
+};
+
+std::unique_ptr<Potential> Force::create_cached_molecular(Atom& atom)
+{
+  if (multigpu_)
+    return bind_collective(
+      std::make_unique<Molecular_Partitions>(std::move(*molecular_input_), atom));
+  return std::make_unique<Molecular>(std::move(*molecular_input_), atom);
+}
+
+static int local_atom(const std::vector<int>& index, int id)
+{
+  if (index[id] < 0)
+    PRINT_INPUT_ERROR("A molecular topology atom is outside the partition ghost region.");
+  return index[id];
+}
+
+static void remap_term(const std::vector<int>& index, MolecularAngle& angle)
+{
+  angle.first_ = local_atom(index, angle.first_);
+  angle.center_ = local_atom(index, angle.center_);
+  angle.last_ = local_atom(index, angle.last_);
+}
+
+static void remap_term(const std::vector<int>& index, MolecularDihedral& term)
+{
+  for (int& id : term.atoms_)
+    id = local_atom(index, id);
+}
+
+template <int roles, typename T>
+static void local_terms(
+  int owned,
+  const std::vector<int>& ids,
+  const std::vector<int>& index,
+  std::vector<int>& mapped,
+  const std::vector<T>& terms,
+  const std::vector<int>& offsets,
+  const std::vector<int>& indices,
+  std::vector<T>& local,
+  std::vector<int>& local_offsets,
+  std::vector<int>& local_indices)
+{
+  if (terms.empty())
+    return;
+  local_offsets.push_back(0);
+  for (int i = 0; i < owned; ++i) {
+    int id = ids[i];
+    for (int j = offsets[id]; j < offsets[id + 1]; ++j) {
+      const int t = indices[j] / roles;
+      if (mapped[t] < 0) {
+        mapped[t] = static_cast<int>(local.size());
+        local.push_back(terms[t]);
+        remap_term(index, local.back());
+      }
+      local_indices.push_back(roles * mapped[t] + indices[j] % roles);
+    }
+    local_offsets.push_back(static_cast<int>(local_indices.size()));
+  }
+  for (int i = 0; i < owned; ++i)
+    for (int j = offsets[ids[i]]; j < offsets[ids[i] + 1]; ++j)
+      mapped[indices[j] / roles] = -1;
+}
+
+void Force::Molecular_Partitions::update(MultiGPU& devices, int p)
+{
+  auto& local_partition = partitions_[p];
+  auto& ids = local_partition.ids;
+  const auto& input = input_;
+  auto& index = index_;
+  auto& mapped = mapped_;
+  auto& part = devices.partition(p);
+  const int n = part.atom.number_of_atoms;
+  const size_t count = part.num_local;
+  if (part.cpu_global_id.size() != size_t(n) || count < size_t(n) || part.local_id.size() != count)
+    PRINT_INPUT_ERROR("Invalid partition topology indices.");
+  ghosts_.resize(count - n);
+  if (!ghosts_.empty())
+    part.local_id.copy_to_host(ghosts_.data(), ghosts_.size(), n);
+  if (
+    local_partition.owned == n && ids.size() == count &&
+    std::equal(part.cpu_global_id.begin(), part.cpu_global_id.end(), ids.begin()) &&
+    std::equal(ghosts_.begin(), ghosts_.end(), ids.begin() + n))
+    return;
+  if (ids.empty())
+    local_partition.work.upload_parameters(input, alpha_);
+  local_partition.owned = n;
+  ids = part.cpu_global_id;
+  ids.insert(ids.end(), ghosts_.begin(), ghosts_.end());
+
+  const int owned = local_partition.owned;
+  MolecularInput local;
+  local.types_.reserve(count);
+  if (!input.charges_.empty())
+    local.charges_.reserve(count);
+  for (size_t i = 0; i < ids.size(); ++i) {
+    int id = ids[i];
+    index[id] = static_cast<int>(i);
+    local.types_.push_back(input.types_[id]);
+    if (!input.charges_.empty())
+      local.charges_.push_back(input.charges_[id]);
+  }
+  if (!input.partners_.empty()) {
+    local.offsets_.push_back(0);
+    for (int i = 0; i < owned; ++i) {
+      int id = ids[i];
+      for (int j = input.offsets_[id]; j < input.offsets_[id + 1]; ++j) {
+        int partner = input.partners_[j];
+        if (
+          index[partner] < 0 && input.lj_weights_[j] == 0.0f &&
+          (input.charges_.empty() || input.charges_[id] == 0.0f || input.charges_[partner] == 0.0f))
+          continue;
+        local.partners_.push_back(local_atom(index, partner));
+        local.lj_weights_.push_back(input.lj_weights_[j]);
+        local.coulomb_weights_.push_back(input.coulomb_weights_[j]);
+      }
+      local.offsets_.push_back(static_cast<int>(local.partners_.size()));
+    }
+  }
+  if (!input.bond_partners_.empty()) {
+    local.bond_offsets_.push_back(0);
+    for (int i = 0; i < owned; ++i) {
+      int id = ids[i];
+      for (int j = input.bond_offsets_[id]; j < input.bond_offsets_[id + 1]; ++j) {
+        local.bond_partners_.push_back(local_atom(index, input.bond_partners_[j]));
+        local.bond_types_.push_back(input.bond_types_[j]);
+      }
+      local.bond_offsets_.push_back(static_cast<int>(local.bond_partners_.size()));
+    }
+  }
+  local_terms<1>(
+    owned,
+    ids,
+    index,
+    mapped,
+    input.angles_,
+    input.angle_offsets_,
+    input.angle_indices_,
+    local.angles_,
+    local.angle_offsets_,
+    local.angle_indices_);
+  local_terms<4>(
+    owned,
+    ids,
+    index,
+    mapped,
+    input.dihedrals_,
+    input.dihedral_offsets_,
+    input.dihedral_indices_,
+    local.dihedrals_,
+    local.dihedral_offsets_,
+    local.dihedral_indices_);
+  local_terms<4>(
+    owned,
+    ids,
+    index,
+    mapped,
+    input.impropers_,
+    input.improper_offsets_,
+    input.improper_indices_,
+    local.impropers_,
+    local.improper_offsets_,
+    local.improper_indices_);
+  for (int id : ids)
+    index[id] = -1;
+  local_partition.work.upload_topology(local, owned);
+  CHECK(gpuStreamSynchronize(nullptr));
+}
+
+void Force::Molecular_Partitions::compute_partitions(const Batch& batch)
+{
+  auto& devices = batch.devices;
+  const bool has_charge = !input_.charges_.empty();
+  if (size_t(devices.number_of_atoms()) != index_.size())
+    PRINT_INPUT_ERROR("The atom count must match the fixed molecular topology.");
+  if (!partitions_)
+    partitions_ = std::make_unique<Partition[]>(devices.number_of_partitions());
+  if (batch.rebuilt)
+    devices.synchronize();
+  Reciprocal_Atoms atoms[MultiGPU::max_partitions] = {};
+  for (auto local : make_atom_range(&devices)) {
+    const int p = local.index;
+    auto& part = devices.partition(p);
+    auto& atom = local.atom;
+    const int n = atom.number_of_atoms;
+    if (!n)
+      continue;
+    auto& work = partitions_[p].work;
+    if (batch.rebuilt)
+      update(devices, p);
+    const auto domain = batch.domain(p);
+    work.compute_pairs(domain, part.local_id.data(), batch.candidates(p));
+    work.compute_bonded(domain);
+    if (!has_charge)
+      continue;
+    atoms[p] = {
+      n,
+      atom.charge.data(),
+      nullptr,
+      work.charge_derivative_.data(),
+      nullptr,
+      domain.potential,
+      domain.force,
+      domain.virial};
+  }
+  if (has_charge)
+    compute_pppm(devices, batch.box, atoms, alpha_, true, input_.pppm_spacing_, true, false);
+}
+
 void Force::initialize_partitions(const Box& box)
 {
   if (potentials_.empty())
@@ -3035,7 +3549,7 @@ void Force::compute_on_partition_streams(Box& box, Evaluation evaluation)
   for (size_t i = 0; i < potentials_.size(); ++i) {
     auto& model_parts = partitioned_[i];
     if (model_parts.collective) {
-      model_parts.collective->compute_partitions({multigpu, box, i == 0});
+      model_parts.collective->compute_partitions({multigpu, box, i == 0, rebuilt});
       continue;
     }
     if (model_parts.copies.empty())
@@ -3053,7 +3567,7 @@ void Force::compute_on_partition_streams(Box& box, Evaluation evaluation)
       model.compute_domain(
         domain,
         candidate_list(part.neighbor_manager, part.num_centers),
-        {part.group, static_cast<float>(temperature_)});
+        {part.group, static_cast<float>(temperature_), part.local_id.data(), rebuilt});
       if (part.neighbor_error.size() && i + 1 == potentials_.size())
         part.neighbor_error.copy_to_host_async(part.host_neighbor_error.data(), local_atoms.stream);
     }
@@ -3096,8 +3610,10 @@ std::unique_ptr<Potential> Force::create_partitioned_potential(
     PRINT_INPUT_ERROR(("MultiGPU does not support potential " + model.name + ".").c_str());
 
   NEP_Model_File file;
-  if (model.is_nep)
-    file = NEP_Model::read(tokens[1].c_str());
+  if (model.is_nep) {
+    file = first_nep_input_ ? std::move(*first_nep_input_) : NEP_Model::read(tokens[1].c_str());
+    first_nep_input_.reset();
+  }
   std::unique_ptr<Potential> primary;
   for (int p = 0; p < multigpu_->number_of_partitions(); ++p) {
     auto& part = multigpu_->partition(p);
@@ -3108,6 +3624,8 @@ std::unique_ptr<Potential> Force::create_partitioned_potential(
         nep_models_.push_back(std::make_unique<NEP_Model>(file, p == 0));
       local = std::make_unique<NEP>(*nep_models_.back(), 1);
       CHECK(gpuStreamSynchronize(nullptr));
+    } else if (p == 0 && first_domain_potential_) {
+      local = std::move(first_domain_potential_);
     } else {
       local = create_non_nep_potential(model, tokens, box, atom, input, 1);
     }

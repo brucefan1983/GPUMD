@@ -19,6 +19,7 @@
 #include "model/group.cuh"
 #include "model/local_atoms.cuh"
 #include "model/spatial.cuh"
+#include <algorithm>
 #include <array>
 #include <memory>
 #include <vector>
@@ -27,34 +28,64 @@ class Force;
 class Measure_Sample;
 
 struct Structure_Data {
+  struct Partition {
+    GPU_Vector<double> histogram;
+    Structure_Cells cells;
+    const std::vector<Group>* groups = nullptr;
+    const std::vector<int>* global_ids = nullptr;
+    Structure_Data bind(const MultiGPU::Partition& local);
+    std::vector<double> host;
+    GPU_Vector<double>& clear_histogram(size_t n);
+    void
+    collect_rows(const GPU_Vector<double>& buffer, std::vector<double>& values, size_t columns);
+  };
   enum Layout { Histogram, Indexed };
   const GPU_Vector<int>& type;
   const GPU_Vector<double>& position;
   Structure_Cells& cells;
   int count;
   const int* centers;
+  Partition* part = nullptr;
 
-  GPU_Vector<double>& histogram(GPU_Vector<double>& single, size_t) const { return single; }
-  template <typename T>
-  void collect(GPU_Vector<T>& buffer, std::vector<T>& counts, std::vector<T>&) const
+  GPU_Vector<double>& histogram(GPU_Vector<double>& single, size_t n) const
   {
-    buffer.copy_to_host(counts.data());
+    return part ? part->clear_histogram(n) : single;
   }
-  void collect(GPU_Vector<double>&, std::vector<double>&) const {}
+  template <typename T>
+  void collect(GPU_Vector<T>& buffer, std::vector<T>& counts, std::vector<T>& partial) const
+  {
+    if (!part) {
+      buffer.copy_to_host(counts.data());
+      return;
+    }
+    if (partial.size() < counts.size())
+      partial.resize(counts.size());
+    buffer.copy_to_host(partial.data());
+    for (size_t i = 0; i < counts.size(); ++i)
+      counts[i] += partial[i];
+  }
+  void collect(GPU_Vector<double>& buffer, std::vector<double>& counts) const
+  {
+    if (part)
+      collect(buffer, counts, part->host);
+  }
 
   void
   collect_rows(const GPU_Vector<double>& buffer, std::vector<double>& values, size_t columns) const
   {
     if (buffer.size() != type.size() * columns)
       PRINT_INPUT_ERROR("Unexpected structure output size.");
-    buffer.copy_to_host(values.data());
+    if (part)
+      part->collect_rows(buffer, values, columns);
+    else
+      buffer.copy_to_host(values.data());
   }
 
   void select(const std::vector<Group>& groups, int method, int group)
   {
     if (method < 0)
       return;
-    const auto& g = groups[method];
+    const auto& g = (part ? *part->groups : groups)[method];
     count = g.cpu_size[group];
     centers = g.ids(group);
   }
@@ -161,6 +192,7 @@ private:
       &atom_virial,
       &mass};
   }
+  Structure_Data partition_data(int p);
   GPU_Vector<float>& charge_source(Atom& atom, Force& force) const;
   GPU_Vector<float>& bec_source(Force& force) const;
   GPU_Vector<double> gathered_double_;
@@ -170,6 +202,7 @@ private:
   std::unique_ptr<XYZ_Output> xyz_;
   std::unique_ptr<Structure_Cells> cells_;
   MultiGPU* gpu_ = nullptr;
+  std::vector<Structure_Data::Partition> parts_;
   size_t virial_ready_ = 0;
   bool charge_ready_ = false;
   bool predicted_charge_ = false;

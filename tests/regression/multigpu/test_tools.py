@@ -375,23 +375,10 @@ class ToolTests(unittest.TestCase):
         for reason, names in (
                 ('dftd3.', ('d3_bj', 'd3_zero', 'd3_box_limit', 'qnep_d3')),
                 ('kspace ewald.', ('qnep3_ewald', 'nep_vdw_ewald', 'qnep3_vdw_ewald')),
-                ('potential molecular.', ('molecular_chain', 'molecular_migration', 'molecular_pppm',
-                                          'molecular_pppm_migration', 'molecular_sparse', 'molecular_ewald',
-                                          'molecular_empty', 'molecular_missing')),
+                ('molecular Ewald.', ('molecular_ewald',)),
                 ('compute_gkma.', ('gkma', 'gkma_signed', 'gkma_signed_range')),
                 ('compute_hnema.', ('hnema', 'hnema_range')),
-                ('compute_msd.', ('correlations', 'history_migration', 'history_widths')),
-                ('compute_shc.', ('shc', 'shc_groups')),
-                ('compute_hnemd.', ('hnemd',)),
-                ('compute_hnemdec.', ('hnemdec',)),
-                ('dump_cg.', ('cg_react_count',)),
-                ('compute_rdf.', ('wide_rdf', 'npt_ber_wide', 'npt_scr_wide', 'npt_ber_structure',
-                                  'npt_scr_structure', 'mirror_structure', 'triclinic_structure')),
-                ('compute_adf.', ('shared_pairs',)),
-                ('compute_cna.', ('shared_structure',)),
-                ('compute_sro.', ('structure',)),
-                ('compute_angular_rdf.', ('selected_structure',)),
-                ('compute_orientorder.', ('orientorder_ties',)),
+                ('structure cutoff.', ('selected_structure', 'wide_rdf', 'npt_ber_wide', 'npt_scr_wide')),
                 ('correct_velocity.', ('global_correct', 'dispatch_group_correct')),
                 ('velocity_ramp.', ('box', 'ramp_correct')),
                 ('add_random_force.', ('dispatch_random',)),
@@ -401,13 +388,14 @@ class ToolTests(unittest.TestCase):
                 ('potential nep_ilp.', ('ilp_nep',)),
                 ('potential tersoff_ilp.', ('ilp_tersoff',)),
                 ('potential sw_ilp.', ('ilp_sw',)),
+                ('sparse molecular grid.', ('molecular_sparse',)),
                 ('plumed.', ('plumed_classical', 'plumed_snapshot'))):
             for name in names:
                 case = catalogue[name]
                 self.assertEqual((case.kind, case.reason), ('fallback', reason), name)
-        for name in ('spin_zbl', 'pppm_slab', 'qnep_mixed',
+        for name in ('molecular_chain', 'molecular_migration', 'molecular_pppm', 'spin_zbl', 'pppm_slab', 'qnep_mixed',
                      'qnep3_pppm', 'nep_vdw_pppm', 'qnep3_vdw_pppm', 'spin_nvt_lan_glsd',
-                     'sd_migration', 'xrd', 'xrd_group', 'migration_nvt'):
+                     'sd_migration', 'structure', 'npt_ber_structure', 'npt_scr_structure', 'history_widths'):
             self.assertEqual(catalogue[name].kind, 'distributed', name)
 
     def test_partition_neighborhoods(self):

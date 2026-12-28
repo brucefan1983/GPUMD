@@ -45,7 +45,7 @@ private:
     int kept = 0;
     int count = 0;
     Transfer incoming[max_partitions] = {};
-    GPU_Vector<int> pack;
+    GPU_Vector<int> pack, unpack;
   };
 
 public:
@@ -57,6 +57,7 @@ public:
   static int partition_device(int p);
   void configure(int partitions, Atom& atom, std::vector<Group>& group, GPU_Vector<double>& thermo);
   void initialize(const Box& box, double rc, bool check_neighbors);
+  static double neighbor_cells(const Box& box, double cutoff);
   void check_box(const Box& box);
   size_t atom_generation() const { return atom_generation_; }
   bool initialized() const { return number_of_bins_ > 0; }
@@ -67,6 +68,7 @@ public:
   int device_id(int p) const;
   gpuStream_t stream(int p) const;
   Atom& local_atom(int p);
+  GPU_Vector<double>& local_position(int p);
 
   void receive(int from, int to, const void* src, void* dst, size_t bytes);
   const double*
@@ -75,10 +77,12 @@ public:
     const GPU_Vector<double>* partial, double* totals, size_t width, bool include_empty = false);
   enum class Integration { Single, Synchronized, HostThermo, Streams, ScaleAfterThermo };
   static bool supports_ensemble(const std::string& name);
+  static void structure_options(const std::string& name, bool& scale, bool& mirror);
   void configure_integration(Integration mode);
   void prepare_thermo(bool last_step = false, bool sample = false);
   void synchronize_mixed_streams();
   void finish_integration(const Box& box, bool read_atoms, bool unwrapped);
+  bool scale_ghosts_for_sampling(int components, const double* factors) const;
   bool find_thermo(
     int effective_atoms,
     double volume,
@@ -105,23 +109,23 @@ public:
   template <typename T>
   void migrate_state(std::vector<GPU_Vector<T>>& fields, size_t width, bool component_major)
   {
+    const auto* route = migration_;
     const int count = number_of_partitions();
     const size_t bytes = width * sizeof(T);
     const size_t planes = component_major ? width : 1;
     void* target[MultiGPU::max_partitions] = {};
     for (int p = 0; p < count; ++p) {
-      const auto& route = migration_[p];
-      if (!route.active)
+      if (!route[p].active)
         continue;
       gpu_detail::Device_Guard guard(device_id(p));
-      const size_t size = route.pack.size() ? route.pack.size() : route.kept;
+      const size_t size = route[p].pack.size() ? route[p].pack.size() : route[p].kept;
       if (size * width != fields[p].size())
         PRINT_INPUT_ERROR("Per-atom state has an unexpected size.");
-      pack_state(p, route, size, bytes, planes, fields[p].data());
-      resize_field(fields[p], route.count * width);
+      pack_state(p, route[p], size, bytes, planes, fields[p].data());
+      resize_field(fields[p], route[p].count * width);
       target[p] = fields[p].data();
     }
-    transfer_state(bytes, target, planes);
+    transfer_state(route, bytes, target, planes);
   }
 
   void enable_unwrapped_position();
@@ -137,6 +141,8 @@ public:
   void scatter(
     GPU_Vector<T> Atom::* field, const std::vector<T>& values, GPU_Vector<T>* target = nullptr);
   bool update_partitions(Box& box);
+  double structure_cutoff = 0;
+  double cutoff() const { return rc_; }
   void exchange_inner(float* const* field);
   void wait_for_ghost_reads();
   void order_partition_streams() { order_partition_streams(nullptr); }
@@ -146,11 +152,27 @@ public:
   int partition_direction() const { return partition_direction_; }
   Partition& partition(int p);
 
+  struct Atom_Samples {
+    std::vector<std::vector<int>> ids;
+    std::vector<State_Route> routes;
+    int width = 0;
+    size_t generation = 0;
+  };
+  struct Sample_Block {
+    int partition;
+    size_t offset, size;
+    double* fields[6];
+  };
+  void sample_atoms(Atom_Samples& samples, GPU_Vector<double> Atom::* field, int direction);
+  void store_sample(const Atom_Samples& samples, const Sample_Block& block, int step);
+
 private:
   void order_partition_streams(const State_Route* routes);
+  void build_routes(State_Route* routes, const std::vector<std::vector<int>>& target);
   void pack_state(
     int p, const State_Route& route, size_t n, size_t bytes, size_t planes, const void* field);
-  void transfer_state(size_t bytes, void* const* target, size_t planes);
+  void transfer_state(
+    const State_Route* route, size_t bytes, void* const* target = nullptr, size_t planes = 1);
   void validate_order();
   bool same_periodicity(const Box& box) const;
   bool uses_partition_streams() const;

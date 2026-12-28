@@ -251,7 +251,7 @@ struct Ensemble_Entry {
   const char* name;
   EnsembleType type;
   Mode mode = Mode::Single;
-  enum Option { ThermoAfterStep = 1, EnsembleTemperature = 2 };
+  enum Option { Scale = 1, Mirror = 2, ThermoAfterStep = 4, EnsembleTemperature = 8 };
   unsigned options = 0;
 
   bool has(Option option) const { return (options & option) != 0; }
@@ -268,8 +268,8 @@ Ensemble_Entry find_ensemble(const std::string& name)
     {"nvt_nhc", EnsembleType::NVT_NHC, Mode::ScaleAfterThermo},
     {"nvt_lan", EnsembleType::NVT_LAN, Mode::Streams},
     {"nvt_bao", EnsembleType::NVT_BAO, Mode::Streams},
-    {"npt_ber", EnsembleType::NPT_BER, Mode::ScaleAfterThermo},
-    {"npt_scr", EnsembleType::NPT_SCR, Mode::ScaleAfterThermo},
+    {"npt_ber", EnsembleType::NPT_BER, Mode::ScaleAfterThermo, Entry::Scale},
+    {"npt_scr", EnsembleType::NPT_SCR, Mode::ScaleAfterThermo, Entry::Scale},
     {"nvt_mttk", EnsembleType::MTTK, Mode::HostThermo},
     {"npt_mttk", EnsembleType::MTTK, Mode::HostThermo},
     {"nph_mttk", EnsembleType::MTTK, Mode::HostThermo},
@@ -282,7 +282,10 @@ Ensemble_Entry find_ensemble(const std::string& name)
     {"nphug", EnsembleType::NPHUG, Mode::Synchronized},
     {"wall_piston", EnsembleType::WALL_PISTON, Mode::HostThermo, Entry::ThermoAfterStep},
     {"wall_harmonic", EnsembleType::WALL_HARMONIC, Mode::HostThermo, Entry::ThermoAfterStep},
-    {"wall_mirror", EnsembleType::WALL_MIRROR, Mode::HostThermo, Entry::ThermoAfterStep},
+    {"wall_mirror",
+     EnsembleType::WALL_MIRROR,
+     Mode::HostThermo,
+     Entry::ThermoAfterStep | Entry::Mirror},
     {"ti", EnsembleType::TI, Mode::Synchronized, Entry::EnsembleTemperature},
     {"ti_spring", EnsembleType::TI_SPRING, Mode::Synchronized, Entry::EnsembleTemperature},
     {"ti_as", EnsembleType::TI_AS, Mode::Synchronized},
@@ -308,6 +311,13 @@ bool MultiGPU::supports_ensemble(const std::string& name)
   const auto entry = find_ensemble(name);
   return entry.type == EnsembleType::UNKNOWN ? Spin_Ensemble::supports(name)
                                              : entry.mode != Integration::Single;
+}
+
+void MultiGPU::structure_options(const std::string& name, bool& scale, bool& mirror)
+{
+  const auto entry = find_ensemble(name);
+  scale = entry.has(Ensemble_Entry::Scale);
+  mirror = entry.has(Ensemble_Entry::Mirror);
 }
 
 void Integrate::parse_ensemble(
