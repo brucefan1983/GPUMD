@@ -1084,8 +1084,6 @@ void Ensemble_TTM::compute1(
 
   if (use_heat_lan_) {
     integrate_heat_lan_half(group, atom);
-  } else {
-    local_states_.update();
   }
 
   apply_ttm_force_half(0.5 * time_step, group, atom);
