@@ -110,6 +110,7 @@ private:
   std::string single_gpu_reason(const RunInput& input, const Box& box, Atom& atom);
   class Collective;
   struct Potential_Partitions {
+    std::vector<std::unique_ptr<NEP_Model>> models;
     std::vector<std::unique_ptr<Potential>> copies;
     Collective* collective = nullptr;
   };
@@ -121,14 +122,13 @@ private:
     const std::vector<std::string>& tokens,
     const Box& box,
     Atom& atom,
-    const RunInput& input);
-  std::unique_ptr<Potential> bind_collective(std::unique_ptr<Collective> potential);
+    const RunInput& input,
+    Potential_Partitions& parts);
   void compute_spin_partitions(Box& box);
   std::unique_ptr<MolecularInput> molecular_input_;
   std::unique_ptr<NEP_Model_File> first_nep_input_;
   std::unique_ptr<Potential> first_domain_potential_;
   MultiGPU* multigpu_ = nullptr;
-  std::vector<std::unique_ptr<NEP_Model>> nep_models_;
   std::vector<Potential_Partitions> partitioned_;
   Neighbor_Request request_;
   std::unique_ptr<NeighborManager> fallback_;
@@ -146,6 +146,7 @@ private:
   bool is_fcp_ = false;
   bool has_non_nep_ = false;
   bool is_short_range_nep_ = false;
+  bool stream_verlet_ = false;
 
   void prepare_compute(
     const int number_of_atoms,

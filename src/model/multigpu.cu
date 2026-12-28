@@ -2483,12 +2483,6 @@ private:
   }
 };
 
-std::unique_ptr<Potential> Force::bind_collective(std::unique_ptr<Collective> potential)
-{
-  partitioned_.back().collective = potential.get();
-  return potential;
-}
-
 class Force::Molecular_Partitions : public Collective
 {
 public:
@@ -2702,6 +2696,7 @@ void Force::initialize_partitions(const Box& box)
   double cutoff = 0.0;
   for (const auto& potential : potentials_)
     cutoff = std::max(cutoff, potential->rc);
+  stream_verlet_ = is_short_range_nep_ || (has_non_nep_ && !partitioned_.front().collective);
   multigpu_->initialize(box, cutoff, !has_non_nep_ && !spin_runtime_);
 }
 
@@ -2709,11 +2704,7 @@ Force::Evaluation Force::step_evaluation(bool nve, bool updates) const
 {
   if (!nve || !multigpu_ || multigpu_->global_atom().has_spin || updates)
     return Evaluation::Step;
-  if (
-    is_short_range_nep_ ||
-    (has_non_nep_ && !partitioned_.empty() && !partitioned_.front().copies.empty()))
-    return Evaluation::StreamVerlet;
-  return Evaluation::Step;
+  return stream_verlet_ ? Evaluation::StreamVerlet : Evaluation::Step;
 }
 
 Potential& Force::partition_potential(size_t index, int p)
@@ -2808,34 +2799,37 @@ std::unique_ptr<Potential> Force::create_partitioned_potential(
   const std::vector<std::string>& tokens,
   const Box& box,
   Atom& atom,
-  const RunInput& input)
+  const RunInput& input,
+  Potential_Partitions& parts)
 {
-  partitioned_.emplace_back();
   const auto mode = partition_mode(model);
   if (mode == Partition_Mode::Spin) {
     const auto file = Spin_Runtime::read_model(tokens[1]);
     auto potential = spin_runtime_->create_potential(file, 0);
     for (int p = 1; p < multigpu_->number_of_partitions(); ++p) {
       gpu_detail::Device_Guard guard(multigpu_->device_id(p));
-      partitioned_.back().copies.push_back(std::make_unique<NEP_Spin>(file, 0, false));
+      parts.copies.push_back(std::make_unique<NEP_Spin>(file, 0, false));
     }
     return potential;
   }
+  std::unique_ptr<Collective> collective;
   if (
     mode == Partition_Mode::Molecular && molecular_input_ && tokens.size() == 3 &&
     !input.contains("dftd3")) {
-    auto potential =
-      bind_collective(std::make_unique<Molecular_Partitions>(std::move(*molecular_input_), atom));
+    collective = std::make_unique<Molecular_Partitions>(std::move(*molecular_input_), atom);
     molecular_input_.reset();
-    return potential;
-  }
-  if (mode == Partition_Mode::Reciprocal) {
+  } else if (mode == Partition_Mode::Reciprocal) {
     const char* filename = tokens[1].c_str();
     if (model.type == Potential_Model::Charge)
-      return bind_collective(std::make_unique<Charge_Partitions<NEP_Charge_Model>>(
-        filename, input, model.name == "qnep1"));
-    return bind_collective(
-      std::make_unique<Charge_Partitions<NEP_Charge_VDW_Model>>(filename, input, false));
+      collective = std::make_unique<Charge_Partitions<NEP_Charge_Model>>(
+        filename, input, model.name == "qnep1");
+    else
+      collective =
+        std::make_unique<Charge_Partitions<NEP_Charge_VDW_Model>>(filename, input, false);
+  }
+  if (collective) {
+    parts.collective = collective.get();
+    return collective;
   }
   if (mode != Partition_Mode::Domain)
     PRINT_INPUT_ERROR(("MultiGPU does not support potential " + model.name + ".").c_str());
@@ -2852,8 +2846,8 @@ std::unique_ptr<Potential> Force::create_partitioned_potential(
     std::unique_ptr<Potential> local;
     if (model.is_nep) {
       if (!p || part.device_id != multigpu_->device_id(0))
-        nep_models_.push_back(std::make_unique<NEP_Model>(file, p == 0));
-      local = std::make_unique<NEP>(*nep_models_.back(), 1);
+        parts.models.push_back(std::make_unique<NEP_Model>(file, p == 0));
+      local = std::make_unique<NEP>(*parts.models.back(), 1);
       CHECK(gpuStreamSynchronize(nullptr));
     } else if (p == 0 && first_domain_potential_) {
       local = std::move(first_domain_potential_);
@@ -2870,7 +2864,7 @@ std::unique_ptr<Potential> Force::create_partitioned_potential(
     } else {
       if (cutoff != primary->domain_cutoff() || local->rc != primary->rc)
         PRINT_INPUT_ERROR("Potential cutoffs differ between partitions.");
-      partitioned_.back().copies.push_back(std::move(local));
+      parts.copies.push_back(std::move(local));
     }
   }
   return primary;

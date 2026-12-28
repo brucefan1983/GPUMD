@@ -212,7 +212,9 @@ void Force::parse_potential(
   }
   std::unique_ptr<Potential> potential;
   if (multigpu_) {
-    potential = create_partitioned_potential(model, tokens, box, atom, run_input);
+    Potential_Partitions parts;
+    potential = create_partitioned_potential(model, tokens, box, atom, run_input, parts);
+    partitioned_.push_back(std::move(parts));
   } else if (spin) {
     const auto file = Spin_Runtime::read_model(tokens[1]);
     potential = spin_runtime_->create_potential(file, atom.number_of_atoms);
