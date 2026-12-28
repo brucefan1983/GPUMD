@@ -67,21 +67,21 @@ static std::unique_ptr<Potential> create_non_nep_potential(
   using Model = Potential_Model;
   switch (model.type) {
     case Model::Tersoff1989:
-      return std::make_unique<Tersoff1989>(file, num_types, n);
+      return std::make_unique<Tersoff1989>(file, num_types);
     case Model::Tersoff1988:
-      return std::make_unique<Tersoff1988>(file, num_types, n);
+      return std::make_unique<Tersoff1988>(file, num_types);
     case Model::SW:
-      return std::make_unique<SW>(file, num_types, n);
+      return std::make_unique<SW>(file, num_types);
     case Model::LJ:
       return std::make_unique<LJ>(file, num_types);
     case Model::Eam:
-      return std::make_unique<EAM>(file, name, num_types, n);
+      return std::make_unique<EAM>(file, name, num_types);
     case Model::Alloy:
       if (tokens.size() != 2)
         PRINT_INPUT_ERROR("EAM/alloy expects only the potential filename.");
-      return std::make_unique<EAMAlloy>(tokens[1].c_str(), n);
+      return std::make_unique<EAMAlloy>(tokens[1].c_str());
     case Model::Adp:
-      return std::make_unique<ADP>(tokens[1].c_str(), n);
+      return std::make_unique<ADP>(tokens[1].c_str());
     case Model::Meam:
       if (tokens.size() != 2)
         PRINT_INPUT_ERROR("MEAM expects only the potential descriptor filename.");

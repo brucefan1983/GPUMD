@@ -41,7 +41,7 @@ struct EAMAlloy_Data {
 class EAMAlloy : public Potential
 {
 public:
-  EAMAlloy(const char*, const int number_of_atoms);
+  explicit EAMAlloy(const char*);
   virtual ~EAMAlloy(void);
   void initialize_eamalloy(const char*);
 

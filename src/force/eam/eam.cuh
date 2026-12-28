@@ -60,7 +60,7 @@ struct EAM_Data {
 class EAM : public Potential
 {
 public:
-  EAM(FILE*, char*, int num_types, const int number_of_atoms);
+  EAM(FILE*, char*, int num_types);
   virtual ~EAM(void);
   void initialize_eam2004zhou(FILE*, int num_types);
   void initialize_eam2006dai(FILE*);

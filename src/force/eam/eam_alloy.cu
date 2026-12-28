@@ -122,13 +122,11 @@ __device__ inline void pair_value_and_deriv(
   der = c.y + (2.0f * c.z + 3.0f * c.w * dx) * dx;
 }
 
-EAMAlloy::EAMAlloy(const char* filename, const int number_of_atoms) : Potential("EAM-alloy")
+EAMAlloy::EAMAlloy(const char* filename) : Potential("EAM-alloy")
 {
   initialize_eamalloy(filename);
 
   rc = eam_data_.rc;
-  eam_data_.d_F_rho_i_g.resize(number_of_atoms);
-  eam_data_.NN.resize(number_of_atoms);
 }
 
 static int read_count(const char* filename, const std::string& token, const char* field)
