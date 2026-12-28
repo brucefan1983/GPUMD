@@ -294,6 +294,21 @@ def test_wall_harmonic(tmp_path, gpumd_command):
     np.testing.assert_allclose(data, [[x, vx, force2], [25.006, 0.003, 0]], rtol=0, atol=1e-12)
 
 
+def test_wall_mirror(tmp_path, gpumd_command):
+    data = _run_wall(tmp_path, gpumd_command, 'wall_mirror vp 1', 1,
+                     [(0.015, -0.02), (25, 0.003)])
+    np.testing.assert_allclose(data, [[0.025, 0.04, 0], [25.003, 0.003, 0]], rtol=0, atol=1e-12)
+
+
+def test_wall_mirror_before_force(tmp_path, gpumd_command):
+    data = _run_wall(tmp_path, gpumd_command, 'wall_mirror vp 1', 1,
+                     [(0.005, 0), (2.01, 0)])
+    r = 2.01 - 0.015
+    force = 24 * (r**-7 - 2 * r**-13)
+    np.testing.assert_allclose(data[:, 0], [0.015, 2.01], rtol=0, atol=1e-12)
+    np.testing.assert_allclose(data[:, 2], [force, -force], rtol=1e-6)
+
+
 def _run_si_actions(directory, gpumd_command, commands):
     root = Path(__file__).resolve().parents[2]
     model = root / 'tests/regression/gpumd/fixtures/systems/t10_diamond_si.xyz'
