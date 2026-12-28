@@ -21,6 +21,8 @@ Parameters
 
 * Choose ``iso``, ``aniso`` or ``tri`` as in :ref:`MTTK <kw_ensemble_mttk>`, or specify one or more normal components (``x``, ``y``, ``z``).
   Set both pressures following each direction to the target in GPa.
+  For ``iso``, ``aniso`` and ``tri``, the Hugoniot thermostat and the default ``p0`` use the mean normal pressure.
+  For individual axes, both use the last component specified, such as :math:`P_{zz}` for ``x 0 0 z 300 300``.
 * Thermostat and barostat periods default to 100 and 1000 time steps, respectively.
 * The reference pressure ``p0`` (GPa), cell volume ``v0`` (Å³) and total energy ``e0`` (eV) default to their initial values.
 

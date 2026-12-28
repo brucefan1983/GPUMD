@@ -10,12 +10,9 @@ Select training or prediction and the :ref:`model settings <nesk_input_parameter
 File format
 -----------
 
-Write one keyword per line. Blank lines and text following ``#`` are ignored.
+Write one keyword per line. Blank lines are ignored. Leave a space before ``#`` for an inline comment.
 Keywords and element symbols are case-sensitive.
-
-* Training requires :ref:`type <kw_nesk_type>` exactly once. Other keywords have defaults.
-* :ref:`Prediction <kw_nesk_prediction>` accepts only ``prediction 1`` and an optional :ref:`band_range <kw_nesk_band_range>`.
-  The model settings come from :ref:`nesk.txt <nesk_txt>`.
+For training, specify :ref:`type <kw_nesk_type>` exactly once. Other keywords have defaults.
 
 Example
 -------
@@ -26,7 +23,7 @@ Train Si with the default ``sp3`` basis and six reference bands starting at inde
   band_range 4 10
 
 Each training structure must contain at least two Si atoms and supply at least ten reference bands per k-point.
-To evaluate the same range with this model, use::
+For :ref:`prediction <kw_nesk_prediction>` over the same range, use::
 
   prediction 1
   band_range 4 10

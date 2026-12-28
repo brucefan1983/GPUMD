@@ -12,6 +12,8 @@ File format
 
 The :ref:`nep.txt <nep_txt>` file must use ``format_version 1`` and one hidden layer.
 The ``model`` field identifies the variant (``nep`` for standard NEP).
+If GPUMD prints an active type list at startup, use that order for type indices in ``run.in``.
+The list preserves the model's element order but can skip unused elements.
 
 In standard NVT and NPT runs, ``nep_temperature`` follows the target temperature schedule in K.
 In NVE it uses the previous run's final target temperature, or 0 K for the first run.
@@ -45,6 +47,7 @@ Use ``ensemble nve`` or ``ensemble nvt_nhc`` to evolve the lattice at fixed magn
 For spin dynamics, choose :ref:`SIB <kw_ensemble_sib>` for fixed magnitudes,
 :ref:`TSPIN <kw_ensemble_tspin>` for Cartesian spin coordinates or
 :ref:`GLSD <kw_ensemble_glsd>` for variable magnitudes.
+For phonon, elastic, cohesive-energy and Green–Kubo heat-current calculations, use a potential without spin degrees of freedom.
 
 Examples
 --------

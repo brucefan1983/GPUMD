@@ -5,7 +5,7 @@
 ``batch``
 =============
 
-Set the number of training structures per :ref:`optimization <nep_optimization_procedure>` batch.
+Set the target number of structures per :ref:`optimization <nep_optimization_procedure>` batch.
 
 Syntax
 ------
@@ -19,7 +19,8 @@ Parameters
 
 Give a positive integer (default 1000).
 A value at least as large as the training set selects the full set.
-:ref:`response.xyz <response_xyz>` uses separate batches.
+Ungrouped training structures are split as evenly as possible across batches.
+All :ref:`magnetic response groups <kw_lambda_spin_response>` are evaluated together regardless of batch size.
 
 Output
 ------
@@ -29,9 +30,9 @@ None.
 Examples
 --------
 
-::
+Split 10 ungrouped structures into batches of 4, 3 and 3::
 
-  batch 1000
+  batch 4
 
 Notes
 -----

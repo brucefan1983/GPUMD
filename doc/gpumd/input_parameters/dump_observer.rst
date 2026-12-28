@@ -21,7 +21,7 @@ Parameters
 
 * ``interval_thermo`` and ``interval_exyz`` are the output intervals in MD steps for the thermodynamic and extended XYZ files, respectively.
 * Set ``has_velocity`` and ``has_force`` to 1 to include velocities and forces, respectively, in the extended XYZ files. Set a flag to 0 to omit that quantity.
-* ``nep2``, ``nep3``, ... are the optional filenames of up to 27 auxiliary NEP energy models.
+* ``nep2``, ``nep3``, ... are optional filenames of auxiliary NEP energy models.
   Each must cover the active species. GPUMD matches elements by symbol.
 
 Output
@@ -55,6 +55,6 @@ Notes
 -----
 
 * Repeat this command before each run that needs it. Each run appends to the output files.
-* This command requires one visible GPU and a single NEP energy model as the main potential.
-  Spin models, WPE and :ref:`ti_nep <kw_ensemble_ti_nep>` are not supported.
+* Use a single NEP energy model as the main potential.
+  This command is incompatible with NEP-spin, WPE and ``ti_nep``.
 * To drive the dynamics with a sum or average of NEP models, use :ref:`potential_mode <kw_potential_mode>`.

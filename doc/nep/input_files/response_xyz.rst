@@ -3,7 +3,7 @@
 ``response.xyz``
 ================
 
-Place ``response.xyz`` beside ``nep.in`` when :ref:`lambda_spin_response <kw_lambda_spin_response>` is positive.
+For training with a positive :ref:`lambda_spin_response <kw_lambda_spin_response>`, place ``response.xyz`` beside ``nep.in``.
 Include complete rotation paths.
 
 Frame format
@@ -19,7 +19,8 @@ Add these fields to the header of each frame::
 
 Identify each path with ``response_group``.
 Within a group, keep atom order, species, positions and cell fixed.
-Provide at least three distinct finite ``response_coordinate`` values. Use radians for angles.
+Supply at least three frames per group, each with a unique, finite ``response_coordinate``. Use radians for angles.
+At least one active magnetic moment must vary along the path.
 ``nep`` sorts each path by coordinate and determines the :ref:`response <nep_spin_response>` from the final moments.
 Omit ``spin_tangent``.
 Keep angular separations within each three-point stencil below :math:`\pi` by inserting intermediate frames if needed.

@@ -13,6 +13,8 @@ File format
 The file uses the :ref:`model.xyz <model_xyz>` format with species, positions, masses, velocities, and any group labels.
 See :ref:`Spin restart <spin_restart>` for spin fields.
 Restore any required input charges separately.
+For :ref:`path-integral runs <kw_ensemble_pimd>`, the file saves centroid positions and velocities.
+It cannot restore the individual beads.
 
 Continuing a simulation
 -----------------------

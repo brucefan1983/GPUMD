@@ -36,4 +36,4 @@ To evaluate a model, include::
 Notes
 -----
 
-None.
+Use a separate prediction directory. If present, ``test.xyz`` is still read and checked at startup.

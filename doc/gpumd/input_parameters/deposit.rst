@@ -22,6 +22,7 @@ Parameters
 
 Use one ``deposit`` and one :ref:`run <kw_run>` in ``run.in``.
 The positive integer deposition interval in MD steps must divide the run length.
+If ``ensemble`` specifies a temperature ramp, it repeats in each block of ``interval`` steps.
 
 For ``direction`` 0, 1 or 2 (x, y or z), set a positive height ``hmin`` in Å.
 To sample heights uniformly, also supply ``hmax >= hmin``.

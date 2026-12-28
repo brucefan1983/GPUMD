@@ -103,10 +103,10 @@ Each block of ``md_steps`` is a separate MD run followed by MC trials. At least 
 
 * GPUMD saves the original :ref:`model.xyz <model_xyz>` as ``model.xyz.original`` and updates ``model.xyz`` after each block.
   Start in a directory free of ``model.xyz.original`` and the reserved ``gcmc_subrun.xyz``. Leave ``gcmc_subrun.xyz`` out of ``run.in``.
-* Put ``replicate``, ``change_box``, ``minimize``, ``velocity_ramp`` and static calculations before ``run``. They execute only in the first block.
+* Put ``replicate``, ``velocity``, ``change_box``, ``minimize``, ``velocity_ramp`` and static calculations before ``run``. They execute only in the first block.
 * :ref:`Standard <kw_ensemble_standard>`, :ref:`QTB <kw_ensemble_qtb>` and :ref:`MTTK <kw_ensemble_mttk>` target ramps span the full run.
   Each block resets the step counter, thermostat, barostat and averaging windows.
-* Intervals for ``dump_thermo``, ``dump_xyz``, ``dump_restart``, ``dump_dipole``, ``dump_polarizability``, ``dump_cg`` and ``active`` must divide ``md_steps`` or be multiples of it.
+* Intervals for ``dump_thermo``, ``dump_xyz``, ``dump_restart``, ``dump_dipole``, ``dump_polarizability`` and ``active`` must divide ``md_steps`` or be multiples of it.
   Use a ``dump_xyz`` filename without a trailing ``*``.
   Both ``dump_observer`` intervals and the product of the ``compute`` sampling and output intervals must divide ``md_steps``.
 

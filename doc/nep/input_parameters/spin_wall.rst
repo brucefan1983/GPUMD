@@ -24,7 +24,7 @@ Use ``0 0 0 0`` for elements excluded by :ref:`spin_type <kw_spin_type>`.
 Specify each wall in one of two ways.
 
 * ``<threshold> <stiffness>`` sets a numeric threshold.
-* ``auto <margin> <stiffness>`` uses the smallest training magnitude minus the margin for a lower wall, or the largest plus the margin for an upper wall.
+* ``auto <margin> <stiffness>`` (training only) uses the smallest training magnitude minus the margin for a lower wall, or the largest plus the margin for an upper wall.
   Thresholds are determined separately for each element in ``train.xyz``.
   Missing training atoms or a nonpositive result disable that wall.
 
@@ -66,6 +66,6 @@ For moment magnitude :math:`s`, the energy penalties outside the allowed range a
 At zero moment the lower-wall force vanishes.
 Neither wall contributes directly to atomic forces, virials or torque.
 
-Prediction and restart use the saved walls by default.
-For prediction, a numeric line overrides both sides. Use ``spin_wall 0 0 0 0`` to disable all walls.
+Omit ``spin_wall`` to use the saved walls for prediction or restart.
+For prediction, use only numeric values to override both sides. Use ``spin_wall 0 0 0 0`` to disable all walls.
 On restart, ``auto`` with positive stiffness reuses saved values. Numeric and disabled walls must match the model.

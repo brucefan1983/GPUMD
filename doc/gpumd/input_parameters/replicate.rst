@@ -35,5 +35,6 @@ Notes
 -----
 
 * Make ``replicate`` the first command in ``run.in``.
-* Each copy retains the group assignments and any velocities supplied in ``model.xyz``.
+* Each copy retains the atom order, group assignments and any velocities in ``model.xyz``.
+  The copy index along :math:`c` varies fastest, followed by :math:`b`, then :math:`a`.
 * Use a replication factor of 1 in each nonperiodic direction.

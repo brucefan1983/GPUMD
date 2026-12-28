@@ -36,7 +36,7 @@ Parameters
 
 * ``nve_tspin`` propagates atoms and spins without a thermostat.
 * ``nvt_lan_tspin`` uses independent Langevin baths for lattice and spin velocities.
-  The lattice center-of-mass velocity is removed unless a nonempty group is fixed.
+  GPUMD removes the lattice center-of-mass velocity.
 * ``nvt_tspin`` uses separate Nosé-Hoover chains for spins and lattice.
   With ``lattice off``, only the spins evolve. Atomic positions and velocities remain unchanged. The default is ``on``.
 * ``npt_tspin`` uses a spin Nosé-Hoover chain and :ref:`MTTK lattice controls <kw_ensemble_mttk>`.

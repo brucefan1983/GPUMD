@@ -19,7 +19,7 @@ Format for a single structure
    Header keys are case-insensitive.
    Spaces around ``=`` are optional.
    Enclose arrays in double quotes and give each required array once with the exact number of entries.
-3. :math:`N` atom rows with columns in the order specified by ``properties``.
+3. :math:`N` atom rows. Each row must contain exactly the columns declared in ``properties``, in order, including any unused columns.
 
 For example, one frame for energy and force training is::
 
@@ -31,7 +31,7 @@ For example, one frame for energy and force training is::
 Required fields
 ---------------
 
-Give ``lattice="ax ay az bx by bz cx cy cz"`` (three cell vectors in Å) and ``properties`` in every header.
+Give ``lattice="ax ay az bx by bz cx cy cz"`` (three cell vectors in Å) and ``properties`` exactly once per header.
 List the columns as colon-separated ``name:type:count`` triples with positive counts.
 Include ``species:S:1`` (case-sensitive chemical symbol) and ``pos:R:3`` (Cartesian position in Å).
 Use each recognized property only once, including aliases.
@@ -95,10 +95,10 @@ Optional labels and weights
   Aliases are ``mforces``, ``force_mag``, ``forces_mag``, ``magnetic_force`` and ``magnetic_forces``.
   For elements excluded by :ref:`spin_type <kw_spin_type>`, the effective moment is zero and magnetic-force labels are ignored.
   These atoms still contribute to the geometry, energy and atomic forces.
-* The header field ``weight`` sets the structure weight (greater than 0 and at most 100).
-  ``energy_weight`` additionally multiplies the squared energy error.
-  The optional atom column ``force_weight:R:1`` multiplies each atom's squared force error in the training loss only and must be finite and non-negative.
-  All three weights default to 1.
+* In the training loss, the header field ``weight`` (greater than 0 and at most 100) multiplies the structure's energy, force and virial residuals before squaring.
+  The header field ``energy_weight`` further multiplies the squared energy error and weights the energy shift fitted to the training batch.
+  The atom column ``force_weight:R:1`` multiplies each atom's squared force error in the training loss only.
+  All three weights default to 1. Use finite, non-negative values for ``energy_weight`` and ``force_weight``.
 * For :ref:`energy differences <kw_lambda_d>`, give each participating structure one unique ``name`` per file.
   Labels are case-insensitive for letters A through Z.
   Do not start a label with ``#``, ``+`` or ``-`` or include whitespace or any of ``* / = " ' { }``.
@@ -107,7 +107,7 @@ Boundary conditions
 -------------------
 
 Short-range models assume periodicity in all directions.
-For long-range models, use ``pbc="T T T"`` (default) or ``pbc="F F F"`` for isolated structures.
+For long-range models, use ``pbc="T T T"`` (default) or ``pbc="F F F"`` for isolated structures with direct summation.
 
 The four charge models also accept ``pbc="T T F"`` for neutral slabs in training and prediction.
 
@@ -115,3 +115,4 @@ The four charge models also accept ``pbc="T T F"`` for neutral slabs in training
 * Keep all atoms in :math:`0\le z<L_z` with :math:`L_z-(z_\mathrm{max}-z_\mathrm{min})` greater than the maximum radial cutoff.
 * Include the vacuum in :math:`V` when converting stress to virial.
   Use reference data consistent with the Yeh--Berkowitz correction [Yeh1999]_ and check convergence with vacuum thickness.
+  The dispersion sum in ``qnep3_vdw`` remains three-dimensional.

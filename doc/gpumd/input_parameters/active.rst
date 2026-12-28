@@ -21,8 +21,8 @@ Parameters
 
 * ``interval`` is the number of MD steps between uncertainty checks.
 * Set ``has_velocity``, ``has_force`` and ``has_uncertainty`` to 1 to include velocities, forces and per-atom uncertainties, respectively, in ``active.xyz``. Set a flag to 0 to omit that quantity.
-* ``threshold`` is the non-negative force uncertainty threshold :math:`\delta` in eV/Å.
-* ``nep2``, ``nep3``, ... are the filenames of 1 to 26 auxiliary NEP energy models.
+* ``threshold`` is the force uncertainty threshold :math:`\delta` in eV/Å.
+* ``nep2``, ``nep3``, ... are the filenames of one or more auxiliary NEP energy models.
   Each must cover the active species. GPUMD matches elements by symbol.
 
 Output
@@ -48,8 +48,8 @@ Notes
 -----
 
 * Repeat this command before each run that needs it. You can use a different set of auxiliary models for :ref:`dump_observer <kw_dump_observer>` in the same run.
-* This command requires one visible GPU and a single NEP energy model as the main potential.
-  Spin models, WPE and :ref:`ti_nep <kw_ensemble_ti_nep>` are not supported.
+* Use a single NEP energy model as the main potential.
+  This command is incompatible with NEP-spin, WPE and ``ti_nep``.
 * Inspect selected structures for unphysical configurations before adding them to the training set.
 
 Uncertainty

@@ -17,9 +17,8 @@ unwrapped positions in ``unwrapped_position:R:3``.
 The ``unwrapped_position_only`` option writes only unwrapped positions in ``pos:R:3``
 and adds ``position_mode=unwrapped`` to the frame header.
 
-The ``Properties`` field lists the selected per-atom quantities.
 The frame header describes the whole system even when ``group`` restricts the atom list.
-It gives the time, periodic boundary flags, cell and, for classical MD:
+It includes the time, periodic boundary flags, cell and the following quantities.
 
 * ``energy`` is the potential energy in eV.
 * ``virial`` is the cell virial in eV with the upper triangle mirrored into the lower triangle.
@@ -27,7 +26,11 @@ It gives the time, periodic boundary flags, cell and, for classical MD:
 * For spin simulations, ``spin_virial`` gives the full sum of the per-atom virials in eV,
   in row-major order ``xx xy xz yx yy yz zx zy zz``.
 
+In :ref:`path-integral runs <kw_ensemble_pimd>`, positions and velocities are bead averages (centroids).
+GPUMD averages potential energies and forces over the beads and uses path-integral estimators for virial and pressure.
+
 Read the atom columns in the order given by ``Properties``.
+The nine components of ``bec:R:9`` use row-major order ``xx xy xz yx yy yz zx zy zz``.
 The following options use different field names:
 
 .. list-table::

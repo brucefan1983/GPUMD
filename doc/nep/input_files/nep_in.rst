@@ -14,7 +14,7 @@ Write one keyword per line::
 
   keyword parameter_1 parameter_2 ...
 
-Blank lines and text following ``#`` are ignored.
+Blank lines are ignored. Leave a space before ``#`` for an inline comment.
 Start with :ref:`type <kw_type>`, which must precede :ref:`cutoff <kw_cutoff>` and :ref:`spin_cutoff <kw_spin_cutoff>`.
 For ordinary NEP training, all other :ref:`keywords <nep_input_parameters>` have defaults.
 Use :ref:`model <kw_model>` to change the model family.
@@ -49,7 +49,7 @@ For the standard energy model, the loss on a training batch is
      + \lambda_1 R_1 + \lambda_2 R_2.
 
 The three :term:`RMSE` terms measure energy per atom (eV/atom), force components (eV/Å), and virial components per atom (eV/atom).
-The regularization terms :math:`R_1` and :math:`R_2` penalize large fitted parameters.
+The regularization terms :math:`R_1` and :math:`R_2` are the mean absolute value and root mean square of the fitted parameters, respectively.
 Use :ref:`lambda_e <kw_lambda_e>`, :ref:`lambda_f <kw_lambda_f>`, and :ref:`lambda_v <kw_lambda_v>` to balance the errors and :ref:`lambda_1 <kw_lambda_1>` and :ref:`lambda_2 <kw_lambda_2>` to set the regularization.
 
 Optional terms include :ref:`energy differences <kw_lambda_d>`, :ref:`total charge <kw_lambda_q>`, :ref:`Born effective charges <kw_lambda_z>`, :ref:`magnetic forces <kw_lambda_m>`, :ref:`torques <kw_lambda_tau>`, and :ref:`grouped magnetic responses <kw_lambda_spin_response>`.

@@ -52,7 +52,7 @@ Built-in form factors
 
 Use exact chemical symbols for sampled atoms, from H to Cf.
 The neutral-atom form factors cover :math:`0\le s=\sin\theta/\lambda\le 6` Å⁻¹.
-For a larger upper bound, increase the wavelength or decrease the maximum scattering angle.
+If the requested range exceeds this limit, increase the wavelength or reduce the maximum scattering angle.
 
 The coefficients use the fit in [Waasmaier1995]_.
 The numbers are taken from the
@@ -60,50 +60,13 @@ The numbers are taken from the
 whose `data license <https://github.com/xraypy/XrayDB/blob/96911505a105549100d183a6268cb3fdfd6445d3/LICENSE>`_
 is CC0 1.0.
 
-Structure factor and intensity
-^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
-
-For mesh indices :math:`(h,k,l)` and spacings :math:`(g_x,g_y,g_z)`,
-the reciprocal vector is :math:`\mathbf{g}=(h g_x,k g_y,l g_z)`
-in cycles per Å. For wavelength :math:`\lambda` in Å, the Bragg angle and
-the form-factor argument satisfy
-
-.. math::
-
-   2\theta = 2\arcsin\left(\frac{\lambda|\mathbf{g}|}{2}\right),
-   \qquad s = \frac{\sin\theta}{\lambda} = \frac{|\mathbf{g}|}{2}.
-
-Let :math:`\mathbf{r}_j` be the Cartesian position in Å of sampled atom
-:math:`j`, :math:`f_j(s)` its atomic form factor and
-:math:`N_{\mathrm{sel}}` the number of sampled atoms. The structure factor
-and the uncorrected kinematic intensity are
-
-.. math::
-
-   F(\mathbf{g}) =
-   \sum_{j=1}^{N_{\mathrm{sel}}} f_j(s)
-   \exp\!\left(2\pi i\,\mathbf{g}\cdot\mathbf{r}_j\right),
-   \qquad I_{\mathrm{kin}}(\mathbf{g}) = |F(\mathbf{g})|^2.
-
-The multiplier for the Lorentz–polarization option is
-
-.. math::
-
-   L_P(\theta) =
-   \begin{cases}
-      \dfrac{1+\cos^2(2\theta)}{\cos\theta\,\sin^2\theta}, & \text{if lp is 1},\\
-      1, & \text{if lp is 0}.
-   \end{cases}
-
 Sampling conventions
 ^^^^^^^^^^^^^^^^^^^^
 
-Automatic spacing is based on the whole
-simulation box, including when a group is selected, and updates when the box
-lengths change. Explicit spacing stays fixed. If the grid is incommensurate
-with a periodic box, shifting an atom by a periodic box length can change
-its phase. This can occur with user-specified spacing or noninteger scale.
-The calculation uses the coordinate images supplied by the simulation.
+Automatic spacing follows the full box dimensions even when sampling a group.
+Explicit spacing stays fixed.
+With explicit spacing or noninteger scale factors, the grid can be incommensurate with the periodic box.
+In that case, changing an atom's periodic image can change its phase.
 
 For more than ten million candidate mesh points, increase the spacing.
 Path-integral runs use bead 0.

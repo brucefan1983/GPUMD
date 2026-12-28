@@ -12,8 +12,7 @@ Use ``nesk`` to train a :ref:`Neural Slater-Koster model <nesk_model>` or predic
 3. Run ``nesk`` in the input directory.
 4. Check :ref:`loss.out <nesk_loss_out>` and :ref:`band_train.out <nesk_band_out>`. Training saves the model in :ref:`nesk.txt <nesk_txt>`.
 
-For prediction, provide ``nesk.txt`` and set :ref:`prediction 1 <kw_nesk_prediction>` in ``nesk.in``.
-Reference bands in ``train.xyz`` are then optional.
+To use a saved model, see :ref:`prediction <kw_nesk_prediction>`.
 
 .. toctree::
    :maxdepth: 2

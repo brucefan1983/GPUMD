@@ -50,6 +50,7 @@ Each replica evolves its own box with BDP [Bussi2007b]_ and isotropic SCR [Berne
   Negative pressures are allowed.
 * For temperature-dependent pressure ladders, replace ``pressure`` with ``pressure_grid <filename>``.
   Give one row per temperature with ``M_P`` strictly increasing pressures per row.
+  If rows differ, an exchange along the temperature axis can also change the pressure.
 * Use ``number = M_T * M_P``.
   A range with a single value requires equal endpoints.
   Without a pressure option, all replicas use ``p_hydro`` and ``M_P`` is 1.

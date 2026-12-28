@@ -18,12 +18,12 @@ Parameters
 ----------
 
 * ``0`` trains on :ref:`train.xyz <nesk_train_xyz>`.
-* ``1`` reads :ref:`nesk.txt <nesk_txt>`, predicts bands at every k-point in ``train.xyz`` and writes :ref:`band_train.out <nesk_band_out>`.
-  With reference bands, the screen also shows RMSE and MAE in eV.
+* ``1`` reads the model and its settings from :ref:`nesk.txt <nesk_txt>`, predicts bands at every k-point in ``train.xyz`` and writes :ref:`band_train.out <nesk_band_out>`.
+  Reference bands are optional. If supplied, the screen also shows RMSE and MAE in eV.
 
 For independent testing, use a separate prediction directory.
-The only optional keyword is :ref:`band_range <kw_nesk_band_range>`.
-Specify the training range to evaluate the same bands.
+Include only ``prediction 1`` and an optional :ref:`band_range <kw_nesk_band_range>` in ``nesk.in``.
+Repeat the training range to evaluate the same bands.
 Prediction gives all selected bands equal weights.
 
 Default

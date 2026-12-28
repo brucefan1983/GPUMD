@@ -7,6 +7,7 @@
 
 Training appends a row every :ref:`output_interval <kw_output_interval>` generations.
 Training RMSEs describe the current batch. Test RMSEs cover the entire test set and are zero without ``test.xyz``.
+Of the two :ref:`structure weights <train_test_xyz>`, only ``energy_weight`` enters the reported energy RMSEs.
 For predictions on the full training set, see the :doc:`prediction files <index>`.
 
 File format

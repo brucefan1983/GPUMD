@@ -27,6 +27,7 @@ Parameters
 
 * ``ndegrees`` is the positive number of spherical-harmonic degrees to calculate.
 * ``degree1`` through ``degreeN`` are non-negative integer degrees.
+  Use degrees below 56 when enabling ``wl`` or ``wlhat``.
 * ``average`` enables the averaged definition.
 * ``wl`` enables the unnormalized invariant :math:`w_l`.
 * ``wlhat`` enables the normalized :math:`w_l`.

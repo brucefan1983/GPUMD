@@ -18,11 +18,9 @@ Parameters
 ----------
 
 The weight must be finite and non-negative (default 0).
-A positive value requires ``model nep_spin`` and :ref:`response.xyz <response_xyz>` in the working directory.
-At zero weight, ``nep`` ignores the file.
+A positive weight requires ``model nep_spin`` and, for training, :ref:`response.xyz <response_xyz>`.
 
-Every candidate is evaluated on all response groups in each SNES generation after initialization.
-Ordinary :ref:`batches <kw_batch>` do not split the groups.
+After initialization, each SNES generation evaluates every candidate on all response groups.
 Response frames contribute only to this loss and reuse the energy reference and scaler from ordinary training data.
 
 Output

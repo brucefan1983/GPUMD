@@ -49,7 +49,7 @@ For prediction, match the ``model`` field in :ref:`nep.txt <nep_txt>`.
    * - ``qnep3_vdw``
      - ``qnep3`` with learned long-range vdW
 
-See :ref:`train.xyz and test.xyz <train_test_xyz>` for the required labels.
+See :ref:`train.xyz and test.xyz <train_test_xyz>` for labels and boundary conditions.
 For dipole and polarizability models, :ref:`atomic_v <kw_atomic_v>` selects global or atomic targets.
 
 Output
@@ -73,11 +73,6 @@ Long-range models
 The four charge models predict atomic charges and use the electrostatic terms listed above for periodic structures.
 ``nep_vdw`` and ``qnep3_vdw`` learn dispersion coefficients for the long-range :math:`r^{-6}` interaction.
 
-Supply energy and force labels, with optional virial or stress labels.
 For charge models, :ref:`lambda_q <kw_lambda_q>` and :ref:`lambda_z <kw_lambda_z>` weight the total-charge and Born-effective-charge errors, respectively.
 Fitting Born effective charges assumes a common high-frequency dielectric constant across the dataset.
 See :ref:`flip_charge <kw_flip_charge>` for restarting a charge model.
-
-All five models support fully periodic and isolated structures in training and prediction. Isolated structures use direct summation.
-The four charge models also support neutral slabs.
-See :ref:`train.xyz and test.xyz <train_test_xyz>` for the cell and boundary conditions.
