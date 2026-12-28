@@ -123,7 +123,7 @@ static __global__ void gpu_calc2(
 {
   const int i = blockIdx.x * blockDim.x + threadIdx.x;
   if (i < bins) {
-    if (number_data[i] >= 20)
+    if (number_data[i] > 0)
       temp_data[i] /= 3 * number_data[i] * K_B;
     pxx_data[i] = pxx_data[i] / slice_volume * 1.602177e+2;
     pyy_data[i] = pyy_data[i] / slice_volume * 1.602177e+2;
