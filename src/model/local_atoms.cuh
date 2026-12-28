@@ -304,9 +304,9 @@ public:
   int size() const { return multi_ ? multi_->number_of_partitions() : 1; }
   void gather(GPU_Vector<double> Atom::* field, std::vector<double>& values) const;
   void scatter(GPU_Vector<double> Atom::* field, const std::vector<double>& values) const;
-  void finish_force(const Box& box, bool synchronized) const
+  void finish_force(const Box& box) const
   {
-    if (synchronized || !multi_ || global_.has_spin)
+    if (!multi_ || global_.has_spin)
       update_unwrapped_position(box);
   }
   void scale_positions(
