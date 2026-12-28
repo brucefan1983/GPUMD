@@ -45,7 +45,6 @@ private:
     int kept = 0;
     int count = 0;
     Transfer incoming[max_partitions] = {};
-    GPU_Vector<int> pack, unpack;
   };
 
 public:
@@ -135,10 +134,7 @@ public:
       if (!route[p].active)
         continue;
       gpu_detail::Device_Guard guard(device_id(p));
-      const size_t size = route[p].pack.size() ? route[p].pack.size() : route[p].kept;
-      if (size * width != fields[p].size())
-        PRINT_INPUT_ERROR("Per-atom state has an unexpected size.");
-      pack_state(p, route[p], size, bytes, planes, fields[p].data());
+      pack_state(p, fields[p].data(), fields[p].size() * sizeof(T), bytes, planes);
       resize_field(fields[p], route[p].count * width);
       target[p] = fields[p].data();
     }
@@ -172,6 +168,7 @@ public:
   struct Atom_Samples {
     std::vector<std::vector<int>> ids;
     std::vector<State_Route> routes;
+    std::vector<GPU_Vector<int>> pack, unpack;
     int width = 0;
     size_t generation = 0;
   };
@@ -185,9 +182,8 @@ public:
 
 private:
   void order_partition_streams(const State_Route* routes);
-  void build_routes(State_Route* routes, const std::vector<std::vector<int>>& target);
-  void pack_state(
-    int p, const State_Route& route, size_t n, size_t bytes, size_t planes, const void* field);
+  void build_routes(Atom_Samples& samples);
+  void pack_state(int p, const void* field, size_t size, size_t bytes, size_t planes);
   void transfer_state(
     const State_Route* route, size_t bytes, void* const* target = nullptr, size_t planes = 1);
   void validate_order();
