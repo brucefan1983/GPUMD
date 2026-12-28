@@ -296,6 +296,10 @@ def cases(repo, p):
     yield Case('orientorder_ties', 'measurements',
                {'model.xyz': model, 'lj.txt': 'lj 1 Ar\n0 1 7\n', 'run.in': commands},
                ('orientorder.out',), (2, 3))
+    yield case('orientorder_hex_average', ['compute_orientorder 1 cutoff 3 1 4 0x1'], ['orientorder.out'],
+               partitions=(2,), steps=1, kind='fallback', reason='structure cutoff.')
+    yield case('orientorder_hex_count', ['compute_orientorder 1 cutoff 3 0x1 4'], ['orientorder.out'],
+               partitions=(2,), steps=1)
 
     yield case('cluster', ['compute_cluster 1 3 histo 6'], ['cluster.out'],
                kind='fallback', reason='compute_cluster.', steps=2, dt='1e-10')

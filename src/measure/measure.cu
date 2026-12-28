@@ -184,9 +184,13 @@ bool partition_action(
   if (name == "compute_orientorder") {
     if (cutoff && tokens.size() >= 5) {
       double rc = tokens[2] == "cutoff" ? std::atof(tokens[3].c_str()) : 6.0;
-      const size_t i = 5 + std::strtoul(tokens[4].c_str(), nullptr, 10);
-      if (i < tokens.size() && std::atoi(tokens[i].c_str()))
-        rc *= 2;
+      int ndegrees;
+      if (is_valid_int(tokens[4], &ndegrees) && ndegrees > 0) {
+        const size_t i = 5 + static_cast<size_t>(ndegrees);
+        int average;
+        if (i < tokens.size() && is_valid_int(tokens[i], &average) && average != 0)
+          rc *= 2;
+      }
       *cutoff = std::max(*cutoff, rc);
     }
     return !input || input->add<OrientOrder>();
