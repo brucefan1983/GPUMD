@@ -59,6 +59,7 @@ def main():
             'dump_xyz '+str(steps)+' state.xyz precision double velocity force potential virial spin mforce\n'+
             f'dump_restart {steps}\nrun {steps}\n'+extra)
         env=dict(os.environ,CUDA_VISIBLE_DEVICES=','.join(devices[:g]))
+        env['GPUMD_PARTITION_AXIS'] = 'x'
         with (case/'run.log').open('w') as log:
             result=subprocess.run([str(a.binary)],cwd=case,env=env,stdout=log,stderr=subprocess.STDOUT)
         if fail:
