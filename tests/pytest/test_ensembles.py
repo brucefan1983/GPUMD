@@ -270,6 +270,45 @@ K_B = 8.617343e-5
 TIME_UNIT_CONVERSION = 1.018051e1
 
 
+def _run_wall(tmp_path, gpumd_command, wall, steps, atoms):
+    (tmp_path / 'potential.txt').write_text('lj 1 Ar\n1 1 2\n')
+    (tmp_path / 'model.xyz').write_text(
+        f'{len(atoms)}\nLattice="60 0 0 0 20 0 0 0 20" pbc="T T T" '
+        'Properties=species:S:1:pos:R:3:mass:R:1:vel:R:3\n'
+        + ''.join(f'Ar {x} 10 10 40 {vx} 0 0\n' for x, vx in atoms))
+    (tmp_path / 'run.in').write_text(
+        POTENTIAL + f'time_step 1\nensemble {wall}\n'
+        f'dump_xyz {steps} state.xyz precision double velocity force\nrun {steps}\n')
+    subprocess.run([gpumd_command], cwd=tmp_path, check=True, timeout=60)
+    return np.loadtxt(tmp_path / 'state.xyz', skiprows=2, usecols=(1, 4, 7))
+
+
+def test_wall_harmonic(tmp_path, gpumd_command):
+    data = _run_wall(tmp_path, gpumd_command, 'wall_harmonic vp 1 k 10', 2,
+                     [(0.005, 0), (25, 0.003)])
+    mass = 40 * TIME_UNIT_CONVERSION**2
+    force1 = 10 * (0.01 - 0.005)
+    x = 0.005 + force1 / mass
+    force2 = 10 * (0.02 - x)
+    vx = (force1 + 0.5 * force2) / mass
+    np.testing.assert_allclose(data, [[x, vx, force2], [25.006, 0.003, 0]], rtol=0, atol=1e-12)
+
+
+def test_wall_mirror(tmp_path, gpumd_command):
+    data = _run_wall(tmp_path, gpumd_command, 'wall_mirror vp 1', 1,
+                     [(0.015, -0.02), (25, 0.003)])
+    np.testing.assert_allclose(data, [[0.025, 0.04, 0], [25.003, 0.003, 0]], rtol=0, atol=1e-12)
+
+
+def test_wall_mirror_before_force(tmp_path, gpumd_command):
+    data = _run_wall(tmp_path, gpumd_command, 'wall_mirror vp 1', 1,
+                     [(0.005, 0), (2.01, 0)])
+    r = 2.01 - 0.015
+    force = 24 * (r**-7 - 2 * r**-13)
+    np.testing.assert_allclose(data[:, 0], [0.015, 2.01], rtol=0, atol=1e-12)
+    np.testing.assert_allclose(data[:, 2], [force, -force], rtol=1e-6)
+
+
 def _run_si_actions(directory, gpumd_command, commands):
     root = Path(__file__).resolve().parents[2]
     model = root / 'tests/regression/gpumd/fixtures/systems/t10_diamond_si.xyz'
