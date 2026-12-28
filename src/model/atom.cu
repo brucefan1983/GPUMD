@@ -424,38 +424,35 @@ const T* MultiGPU::Partition::finish_readback(GPU_Vector<T>& source, std::vector
   return scratch.data();
 }
 
-static bool index_partition(
-  const std::vector<int>& ids, int p, std::vector<signed char>& owner, int* local = nullptr)
+std::vector<signed char> MultiGPU::index_atoms(int* local)
 {
-  for (size_t i = 0; i < ids.size(); ++i) {
-    const size_t id = ids[i];
-    if (id >= owner.size() || owner[id] != -1)
-      return false;
-    owner[id] = static_cast<signed char>(p);
-    if (local)
-      local[id] = static_cast<int>(i);
-  }
-  return true;
-}
-
-void MultiGPU::validate_order()
-{
-  if (validated_generation_ == atom_generation_)
-    return;
+  if (!local && validated_generation_ == atom_generation_)
+    return {};
   const size_t total = number_of_atoms();
   std::vector<signed char> owner(total, -1);
   size_t count = 0;
   for (int p = 0; p < number_of_partitions_; ++p) {
-    auto& part = partitions_[p];
-    if (part.cpu_global_id.size() != size_t(part.atom.number_of_atoms))
+    const auto& part = partitions_[p];
+    const auto& ids = part.cpu_global_id;
+    if (!local && ids.size() != size_t(part.atom.number_of_atoms))
       PRINT_INPUT_ERROR("Invalid partition data size.");
-    if (!index_partition(part.cpu_global_id, p, owner))
-      PRINT_INPUT_ERROR("Invalid global atom index.");
-    count += part.cpu_global_id.size();
+    for (size_t i = 0; i < ids.size(); ++i) {
+      const size_t id = ids[i];
+      if (id >= total || owner[id] != -1)
+        PRINT_INPUT_ERROR(
+          local ? "Invalid global atom index in partition layout." : "Invalid global atom index.");
+      owner[id] = static_cast<signed char>(p);
+      if (local)
+        local[id] = static_cast<int>(i);
+    }
+    count += ids.size();
   }
-  if (count != total)
-    PRINT_INPUT_ERROR("Missing atoms in partition data.");
-  validated_generation_ = atom_generation_;
+  if (!local) {
+    if (count != total)
+      PRINT_INPUT_ERROR("Missing atoms in partition data.");
+    validated_generation_ = atom_generation_;
+  }
+  return owner;
 }
 
 template <typename T>
@@ -466,7 +463,7 @@ void MultiGPU::gather(
   std::vector<T>* scratch,
   bool ready)
 {
-  validate_order();
+  index_atoms();
   if (!ready)
     synchronize();
   const size_t total = number_of_atoms();
@@ -515,7 +512,7 @@ template <typename T>
 void MultiGPU::scatter(
   GPU_Vector<T> Atom::* field, const std::vector<T>& values, GPU_Vector<T>* target)
 {
-  validate_order();
+  index_atoms();
   if (!target)
     synchronize();
   const size_t total = number_of_atoms();
@@ -725,18 +722,16 @@ void MultiGPU::reduce_locals(
   }
 }
 
-void MultiGPU::Atom_Samples::select(int n, const int* selected)
+int MultiGPU::Atom_Samples::select(int p, int n, const int* selected, size_t& offset)
 {
-  const int count = gpu->number_of_partitions();
-  target.resize(count);
-  for (int p = 0; p < count; ++p) {
-    const auto range = Partition::split_range(n, p, count);
-    if (!range.count)
-      continue;
-    blocks.push_back({p, target[p].size(), size_t(range.count), {}, nullptr});
-    for (int i = range.begin; i < range.begin + range.count; ++i)
-      target[p].push_back(selected ? selected[i] : i);
-  }
+  const auto range = Partition::split_range(n, p, number_of_partitions());
+  if (target.empty())
+    target.resize(number_of_partitions());
+  auto& ids = target[p];
+  offset = ids.size();
+  for (int i = range.begin; i < range.begin + range.count; ++i)
+    ids.push_back(selected ? selected[i] : i);
+  return range.count;
 }
 
 void MultiGPU::Atom_Samples::build_routes()
@@ -745,8 +740,8 @@ void MultiGPU::Atom_Samples::build_routes()
   routes.resize(count);
   pack.resize(count);
   unpack.resize(count);
-  std::vector<signed char> owner(number_of_atoms(), -1);
   std::vector<int> index(number_of_atoms());
+  const auto owner = gpu->index_atoms(index.data());
   std::vector<int> send[max_partitions], receive[max_partitions];
   for (int p = 0; p < count; ++p) {
     auto& route = routes[p];
@@ -755,8 +750,6 @@ void MultiGPU::Atom_Samples::build_routes()
     route.count = target[p].size();
     send[p].reserve(ids.size());
     receive[p].resize(target[p].size());
-    if (!index_partition(ids, p, owner, index.data()))
-      PRINT_INPUT_ERROR("Invalid global atom index in partition layout.");
   }
   for (int p = 0; p < count; ++p) {
     auto* incoming = routes[p].incoming;
@@ -810,15 +803,22 @@ static __global__ void pack_samples(
   }
 }
 
-static __global__ void unpack_samples(
-  MultiGPU::Atom_Samples::Block block, const int* index, const double* receive, int width, int step)
+namespace
+{
+struct Sample_Frame {
+  double* fields[6];
+};
+}
+
+static __global__ void
+unpack_samples(size_t count, Sample_Frame frame, const int* index, const double* receive, int width)
 {
   const size_t i = blockIdx.x * blockDim.x + threadIdx.x;
-  if (i >= block.size)
+  if (i >= count)
     return;
-  const size_t atom = index[block.offset + i];
+  const size_t atom = index[i];
   for (int d = 0; d < width; ++d)
-    block.fields[d][step * block.size + i] = receive[atom * width + d];
+    frame.fields[d][i] = receive[atom * width + d];
 }
 
 void MultiGPU::Atom_Samples::sample(GPU_Vector<double> Atom::* field, int direction)
@@ -857,54 +857,24 @@ void MultiGPU::Atom_Samples::sample(GPU_Vector<double> Atom::* field, int direct
   gpu->transfer_state(routes.data(), bytes);
 }
 
-Local_Atoms MultiGPU::Atom_Samples::store(size_t i, int step) const
+Local_Atoms MultiGPU::Atom_Samples::store(
+  int p, size_t offset, size_t count, GPU_Vector<double>* frame, int step) const
 {
-  auto atoms = local(i);
-  const auto& block = blocks[i];
-  const int p = block.partition;
-  unpack_samples<<<(block.size + 127) / 128, 128, 0, atoms.stream>>>(
-    block,
-    unpack[p].data(),
+  auto atoms = local(p);
+  Sample_Frame output{};
+  for (int d = 0; d < width; ++d)
+    output.fields[d] = frame[d].data() + step * count;
+  unpack_samples<<<(count + 127) / 128, 128, 0, atoms.stream>>>(
+    count,
+    output,
+    unpack[p].data() + offset,
     reinterpret_cast<const double*>(gpu->partitions_[p].state_receive.data()),
-    width,
-    step);
+    width);
   GPU_CHECK_KERNEL
   return atoms;
 }
 
-int MultiGPU::Atom_Samples::global_id(size_t i, size_t j) const
-{
-  const auto& block = blocks[i];
-  return target[block.partition][block.offset + j];
-}
-
-Local_Atoms MultiGPU::Atom_Samples::local(size_t i) const
-{
-  const int p = blocks[i].partition;
-  return Local_Atoms(gpu->partition(p), p);
-}
-
-const double*
-MultiGPU::Atom_Samples::read_block(size_t i, size_t width, GPU_Pinned_Vector<double>& partial) const
-{
-  const size_t batch = gpu->number_of_partitions();
-  if (!i)
-    partial.resize(width * std::min(batch, blocks.size()));
-  if (i % batch == 0) {
-    for (size_t j = i; j < std::min(i + batch, blocks.size()); ++j) {
-      auto atoms = local(j);
-      CHECK(gpuMemcpyAsync(
-        partial.data() + (j - i) * width,
-        blocks[j].sum,
-        width * sizeof(double),
-        gpuMemcpyDeviceToHost,
-        atoms.stream));
-    }
-  }
-  auto atoms = local(i);
-  CHECK(gpuStreamSynchronize(atoms.stream));
-  return partial.data() + (i % batch) * width;
-}
+Local_Atoms MultiGPU::Atom_Samples::local(int p) const { return Local_Atoms(gpu->partition(p), p); }
 
 void MultiGPU::configure_integration(Integration mode)
 {

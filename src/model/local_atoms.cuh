@@ -173,23 +173,35 @@ public:
   class Atom_Samples
   {
   public:
-    struct Block {
-      int partition;
-      size_t offset, size;
-      double* fields[6];
-      const double* sum;
-    };
     void bind(MultiGPU* devices) { gpu = devices; }
     bool distributed() const { return gpu != nullptr; }
     int number_of_atoms() const { return gpu->number_of_atoms(); }
-    void select(int n, const int* selected);
-    size_t size() const { return blocks.size(); }
-    Block& output(size_t i) { return blocks[i]; }
-    int global_id(size_t i, size_t j) const;
-    Local_Atoms local(size_t i) const;
+    int number_of_partitions() const { return gpu->number_of_partitions(); }
+    int select(int p, int n, const int* selected, size_t& offset);
+    int global_id(int p, size_t i) const { return target[p][i]; }
+    Local_Atoms local(int p) const;
     void sample(GPU_Vector<double> Atom::* field, int direction);
-    Local_Atoms store(size_t i, int step) const;
-    const double* read_block(size_t i, size_t width, GPU_Pinned_Vector<double>& partial) const;
+    Local_Atoms
+    store(int p, size_t offset, size_t count, GPU_Vector<double>* frame, int step) const;
+
+    template <class Block>
+    const double* read_block(
+      std::vector<Block>& blocks, size_t i, size_t width, GPU_Pinned_Vector<double>& partial) const
+    {
+      const size_t batch = number_of_partitions();
+      if (!i)
+        partial.resize(width * std::min(batch, blocks.size()));
+      if (i % batch == 0) {
+        for (size_t j = i; j < std::min(i + batch, blocks.size()); ++j) {
+          auto& block = blocks[j];
+          gpu_detail::Device_Guard guard(gpu->device_id(block.partition));
+          block.sum.copy_to_host_async(partial.data() + (j - i) * width, width, block.stream);
+        }
+      }
+      gpu_detail::Device_Guard guard(gpu->device_id(blocks[i].partition));
+      CHECK(gpuStreamSynchronize(blocks[i].stream));
+      return partial.data() + (i % batch) * width;
+    }
 
   private:
     void build_routes();
@@ -197,7 +209,6 @@ public:
     std::vector<std::vector<int>> target;
     std::vector<State_Route> routes;
     std::vector<GPU_Vector<int>> pack, unpack;
-    std::vector<Block> blocks;
     int width = 0;
     size_t generation = 0;
   };
@@ -207,7 +218,7 @@ private:
   void pack_state(int p, const void* field, size_t size, size_t bytes, size_t planes);
   void transfer_state(
     const State_Route* route, size_t bytes, void* const* target = nullptr, size_t planes = 1);
-  void validate_order();
+  std::vector<signed char> index_atoms(int* local = nullptr);
   bool same_periodicity(const Box& box) const;
   bool uses_partition_streams() const;
   Integration integration_ = Integration::Single;

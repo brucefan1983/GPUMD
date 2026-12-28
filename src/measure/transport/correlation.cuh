@@ -50,6 +50,8 @@ public:
 private:
   struct Block {
     int group = 0;
+    int partition = 0;
+    size_t offset = 0;
     size_t count = 0;
     gpuStream_t stream = nullptr;
     GPU_Vector<double> mass;

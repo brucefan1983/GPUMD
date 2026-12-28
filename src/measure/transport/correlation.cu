@@ -304,25 +304,25 @@ void CorrelationHistory::initialize_blocks(
 void CorrelationHistory::add_group(
   int group, int n, const int* ids, const std::vector<double>* mass)
 {
-  samples_.select(n, ids);
-  while (blocks_.size() < samples_.size()) {
-    const size_t i = blocks_.size();
-    auto local = samples_.local(i);
-    auto& output = samples_.output(i);
+  for (int p = 0; p < samples_.number_of_partitions(); ++p) {
+    size_t offset;
+    const int count = samples_.select(p, n, ids, offset);
+    if (!count)
+      continue;
+    auto local = samples_.local(p);
     blocks_.emplace_back();
     auto& block = blocks_.back();
+    block.partition = p;
+    block.offset = offset;
     block.stream = local.stream;
     block.group = group;
-    block.allocate(output.size, steps_, 1, direction_ >= 0);
+    block.allocate(count, steps_, 1, direction_ >= 0);
     if (mass) {
-      std::vector<double> weights(block.count);
-      for (size_t j = 0; j < block.count; ++j)
-        weights[j] = (*mass)[samples_.global_id(i, j)];
+      std::vector<double> weights(count);
+      for (int j = 0; j < count; ++j)
+        weights[j] = (*mass)[samples_.global_id(p, offset + j)];
       block.mass.assign(weights);
     }
-    for (int j = 0; j < (direction_ < 0 ? 3 : 6); ++j)
-      output.fields[j] = block.frame[j].data();
-    output.sum = block.sum.data();
   }
 }
 
@@ -332,9 +332,8 @@ void CorrelationHistory::sample_blocks(bool position, int step, bool ready)
   if (blocks_.empty())
     return;
   samples_.sample(field, direction_);
-  for (size_t i = 0; i < blocks_.size(); ++i) {
-    auto& block = blocks_[i];
-    auto local = samples_.store(i, step);
+  for (auto& block : blocks_) {
+    auto local = samples_.store(block.partition, block.offset, block.count, block.frame, step);
     if (ready)
       block.correlate(position, direction_, steps_, step, block.count, 0, 0);
   }
@@ -349,7 +348,7 @@ void CorrelationHistory::read_blocks(
   GPU_Pinned_Vector<double> partial;
   for (size_t i = 0; i < blocks_.size(); ++i) {
     const size_t offset = static_cast<size_t>(blocks_[i].group) * steps_;
-    const double* source = samples_.read_block(i, width, partial);
+    const double* source = samples_.read_block(blocks_, i, width, partial);
     for (auto* values : components) {
       for (int j = 0; j < steps_; ++j)
         (*values)[offset + j] += source[j];
