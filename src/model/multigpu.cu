@@ -1125,11 +1125,11 @@ bool MultiGPU::update_partitions(Box& box)
   } else {
     stage_ghosts(width);
   }
-  for (int p = 0; p < count; ++p) {
+  for (auto local : make_atom_range(this)) {
+    const int p = local.index;
     auto& part = partitions_[p];
     auto& data = part.exchange;
-    const int n = part.atom.number_of_atoms;
-    gpu_detail::Device_Guard guard(part.device_id);
+    const int n = local.atom.number_of_atoms;
     if (rebuild) {
       resize_local(part);
       ensure_capacity(data.receive_values, width * (part.num_local - n));
@@ -1159,21 +1159,19 @@ bool MultiGPU::update_partitions(Box& box)
       if (rebuild)
         receive_block(*this, block.from, p, block, src.send_metadata, data.receive_metadata.data());
     }
-    if (part.num_local == 0) {
+    if (!part.num_local)
       continue;
-    }
-    const auto stream = part.stream.get();
     if (!rebuild && part.num_local > n) {
       data.assemble(part, rebuild, n, part.num_local, part.communication.get());
       part.ghost_ready.record_on_current_device(part.communication.get());
     }
-    data.assemble(part, rebuild, 0, rebuild ? part.num_local : n, stream);
+    data.assemble(part, rebuild, 0, rebuild ? part.num_local : n, local.stream);
     if (rebuild && n) {
       MultiGPU::resize_field(data.reference, part.atom.position_per_atom.size());
-      data.reference.copy_from_device_async(part.atom.position_per_atom.data(), stream);
+      data.reference.copy_from_device_async(part.atom.position_per_atom.data(), local.stream);
       if (!data.changed.size())
         data.changed.resize(1);
-      data.changed.fill_async(0, stream);
+      data.changed.fill_async(0, local.stream);
     }
   }
   if (rebuild) {
@@ -1627,6 +1625,11 @@ struct Force::Collective::Mesh {
     GPU_Vector<gpufftComplex> spectrum;
     gpufftHandle forward_planes, forward_lines, inverse_planes, inverse_lines;
 
+    Index_Range source(bool inverse) const { return inverse ? layout.lines : layout.planes; }
+    Index_Range target(bool inverse) const { return inverse ? layout.planes : layout.lines; }
+    gpufftComplex* input(bool inverse) { return inverse ? spectrum.data() : grid.data(); }
+    gpufftComplex* output(bool inverse) { return inverse ? grid.data() : spectrum.data(); }
+
     ~FFT()
     {
       gpu_detail::Device_Guard guard(grid.device_id());
@@ -1708,10 +1711,10 @@ void Force::Collective::Mesh::reset_fft(MultiGPU& devices)
   if (nz < count || nx * ny < count)
     PRINT_INPUT_ERROR("The FFT mesh is too small for the GPU partitions.");
   fft = std::make_unique<FFT[]>(count);
-  for (int p = 0; p < count; ++p) {
+  for (auto local : make_atom_range(&devices)) {
+    const int p = local.index;
     auto& w = fft[p];
-    gpu_detail::Device_Guard guard(devices.device_id(p));
-    const auto stream = devices.stream(p);
+    const auto stream = local.stream;
     w.layout = {
       axis,
       nx,
@@ -1768,61 +1771,57 @@ void Force::Collective::Mesh::transform(MultiGPU& devices, bool inverse)
   const int rows = inverse ? layout.plane_size() : layout.nz;
   const int columns = inverse ? layout.nz : layout.plane_size();
   const size_t bytes = sizeof(gpufftComplex);
-  Index_Range source[MultiGPU::max_partitions];
-  Index_Range target[MultiGPU::max_partitions];
-  gpufftComplex* input[MultiGPU::max_partitions];
-  gpufftComplex* output[MultiGPU::max_partitions];
-  for (int p = 0; p < count; ++p) {
-    auto& w = fft[p];
-    input[p] = inverse ? w.spectrum.data() : w.grid.data();
-    output[p] = inverse ? w.grid.data() : w.spectrum.data();
-    source[p] = inverse ? w.layout.lines : w.layout.planes;
-    target[p] = inverse ? w.layout.planes : w.layout.lines;
-  }
-  for (int p = 0; p < count; ++p) {
-    gpu_detail::Device_Guard guard(devices.device_id(p));
-    const auto& w = fft[p];
-    transform_data(inverse ? w.inverse_lines : w.forward_planes, input[p], direction);
-    const int height = batch * source[p].count;
+  const auto partitions = make_atom_range(&devices);
+  for (auto local : partitions) {
+    auto& w = fft[local.index];
+    auto* input = w.input(inverse);
+    auto* output = w.output(inverse);
+    transform_data(inverse ? w.inverse_lines : w.forward_planes, input, direction);
+    const int height = batch * w.source(inverse).count;
     for (int q = 0; q < count; ++q) {
-      const auto to = target[q];
+      const auto to = fft[q].target(inverse);
       CHECK(gpuMemcpy2DAsync(
-        output[p] + to.begin * height,
+        output + to.begin * height,
         to.count * bytes,
-        input[p] + to.begin,
+        input + to.begin,
         columns * bytes,
         to.count * bytes,
         height,
         gpuMemcpyDeviceToDevice,
-        devices.stream(p)));
+        local.stream));
     }
   }
   devices.order_partition_streams();
-  for (int q = 0; q < count; ++q) {
-    gpu_detail::Device_Guard guard(devices.device_id(q));
-    const auto to = target[q];
+  for (auto local : partitions) {
+    const int q = local.index;
+    auto& w = fft[q];
+    const auto to = w.target(inverse);
+    auto* input = w.input(inverse);
     for (int p = 0; p < count; ++p) {
-      const auto from = source[p];
+      const auto from = fft[p].source(inverse);
       devices.receive(
         p,
         q,
-        output[p] + to.begin * from.count * batch,
-        input[q] + from.begin * to.count * batch,
+        fft[p].output(inverse) + to.begin * from.count * batch,
+        input + from.begin * to.count * batch,
         bytes * batch * from.count * to.count);
     }
   }
   devices.order_partition_streams();
-  for (int q = 0; q < count; ++q) {
-    gpu_detail::Device_Guard guard(devices.device_id(q));
-    const auto to = target[q];
+  for (auto local : partitions) {
+    const int q = local.index;
+    auto& w = fft[q];
+    const auto to = w.target(inverse);
+    auto* input = w.input(inverse);
+    auto* output = w.output(inverse);
     const int tiles_x = (to.count + 31) / 32;
     for (int p = 0; p < count; ++p) {
-      const auto from = source[p];
+      const auto from = fft[p].source(inverse);
       const int tiles_y = (from.count + 31) / 32;
       const int tiles = tiles_x * tiles_y * batch;
-      unpack_transpose<<<std::min(tiles, 65535), dim3(32, 8), 0, devices.stream(q)>>>(
-        input[q] + from.begin * to.count * batch,
-        output[q] + from.begin,
+      unpack_transpose<<<std::min(tiles, 65535), dim3(32, 8), 0, local.stream>>>(
+        input + from.begin * to.count * batch,
+        output + from.begin,
         from.count,
         to.count,
         rows,
@@ -1831,8 +1830,7 @@ void Force::Collective::Mesh::transform(MultiGPU& devices, bool inverse)
         tiles);
       GPU_CHECK_KERNEL
     }
-    const auto& w = fft[q];
-    transform_data(inverse ? w.inverse_planes : w.forward_lines, output[q], direction);
+    transform_data(inverse ? w.inverse_planes : w.forward_lines, output, direction);
   }
 }
 
@@ -2835,12 +2833,11 @@ std::unique_ptr<Potential> Force::create_partitioned_potential(
     first_nep_input_.reset();
   }
   std::unique_ptr<Potential> primary;
-  for (int p = 0; p < multigpu_->number_of_partitions(); ++p) {
-    auto& part = multigpu_->partition(p);
-    gpu_detail::Device_Guard guard(part.device_id);
+  for (auto atoms : make_atom_range(multigpu_)) {
+    const int p = atoms.index;
     std::unique_ptr<Potential> local;
     if (model.is_nep) {
-      if (!p || part.device_id != multigpu_->device_id(0))
+      if (!p || multigpu_->device_id(p) != multigpu_->device_id(0))
         parts.models.push_back(std::make_unique<NEP_Model>(file, p == 0));
       local = std::make_unique<NEP>(*parts.models.back(), 1);
       CHECK(gpuStreamSynchronize(nullptr));
