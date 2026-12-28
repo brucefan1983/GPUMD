@@ -82,7 +82,6 @@ static __global__ void gpu_add_atom_forces(int n, const double* contribution, do
 
 void Action::add_atom_forces(Atom& atom, Atom_State<double, true>& forces)
 {
-  forces.update();
   for (auto local_atoms : get_local_atoms(atom)) {
     const int n = local_atoms.atom.number_of_atoms;
     if (!n)

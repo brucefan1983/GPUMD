@@ -26,7 +26,6 @@ public:
   virtual void compute2(const double time_step) = 0;
 
   void initialize_midpoint() { initial_.initialize(atoms_, 6); }
-  void update_initial() { initial_.update(); }
   double temperature = 0.0;
 
 protected:

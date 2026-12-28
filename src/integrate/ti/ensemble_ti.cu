@@ -182,12 +182,6 @@ void Ensemble_TI_Base::set_spring_constants(const Atom& atom, bool zero)
   k_.scatter(cpu_k_);
 }
 
-void Ensemble_TI_Base::update_springs()
-{
-  k_.update();
-  position_0_.update();
-}
-
 void Ensemble_TI::find_thermo(
   const Box& box, const std::vector<Group>& group, Atom& atom, GPU_Vector<double>& thermo)
 {
@@ -213,7 +207,6 @@ void Ensemble_TI::close_output_file(const bool print_message)
 
 void Ensemble_TI_Base::add_spring_force(const Box& box, Atom& atom)
 {
-  update_springs();
   for (auto local_atoms : get_local_atoms(atom)) {
     const int p = local_atoms.index;
     const int n = local_atoms.atom.number_of_atoms;

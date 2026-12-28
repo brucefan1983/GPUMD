@@ -521,9 +521,6 @@ struct Minimizer_Spin_FIRE::Workspace {
       local_atoms.atom.position_image.fill_async(0, local_atoms.stream);
     }
     force.compute(box, atom, group);
-    state.update();
-    if (!fire.relax_atoms_)
-      images.update();
     for (const auto& local_atoms : atoms) {
       Local data(*this, local_atoms);
       if (!data.n)

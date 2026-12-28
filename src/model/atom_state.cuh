@@ -58,7 +58,6 @@ public:
     else
       fields_[0].copy_from_host(values.data(), values.size());
   }
-  void update() {}
 
   Local_Atom_Range get_local_atoms(Atom& atom) const { return make_atom_range(atom); }
   std::vector<GPU_Vector<T>>& fields() { return fields_; }

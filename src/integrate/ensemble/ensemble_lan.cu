@@ -89,7 +89,6 @@ GPU_Vector<double>& Langevin_State::workspace(int p, int size)
 
 void Langevin_State::apply(Atom& atom, double c1, double c2)
 {
-  update();
   auto atoms = get_local_atoms(atom);
   for (auto local_atoms : atoms) {
     const int n = local_atoms.atom.number_of_atoms;
@@ -177,7 +176,6 @@ void Ensemble::apply_langevin_groups(
   const int* active)
 {
   auto atoms = get_local_atoms(atom);
-  states.update();
   if (langevin_labels_.empty()) {
     langevin_labels_.resize(atoms.size());
     langevin_energy_.resize(atoms.size());
@@ -376,7 +374,6 @@ void Ensemble_LAN::integrate_heat_lan_half(const std::vector<Group>& group, Atom
 
 void Ensemble_LAN::integrate_heat_lan_region_half(const Box& box, Atom& atom)
 {
-  local_states_.update();
   double single[4] = {};
   const auto atoms = get_local_atoms(atom);
   for (auto local_atoms : atoms) {
