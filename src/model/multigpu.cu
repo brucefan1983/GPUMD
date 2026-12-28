@@ -643,36 +643,56 @@ void MultiGPU::Partition::Exchange::prepare_indices(
 
 using MigratingAtom = MultiGPU::Partition::Exchange::MigratingAtom;
 
-static __global__ void pack_atoms(
-  int n,
-  const int* order,
-  const int* id,
-  const int* type,
-  const double* mass,
-  const float* charge,
-  const double* position,
-  const double* velocity,
-  const int* image,
-  const double* spin,
-  const double* spin_velocity,
-  double* send_spin,
-  MigratingAtom* send)
+namespace
+{
+template <typename I, typename F, typename D>
+struct Owned_Fields {
+  I* id;
+  I* type;
+  D* mass;
+  F* charge;
+  D* position;
+  D* velocity;
+  I* image;
+  D* spin;
+  D* spin_velocity;
+
+  explicit Owned_Fields(MultiGPU::Partition& part)
+    : id(part.global_id.data()),
+      type(part.atom.type.data()),
+      mass(part.atom.mass.data()),
+      charge(part.atom.charge.data()),
+      position(part.atom.position_per_atom.data()),
+      velocity(part.atom.velocity_per_atom.data()),
+      image(part.atom.position_image.data()),
+      spin(part.atom.spin_per_atom.data()),
+      spin_velocity(part.atom.spin_velocity_per_atom.data())
+  {
+  }
+};
+
+using Owned_Input = Owned_Fields<const int, const float, const double>;
+using Owned_Output = Owned_Fields<int, float, double>;
+}
+
+static __global__ void
+pack_atoms(int n, Owned_Input src, const int* order, double* send_spin, MigratingAtom* send)
 {
   const int i = blockIdx.x * blockDim.x + threadIdx.x;
   if (i < n) {
     const int j = order ? order[i] : i;
     auto& a = send[i];
-    a.id = id[j];
-    a.type = type[j];
-    a.mass = mass[j];
-    a.charge = charge[j];
+    a.id = src.id[j];
+    a.type = src.type[j];
+    a.mass = src.mass[j];
+    a.charge = src.charge[j];
     for (int d = 0; d < 3; ++d) {
-      a.position[d] = position[j + d * n];
-      a.velocity[d] = velocity[j + d * n];
-      a.image[d] = image[j + d * n];
-      if (spin) {
-        send_spin[6 * i + d] = spin[j + d * n];
-        send_spin[6 * i + d + 3] = spin_velocity[j + d * n];
+      a.position[d] = src.position[j + d * n];
+      a.velocity[d] = src.velocity[j + d * n];
+      a.image[d] = src.image[j + d * n];
+      if (src.spin) {
+        send_spin[6 * i + d] = src.spin[j + d * n];
+        send_spin[6 * i + d + 3] = src.spin_velocity[j + d * n];
       }
     }
   }
@@ -681,35 +701,27 @@ static __global__ void pack_atoms(
 static __global__ void unpack_atoms(
   int n,
   int kept,
+  Owned_Output dst,
   const MigratingAtom* local,
   const MigratingAtom* incoming,
-  int* id,
-  int* type,
-  double* mass,
-  float* charge,
-  double* position,
-  double* velocity,
-  int* image,
   const double* local_spin,
-  const double* incoming_spin,
-  double* spin,
-  double* spin_velocity)
+  const double* incoming_spin)
 {
   const int i = blockIdx.x * blockDim.x + threadIdx.x;
   if (i < n) {
     const auto& a = i < kept ? local[i] : incoming[i - kept];
-    id[i] = a.id;
-    type[i] = a.type;
-    mass[i] = a.mass;
-    charge[i] = a.charge;
+    dst.id[i] = a.id;
+    dst.type[i] = a.type;
+    dst.mass[i] = a.mass;
+    dst.charge[i] = a.charge;
     for (int d = 0; d < 3; ++d) {
-      position[i + d * n] = a.position[d];
-      velocity[i + d * n] = a.velocity[d];
-      image[i + d * n] = a.image[d];
-      if (spin) {
+      dst.position[i + d * n] = a.position[d];
+      dst.velocity[i + d * n] = a.velocity[d];
+      dst.image[i + d * n] = a.image[d];
+      if (dst.spin) {
         const double* state = i < kept ? local_spin + 6 * i : incoming_spin + 6 * (i - kept);
-        spin[i + d * n] = state[d];
-        spin_velocity[i + d * n] = state[d + 3];
+        dst.spin[i + d * n] = state[d];
+        dst.spin_velocity[i + d * n] = state[d + 3];
       }
     }
   }
@@ -762,19 +774,7 @@ void MultiGPU::migrate(Box& box)
     if (n) {
       ensure_capacity(data.send, n);
       pack_atoms<<<(n - 1) / 128 + 1, 128, 0, stream>>>(
-        n,
-        data.order.data(),
-        part.global_id.data(),
-        atom.type.data(),
-        atom.mass.data(),
-        atom.charge.data(),
-        atom.position_per_atom.data(),
-        atom.velocity_per_atom.data(),
-        atom.position_image.data(),
-        atom.spin_per_atom.data(),
-        atom.spin_velocity_per_atom.data(),
-        data.send_values.data(),
-        data.send.data());
+        n, Owned_Input(part), data.order.data(), data.send_values.data(), data.send.data());
       GPU_CHECK_KERNEL
     }
   }
@@ -813,23 +813,14 @@ void MultiGPU::migrate(Box& box)
     const int n = route.count;
     part.resize_owned(n);
     if (n) {
-      auto& atom = part.atom;
       unpack_atoms<<<(n - 1) / 128 + 1, 128, 0, part.stream.get()>>>(
         n,
         kept,
+        Owned_Output(part),
         kept ? data.send.data() + outgoing : nullptr,
         data.receive.data(),
-        part.global_id.data(),
-        atom.type.data(),
-        atom.mass.data(),
-        atom.charge.data(),
-        atom.position_per_atom.data(),
-        atom.velocity_per_atom.data(),
-        atom.position_image.data(),
-        atom.has_spin && kept ? data.send_values.data() + 6 * outgoing : nullptr,
-        data.receive_values.data(),
-        atom.spin_per_atom.data(),
-        atom.spin_velocity_per_atom.data());
+        part.atom.has_spin && kept ? data.send_values.data() + 6 * outgoing : nullptr,
+        data.receive_values.data());
       GPU_CHECK_KERNEL
     }
   }
