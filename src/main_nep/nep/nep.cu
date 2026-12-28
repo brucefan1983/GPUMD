@@ -148,6 +148,13 @@ void NEP::find_force(
       compiled_kernel_.get());
 
     if (para.prediction == 1 && para.output_descriptor >= 1) {
+      if (para.model_type == 3) {
+        temperature_data_.get(dataset[device_id])
+          .temperature.copy_to_device(
+            nep_data_[device_id].descriptors.data() +
+            (annmb_[device_id].dim - 1) * dataset[device_id].N);
+        para.q_scaler_cpu.back() = 0.001f;
+      }
       output_nep_descriptors(
         dataset[device_id],
         annmb_[device_id].dim,
