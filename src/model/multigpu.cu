@@ -63,13 +63,70 @@ static constexpr bool use_transfer_events = false;
 static constexpr bool use_transfer_events = true;
 #endif
 
+struct MultiGPU::Staging_Buffer {
+  GPU_Pinned_Vector<unsigned char> host;
+  GPU_Event staged[max_partitions];
+  GPU_Event copied[max_partitions];
+  int receiver = -1;
+};
+
+namespace
+{
+struct MigratingAtom {
+  double position[3];
+  double velocity[3];
+  double mass;
+  int image[3];
+  int type;
+  int id;
+  float charge;
+};
+}
+
 struct MultiGPU::Partition {
+  struct Exchange {
+    struct Ghost_Block {
+      int from, start, offset, size, inner;
+      bool staged, first;
+    };
+    std::vector<Ghost_Block> ghosts;
+    bool stage[2] = {};
+    GPU_Exclusive_Scan scan;
+    GPU_Vector<double> reference;
+    GPU_Vector<int> changed;
+    GPU_Vector<int> count;
+    GPU_Vector<int> bucket;
+    GPU_Vector<int> index;
+    GPU_Vector<int> offset;
+    GPU_Vector<int> order;
+    GPU_Vector<MigratingAtom> send;
+    GPU_Vector<MigratingAtom> receive;
+    GPU_Pinned_Vector<double> staged;
+    GPU_Event host_ready;
+    GPU_Vector<double> send_values;
+    GPU_Vector<double> receive_values;
+    GPU_Vector<int2> send_metadata;
+    GPU_Vector<int2> receive_metadata;
+    GPU_Vector<float> send_field;
+    int starts[max_partitions + 1] = {};
+    int size(int k) const { return starts[k + 1] - starts[k]; }
+    std::vector<int> moved;
+
+    void select_atoms(int n, int k, int start, gpuStream_t stream);
+    void prepare_indices(int n, int buckets, bool keep_local, gpuStream_t stream);
+    void assemble(Partition& part, bool rebuild, int first, int end, gpuStream_t stream);
+  };
+
   int device_id = -1;
   GPU_Stream stream;
   GPU_Stream communication;
   GPU_Event ghost_ready;
   GPU_Event send_ready;
   GPU_Event receive_done;
+  GPU_Event transfer_ready;
+  GPU_Vector<unsigned char> state_send;
+  GPU_Vector<unsigned char> state_receive;
+  Exchange exchange;
   GPU_Vector<Neighbor_Error> neighbor_error;
   GPU_Pinned_Vector<Neighbor_Error> host_neighbor_error;
   GPU_Pinned_Vector<Neighbor_Error> mapped_neighbor_error;
@@ -99,59 +156,6 @@ struct MultiGPU::Partition {
 
   void check_neighbor_error(int p) const;
   void synchronize_stream(int p) const;
-};
-
-struct MultiGPU::Staging_Buffer {
-  GPU_Pinned_Vector<unsigned char> host;
-  GPU_Event staged[max_partitions];
-  GPU_Event copied[max_partitions];
-  int receiver = -1;
-};
-
-namespace
-{
-struct MigratingAtom {
-  double position[3];
-  double velocity[3];
-  double mass;
-  int image[3];
-  int type;
-  int id;
-  float charge;
-};
-}
-
-struct MultiGPU::Exchange {
-  struct Ghost_Block {
-    int from, start, offset, size, inner;
-    bool staged, first;
-  };
-  std::vector<Ghost_Block> ghosts;
-  bool stage[2] = {};
-  GPU_Exclusive_Scan scan;
-  GPU_Vector<double> reference;
-  GPU_Vector<int> changed;
-  GPU_Vector<int> count;
-  GPU_Vector<int> bucket;
-  GPU_Vector<int> index;
-  GPU_Vector<int> offset;
-  GPU_Vector<int> order;
-  GPU_Vector<MigratingAtom> send;
-  GPU_Vector<MigratingAtom> receive;
-  GPU_Pinned_Vector<double> staged;
-  GPU_Event host_ready;
-  GPU_Vector<double> send_values;
-  GPU_Vector<double> receive_values;
-  GPU_Vector<int2> send_metadata;
-  GPU_Vector<int2> receive_metadata;
-  GPU_Vector<float> send_field;
-  int starts[max_partitions + 1] = {};
-  int size(int k) const { return starts[k + 1] - starts[k]; }
-  std::vector<int> moved;
-
-  void select_atoms(int n, int k, int start, gpuStream_t stream);
-  void prepare_indices(int n, int buckets, bool keep_local, gpuStream_t stream);
-  void assemble(Partition& part, bool rebuild, int first, int end, gpuStream_t stream);
 };
 
 int MultiGPU::global_id(int p, int i) const { return partitions_[p].cpu_global_id[i]; }
@@ -302,19 +306,19 @@ void MultiGPU::order_partition_streams(const State_Route* routes)
         partitions_[p].synchronize_stream(p);
     return;
   }
-  if (!transfer_ready_[0].get()) {
+  if (!partitions_[0].transfer_ready.get()) {
     for (int p = 0; p < number_of_partitions_; ++p)
-      transfer_ready_[p].create(device_id(p));
+      partitions_[p].transfer_ready.create(device_id(p));
   }
   gpu_detail::Device_Guard guard(device_id(0));
   auto& first = partitions_[0].stream;
   for (int p = 1; p < number_of_partitions_; ++p) {
-    transfer_ready_[p].record(partitions_[p].stream);
-    first.wait_on_current_device(transfer_ready_[p]);
+    partitions_[p].transfer_ready.record(partitions_[p].stream);
+    first.wait_on_current_device(partitions_[p].transfer_ready);
   }
-  transfer_ready_[0].record_on_current_device(first.get());
+  partitions_[0].transfer_ready.record_on_current_device(first.get());
   for (int p = 1; p < number_of_partitions_; ++p)
-    partitions_[p].stream.wait(transfer_ready_[0]);
+    partitions_[p].stream.wait(partitions_[0].transfer_ready);
 }
 
 static __host__ __device__ int get_bin(double s, int bins)
@@ -326,6 +330,22 @@ static __host__ __device__ int get_bin(double s, int bins)
 static __host__ __device__ int get_owner(int bin, int bins, int partitions)
 {
   return static_cast<int>(((static_cast<long long>(bin) + 1) * partitions - 1) / bins);
+}
+
+namespace
+{
+struct Index_Range {
+  int begin;
+  int count;
+};
+
+}
+
+static __host__ __device__ Index_Range split_range(int size, int p, int partitions)
+{
+  const int begin = static_cast<size_t>(size) * p / partitions;
+  const int end = static_cast<size_t>(size) * (p + 1) / partitions;
+  return {begin, end - begin};
 }
 
 static int initial_bin(const double* h, const double* r, const size_t N, const int bins)
@@ -476,7 +496,6 @@ void MultiGPU::configure(
     partitions_ = std::make_unique<Partition[]>(partitions);
     for (int p = 0; p < partitions; ++p)
       partitions_[p].device_id = partition_device(p);
-    exchanges_.reset(new Exchange[partitions]);
     host_counts_.resize(max_partitions * partitions);
     neighbor_status_.resize(partitions);
     changed_.resize(partitions);
@@ -515,9 +534,10 @@ static int find_partition_direction(const Box& box, const Atom& atom, int count,
       const int bin = initial_bin(h, r.data() + i, n, bins);
       int p = get_owner(bin, bins, count);
       ++centers[p];
-      if (bin - static_cast<long long>(p) * bins / count < 2)
+      const auto range = split_range(bins, p, count);
+      if (bin - range.begin < 2)
         ++centers[(p + count - 1) % count];
-      else if (static_cast<long long>(p + 1) * bins / count - bin <= 2)
+      else if (range.begin + range.count - bin <= 2)
         ++centers[(p + 1) % count];
     }
     const int load = *std::max_element(centers, centers + count);
@@ -710,8 +730,9 @@ static __global__ void classify_atoms(
     const int bin = get_bin(s, bins);
     int k = -1;
     if (ghosts) {
-      const int left = bin - static_cast<long long>(p) * bins / partitions;
-      const int right = static_cast<long long>(p + 1) * bins / partitions - 1 - bin;
+      const auto range = split_range(bins, p, partitions);
+      const int left = bin - range.begin;
+      const int right = range.count - 1 - left;
       if (left < 4) {
         k = left < 2 ? 0 : 2;
       } else if (right < 4) {
@@ -746,7 +767,7 @@ static __global__ void collect_indices(int n, const int* flags, const int* offse
   }
 }
 
-void MultiGPU::Exchange::select_atoms(int n, int k, int start, gpuStream_t stream)
+void MultiGPU::Partition::Exchange::select_atoms(int n, int k, int start, gpuStream_t stream)
 {
   const int blocks = (n - 1) / 128 + 1;
   mark_atoms<<<blocks, 128, 0, stream>>>(n, k, bucket.data(), index.data());
@@ -761,7 +782,7 @@ void MultiGPU::classify(const Box& box, bool ghosts)
   const int buckets = ghosts ? 4 : number_of_partitions_;
   for (int p = 0; p < number_of_partitions_; ++p) {
     auto& part = partitions_[p];
-    auto& data = exchanges_[p];
+    auto& data = part.exchange;
     const int n = part.atom.number_of_atoms;
     std::fill(data.starts, data.starts + buckets + 1, 0);
     if (!n) {
@@ -792,14 +813,15 @@ void MultiGPU::classify(const Box& box, bool ghosts)
     part.synchronize_stream(p);
     if (!part.atom.number_of_atoms)
       continue;
-    auto& data = exchanges_[p];
+    auto& data = part.exchange;
     for (int k = 0; k < buckets; ++k) {
       data.starts[k + 1] = data.starts[k] + host_counts_[p * max_partitions + k];
     }
   }
 }
 
-void MultiGPU::Exchange::prepare_indices(int n, int buckets, bool keep_local, gpuStream_t stream)
+void MultiGPU::Partition::Exchange::prepare_indices(
+  int n, int buckets, bool keep_local, gpuStream_t stream)
 {
   ensure_capacity(index, n);
   ensure_capacity(offset, n);
@@ -912,7 +934,7 @@ static void resize_owned(MultiGPU::Partition& part, int n)
 void MultiGPU::update_metadata()
 {
   for (int p = 0; p < number_of_partitions_; ++p) {
-    auto& moved = exchanges_[p].moved;
+    auto& moved = partitions_[p].exchange.moved;
     if (moved.empty())
       continue;
     auto& ids = partitions_[p].cpu_global_id;
@@ -936,7 +958,9 @@ void MultiGPU::update_metadata()
       const auto& block = route.incoming[q];
       if (block.size)
         std::copy_n(
-          exchanges_[q].moved.data() + block.start, block.size, ids.data() + block.offset);
+          partitions_[q].exchange.moved.data() + block.start,
+          block.size,
+          ids.data() + block.offset);
     }
     update_partition_groups(part, *group_);
     gpu_detail::Device_Guard guard(part.device_id);
@@ -957,13 +981,13 @@ void MultiGPU::migrate(Box& box)
   classify(box, false);
   int total_moved = 0;
   for (int p = 0; p < count; ++p)
-    total_moved += exchanges_[p].starts[count];
+    total_moved += partitions_[p].exchange.starts[count];
   if (!total_moved)
     return;
 
   for (int p = 0; p < count; ++p) {
     auto& part = partitions_[p];
-    auto& data = exchanges_[p];
+    auto& data = part.exchange;
     auto& route = migration_[p];
     const auto& atom = part.atom;
     const int n = atom.number_of_atoms;
@@ -972,7 +996,7 @@ void MultiGPU::migrate(Box& box)
     route.kept = n - outgoing;
     route.count = route.kept;
     for (int q = 0; q < count; ++q) {
-      const auto& src = exchanges_[q];
+      const auto& src = partitions_[q].exchange;
       route.incoming[q] = {src.starts[p], route.count, src.size(p)};
       route.count += src.size(p);
     }
@@ -1023,14 +1047,14 @@ void MultiGPU::migrate(Box& box)
     if (!route.active)
       continue;
     auto& part = partitions_[p];
-    auto& data = exchanges_[p];
+    auto& data = part.exchange;
     gpu_detail::Device_Guard guard(part.device_id);
     const int kept = route.kept;
     for (int q = 0; q < count; ++q) {
       const auto& block = route.incoming[q];
       if (!block.size)
         continue;
-      const auto& src = exchanges_[q];
+      const auto& src = partitions_[q].exchange;
       const int offset = block.offset - kept;
       receive(
         q,
@@ -1138,7 +1162,7 @@ static __global__ void assemble_atoms(
   }
 }
 
-void MultiGPU::Exchange::assemble(
+void MultiGPU::Partition::Exchange::assemble(
   Partition& part, bool rebuild, int first, int end, gpuStream_t stream)
 {
   if (first == end)
@@ -1166,13 +1190,13 @@ void MultiGPU::prepare_ghosts(size_t width)
   const int count = number_of_partitions_;
   for (int p = 0; p < count; ++p) {
     auto& part = partitions_[p];
-    auto& ghosts = exchanges_[p].ghosts;
+    auto& ghosts = part.exchange.ghosts;
     ghosts.clear();
     part.num_centers = part.num_local = part.atom.number_of_atoms;
     const int adjacent[] = {(p + 1) % count, (p + count - 1) % count};
     for (int k = 0; k < (count == 2 ? 1 : 4); ++k) {
       const int q = adjacent[k % 2];
-      auto& src = exchanges_[q];
+      auto& src = partitions_[q].exchange;
       const int size = count == 2 ? src.starts[4] : src.size(k);
       const int inner = count == 2 ? src.starts[2] : (k < 2 ? size : 0);
       const bool staged = device_id(p) != device_id(q) && !peer_access_[p][q] &&
@@ -1194,7 +1218,7 @@ void MultiGPU::prepare_ghosts(size_t width)
 void MultiGPU::stage_ghosts(size_t width)
 {
   for (int p = 0; p < number_of_partitions_; ++p) {
-    auto& data = exchanges_[p];
+    auto& data = partitions_[p].exchange;
     const size_t size = width * data.starts[4];
     const bool left = data.stage[0];
     const bool right = data.stage[1];
@@ -1291,7 +1315,7 @@ bool MultiGPU::needs_rebuild(const Box& box)
 
   for (int p = 0; p < number_of_partitions_; ++p) {
     auto& part = partitions_[p];
-    auto& data = exchanges_[p];
+    auto& data = part.exchange;
     const int n = part.atom.number_of_atoms;
     if (!n)
       continue;
@@ -1331,7 +1355,7 @@ bool MultiGPU::any_partition_changed()
 void MultiGPU::wait_for_ghost_reads()
 {
   for (int p = 0; p < number_of_partitions_; ++p)
-    for (const auto& block : exchanges_[p].ghosts)
+    for (const auto& block : partitions_[p].exchange.ghosts)
       if (block.first)
         partitions_[block.from].stream.wait(partitions_[p].ghost_ready);
 }
@@ -1347,7 +1371,7 @@ bool MultiGPU::update_partitions(Box& box)
     prepare_ghosts(width);
     for (int p = 0; p < count; ++p) {
       auto& part = partitions_[p];
-      auto& data = exchanges_[p];
+      auto& data = part.exchange;
       const int outgoing = data.starts[4];
       if (!outgoing) {
         continue;
@@ -1380,7 +1404,7 @@ bool MultiGPU::update_partitions(Box& box)
   }
   for (int p = 0; p < count; ++p) {
     auto& part = partitions_[p];
-    auto& data = exchanges_[p];
+    auto& data = part.exchange;
     const int n = part.atom.number_of_atoms;
     gpu_detail::Device_Guard guard(part.device_id);
     if (rebuild) {
@@ -1389,7 +1413,7 @@ bool MultiGPU::update_partitions(Box& box)
       ensure_capacity(data.receive_metadata, part.num_local - n);
     }
     for (const auto& block : data.ghosts) {
-      auto& src = exchanges_[block.from];
+      auto& src = partitions_[block.from].exchange;
       const size_t start = width * block.start;
       const size_t bytes = sizeof(double) * width * block.size;
       auto* dst = data.receive_values.data() + width * block.offset;
@@ -1509,7 +1533,7 @@ void MultiGPU::exchange_inner(float* const* field)
 {
   const int count = number_of_partitions_;
   for (int p = 0; p < count; ++p) {
-    auto& data = exchanges_[p];
+    auto& data = partitions_[p].exchange;
     const int n = data.starts[2];
     if (!n)
       continue;
@@ -1529,14 +1553,14 @@ void MultiGPU::exchange_inner(float* const* field)
     if (!n)
       continue;
     gpu_detail::Device_Guard guard(device_id(p));
-    for (const auto& block : exchanges_[p].ghosts) {
+    for (const auto& block : partitions_[p].exchange.ghosts) {
       if (!block.inner)
         break;
       wait_for_source(*this, block.from, p, sources);
       receive(
         block.from,
         p,
-        exchanges_[block.from].send_field.data() + block.start,
+        partitions_[block.from].exchange.send_field.data() + block.start,
         field[p] + n + block.offset,
         sizeof(float) * block.inner);
     }
@@ -1795,7 +1819,7 @@ void MultiGPU::sample_atoms(Atom_Samples& samples, GPU_Vector<double> Atom::* fi
     const auto& atom = local_atom(p);
     const size_t n = atom.number_of_atoms;
     const size_t count = route.pack.size();
-    auto* send = state_buffer(state_send_[p], count * bytes);
+    auto* send = state_buffer(partitions_[p].state_send, count * bytes);
     if (!count)
       continue;
     if ((atom.*field).size() != 3 * n || (virial_count && atom.virial_per_atom.size() != 9 * n))
@@ -1820,7 +1844,7 @@ void MultiGPU::store_sample(const Atom_Samples& samples, const Sample_Block& blo
   unpack_samples<<<(block.size + 127) / 128, 128, 0, stream(p)>>>(
     block,
     samples.routes[p].unpack.data(),
-    reinterpret_cast<const double*>(state_receive_[p].data()),
+    reinterpret_cast<const double*>(partitions_[p].state_receive.data()),
     samples.width,
     step);
   GPU_CHECK_KERNEL
@@ -1887,11 +1911,12 @@ static void reorder_state(
 void MultiGPU::pack_state(
   int p, const State_Route& route, size_t n, size_t bytes, size_t planes, const void* field)
 {
-  auto* send = state_buffer(state_send_[p], n * bytes);
+  auto* send = state_buffer(partitions_[p].state_send, n * bytes);
   if (!n)
     return;
   if (!route.pack.size() && planes == 1)
-    state_send_[p].copy_from_device_async(static_cast<const unsigned char*>(field), stream(p));
+    partitions_[p].state_send.copy_from_device_async(
+      static_cast<const unsigned char*>(field), stream(p));
   else
     reorder_state<true>(n, bytes, planes, route.pack.data(), field, send, stream(p));
 }
@@ -1908,17 +1933,17 @@ void MultiGPU::transfer_state(
     gpu_detail::Device_Guard guard(part.device_id);
     const size_t n = route[p].count;
     auto* dst = target && planes == 1 ? static_cast<unsigned char*>(target[p])
-                                      : state_buffer(state_receive_[p], n * bytes);
+                                      : state_buffer(part.state_receive, n * bytes);
     const size_t kept = route[p].kept * bytes;
     if (kept)
-      receive(p, p, state_send_[p].data() + state_send_[p].size() - kept, dst, kept);
+      receive(p, p, part.state_send.data() + part.state_send.size() - kept, dst, kept);
     for (int q = 0; q < count; ++q) {
       const auto& block = route[p].incoming[q];
       if (block.size)
         receive(
           q,
           p,
-          state_send_[q].data() + block.start * bytes,
+          partitions_[q].state_send.data() + block.start * bytes,
           dst + block.offset * bytes,
           block.size * bytes);
     }
@@ -2302,17 +2327,12 @@ private:
 namespace
 {
 struct FFT_Layout {
-  struct Range {
-    int begin;
-    int count;
-  };
-
   int axis;
   int nx;
   int ny;
   int nz;
-  Range planes;
-  Range lines;
+  Index_Range planes;
+  Index_Range lines;
 
   __host__ __device__ int plane_size() const { return nx * ny; }
   __host__ __device__ int grid_size() const { return planes.count * plane_size(); }
@@ -2377,13 +2397,6 @@ private:
   template <int nfields>
   void apply_mesh(MultiGPU& devices, const Reciprocal_Atoms* atoms, bool vdw, Mesh_Average average);
 };
-
-static FFT_Layout::Range split_range(int size, int p, int partitions)
-{
-  const int begin = static_cast<size_t>(size) * p / partitions;
-  const int end = static_cast<size_t>(size) * (p + 1) / partitions;
-  return {begin, end - begin};
-}
 
 static gpufftHandle create_plan(int rank, int* dimensions, int batch, gpuStream_t stream)
 {
@@ -2484,8 +2497,8 @@ void Force::Collective::Mesh::transform(MultiGPU& devices, bool inverse)
   const int rows = inverse ? layout.plane_size() : layout.nz;
   const int columns = inverse ? layout.nz : layout.plane_size();
   const size_t bytes = sizeof(gpufftComplex);
-  FFT_Layout::Range source[MultiGPU::max_partitions];
-  FFT_Layout::Range target[MultiGPU::max_partitions];
+  Index_Range source[MultiGPU::max_partitions];
+  Index_Range target[MultiGPU::max_partitions];
   gpufftComplex* input[MultiGPU::max_partitions];
   gpufftComplex* output[MultiGPU::max_partitions];
   for (int p = 0; p < count; ++p) {
@@ -2802,7 +2815,7 @@ void Force::Collective::Mesh::exchange(MultiGPU& devices, bool reverse, unsigned
       const int remaining = (left ? bounds.left : layers) - slot;
       const int index = layout.planes.begin + (left ? 0 : layout.planes.count) + slot - bounds.left;
       const int global = (index + layout.nz) % layout.nz;
-      const int q = ((global + 1) * count - 1) / layout.nz;
+      const int q = get_owner(global, layout.nz, count);
       const auto& owner = fft[q].layout;
       const int first = global - owner.planes.begin;
       const int planes = std::min(remaining, owner.planes.count - first);

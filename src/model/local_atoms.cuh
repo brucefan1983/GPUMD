@@ -200,7 +200,6 @@ private:
   size_t atom_generation_ = 0;
   std::vector<State*> states_;
   State_Route migration_[max_partitions];
-  GPU_Vector<unsigned char> state_send_[max_partitions], state_receive_[max_partitions];
   Atom* atom_ = nullptr;
   std::vector<Group>* group_ = nullptr;
   bool unwrapped_enabled_ = false;
@@ -216,9 +215,6 @@ private:
   GPU_Vector<double> local_thermo_[max_partitions];
   GPU_Pinned_Vector<double> partial_sums_;
   std::unique_ptr<Partition[]> partitions_;
-  GPU_Event transfer_ready_[max_partitions];
-  struct Exchange;
-  std::unique_ptr<Exchange[]> exchanges_;
   bool peer_access_[max_partitions][max_partitions] = {};
   struct Staging_Buffer;
   std::unique_ptr<Staging_Buffer[]> staging_;
