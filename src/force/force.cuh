@@ -34,14 +34,6 @@ class Atom;
 class MultiGPU;
 class NeighborManager;
 
-std::unique_ptr<Potential> create_non_nep_potential(
-  const Potential_Model& model,
-  const std::vector<std::string>& tokens,
-  const Box& box,
-  Atom& atom,
-  const RunInput& run_input,
-  int n);
-
 class Force
 {
 public:

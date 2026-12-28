@@ -40,7 +40,6 @@ Major contributors:
 #include "force/sw/sw.cuh"
 #include "force/tersoff/tersoff1988.cuh"
 #include "force/tersoff/tersoff1989.cuh"
-#include "model/local_atoms.cuh"
 #include "potential.cuh"
 #include "single_potential.cuh"
 #include "utilities/common.cuh"
@@ -55,7 +54,7 @@ Force::Force() = default;
 
 Force::~Force() = default;
 
-static std::unique_ptr<Potential> read_non_nep_potential(
+static std::unique_ptr<Potential> create_non_nep_potential(
   const Potential_Model& model,
   const std::vector<std::string>& tokens,
   FILE* file,
@@ -63,27 +62,27 @@ static std::unique_ptr<Potential> read_non_nep_potential(
   int num_types,
   const Box& box,
   Atom& atom,
-  const RunInput& run_input,
-  int n)
+  const RunInput& run_input)
 {
+  const int n = atom.number_of_atoms;
   using Model = Potential_Model;
   switch (model.type) {
     case Model::Tersoff1989:
-      return std::make_unique<Tersoff1989>(file, num_types, n);
+      return std::make_unique<Tersoff1989>(file, num_types);
     case Model::Tersoff1988:
-      return std::make_unique<Tersoff1988>(file, num_types, n);
+      return std::make_unique<Tersoff1988>(file, num_types);
     case Model::SW:
-      return std::make_unique<SW>(file, num_types, n);
+      return std::make_unique<SW>(file, num_types);
     case Model::LJ:
       return std::make_unique<LJ>(file, num_types);
     case Model::Eam:
-      return std::make_unique<EAM>(file, name, num_types, n);
+      return std::make_unique<EAM>(file, name, num_types);
     case Model::Alloy:
       if (tokens.size() != 2)
         PRINT_INPUT_ERROR("EAM/alloy expects only the potential filename.");
-      return std::make_unique<EAMAlloy>(tokens[1].c_str(), n);
+      return std::make_unique<EAMAlloy>(tokens[1].c_str());
     case Model::Adp:
-      return std::make_unique<ADP>(tokens[1].c_str(), n);
+      return std::make_unique<ADP>(tokens[1].c_str());
     case Model::Meam:
       if (tokens.size() != 2)
         PRINT_INPUT_ERROR("MEAM expects only the potential descriptor filename.");
@@ -134,29 +133,6 @@ static void check_nep_parameters(const std::vector<std::string>& tokens)
       "NEP potentials expect only the potential filename. Remove the partition direction.");
 }
 
-std::unique_ptr<Potential> create_non_nep_potential(
-  const Potential_Model& model,
-  const std::vector<std::string>& tokens,
-  const Box& box,
-  Atom& atom,
-  const RunInput& run_input,
-  int n)
-{
-  if (run_input.contains("dftd3"))
-    PRINT_INPUT_ERROR("The dftd3 command requires a supported NEP potential.");
-  if (model.create)
-    return model.create(tokens, n);
-  FILE* file = my_fopen(tokens[1].c_str(), "r");
-  char name[100];
-  int num_types;
-  const int count = fscanf(file, "%99s%d", name, &num_types);
-  PRINT_SCANF_ERROR(count, 2, "Reading error for potential header.");
-  auto potential =
-    read_non_nep_potential(model, tokens, file, name, num_types, box, atom, run_input, n);
-  fclose(file);
-  return potential;
-}
-
 std::unique_ptr<Potential> create_single_potential(
   const Potential_Model& model,
   const std::vector<std::string>& tokens,
@@ -168,7 +144,19 @@ std::unique_ptr<Potential> create_single_potential(
     check_nep_parameters(tokens);
     return create_nep(model, tokens[1], atom.number_of_atoms, run_input);
   }
-  return create_non_nep_potential(model, tokens, box, atom, run_input, atom.number_of_atoms);
+  if (run_input.contains("dftd3"))
+    PRINT_INPUT_ERROR("The dftd3 command requires a supported NEP potential.");
+  if (model.create)
+    return model.create(tokens, atom.number_of_atoms);
+  FILE* file = my_fopen(tokens[1].c_str(), "r");
+  char name[100];
+  int num_types;
+  const int count = fscanf(file, "%99s%d", name, &num_types);
+  PRINT_SCANF_ERROR(count, 2, "Reading error for potential header.");
+  auto potential =
+    create_non_nep_potential(model, tokens, file, name, num_types, box, atom, run_input);
+  fclose(file);
+  return potential;
 }
 
 void Force::parse_potential(

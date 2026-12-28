@@ -27,9 +27,9 @@ struct ADP_Data {
 class ADP : public Potential
 {
 public:
-  ADP(const char* file_potential, const int number_of_atoms);
+  explicit ADP(const char* file_potential);
   virtual ~ADP(void);
-  void initialize(const char* file_potential, const int number_of_atoms);
+  void initialize(const char* file_potential);
   void ensure_capacity(int number_of_atoms);
 
 private:

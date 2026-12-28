@@ -30,8 +30,7 @@ Major contributors:
 
 #define BLOCK_SIZE_FORCE 64
 
-Tersoff1989::Tersoff1989(FILE* fid, int num_of_types, const int num_atoms)
-  : Potential("Tersoff1989")
+Tersoff1989::Tersoff1989(FILE* fid, int num_of_types) : Potential("Tersoff1989")
 {
   printf("Use Tersoff-1989 (%d-element) potential with element(s):", num_of_types);
 
@@ -135,8 +134,6 @@ Tersoff1989::Tersoff1989(FILE* fid, int num_of_types, const int num_atoms)
 
     rc = (ters0_.r2 > ters1_.r2) ? ters0_.r2 : ters1_.r2;
   }
-
-  workspace_.NN.resize(num_atoms);
 }
 
 Tersoff1989::~Tersoff1989() = default;

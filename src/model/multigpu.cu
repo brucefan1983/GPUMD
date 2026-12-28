@@ -1486,7 +1486,7 @@ std::string single_gpu_reason(const RunInput& run_input, const Box& box, Atom& a
         return "sparse molecular grid";
     } else if (need_cutoff) {
       gpu_detail::Device_Guard guard(MultiGPU::partition_device(0));
-      auto potential = create_non_nep_potential(model, tokens, box, atom, run_input, 1);
+      auto potential = create_single_potential(model, tokens, box, atom, run_input);
       if (!potential)
         PRINT_INPUT_ERROR("Potential creation failed.");
       cutoff = std::max(cutoff, potential->rc);
@@ -2801,7 +2801,7 @@ std::unique_ptr<Potential> Force::create_partitioned_potential(
       local = std::make_unique<NEP>(*parts.models.back(), 1);
       CHECK(gpuStreamSynchronize(nullptr));
     } else {
-      local = create_non_nep_potential(model, tokens, box, atom, input, 1);
+      local = create_single_potential(model, tokens, box, atom, input);
     }
     if (!local)
       PRINT_INPUT_ERROR("Potential creation failed.");
