@@ -79,7 +79,7 @@ For energy models, optionally supply one of the following tensors in the header.
 If both fields are present, ``virial`` takes precedence.
 During training the converted values must agree to :math:`10^{-3}` eV/atom per independent component.
 
-NEP-spin accepts ``virial`` and rejects ``stress``, even when both are supplied.
+For NEP-spin, use only ``virial``.
 Supply all nine components of :math:`W_{ij}=-\partial U/\partial F_{ji}` at unit deformation gradient :math:`F=I` with Cartesian spins held fixed.
 This tensor can be asymmetric.
 See :ref:`lambda_v <kw_lambda_v>` for the loss normalization.
@@ -93,8 +93,7 @@ Optional labels and weights
   Preserve the moment magnitudes, including zeros.
   Use ``mforce:R:3`` for the negative Cartesian derivative of energy with respect to the moment (:math:`\mathrm{eV}/\mu_\mathrm{B}`).
   Aliases are ``mforces``, ``force_mag``, ``forces_mag``, ``magnetic_force`` and ``magnetic_forces``.
-  For elements excluded by :ref:`spin_type <kw_spin_type>`, the effective moment is zero and magnetic-force labels are ignored.
-  These atoms still contribute to the geometry, energy and atomic forces.
+  Only elements selected by :ref:`spin_type <kw_spin_type>` contribute to magnetic losses.
 * In the training loss, the header field ``weight`` (greater than 0 and at most 100) multiplies the structure's energy, force and virial residuals before squaring.
   The header field ``energy_weight`` further multiplies the squared energy error and weights the energy shift fitted to the training batch.
   The atom column ``force_weight:R:1`` multiplies each atom's squared force error in the training loss only.

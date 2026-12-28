@@ -38,5 +38,3 @@ In this case, ``compute_phonon`` writes ``eigenvector.out`` in the required bina
 Copy it to the modal-analysis input filename::
 
    cp eigenvector.out eigenvector.in
-
-If a smaller primitive cell is used as the phonon basis, its eigenvectors cannot be used directly for modal analysis of the larger MD cell.

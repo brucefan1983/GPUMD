@@ -21,7 +21,7 @@ Parameters
 
 Use absolute paths or paths relative to the working directory.
 The first line of ``potential_file`` lists the model family, the atom type count :math:`N` and :math:`N` distinct symbols.
-Include all species in :ref:`model.xyz <model_xyz>`.
+The potential header must list every species present in :ref:`model.xyz <model_xyz>`.
 Give both files on the same line when a second file is required.
 
 .. list-table::

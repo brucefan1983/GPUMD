@@ -24,8 +24,7 @@ Parameters
   force is tested.
 
 ``maximal_number_of_steps``
-  Required positive integer iteration budget. Attempts that reset velocities
-  or reject nonfinite trial states also count toward this budget.
+  Positive integer limit on the number of iterations.
 
 ``variable_magnitude``
   Required integer flag, ``0`` or ``1``. ``0`` preserves each initial spin
@@ -96,8 +95,5 @@ Notes
 * Variable-magnitude and joint relaxation require a potential fitted over the
   relevant moments, atomic configurations and cell deformations.
 * Atomic velocities and physical spin velocities (``spin_vel``) are preserved.
-* Joint relaxation does not support ``fix`` groups. In spin-only mode, ``fix``
-  does not select frozen spins.
-* External fields from ``add_mfield`` apply to MD runs and do not participate
-  in Spin FIRE minimization.
-* Ordinary ``minimize fire`` is a lattice-only command for non-Spin potentials.
+* Spin-only relaxation includes the active moments of atoms in :ref:`fixed groups <kw_fix>`.
+* External fields from :ref:`add_mfield <kw_add_mfield>` apply only during MD runs.

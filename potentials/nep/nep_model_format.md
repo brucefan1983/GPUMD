@@ -162,6 +162,7 @@ l_max 4 2 1 0 0 0 0
 The last four flags may be omitted when they are zero.
 
 `q_222` is represented by `0` or `2`. The other optional many-body terms are represented by `0` or `1`.
+Set `L_max` to at least 3 for `q_123` or `q_233` and at least 4 for `q_134`.
 
 The angular descriptor dimension is
 

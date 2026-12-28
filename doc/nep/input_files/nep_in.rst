@@ -58,5 +58,5 @@ See :ref:`loss.out <loss_out>` for the reported errors.
 Model files
 -----------
 
-Training updates :ref:`nep.txt <nep_txt>` and :ref:`nep.restart <nep_restart>` every :ref:`output_interval <kw_output_interval>` generations.
-For :ref:`prediction <kw_prediction>` or :ref:`scaler import <kw_import_q_scaler>`, match the element order and model settings in ``nep.txt``, including any settings left at their defaults.
+Use :ref:`output_interval <kw_output_interval>` to set how often training saves :ref:`nep.txt <nep_txt>` and :ref:`nep.restart <nep_restart>`.
+For :ref:`prediction <kw_prediction>` or :ref:`scaler import <kw_import_q_scaler>`, match the element order and model settings in ``nep.txt``, including defaults.

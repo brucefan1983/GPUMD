@@ -18,7 +18,7 @@ Parameters
 ----------
 
 * ``sample_interval`` is a positive integer giving the number of MD steps between samples.
-* ``group <group_method> <group>`` selects one nonempty group by its zero-based grouping method and group ID.
+* ``group <group_method> <group>`` selects one group by its zero-based grouping method and group ID.
   Omit ``group`` to include all atoms.
 
 Output
@@ -40,6 +40,5 @@ The center of mass :math:`\sum_i m_i \mathbf r_i/\sum_i m_i` uses unwrapped Cart
 For a molecule or cluster, start with contiguous coordinates across periodic boundaries.
 
 Periodic image tracking persists across consecutive classical runs once enabled.
-Earlier crossings cannot be recovered.
 A new process using :ref:`restart.xyz <restart_xyz>` starts tracking from the saved coordinates.
 For matching trajectories, use :ref:`dump_xyz <kw_dump_xyz>` with ``unwrapped_position_only``.

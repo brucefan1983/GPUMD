@@ -19,9 +19,7 @@ Syntax
 Parameters
 ----------
 
-The only supported value is ``1`` (default).
-If you specify ``spin_version``, also specify ``model nep_spin``.
-The two lines may appear in either order.
+Use ``spin_version 1`` (default) with ``model nep_spin`` in either order.
 
 Provide the Cartesian moments ``spin:R:3`` in every :ref:`training frame <train_test_xyz>`.
 Add ``mforce:R:3`` to fit :ref:`magnetic forces <kw_lambda_m>` or :ref:`torques <kw_lambda_tau>`.
@@ -69,5 +67,4 @@ The maximum is 236 magnetic and 339 total components.
 Use a single pair of structural :ref:`cutoffs <kw_cutoff>`.
 :ref:`spin_cutoff <kw_spin_cutoff>` may vary by element.
 For :ref:`ZBL <kw_zbl>`, use the universal form.
-If you enable ``q123`` or ``q233``, use a structural ``l_max`` of at least 3. For ``q134``, use at least 4.
 For prediction, scaler import and restart, use a matching :ref:`nep.txt <nep_txt>`.

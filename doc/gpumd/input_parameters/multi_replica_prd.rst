@@ -33,7 +33,7 @@ Use a positive replica count and a fixed-temperature :ref:`nvt_bdp <replica_kw_e
 The same line can include the following options.
 
 * ``quench <force_tolerance> <max_steps>`` sets the FIRE tolerance in eV/Å and step limit (both positive, default ``1e-4 1000``).
-  The largest absolute force component must drop below the tolerance or the run stops.
+  Choose enough steps to bring the largest absolute force component below the tolerance.
 * ``max_dephase_retries <number>`` limits dephasing rounds, including the first attempt (positive, default 1000).
 * ``resume <prefix>`` restores the :ref:`restart files <replica_restart>`.
 

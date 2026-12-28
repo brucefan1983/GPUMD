@@ -29,7 +29,7 @@ Parameters
   Here ``N`` is the number of samples (at least two) and ``interval`` is the positive time between samples in fs.
   Each of the next ``N`` lines gives per-atom forces in eV/Å.
   For a single ``group_id``, set ``G`` to 1 and supply only that group's forces.
-  For ``all``, set ``G`` to the highest group ID plus one and supply forces in order from group 0 to group ``G-1``.
+  For ``all``, set ``G`` to the number of groups and supply forces in group ID order.
   For ``x``, ``y``, or ``z``, give one value per group. For ``xyz``, give one x, y, z triplet per group.
 
   GPUMD interpolates linearly between samples. The first sample is at zero.

@@ -49,7 +49,6 @@ Notes
 
 * Repeat this command before each run that needs it. You can use a different set of auxiliary models for :ref:`dump_observer <kw_dump_observer>` in the same run.
 * Use a single NEP energy model as the main potential.
-  This command is incompatible with NEP-spin, WPE and ``ti_nep``.
 * Inspect selected structures for unphysical configurations before adding them to the training set.
 
 Uncertainty

@@ -56,5 +56,4 @@ Notes
 
 * Repeat this command before each run that needs it. Each run appends to the output files.
 * Use a single NEP energy model as the main potential.
-  This command is incompatible with NEP-spin, WPE and ``ti_nep``.
 * To drive the dynamics with a sum or average of NEP models, use :ref:`potential_mode <kw_potential_mode>`.

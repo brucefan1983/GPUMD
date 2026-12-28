@@ -25,6 +25,7 @@ For prediction, match the ``model`` field in :ref:`nep.txt <nep_txt>`.
 
 .. list-table::
    :header-rows: 1
+   :widths: 28 72
 
    * - Name
      - Model

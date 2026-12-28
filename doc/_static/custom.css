@@ -36,7 +36,7 @@ a, a:visited { color: #145da4; }
     font: 700 23px/1.2 var(--sans); color: white; margin: 0 0 14px; padding: 0;
 }
 .wy-side-nav-search > a.icon.icon-home:before { display: none; }
-.wy-side-nav-search > a.icon.icon-home img.logo { width: 52px; height: 52px; margin: 0; padding: 0; }
+.wy-side-nav-search > a.icon.icon-home img.logo { width: 60px; height: 60px; margin: 0; padding: 0; }
 .wy-side-nav-search input[type=text] {
     font: 15px var(--sans); padding: 9px 13px; border-radius: 6px;
     color: #142f48; border-color: white; box-shadow: none;
@@ -162,7 +162,7 @@ footer, footer p { font-size: 14px; color: #607489; }
     .rst-content h1 { font-size: 26px; }
     .rst-content h2 { font-size: 21px; }
     .wy-nav-content-wrap .wy-nav-content { padding: 19px 22px; }
-    .wy-side-nav-search > a.icon.icon-home img.logo { width: 40px; height: 40px; }
+    .wy-side-nav-search > a.icon.icon-home img.logo { width: 46px; height: 46px; }
 }
 
 .rst-content dl:not(.docutils) dt { /* class definitions */

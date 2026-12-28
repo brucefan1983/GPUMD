@@ -24,7 +24,7 @@ Replace ``spring`` on the same line with one of::
 Parameters
 ----------
 
-Select nonempty :ref:`groups <grouping_methods>`. Forces on a center of mass (COM) are distributed among the atoms in proportion to their masses.
+Select :ref:`groups <grouping_methods>` from ``model.xyz``. Forces on a center of mass (COM) are distributed among the atoms in proportion to their masses.
 
 * ``ghost_com`` connects the group COM to one anchor.
 * ``ghost_atom`` gives each atom its own anchor. Each input stiffness is divided by the number of atoms in the group.

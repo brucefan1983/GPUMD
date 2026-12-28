@@ -26,7 +26,7 @@ Output
 
 Each run overwrites the following files. Each row gives consecutive bins at one sampling time.
 
-* ``temperature_hist.txt``: temperature in K.
+* ``temperature_hist.txt``: temperature in K after subtracting each bin's center-of-mass velocity. Empty bins report zero.
 * ``pxx_hist.txt``: :math:`P_{xx}` in GPa.
 * ``pyy_hist.txt``: :math:`P_{yy}` in GPa.
 * ``pzz_hist.txt``: :math:`P_{zz}` in GPa.

@@ -7,12 +7,13 @@ nesk executable
 
 Use ``nesk`` to train a :ref:`Neural Slater-Koster model <nesk_model>` or predict electronic bands.
 
-1. Prepare :ref:`train.xyz <nesk_train_xyz>` with structures, k-points and reference bands.
-2. Select the species, orbital basis and training settings in :ref:`nesk.in <nesk_in>`.
-3. Run ``nesk`` in the input directory.
-4. Check :ref:`loss.out <nesk_loss_out>` and :ref:`band_train.out <nesk_band_out>`. Training saves the model in :ref:`nesk.txt <nesk_txt>`.
+Prepare :ref:`train.xyz <nesk_train_xyz>` with structures and k-points.
 
-To use a saved model, see :ref:`prediction <kw_nesk_prediction>`.
+* For training, include reference bands in ``train.xyz`` and specify the species and training settings in :ref:`nesk.in <nesk_in>`.
+* For :ref:`prediction <kw_nesk_prediction>`, use a saved :ref:`nesk.txt <nesk_txt>` model and set ``prediction 1`` in ``nesk.in``. Reference bands are optional.
+
+Run ``nesk`` in the input directory and read the bands in :ref:`band_train.out <nesk_band_out>`.
+Training also writes :ref:`loss.out <nesk_loss_out>` and ``nesk.txt``.
 
 .. toctree::
    :maxdepth: 2

@@ -17,11 +17,8 @@ Syntax
 Parameters
 ----------
 
-The weight must be finite and non-negative (default 0).
-A positive weight requires ``model nep_spin`` and, for training, :ref:`response.xyz <response_xyz>`.
-
-After initialization, each SNES generation evaluates every candidate on all response groups.
-Response frames contribute only to this loss and reuse the energy reference and scaler from ordinary training data.
+Use a non-negative weight (default 0) with ``model nep_spin``.
+For a positive weight, supply :ref:`response.xyz <response_xyz>` during training.
 
 Output
 ------
@@ -52,8 +49,4 @@ For a path parameterized by :math:`\theta`, the loss compares predicted and refe
        \frac{\partial \boldsymbol{s}_i}{\partial\theta}.
 
 ``nep`` estimates the derivatives of the active moments from adjacent frames, including changes in magnitude.
-At zero moment it uses Cartesian differences.
-Each group has equal weight.
-Two Huber terms compare the centered curves and the group means, with relative weights 1 and 0.25.
-Both use the uncentered target RMS response for normalization, with a minimum scale of :math:`10^{-6}`.
-The path coordinate determines the derivative and carries no additional weight.
+The loss compares the mean response and the centered curve for each group. All groups have equal weight.

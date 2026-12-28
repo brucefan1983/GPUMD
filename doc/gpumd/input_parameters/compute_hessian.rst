@@ -6,7 +6,7 @@
 =======================
 
 Compute the analytic Cartesian Hessian at the current positions.
-Load a single NEP energy model with :ref:`potential <kw_potential>` first.
+Use a single standard NEP energy model on one GPU, optionally with ZBL.
 Relax the structure separately if needed.
 
 Syntax
@@ -19,30 +19,13 @@ Syntax
 Parameters
 ----------
 
-``output <path>``
-   Matrix output path. Default: ``hessian.out``.
+* ``output <path>`` sets the main matrix file (default ``hessian.out``).
+* ``output_format dense|sparse`` selects a full text matrix (default) or Matrix Market coordinate format.
+* ``raw_output <path>`` also writes the matrix before symmetrization in the selected format.
+* ``metadata <path>`` saves system information, energy, forces and matrix diagnostics in JSON.
+* ``structure_output <path>`` saves positions, species, masses and forces in extended XYZ format.
 
-``output_format dense|sparse``
-   Matrix format. Default: ``dense`` (full text matrix). ``sparse`` writes
-   Matrix Market coordinate format.
-
-``raw_output <path>``
-   Optional matrix before symmetrization, in the selected output format.
-   Default: no raw file.
-
-``metadata <path>``
-   Optional JSON file containing system information, energy, forces, matrix
-   diagnostics and storage format.
-   Default: no metadata file. Available with both matrix formats.
-
-``structure_output <path>``
-   Optional extended XYZ snapshot containing positions, species, masses,
-   and forces. Default: no snapshot. Available with both matrix formats.
-
-Each execution overwrites the selected output files. Choose distinct paths
-for all outputs; they must also differ from ``model.xyz``, ``run.in``, and
-potential files. On Windows, output paths cannot use NTFS data streams
-(such as ``hessian.out::$DATA``). A file-write error terminates the calculation.
+Each calculation overwrites the requested files. Use distinct paths for all input and output files.
 
 .. _hessian_out:
 
@@ -67,26 +50,18 @@ coordinate order
 
    x_0,\ldots,x_{N-1},y_0,\ldots,y_{N-1},z_0,\ldots,z_{N-1}.
 
-Atom indices follow the input structure order. The main output is
-:math:`(H+H^\mathsf{T})/2`; ``raw_output`` contains the matrix before this
-symmetrization. Neither output is mass weighted, and no acoustic sum rule
-is imposed. For mode analysis, apply mass weighting separately as
-:math:`D_{i\alpha,j\beta}=H_{i\alpha,j\beta}/\sqrt{m_i m_j}`.
-The command does not calculate phonon frequencies or eigenvectors.
+Atoms follow the input order. The main file contains :math:`(H+H^\mathsf{T})/2`.
+The main and raw matrices are unweighted, with no acoustic sum rule imposed.
+For mode analysis, apply mass weighting as :math:`D_{i\alpha,j\beta}=H_{i\alpha,j\beta}/\sqrt{m_i m_j}`.
 
-For periodic systems, contributions from different periodic images of the
-same atom are already summed. Neither dense nor sparse output retains
-lattice-translation labels. A matrix from a small periodic box therefore
-cannot be used directly as translation-resolved real-space force constants
-for a phonon dispersion at arbitrary wave vectors. For phonon dispersions,
-see :ref:`compute_phonon <kw_compute_phonon>` and its cell-size requirements.
+The matrix sums contributions from all periodic images of each atom.
+For phonon dispersions, use :ref:`compute_phonon <kw_compute_phonon>`.
 
 Dense format
 ^^^^^^^^^^^^
 
-The default ``hessian.out`` begins with ``#`` comment lines describing the
-units, ordering, atom count, and result type, followed by one matrix row per
-line. Read it with NumPy::
+The default ``hessian.out`` contains a comment header followed by one matrix row per line.
+Read it with NumPy::
 
    import numpy as np
    H = np.loadtxt("hessian.out")
@@ -96,24 +71,13 @@ line. Read it with NumPy::
 Sparse format
 ^^^^^^^^^^^^^
 
-The Matrix Market file begins with::
-
-   %%MatrixMarket matrix coordinate real general
-
-After ``%`` comment lines, a dimensions line gives ``3N 3N nnz``. The
-remaining lines contain ``row column value`` with one-based indices in the
-coordinate order above. Both halves of the symmetric matrix are stored;
-exactly zero entries are omitted. Read it without converting to dense::
+The Matrix Market file gives the dimensions ``3N 3N nnz`` after the header.
+Each subsequent line gives ``row column value`` with one-based indices.
+The file contains all nonzero entries, including both halves of a symmetric matrix.
+Read it with SciPy::
 
    from scipy.io import mmread
    H = mmread("hessian.mtx").tocsr()
-
-Diagnostics
-^^^^^^^^^^^
-
-GPUMD checks the raw matrix for finite entries, symmetry and translational invariance.
-On failure, the calculation stops. A finite matrix that fails either of the last two checks can still produce requested raw and metadata files marked ``failed_validation``.
-Use these only for diagnosis. Check convergence of the structure separately.
 
 Examples
 --------
@@ -128,7 +92,7 @@ Write a sparse matrix and a structure snapshot::
    potential nep.txt
    compute_hessian analytic output_format sparse output hessian.mtx structure_output hessian.xyz
 
-Also request the raw matrix and diagnostics (valid with either format)::
+Also request the raw matrix and diagnostics::
 
    potential nep.txt
    compute_hessian analytic raw_output hessian_raw.out metadata hessian.json
@@ -138,12 +102,4 @@ Also request the raw matrix and diagnostics (valid with either format)::
 Notes
 -----
 
-* Supported models are ordinary NEP energy models on a single GPU,
-  including their ZBL terms. Temperature-dependent NEP, multiple potentials,
-  charge, spin, vdW, and ILP models are unsupported. DFT-D3
-  is incompatible with this command anywhere in ``run.in``.
-* Neighbor distances, including periodic images, must be at least
-  :math:`10^{-6}` Å. Closer neighbors terminate the calculation without
-  writing Hessian or diagnostic files.
-* Dense storage requires :math:`9N^2` matrix entries. Choose sparse output
-  when most entries are zero.
+Dense storage requires :math:`9N^2` entries. Choose sparse output when most entries are zero.

@@ -14,8 +14,7 @@ Syntax
 
    potential_mode <mode>
 
-Specify this command once after all :ref:`potential <kw_potential>` commands and before the first calculation with the models.
-It is required for two or more models and invalid for a single model.
+For two or more models, specify ``potential_mode`` once after the last :ref:`potential <kw_potential>` command and before the first calculation.
 The selected mode applies to :ref:`minimization <kw_minimize>` and all subsequent :ref:`runs <kw_run>`.
 
 Parameters
@@ -25,8 +24,7 @@ Parameters
 * ``average`` takes the arithmetic mean of the contributions. It also supports qNEP models.
   When the first potential is a qNEP model, GPUMD uses its atomic charges and Born effective charges without averaging them.
 
-All models must have the same elements in the same order after NEP compaction.
-External forces such as those from :ref:`add_force <kw_add_force>` are added once to the combined force.
+All models must list the active elements in the same order.
 
 Output
 ------
@@ -47,5 +45,4 @@ For additive contributions, replace the last line with ``potential_mode sum``.
 Notes
 -----
 
-This command is incompatible with :ref:`active <kw_active>`, :ref:`dump_observer <kw_dump_observer>`, :ref:`mc <kw_mc>` and :ref:`ti_nep <kw_ensemble_ti_nep>`.
-Spin models and WPE are not supported.
+External forces such as those from :ref:`add_force <kw_add_force>` are added once to the combined force.

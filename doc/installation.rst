@@ -216,8 +216,7 @@ DP potential support
 Install the `DeePMD-kit C++ interface <https://docs.deepmodeling.com/projects/deepmd/en/stable/install/install-from-source.html#install-the-c-interface>`_ with a compatible compiler, ABI, GPU support and backend.
 Use the backend matching your `frozen model <https://docs.deepmodeling.com/projects/deepmd/en/stable/freeze/freeze.html>`_ — TensorFlow for ``.pb``, TorchScript for ``.pth`` or AOTInductor for ``.pt2``.
 
-A build with ``USE_DEEPMD`` compiles the canonical-graph and float32 edge calls, so ``DeepPot.h`` must declare ``uses_canonical_graph_inference``, ``compute_canonical_graph_gpu``, ``uses_fp32_edge_vectors``, and ``has_long_range``.
-This interface was tested with `deepmodeling/deepmd-kit <https://github.com/deepmodeling/deepmd-kit>`_ commit ``5fac80e6c12f30a932cff01a8a6f2b67433055e3``.
+GPUMD was tested with `DeePMD-kit commit 5fac80e6 <https://github.com/deepmodeling/deepmd-kit/commit/5fac80e6c12f30a932cff01a8a6f2b67433055e3>`_.
 
 Check that ``DeepPot.h`` and ``libdeepmd_cc`` are installed.
 For headers in ``<path>/include/deepmd`` and libraries in ``<path>/lib``, add these GPUMD build flags:

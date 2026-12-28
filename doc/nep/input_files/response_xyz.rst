@@ -31,7 +31,5 @@ Data separation
 Response frames contribute only to the response loss.
 Include a frame in ``train.xyz`` as well to use it for ordinary training.
 
-Keep each physical scan entirely on one side of the training/test split.
-With the response loss enabled, test group names must be distinct from those in both ``train.xyz`` and ``response.xyz``.
-A test frame matching a response frame in cell, ordered species, positions and spins is rejected even with a different group name.
-Check separately for atom permutations and equivalent periodic images.
+Use separate scans and group names for training and testing.
+Keep all frames from a scan together, including equivalent structures with reordered atoms or different periodic images.

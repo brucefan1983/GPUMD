@@ -25,12 +25,8 @@ Write one combination per line::
 Include at least two structures and balance each element's atom count.
 For each element the coefficient-weighted sum of counts must vanish within :math:`10^{-6}` atoms.
 
-Use distinct structures.
-The comparison checks element and atom order, positions, boundary conditions and periodic cell, with a tolerance of :math:`10^{-5}` Å for lengths.
-Changing only ``charge`` is insufficient.
-Identical geometries can differ in electronic temperature for ``nep_temperature`` or in effective moments for ``nep_spin`` (component tolerance :math:`10^{-5}\,\mu_\mathrm{B}`).
-Moments excluded by :ref:`spin_type <kw_spin_type>` count as zero.
-Check for duplicates related by atom permutations or lattice translations yourself.
+Use distinct structures, accounting for atom permutations and lattice translations.
+For identical geometries, vary the electronic temperature for ``nep_temperature`` or the :ref:`active moments <kw_spin_type>` for ``nep_spin``.
 
 Example
 -------
@@ -46,6 +42,5 @@ Example
 Training and test combinations
 ------------------------------
 
-A combination contributes to ``rmse_ediff_train`` in :ref:`loss.out <loss_out>` if all names occur in ``train.xyz`` and to ``rmse_ediff_test`` if all occur in ``test.xyz``.
-It can contribute to both, but only training combinations enter the loss.
-``nep`` reports how many combinations it skips because neither file contains all the names.
+In :ref:`loss.out <loss_out>`, a combination counts toward ``rmse_ediff_train`` if all names appear in ``train.xyz`` and toward ``rmse_ediff_test`` if all appear in ``test.xyz``.
+Only training combinations enter the loss.

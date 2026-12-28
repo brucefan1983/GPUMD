@@ -16,8 +16,10 @@ Mode 2 writes one row per atom.
 Each column represents a descriptor component.
 See :ref:`l_max <nep_model_dimensions>` for the structural count and :ref:`spin_version <nep_spin_dimensions>` for the magnetic count.
 
-For ordinary NEP, radial components come first, followed by three-body angular components.
+The structural components start with radial descriptors followed by three-body angular descriptors.
 The remaining invariant blocks follow the switch order in :ref:`l_max <kw_l_max>`:
 ``q222``, ``q1111``, ``q112``, ``q123``, ``q233``, and ``q134``, omitting disabled blocks.
 Within each angular block, the radial index increases from 0 to :math:`n_\mathrm{max}^\mathrm{A}`.
-For NEP-spin, the magnetic descriptor components follow the structural components.
+
+For ``nep_temperature``, the last column is the electronic temperature in kelvin divided by 1000.
+For NEP-spin, magnetic components follow the structural components.

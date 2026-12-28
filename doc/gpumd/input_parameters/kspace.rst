@@ -33,7 +33,6 @@ Output
 With ``pppm``, GPUMD prints the mesh at the first force evaluation.
 For models with charges, it also prints an estimate of the root-mean-square error of the charge contribution to the PPPM forces relative to the Ewald sum [Deserno1998]_.
 This estimate uses the charges of that step and assumes that they are randomly distributed.
-For a crystal, the actual error can be smaller by an order of magnitude or more.
 
 Examples
 --------

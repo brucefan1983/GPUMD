@@ -6,7 +6,7 @@
 ============
 
 Set the random seed for SNES initialization and population sampling.
-Using the same seed reproduces these random draws, but does not guarantee identical trained models because GPU summation order can vary.
+The same seed reproduces the random draws. Trained models can still differ.
 
 Syntax
 ------

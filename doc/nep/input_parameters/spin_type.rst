@@ -21,8 +21,8 @@ List one or more distinct elements from :ref:`type <kw_type>` (default all).
 Prediction and restart restore the saved selection. Any explicit list must match it.
 
 Only selected elements contribute to magnetic losses.
-Excluded elements have zero effective spins, magnetic forces and :ref:`response tangents <kw_lambda_spin_response>`.
-Keep them in the input. All elements contribute to geometry, energy and atomic forces, and all ordered element pairs have fitted magnetic radial coefficients.
+Keep all elements in the input for the geometry, energy and atomic forces.
+Unselected elements have zero effective spins, magnetic forces and :ref:`response tangents <kw_lambda_spin_response>`.
 
 Output
 ------

@@ -18,22 +18,13 @@ Parameters
 ----------
 
 * ``vdim`` is the velocity component: ``vx``, ``vy``, or ``vz``.
-* ``vlo`` and ``vhi`` are the endpoint velocity increments in Å/fs. Both may be positive, zero, or negative.
+* ``vlo`` and ``vhi`` are the endpoint velocity increments in Å/fs.
 * ``dim`` is the Cartesian position component: ``x``, ``y``, or ``z``.
 * ``clo`` and ``chi`` are the lower and upper Cartesian coordinates in Å, with ``chi > clo``.
-* The optional ``group`` restricts the operation to one group in the specified grouping method in ``model.xyz``.
-  Without it, the operation applies to every atom. An empty selected group is a no-op.
+* ``group`` restricts the profile to one :ref:`group <grouping_methods>` (default all atoms).
 
-For each selected atom, let :math:`r` be its current Cartesian coordinate in direction ``dim``.
-The increment added to the selected velocity component is
-
-.. math::
-
-   s = \min\left(1, \max\left(0, \frac{r-c_{\mathrm{lo}}}{c_{\mathrm{hi}}-c_{\mathrm{lo}}}\right)\right),
-   \qquad \Delta v = (1-s)v_{\mathrm{lo}}+s v_{\mathrm{hi}}.
-
-Coordinates outside the interval use the corresponding endpoint increment.
-Other velocity components, unselected atoms, and all positions are unchanged.
+The velocity increment varies linearly from ``vlo`` at ``clo`` to ``vhi`` at ``chi``.
+Outside this interval, GPUMD uses the nearer endpoint value.
 
 Output
 ------

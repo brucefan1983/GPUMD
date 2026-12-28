@@ -30,23 +30,10 @@ Output is controlled by the measurement and dump commands enabled for this run; 
 Examples
 --------
 
-Run one million steps::
-
-  run 1000000
-
-Notes
------
-
 .. _multiple_runs:
 
 Multiple runs
 ^^^^^^^^^^^^^
-
-Each run continues from the current positions, velocities and cell.
-See :ref:`run.in <run_in_command_order>` for the settings to repeat.
-
-Sampling intervals start over at each run.
-Averages and correlation functions are accumulated separately even when results are appended to the same file.
 
 Equilibrate at 300 K, then run NVE production::
 
@@ -66,5 +53,13 @@ Equilibrate at 300 K, then run NVE production::
   dump_restart 10000
   run 100000
 
-The production run starts with the equilibrated velocities.
-Repeat ``dump_thermo`` for both runs. Here, trajectory and restart files are written only during production.
+Repeat ``dump_thermo`` to record both stages. Only the production run writes trajectory and restart files.
+
+Notes
+-----
+
+Each run continues from the current positions, velocities and cell.
+See :ref:`run.in <run_in_command_order>` for the settings to repeat.
+
+Sampling intervals start over at each run.
+Averages and correlation functions are accumulated separately even when results are appended to the same file.

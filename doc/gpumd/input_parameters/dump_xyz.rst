@@ -5,9 +5,9 @@
 ``dump_xyz``
 ================
 
-Write per-atom data into user-specified file(s) in `extended XYZ format <https://github.com/libAtoms/extxyz>`_.
+Write trajectories in extended XYZ format.
 
-Runs using :ref:`multi_replica <kw_multi_replica>` use the :ref:`replica trajectory syntax <replica_kw_dump_xyz>` instead of the ordinary MD syntax below.
+For :ref:`multi_replica <kw_multi_replica>`, use the :ref:`replica trajectory syntax <replica_kw_dump_xyz>`.
 
 Syntax
 ------
@@ -62,14 +62,3 @@ Notes
   ``bec`` requires qNEP. For meaningful :term:`BEC` values, use a model trained and validated for this target.
 * ``spin`` and ``mforce`` require a NEP-spin model and ``spin:R:3`` in ``model.xyz``.
   ``spin_velocity`` additionally requires spin velocities initialized by TSPIN or supplied as ``spin_vel:R:3`` in ``model.xyz``.
-  It writes ``spin_vel:R:3`` in :math:`\mu_B/\mathrm{fs}`.
-* ``virial`` writes the nine components of the per-atom virial :math:`\mathbf W_i` in eV,
-  in row-major order ``xx xy xz yx yy yz zx zy zz``.
-  For site energies :math:`U_j` and :math:`\boldsymbol r_{ij}=\boldsymbol r_j-\boldsymbol r_i`, the convention is [Fan2015]_ [Gabourie2021]_
-
-  .. math::
-
-     \mathbf W_i = \sum_{j\ne i} \boldsymbol r_{ij}\otimes
-     \frac{\partial U_j}{\partial \boldsymbol r_{ji}}.
-
-  The per-atom tensor can be asymmetric. Use all nine components to reconstruct the heat current.

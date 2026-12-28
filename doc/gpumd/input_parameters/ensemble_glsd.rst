@@ -76,7 +76,7 @@ Output
 
 The log reports mean and maximum iteration counts and the number of steps accepted without convergence.
 If any steps fail to converge, reduce :ref:`time_step <kw_time_step>` or increase ``midpoint_max_iter`` and check the sensitivity of the observables.
-Tight tolerances can reach the model's precision limit. A nonfinite result stops the run.
+Tight tolerances can reach the model's precision limit.
 
 Examples
 --------

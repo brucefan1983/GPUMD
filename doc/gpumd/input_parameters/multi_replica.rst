@@ -81,12 +81,9 @@ The only optional commands are ``time_step``, ``dump_xyz``, ``kspace`` and ``dft
 Potential
 ~~~~~~~~~
 
-Use one :ref:`potential <kw_potential>` command as in ordinary MD.
-ILP and molecular potentials require two filenames.
-
-NVT REMD and PRD support all built-in potentials except spin and temperature-dependent models.
-NPT REMD also excludes qNEP, vdW models, FCP, molecular potentials and ReaxFF.
-qNEP and vdW models require periodic boundaries in all three directions.
+Use one built-in :ref:`potential <kw_potential>` with no spin or temperature dependence.
+For NPT REMD, choose a short-range potential such as a standard energy NEP.
+For NVT REMD and PRD with qNEP or vdW models, use periodic boundaries in all three directions.
 Energy NEP and qNEP models support the optional :ref:`dftd3 <kw_dftd3>` correction.
 
 .. _replica_kw_time_step:

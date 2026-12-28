@@ -89,7 +89,7 @@ The following options can follow the species list.
 * ``parallel`` evaluates trials in parallel on the GPU. Use a positive integer ``n_sep``, at least 2 with ``parallel``.
 * ``seed <value>`` sets a nonnegative integer random seed.
 * ``group <method> <id>`` assigns inserted atoms to this group and restricts deletions to its members.
-  All other grouping methods assign inserted atoms to group 0.
+  Use an existing group ID or the next consecutive ID. In all other grouping methods, inserted atoms join group 0.
   Without ``group``, any listed species can be deleted and inserted atoms join group 0 in every grouping method. Check any ``fix`` or ``move`` applied to group 0.
 * ``overlap_cutoff <count> <species> <d> ...`` supplies ``count`` species-distance pairs.
   Reject an insertion or deletion if the atom is closer than ``d`` Å to another atom. Use distances from zero to the NEP radial cutoff.
@@ -100,6 +100,8 @@ GCMC files and timing
 Place one ``mc gcmc`` line anywhere in :ref:`run.in <run_in>`.
 Use exactly one ``run`` with a step count divisible by ``md_steps``.
 Each block of ``md_steps`` is a separate MD run followed by MC trials. At least two atoms must remain.
+After each block, group IDs in every :ref:`grouping method <grouping_methods>` must still be consecutive starting at 0.
+If the exchange group may lose all its atoms, give it the highest ID.
 
 * GPUMD saves the original :ref:`model.xyz <model_xyz>` as ``model.xyz.original`` and updates ``model.xyz`` after each block.
   Start in a directory free of ``model.xyz.original`` and the reserved ``gcmc_subrun.xyz``. Leave ``gcmc_subrun.xyz`` out of ``run.in``.
@@ -137,9 +139,4 @@ Attempt H insertion and deletion with equal probability and a 1 Å overlap cutof
 Notes
 -----
 
-All modes require a single potential. In native GPUMD, omit ``dftd3`` and ``potential_mode`` from ``run.in``.
-Use separate runs for path-integral ensembles and ``add_indenter``.
-
-* For ``canonical``, ``sgc`` and ``vcsgc``, also separate thermodynamic integration, ``dump_dipole``, ``dump_polarizability``, ``compute_extrapolation``, ``add_spring``, ``plumed``, ``compute_dos``, ``compute_msd``, ``compute_sdc``, ``compute_ic``, ``compute_hac``, ``compute_viscosity``, ``compute_shc``, ``compute_hnemd``, ``compute_hnemdec``, ``compute_gkma``, ``compute_hnema`` and ``compute_lsqt`` from MC.
-* For ``sgc`` and ``vcsgc``, also separate :ref:`compute_rdf <kw_compute_rdf>`, :ref:`compute_angular_rdf <kw_compute_angular_rdf>` and :ref:`MSST <kw_ensemble_msst>` from MC.
-* Keep other ``mc`` commands, :ref:`deposit <kw_deposit>`, :ref:`dump_netcdf <kw_dump_netcdf>`, ``add_indenter``, :ref:`ti_nep <kw_ensemble_ti_nep>` and Spin models out of a GCMC input.
+For transport measurements, use MC for equilibration and ordinary MD for production.

@@ -17,7 +17,7 @@ The fourth column is a label.
 
  k_x k_y k_z label
 
-For a single point, use ``0 0 0 G``. A single-point calculation always gives the modes at :math:`\Gamma`.
+For a single-point calculation, specify :math:`\Gamma` as ``0 0 0 G``.
 For a dispersion, list at least two points per path. Each segment between consecutive points is divided into 100 equal intervals.
 Separate disconnected paths with a blank line.
 
@@ -33,4 +33,4 @@ Two disconnected paths, each with a single segment::
    0 0 0 G
 
 This gives 201 points. The path length excludes the gap between X and K.
-The first row after X is 1% of the way from K to G. There is no separate row for K.
+The first row after X is 1% of the way from K to G.

@@ -30,7 +30,7 @@ In :ref:`path-integral runs <kw_ensemble_pimd>`, positions and velocities are be
 GPUMD averages potential energies and forces over the beads and uses path-integral estimators for virial and pressure.
 
 Read the atom columns in the order given by ``Properties``.
-The nine components of ``bec:R:9`` use row-major order ``xx xy xz yx yy yz zx zy zz``.
+Both ``bec:R:9`` and ``virial:R:9`` use row-major order ``xx xy xz yx yy yz zx zy zz``.
 The following options use different field names:
 
 .. list-table::
@@ -57,3 +57,12 @@ The following options use different field names:
      - One ID per method
 
 Positions are in Å, masses in amu, charges and BECs in e, magnetic moments in muB, magnetic forces in eV/muB and virials in eV.
+
+For site energies :math:`U_j` and :math:`\boldsymbol r_{ij}=\boldsymbol r_j-\boldsymbol r_i`, the per-atom virial is [Fan2015]_ [Gabourie2021]_
+
+.. math::
+
+   \mathbf W_i = \sum_{j\ne i} \boldsymbol r_{ij}\otimes
+   \frac{\partial U_j}{\partial \boldsymbol r_{ji}}.
+
+The per-atom tensor can be asymmetric. Use all nine components to reconstruct the heat current.

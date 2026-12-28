@@ -19,6 +19,7 @@ Parameters
 
 ``l_max_3b`` sets the maximum angular order for three-body descriptors and ranges from 2 to 8.
 The optional switches (0 or 1) enable the invariants in the order shown under Syntax.
+Set ``l_max_3b`` to at least 3 for ``q123`` or ``q233`` and at least 4 for ``q134``.
 ``q1111`` is a five-body invariant. The other five are four-body invariants.
 The default is ``l_max 4 1``. All remaining switches default to 0.
 
@@ -30,16 +31,14 @@ None.
 Examples
 --------
 
-These two inputs select the same default descriptors::
+Enable ``q222`` and ``q123`` with angular order 3::
 
-  l_max 4 1
-  l_max 4 1 0 0 0 0 0 # equivalent way to write it
+  l_max 3 1 0 0 1
 
 Notes
 -----
 
-The five-body switch ``has_q_1111`` is retained for compatibility.
-Leave it off for new models because the invariant is determined by the three-body descriptors.
+Leave ``has_q_1111`` off for new models because the three-body descriptors determine this invariant.
 
 .. _nep_model_dimensions:
 

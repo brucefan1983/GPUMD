@@ -114,4 +114,3 @@ Notes
 * Let :math:`r_c` be the largest of ``nonb_cut``, ``bond_cut`` and ``hbond_cut``.
   Each periodic cell thickness must be at least :math:`2(r_c+1\,\text{\AA})`.
 * Avoid heat-transport calculations with ReaxFF. The per-atom virials give an inexact heat current.
-* ReaxFF does not support :ref:`add_efield <kw_add_efield>`.

@@ -55,4 +55,3 @@ The parameters are initialized anew and the energy reference is fitted to the cu
 On :ref:`restart <nep_restart>`, the matching ``nep.txt`` supplies the scaler even with ``import_q_scaler 0``.
 ``nep.restart`` supplies the search state and energy reference.
 The model architecture and element order must match.
-NEP-spin does not support ``fine_tune``.

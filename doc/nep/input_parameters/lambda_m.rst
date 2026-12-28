@@ -75,10 +75,8 @@ and the input spin direction :math:`\hat{\boldsymbol s}_i`, define
 
 Both terms use the same :math:`N_\mathrm{mag}` labeled active atoms.
 At zero spin, one third of the squared residual goes to the parallel channel and two thirds to the perpendicular channel.
-Every nonzero spin defines a direction.
 Training multiplies each residual by the structure weight before squaring.
 The reported RMSEs are unweighted and obey :math:`3R_M^2=R_\parallel^2+2R_\perp^2`.
 
-A fixed weighted sum of the two RMSEs cannot reproduce the Cartesian RMSE in general.
 :ref:`lambda_tau <kw_lambda_tau>` separately weights torque, which depends on spin magnitude.
 On restart, specify the desired weights in ``nep.in``.

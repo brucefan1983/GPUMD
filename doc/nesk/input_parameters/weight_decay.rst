@@ -17,9 +17,8 @@ Syntax
 Parameters
 ----------
 
-``<weight_decay>`` must be finite and non-negative.
-At each update with learning rate :math:`\eta`, every trainable parameter is multiplied by :math:`1-\eta\,w_\mathrm{decay}` before the Adam gradient step.
-This includes the onsite, hopping, and descriptor parameters.
+A positive value shrinks the onsite, hopping and descriptor parameters toward zero.
+Set ``weight_decay 0`` to disable decay.
 
 Default
 -------
@@ -36,4 +35,4 @@ Examples
 Notes
 -----
 
-The band RMSE reported in :ref:`loss.out <nesk_loss_out>` does not include parameter decay.
+The RMSE in :ref:`loss.out <nesk_loss_out>` measures band errors alone.

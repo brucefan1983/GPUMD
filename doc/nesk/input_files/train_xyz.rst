@@ -46,12 +46,7 @@ See :ref:`band_range <kw_nesk_band_range>` for the selection rules.
 Minimal format example
 ----------------------
 
-For the following ``nesk.in``::
-
-  type 1 Si
-  band_range 0 1
-
-a complete one-structure ``train.xyz`` is::
+Use this single structure with the :ref:`nesk.in example <nesk_in>`::
 
   1
   Lattice="3 0 0 0 3 0 0 0 3" Properties=species:S:1:pos:R:3 nkpoints=1 kpoints="0 0 0" nbands=1 bands="-3"

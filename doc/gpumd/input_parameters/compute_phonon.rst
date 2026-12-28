@@ -43,4 +43,4 @@ Notes
   The atoms in ``model.xyz`` define the basis. Use ``replicate 1 1 1`` for the full input cell without replication.
 * Choose a supercell at least twice as thick as the force-constant cutoff in each periodic direction.
   For pair potentials the potential cutoff may suffice. For short-range many-body potentials use twice that cutoff.
-  Check convergence for long-range interactions.
+  For :ref:`DFT-D3 <kw_dftd3>` and other long-range interactions, set ``cutoff`` explicitly and check convergence.

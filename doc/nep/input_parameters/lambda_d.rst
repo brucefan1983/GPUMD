@@ -17,7 +17,7 @@ Syntax
 Parameters
 ----------
 
-Give a positive weight to enable this term for energy-model training.
+To fit energy combinations, set a positive weight during energy-model training.
 Label the participating structures with ``name`` in :ref:`train.xyz <train_test_xyz>` and supply :ref:`ediff.in <ediff_in>` with at least one complete training combination.
 
 For the :math:`N_\mathrm{comb}` combinations in a batch, the loss contribution is
@@ -32,9 +32,7 @@ Here :math:`E_i` and :math:`E_i^\mathrm{tar}` are predicted and target total ene
 Balancing the element counts cancels element-specific energy offsets.
 Structure weights ``weight`` and ``energy_weight`` do not affect this term.
 
-Omit ``lambda_d`` to ignore ``ediff.in``.
-Prediction with energy models ignores this term.
-Dipole and polarizability models reject the keyword in either mode.
+Omit ``lambda_d`` to disable this term (default). Prediction skips ``ediff.in``.
 
 Output
 ------
@@ -51,7 +49,4 @@ Examples
 Notes
 -----
 
-Structures linked by training combinations stay in one batch.
-This can change batch membership for other structures too.
-If a group exceeds :ref:`batch <kw_batch>`, ``nep`` reports the largest actual batch size.
-Empty batches are dropped.
+Structures linked by training combinations stay together, so a batch can exceed the requested :ref:`batch <kw_batch>` size.

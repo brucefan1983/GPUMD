@@ -58,7 +58,7 @@ Each replica evolves its own box with BDP [Bussi2007b]_ and isotropic SCR [Berne
 * ``pcouple_interval <steps>`` sets the positive interval between barostat updates (default 10 steps).
   Set ``p_coup`` to at least twice this interval.
   Check stability and sampling accuracy when increasing the interval.
-  A length change above 5% in one update stops the run.
+  Keep changes in cell lengths within 5% per update.
 
 Output
 ------
@@ -84,17 +84,6 @@ For pressure exchange alone, try ``temp 300 300 1 pressure 0 1 8`` with eight re
 Notes
 -----
 
-Exchange rounds cycle through neighboring pairs starting at even temperature indices, even pressure indices, odd temperature indices and odd pressure indices.
-A dimension of size one is skipped and a dimension of size two always uses its sole pair.
-
+REMD attempts exchanges between neighbors on the temperature or pressure ladder.
 Accepted exchanges swap conditions while positions and boxes stay with their replicas.
 Velocities scale by :math:`\sqrt{T_{\rm new}/T_{\rm old}}`.
-For replicas :math:`i,j` at conditions :math:`a,b` the NPT log acceptance ratio is
-
-.. math::
-
-   (\beta_a-\beta_b)(E_i-E_j)
-   +(\beta_a P_a-\beta_b P_b)(V_i-V_j).
-
-Use :math:`\beta=1/(k_{\rm B}T)`, total potential energies in eV, pressures in eV/Å³ and volumes in Å³.
-For NVT, only the energy term applies.

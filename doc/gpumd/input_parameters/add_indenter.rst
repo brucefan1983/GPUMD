@@ -26,7 +26,7 @@ Give positive stiffness ``K`` in eV/Å³, positions and positive radius ``R`` in
 * For a plane, give its normal axis, position and side. ``lo`` pushes atoms below the plane toward increasing coordinates. ``hi`` pushes atoms above it toward decreasing coordinates. Velocity is along the normal.
 * Set ``sample`` to the positive number of MD steps between samples and ``output`` to the positive number of samples per average. Use ``output`` = 1 for instantaneous data.
 * Use a distinct ``filename`` in the working directory for each indenter, without a directory path. Avoid names used by other files.
-* By default all atoms participate, including fixed atoms. Use ``group`` to select a nonempty :ref:`group <grouping_methods>`. You can give ``group`` and ``velocity`` once each in either order. Forces from multiple indenters add.
+* By default all atoms participate, including fixed atoms. Use ``group`` to select a :ref:`group <grouping_methods>`. You can give ``group`` and ``velocity`` once each in either order. Forces from multiple indenters add.
 
 For penetration depth :math:`\delta`, the repulsive force has magnitude :math:`K\delta^2` and the interaction energy is :math:`K\delta^3/3`.
 For a sphere or cylinder, penetration is the depth inside the surface measured radially. For a plane, use the distance on the repelled side.
@@ -42,7 +42,6 @@ A plane requires a nonperiodic normal direction.
 
 Choose ``nve``, ``nvt_ber``, ``nvt_nhc``, ``nvt_lan``, ``nvt_bdp``, ``nvt_bao``, ``heat_lan``, ``heat_nhc`` or ``heat_bdp``.
 Use :ref:`fix <kw_fix>` for fixed atoms.
-This command is incompatible with NEP-spin, ``deform``, ``mc``, ``enhanced_sampling``, ``plumed``, ``compute_hnemd``, ``compute_hnemdec``, ``compute_hnema``, ``deposit`` and ``multi_replica``.
 
 Output
 ------

@@ -24,6 +24,5 @@ Interpretation
 
 ``RMSE-Train`` on the screen averages the batch band RMSEs before each update.
 It excludes the dispersion term.
-``mean_abs_parameter`` tracks the size of the parameters.
 
 For accuracy of the final model, use the :ref:`full-data RMSE and MAE <nesk_model>` printed at the end of training.

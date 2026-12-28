@@ -91,11 +91,9 @@ Grouping methods
 ----------------
 
 ``group:I:M`` supplies one group label per atom for each of :math:`M` independent grouping methods, numbered from 0 to :math:`M-1` in column order.
-Within each method, every atom belongs to the group identified by its label, which must be an integer from 0 to :math:`N-1`.
-The method number selects a partition of the atoms; the group label selects one group within that partition.
-
-These labels remain attached to the atoms as they move; group membership is not recalculated from their current positions.
-If the ``group`` property is omitted, no grouping methods are defined.
+For each method, use consecutive integer group IDs starting at 0. Atoms may appear in any order.
+The method number selects a partition of the atoms and the group ID selects one group within it.
+Group IDs stay with the atoms as they move.
 
 Example
 -------

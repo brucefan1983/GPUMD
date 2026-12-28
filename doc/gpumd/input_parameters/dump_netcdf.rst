@@ -21,7 +21,7 @@ Parameters
 Write a frame to ``filename`` every ``interval`` MD steps (positive integer).
 Choose the quantities listed under Output and any of these options:
 
-* ``group <grouping_method> <group_id>`` selects a nonempty :ref:`group <grouping_methods>`. The default is all atoms.
+* ``group <grouping_method> <group_id>`` selects a :ref:`group <grouping_methods>`. The default is all atoms.
 * ``precision single`` (default) or ``precision double`` selects 32- or 64-bit per-atom floating-point data.
 * ``compression none`` (default) writes uncompressed CDF-2 files with 64-bit offsets.
   For NetCDF4/HDF5, use ``compression deflate <level>`` with an integer from 0 (uncompressed) to 9 (highest compression).
@@ -38,7 +38,7 @@ Check the ``units`` attributes when comparing AMBER and GPUMD quantities.
 
 .. list-table::
    :header-rows: 1
-   :widths: 22 26 34 18
+   :widths: 31 29 26 14
 
    * - Argument
      - Variable
@@ -87,7 +87,6 @@ Check the ``units`` attributes when comparing AMBER and GPUMD quantities.
 
 Positions are wrapped by default.
 Use ``unwrapped_position`` for both representations or ``unwrapped_position_only`` for unwrapped coordinates with the global attribute ``position_mode=unwrapped``.
-Choose at most one of these options.
 
 GPUMD rotates vectors and tensors into the standard AMBER cell orientation.
 Tensor indices are in row-major order. Cell lengths are zero along nonperiodic directions.

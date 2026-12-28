@@ -23,9 +23,9 @@ Parameters
 
 Both ensembles require a fully periodic, axis-aligned orthogonal box.
 For ``heat_ttm``, specify the first five parameters as for :ref:`heat_lan <kw_ensemble_heat>` with group labels in grouping method 0.
-The source and sink must be nonempty and disjoint from the group coupled to the grid.
+The source and sink must be disjoint from the group coupled to the grid.
 
-* ``grouping_method`` and ``group_id`` select a nonempty group to couple to the grid.
+* ``grouping_method`` and ``group_id`` select a group to couple to the grid.
 * ``Ce`` and ``rho_e`` are the positive heat capacity per electron (eV/K) and electron number density (Å\ :sup:`-3`).
 * ``kappa_e`` is the nonnegative electron thermal conductivity in eV/(ps K Å).
 * ``gamma_p`` and ``gamma_s`` are the electron-phonon and stopping friction coefficients in amu/ps.

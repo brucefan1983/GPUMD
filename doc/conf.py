@@ -59,15 +59,43 @@ _PREAMBLE = r"""
 \usepackage{amsmath,amssymb}
 \renewcommand{\vec}[1]{\boldsymbol{#1}}
 \DeclareMathOperator*{\argmin}{\arg\!\min}
-%\DeclareMathOperator{\argmin}{\arg\!\min}
 """
 
+latex_logo = html_logo
 latex_elements = {
     'preamble': _PREAMBLE,
+    'maketitle': r"""
+\makeatletter
+\hypersetup{pageanchor=false,pdftitle={\@title},pdfauthor={\@author}}
+\begin{titlepage}
+\centering\sffamily
+\ifdefined\IfFontExistsTF\IfFontExistsTF{Lato}{\fontspec{Lato}}{}\fi
+\definecolor{navy}{HTML}{183550}
+\definecolor{slate}{HTML}{405B73}
+\color{navy}
+\vspace*{0.01\paperheight}
+\includegraphics[width=0.30\paperwidth]{logo.png}\par
+\vspace{0.03\paperheight}
+{\fontsize{56}{64}\selectfont\bfseries GPUMD\par}
+{\color{slate}\LARGE Graphics Processing Units Molecular Dynamics\par}
+\vspace{0.035\paperheight}
+{\color{slate}\rule{0.10\paperwidth}{0.7pt}\par}
+\vspace{0.03\paperheight}
+{\fontsize{28}{34}\selectfont\bfseries User Manual\par}
+{\color{slate}\Large \version\par}
+\vfill
+{\Large\bfseries \@author\par}
+{\color{slate}\large \@date\par}
+\vspace*{0.035\paperheight}
+\end{titlepage}
+\cleardoublepage
+\hypersetup{pageanchor=true}
+\makeatother
+""",
 }
 latex_documents = [
-    (master_doc, 'GPUMD.tex', 'GPUMD documentation',
-     'The GPUMD developer team', 'manual'),
+    (master_doc, 'GPUMD.tex', 'GPUMD User Manual',
+     'The GPUMD Developer Team', 'manual', True),
 ]
 
 

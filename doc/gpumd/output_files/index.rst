@@ -11,7 +11,7 @@ A file page describes its columns, units, and any headers or blocks needed to se
 .. list-table::
    :header-rows: 1
    :width: 100%
-   :widths: auto
+   :widths: 34 27 25 14
 
    * - File name
      - Generating keyword
@@ -301,53 +301,42 @@ A file page describes its columns, units, and any headers or blocks needed to se
 Replica dynamics
 ----------------
 
-Runs with :ref:`multi_replica <kw_multi_replica>` automatically write the diagnostics below.
-Trajectories require :ref:`replica trajectory output <replica_kw_dump_xyz>`.
-Fresh runs overwrite diagnostics and trajectories; resumed runs append.
-Temperature ladders, ladder reports, and restart files are overwritten.
+GPUMD writes diagnostics automatically for :ref:`REMD <replica_remd>` and :ref:`PRD <replica_prd>`.
+Use :ref:`dump_xyz <replica_kw_dump_xyz>` to request trajectories.
+Fresh runs overwrite existing files.
 
 .. list-table::
    :header-rows: 1
-   :widths: auto
+   :widths: 36 39 25
 
    * - File name
-     - Generating keyword
-     - Brief description
+     - Contents
      - Output mode
    * - :ref:`remd_temps.in <replica_remd_temps>`
-     - :ref:`multi_replica remd <replica_remd>`
      - Temperature ladder
      - Overwrite
    * - :ref:`remd_exchange.out <replica_remd_exchange>`
-     - :ref:`multi_replica remd <replica_remd>`
      - Exchange attempts
      - Append on resume
    * - :ref:`remd_temperature_status.out <replica_remd_status>`
-     - :ref:`multi_replica remd <replica_remd>`
      - Replica-to-temperature mapping
      - Append on resume
    * - :ref:`remd_thermo.out <replica_remd_thermo>`
-     - :ref:`multi_replica remd <replica_remd>`
      - Target temperatures, energies, and volumes
      - Append on resume
    * - :ref:`remd_ladder.out <replica_remd_ladder>`
-     - :ref:`multi_replica remd <replica_remd>`
      - Acceptance statistics
      - Overwrite
    * - :ref:`remd_npt_*.out <replica_remd_npt_output>`
-     - :ref:`multi_replica remd <replica_remd_npt>`
      - Temperature-pressure conditions, exchanges, and thermodynamic states
-     - Append on resume; conditions and pair reports overwrite
+     - Append on resume except for conditions and pair reports
    * - :ref:`prd_events.out <replica_prd_events>`
-     - :ref:`multi_replica prd <replica_prd>`
      - Transitions and physical clock
      - Append on resume
    * - :ref:`Replica trajectory files <replica_trajectory>`
-     - :ref:`dump_xyz <replica_kw_dump_xyz>`
      - Atomic configurations
      - Append on resume
    * - :ref:`Replica restart files <replica_restart>`
-     - :ref:`multi_replica <kw_multi_replica>`
      - State for continuing a run
      - Overwrite
 

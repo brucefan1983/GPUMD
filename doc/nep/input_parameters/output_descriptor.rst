@@ -5,7 +5,7 @@
 ``output_descriptor``
 =========================
 
-Select per-structure or per-atom descriptor output in prediction mode.
+Output normalized descriptors for energy models in :ref:`prediction mode <kw_prediction>`.
 
 Syntax
 ------
@@ -22,7 +22,7 @@ Use ``0`` to disable output (default), ``1`` for structure averages or ``2`` for
 Output
 ------
 
-With :ref:`prediction 1 <kw_prediction>`, modes 1 and 2 append normalized descriptors to :ref:`descriptor.out <descriptor_out>`.
+Modes 1 and 2 append to :ref:`descriptor.out <descriptor_out>`.
 
 Examples
 --------
@@ -35,4 +35,4 @@ Examples
 Notes
 -----
 
-Descriptor output is not available for ``model nep_dipole`` or ``model nep_polarizability``.
+None.
