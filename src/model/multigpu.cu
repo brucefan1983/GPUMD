@@ -1329,164 +1329,6 @@ void MultiGPU::update_unwrapped_position(const Box& box)
   synchronize();
 }
 
-void MultiGPU::Atom_Samples::select(int n, const int* selected)
-{
-  const int count = gpu->number_of_partitions();
-  target.resize(count);
-  for (int p = 0; p < count; ++p) {
-    const auto range = MultiGPU::Partition::split_range(n, p, count);
-    if (!range.count)
-      continue;
-    blocks.push_back({p, target[p].size(), size_t(range.count), {}, nullptr});
-    for (int i = range.begin; i < range.begin + range.count; ++i)
-      target[p].push_back(selected ? selected[i] : i);
-  }
-}
-
-void MultiGPU::Atom_Samples::build_routes()
-{
-  const int count = gpu->number_of_partitions_;
-  routes.resize(count);
-  pack.resize(count);
-  unpack.resize(count);
-  std::vector<int> owner(number_of_atoms(), -1), index(number_of_atoms());
-  std::vector<int> send[max_partitions], receive[max_partitions];
-  for (int p = 0; p < count; ++p) {
-    auto& route = routes[p];
-    const auto& ids = gpu->partitions_[p].cpu_global_id;
-    route.active = true;
-    route.count = target[p].size();
-    send[p].reserve(ids.size());
-    receive[p].resize(target[p].size());
-    for (size_t i = 0; i < ids.size(); ++i) {
-      const int id = ids[i];
-      if (id < 0 || id >= number_of_atoms() || owner[id] != -1)
-        PRINT_INPUT_ERROR("Invalid global atom index in partition layout.");
-      owner[id] = p;
-      index[id] = i;
-    }
-  }
-  for (int p = 0; p < count; ++p) {
-    auto* incoming = routes[p].incoming;
-    for (int q = 0; q < count; ++q)
-      incoming[q] = {static_cast<int>(send[q].size()), 0, 0};
-    for (size_t i = 0; i < target[p].size(); ++i) {
-      const int id = target[p][i];
-      if (id < 0 || id >= number_of_atoms() || owner[id] < 0)
-        PRINT_INPUT_ERROR("Per-atom state lost an atom during migration.");
-      const int q = owner[id];
-      receive[p][i] = incoming[q].size++;
-      send[q].push_back(index[id]);
-    }
-    for (int q = 1; q < count; ++q)
-      incoming[q].offset = incoming[q - 1].offset + incoming[q - 1].size;
-    for (size_t i = 0; i < target[p].size(); ++i)
-      receive[p][i] += incoming[owner[target[p][i]]].offset;
-  }
-  for (int p = 0; p < count; ++p) {
-    gpu_detail::Device_Guard guard(gpu->device_id(p));
-    MultiGPU::resize_field(pack[p], send[p].size());
-    MultiGPU::resize_field(unpack[p], receive[p].size());
-    pack[p].copy_from_host_async(send[p].data(), gpu->stream(p));
-    unpack[p].copy_from_host_async(receive[p].data(), gpu->stream(p));
-  }
-  for (int p = 0; p < count; ++p)
-    gpu->partitions_[p].synchronize_stream(p);
-}
-
-static unsigned char* state_buffer(GPU_Vector<unsigned char>& buffer, size_t bytes)
-{
-  if (buffer.size() != bytes)
-    MultiGPU::resize_field(buffer, bytes);
-  return buffer.data();
-}
-
-static __global__ void pack_samples(
-  size_t count,
-  size_t n,
-  const int* index,
-  const double* values,
-  const double* virial,
-  int virial_count,
-  int direction,
-  double* send)
-{
-  const size_t i = blockIdx.x * blockDim.x + threadIdx.x;
-  if (i >= count)
-    return;
-  const size_t atom = index[i];
-  double* packet = send + i * (3 + virial_count);
-  for (int d = 0; d < 3; ++d)
-    packet[d] = values[d * n + atom];
-  const int tensor[3][3] = {{0, 3, 4}, {6, 1, 5}, {7, 8, 2}};
-  for (int d = 0; d < virial_count; ++d) {
-    const int component = tensor[direction][d];
-    packet[3 + d] = virial[component * n + atom];
-  }
-}
-
-static __global__ void unpack_samples(
-  MultiGPU::Atom_Samples::Block block, const int* index, const double* receive, int width, int step)
-{
-  const size_t i = blockIdx.x * blockDim.x + threadIdx.x;
-  if (i >= block.size)
-    return;
-  const size_t atom = index[block.offset + i];
-  for (int d = 0; d < width; ++d)
-    block.fields[d][step * block.size + i] = receive[atom * width + d];
-}
-
-void MultiGPU::Atom_Samples::sample(GPU_Vector<double> Atom::* field, int direction)
-{
-  if (direction >= 3)
-    PRINT_INPUT_ERROR("Invalid virial components for atom sampling.");
-  if (routes.empty() || generation != gpu->atom_generation_) {
-    build_routes();
-    generation = gpu->atom_generation_;
-  }
-  const int virial_count = direction < 0 ? 0 : 3;
-  width = 3 + virial_count;
-  const size_t bytes = width * sizeof(double);
-  for (int p = 0; p < gpu->number_of_partitions_; ++p) {
-    auto& part = gpu->partition(p);
-    gpu_detail::Device_Guard guard(part.device_id);
-    const auto& atom = part.atom;
-    const size_t n = atom.number_of_atoms;
-    const size_t count = pack[p].size();
-    auto* send = state_buffer(part.state_send, count * bytes);
-    if (!count)
-      continue;
-    if ((atom.*field).size() != 3 * n || (virial_count && atom.virial_per_atom.size() != 9 * n))
-      PRINT_INPUT_ERROR("Invalid partition data size for transport sampling.");
-    pack_samples<<<(count + 127) / 128, 128, 0, part.stream.get()>>>(
-      count,
-      n,
-      pack[p].data(),
-      (atom.*field).data(),
-      atom.virial_per_atom.data(),
-      virial_count,
-      direction,
-      reinterpret_cast<double*>(send));
-    GPU_CHECK_KERNEL
-  }
-  gpu->transfer_state(routes.data(), bytes);
-}
-
-Local_Atoms MultiGPU::Atom_Samples::store(size_t i, int step) const
-{
-  auto atoms = local(i);
-  const auto& block = blocks[i];
-  const int p = block.partition;
-  unpack_samples<<<(block.size + 127) / 128, 128, 0, atoms.stream>>>(
-    block,
-    unpack[p].data(),
-    reinterpret_cast<const double*>(gpu->partitions_[p].state_receive.data()),
-    width,
-    step);
-  GPU_CHECK_KERNEL
-  return atoms;
-}
-
 template <bool pack, typename T>
 static __global__ void
 reorder_state(size_t n, size_t width, size_t planes, const int* order, const T* source, T* dest)
@@ -1546,7 +1388,7 @@ void MultiGPU::pack_state(int p, const void* field, size_t size, size_t bytes, s
   const size_t n = order.size() ? order.size() : migration_[p].kept;
   if (n * bytes != size)
     PRINT_INPUT_ERROR("Per-atom state has an unexpected size.");
-  auto* send = state_buffer(part.state_send, size);
+  auto* send = Partition::state_buffer(part.state_send, size);
   if (!n)
     return;
   if (!order.size() && planes == 1)
@@ -1568,7 +1410,7 @@ void MultiGPU::transfer_state(
     gpu_detail::Device_Guard guard(part.device_id);
     const size_t n = route[p].count;
     auto* dst = target && planes == 1 ? static_cast<unsigned char*>(target[p])
-                                      : state_buffer(part.state_receive, n * bytes);
+                                      : Partition::state_buffer(part.state_receive, n * bytes);
     const size_t kept = route[p].kept * bytes;
     if (kept)
       receive(p, p, part.state_send.data() + part.state_send.size() - kept, dst, kept);

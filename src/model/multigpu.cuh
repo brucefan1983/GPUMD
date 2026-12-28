@@ -109,6 +109,13 @@ struct MultiGPU::Partition {
   NeighborManager neighbor_manager;
   GPU_Pinned_Vector<unsigned char> readback;
 
+  static unsigned char* state_buffer(GPU_Vector<unsigned char>& buffer, size_t bytes)
+  {
+    if (buffer.size() != bytes)
+      MultiGPU::resize_field(buffer, bytes);
+    return buffer.data();
+  }
+
   void create_streams();
   void initialize_atoms(
     const Atom& global, const std::vector<Group>& groups, GPU_Vector<double>& thermo);
