@@ -47,7 +47,6 @@ Major contributors:
 #include <climits>
 #include <cmath>
 #include <cstdlib>
-#include <fstream>
 #include <memory>
 #include <utility>
 #ifndef USE_HIP
@@ -1466,46 +1465,25 @@ std::string Force::single_gpu_reason(const RunInput& run_input, const Box& box, 
     if (key != "potential" || tokens.size() < 2)
       continue;
     const auto filename = get_compact_nep_filename(tokens[1]);
-    const auto model = read_potential_model(filename, atom);
+    const bool need_cutoff = required > cutoff;
+    float radial_cutoff = 0.0f;
+    const auto model = read_potential_model(filename, atom, need_cutoff ? &radial_cutoff : nullptr);
     const auto mode = partition_mode(model);
     if (mode == Partition_Mode::Single)
       return "potential " + model.name;
+    if (model.is_nep) {
+      cutoff = std::max<double>(cutoff, radial_cutoff);
+      continue;
+    }
     if (mode != Partition_Mode::Molecular) {
-      if (required > cutoff) {
-        const bool first = &line == first_potential;
-        if (model.uses_spin()) {
-          spin_input_ = std::make_unique<NEP_Spin_Model_File>(
-            NEP_Spin::read_model(filename.c_str(), run_input));
-          const auto& file = *spin_input_;
-          cutoff = std::max<double>(
-            cutoff,
-            std::max(
-              {file.rc_radial,
-               file.rc_angular,
-               *std::max_element(file.spin_cutoff.begin(), file.spin_cutoff.end())}));
-        } else if (model.is_nep) {
-          NEP_Model_File file;
-          if (mode == Partition_Mode::Domain) {
-            file = NEP_Model::read(filename.c_str());
-          } else {
-            std::ifstream input(filename);
-            std::string error;
-            if (!file.read(input, error) || !file.validate_md(error))
-              PRINT_INPUT_ERROR(error.c_str());
-          }
-          cutoff = std::max<double>(
-            cutoff, *std::max_element(file.rc_radial.begin(), file.rc_radial.end()));
-          if (first && mode == Partition_Mode::Domain)
-            first_nep_input_ = std::make_unique<NEP_Model_File>(std::move(file));
-        } else {
-          gpu_detail::Device_Guard guard(MultiGPU::partition_device(0));
-          auto potential = create_non_nep_potential(model, tokens, box, atom, run_input, 1);
-          if (!potential)
-            PRINT_INPUT_ERROR("Potential creation failed.");
-          cutoff = std::max(cutoff, potential->rc);
-          if (first && !model.create && !run_input.contains("change_box"))
-            first_domain_potential_ = std::move(potential);
-        }
+      if (need_cutoff) {
+        gpu_detail::Device_Guard guard(MultiGPU::partition_device(0));
+        auto potential = create_non_nep_potential(model, tokens, box, atom, run_input, 1);
+        if (!potential)
+          PRINT_INPUT_ERROR("Potential creation failed.");
+        cutoff = std::max(cutoff, potential->rc);
+        if (&line == first_potential && !model.create && !run_input.contains("change_box"))
+          first_domain_potential_ = std::move(potential);
       }
       continue;
     }
@@ -1540,9 +1518,7 @@ int Force::select_partitions(int partitions, const RunInput& run_input, const Bo
   const auto reason = single_gpu_reason(run_input, box, atom);
   if (reason.empty())
     return partitions;
-  first_nep_input_.reset();
   first_domain_potential_.reset();
-  spin_input_.reset();
   printf("Using GPU 0 only: %s.\n", reason.c_str());
   return 1;
 }
@@ -2818,20 +2794,17 @@ std::unique_ptr<Potential> Force::create_partitioned_potential(
     PRINT_INPUT_ERROR(("MultiGPU does not support potential " + model.name + ".").c_str());
 
   NEP_Model_File file;
-  if (model.uses_spin()) {
-    if (!spin_input_)
-      spin_input_ =
-        std::make_unique<NEP_Spin_Model_File>(NEP_Spin::read_model(tokens[1].c_str(), input));
-  } else if (model.is_nep) {
-    file = first_nep_input_ ? std::move(*first_nep_input_) : NEP_Model::read(tokens[1].c_str());
-    first_nep_input_.reset();
-  }
+  NEP_Spin_Model_File spin_file;
+  if (model.uses_spin())
+    spin_file = NEP_Spin::read_model(tokens[1].c_str(), input);
+  else if (model.is_nep)
+    file = NEP_Model::read(tokens[1].c_str());
   std::unique_ptr<Potential> primary;
   for (auto atoms : make_atom_range(multigpu_)) {
     const int p = atoms.index;
     std::unique_ptr<Potential> local;
     if (model.uses_spin()) {
-      local = std::make_unique<NEP_Spin>(*spin_input_, 0, p == 0);
+      local = std::make_unique<NEP_Spin>(spin_file, 0, p == 0);
     } else if (model.is_nep) {
       if (!p || multigpu_->device_id(p) != multigpu_->device_id(0))
         parts.models.push_back(std::make_unique<NEP_Model>(file, p == 0));
@@ -2855,6 +2828,5 @@ std::unique_ptr<Potential> Force::create_partitioned_potential(
       parts.copies.push_back(std::move(local));
     }
   }
-  spin_input_.reset();
   return primary;
 }

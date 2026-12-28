@@ -34,7 +34,8 @@ Major contributors:
 #include "force/meam/meam.cuh"
 #include "force/molecular/input.cuh"
 #include "force/molecular/molecular.cuh"
-#include "force/nep/nep.cuh"
+#include "force/neighbor.cuh"
+#include "force/nep/nep_model.cuh"
 #include "force/reaxff/reaxff.cuh"
 #include "force/sw/sw.cuh"
 #include "force/tersoff/tersoff1988.cuh"
@@ -45,7 +46,6 @@ Major contributors:
 #include "utilities/common.cuh"
 #include "utilities/error.cuh"
 #include "utilities/gpu_macro.cuh"
-#include "utilities/nep_io/nep_spin_model_file.cuh"
 #include "utilities/read_file.cuh"
 #include "utilities/run_input.cuh"
 #include <cmath>
