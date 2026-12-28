@@ -178,39 +178,60 @@ __device__ inline int get_index_within_mesh(const int K, const int n)
   return y;
 }
 
-void __global__ ik_times_mesh_times_G(
-  const PPPM::Para para,
-  const float* g_kx,
-  const float* g_ky,
-  const float* g_kz,
-  const float* g_G,
-  const gpufftComplex* g_mesh_fft,
-  gpufftComplex* g_mesh_fft_x,
-  gpufftComplex* g_mesh_fft_y,
-  gpufftComplex* g_mesh_fft_z)
+__device__ inline float pppm_charge_H(float alpha_factor, float G, float ksq)
 {
-  const int n = blockIdx.x * blockDim.x + threadIdx.x;
-  if (n < para.K0K1K2) {
-    const float kx = g_kx[n];
-    const float ky = g_ky[n];
-    const float kz = g_kz[n];
-    const float G = g_G[n];
-    gpufftComplex mesh_fft = g_mesh_fft[n];
-    g_mesh_fft_x[n] = {mesh_fft.y * kx * G, -mesh_fft.x * kx * G};
-    g_mesh_fft_y[n] = {mesh_fft.y * ky * G, -mesh_fft.x * ky * G};
-    g_mesh_fft_z[n] = {mesh_fft.y * kz * G, -mesh_fft.x * kz * G};
+  return ksq == 0.0f ? 0.0f : G * (2.0f * alpha_factor + 2.0f / ksq);
+}
+
+__device__ inline void pppm_virial_components(float G, float H, float x, float y, float z, float* B)
+{
+  B[0] = G - H * x * x;
+  B[1] = G - H * y * y;
+  B[2] = G - H * z * z;
+  B[3] = -H * x * y;
+  B[4] = -H * y * z;
+  B[5] = -H * z * x;
+}
+
+__device__ inline void pppm_add_virial(int n, int N, int component, float value, double* virial)
+{
+  const int index = component == 4 ? 5 : (component == 5 ? 4 : component);
+  virial[n + index * N] += value;
+  if (index >= 3)
+    virial[n + (index + 3) * N] += value;
+}
+
+template <bool per_atom>
+__device__ inline void pppm_add_fields(
+  int n,
+  int N,
+  float prefactor,
+  float source,
+  const float* values,
+  float* derivative,
+  double* force,
+  double* virial,
+  double* potential)
+{
+  const float factor = prefactor * source;
+  const float force_factor = per_atom ? 2.0f * factor : factor * 2.0f;
+  derivative[n] = 2.0f * prefactor * values[0];
+  for (int d = 0; d < 3; ++d)
+    force[n + d * N] += force_factor * values[d + 1];
+  if (per_atom) {
+    for (int d = 0; d < 6; ++d)
+      pppm_add_virial(n, N, d, factor * values[4 + d], virial);
+    potential[n] += factor * values[0];
   }
 }
 
-void __global__ find_mesh_G(
-  const PPPM::Para para, const float* g_G, const gpufftComplex* g_mesh, gpufftComplex* g_mesh_G)
+__device__ inline void
+pppm_add_vdw_self(float alpha, float sqrt_c6, float& derivative, double& potential)
 {
-  const int n = blockIdx.x * blockDim.x + threadIdx.x;
-  if (n < para.K0K1K2) {
-    const float G = g_G[n];
-    gpufftComplex mesh = g_mesh[n];
-    g_mesh_G[n] = {mesh.x * G, mesh.y * G};
-  }
+  const float alpha_squared = alpha * alpha;
+  const float alpha_sixth = alpha_squared * alpha_squared * alpha_squared;
+  potential += double(alpha_sixth) * sqrt_c6 * sqrt_c6 / 12.0;
+  derivative += alpha_sixth * sqrt_c6 / 6.0f;
 }
 
 }
