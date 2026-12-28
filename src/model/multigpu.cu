@@ -646,6 +646,15 @@ struct Owned_Fields {
   D* spin;
   D* spin_velocity;
 
+  struct Ghosts {
+    I* id;
+    I* type;
+    D* position;
+    D* spin;
+  };
+
+  Ghosts ghosts() const { return {id, type, position, spin}; }
+
   explicit Owned_Fields(MultiGPU::Partition& part)
     : id(part.global_id.data()),
       type(part.atom.type.data()),
@@ -724,14 +733,15 @@ static void receive_block(
   const Block& block,
   const GPU_Vector<T>& source,
   T* target,
-  size_t width = 1)
+  size_t width = 1,
+  int target_begin = 0)
 {
   if (block.size)
     gpu.receive(
       from,
       to,
       source.data() + width * block.start,
-      target + width * block.offset,
+      target + width * (block.offset - target_begin),
       sizeof(T) * width * block.size);
 }
 
@@ -798,14 +808,11 @@ void MultiGPU::migrate(Box& box)
     gpu_detail::Device_Guard guard(part.device_id);
     const int kept = route.kept;
     for (int q = 0; q < count; ++q) {
-      auto block = route.incoming[q];
-      if (!block.size)
-        continue;
+      const auto& block = route.incoming[q];
       const auto& src = partitions_[q].exchange;
-      block.offset -= kept;
-      receive_block(*this, q, p, block, src.send, data.receive.data());
+      receive_block(*this, q, p, block, src.send, data.receive.data(), 1, kept);
       if (part.atom.has_spin)
-        receive_block(*this, q, p, block, src.send_values, data.receive_values.data(), 6);
+        receive_block(*this, q, p, block, src.send_values, data.receive_values.data(), 6, kept);
     }
     const int outgoing = data.starts[count];
     const int n = route.count;
@@ -841,10 +848,7 @@ static __global__ void pack_ghosts(
   int size,
   int n,
   const int* order,
-  const int* id,
-  const int* type,
-  const double* position,
-  const double* spin,
+  Owned_Input::Ghosts src,
   int* send_index,
   double* values,
   int2* metadata)
@@ -853,8 +857,8 @@ static __global__ void pack_ghosts(
   if (i < size) {
     const int j = order[i];
     send_index[j] = i;
-    metadata[i] = make_int2(type[j], id[j]);
-    pack_ghost_values(n, j, i, position, spin, values);
+    metadata[i] = make_int2(src.type[j], src.id[j]);
+    pack_ghost_values(n, j, i, src.position, src.spin, values);
   }
 }
 
@@ -863,10 +867,7 @@ static __global__ void assemble_atoms(
   int end,
   int owned,
   int local,
-  const int* id,
-  const int* type,
-  const double* position,
-  const double* spin,
+  Owned_Input::Ghosts src,
   const double* values,
   const int2* metadata,
   double* local_spin,
@@ -879,13 +880,13 @@ static __global__ void assemble_atoms(
     const int j = i - owned;
     const size_t offset = i < owned ? 0 : size_t(j) * (local_spin ? 6 : 3);
     if (local_id) {
-      local_id[i] = i < owned ? id[i] : metadata[j].y;
-      local_type[i] = i < owned ? type[i] : metadata[j].x;
+      local_id[i] = i < owned ? src.id[i] : metadata[j].y;
+      local_type[i] = i < owned ? src.type[i] : metadata[j].x;
     }
     for (int d = 0; d < 3; ++d) {
-      local_position[i + d * local] = i < owned ? position[i + d * owned] : values[offset + d];
+      local_position[i + d * local] = i < owned ? src.position[i + d * owned] : values[offset + d];
       if (local_spin)
-        local_spin[i + d * local] = i < owned ? spin[i + d * owned] : values[offset + d + 3];
+        local_spin[i + d * local] = i < owned ? src.spin[i + d * owned] : values[offset + d + 3];
     }
   }
 }
@@ -900,10 +901,7 @@ void MultiGPU::Partition::Exchange::assemble(
     end,
     part.atom.number_of_atoms,
     part.num_local,
-    part.global_id.data(),
-    part.atom.type.data(),
-    part.atom.position_per_atom.data(),
-    part.atom.spin_per_atom.data(),
+    Owned_Input(part).ghosts(),
     receive_values.data(),
     receive_metadata.data(),
     part.local_spin.data(),
@@ -1114,10 +1112,7 @@ bool MultiGPU::update_partitions(Box& box)
         outgoing,
         n,
         data.order.data(),
-        part.global_id.data(),
-        part.atom.type.data(),
-        part.atom.position_per_atom.data(),
-        part.atom.spin_per_atom.data(),
+        Owned_Input(part).ghosts(),
         data.bucket.data(),
         data.send_values.data(),
         data.send_metadata.data());
