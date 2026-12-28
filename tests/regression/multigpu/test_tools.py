@@ -372,6 +372,8 @@ class ToolTests(unittest.TestCase):
 
     def test_partition_dispatch(self):
         catalogue = cli.catalogue()
+        for name in ('overflow_radial', 'overflow_angular', 'qnep3_overflow', 'qnep3_vdw_overflow'):
+            self.assertEqual(catalogue[name].spec.get('neighbor_limit'), 1, name)
         for reason, names in (
                 ('dftd3.', ('d3_bj', 'd3_zero', 'd3_box_limit', 'qnep_d3')),
                 ('kspace ewald.', ('qnep3_ewald', 'nep_vdw_ewald', 'qnep3_vdw_ewald')),
@@ -540,12 +542,18 @@ class ToolTests(unittest.TestCase):
                 runner.validate_log(case, 'physical', 2, 0, bad, 'cuda')
         case.kind, case.reason = 'reject', 'partition direction'
         runner.validate_log(case, 'logical', 2, 1, single + 'Input Error: partition direction', 'cuda')
-        for key in ('radial', 'angular'):
-            case.name = 'overflow_' + key
+        case.spec['neighbor_limit'] = 1
+        for key, name in (('radial', 'qnep3_overflow'), ('angular', 'qnep3_vdw_overflow')):
+            case.name = name
             case.reason = f'NEP {key} neighbor count for atom'
-            error = f'Input Error:\nError text: {case.reason} 1312 is 28, exceeding the model limit of 1.'
+            error = ('Partition 1, local index.\nInput Error:\n'
+                     f'Error text: {case.reason} 1312 is 28, exceeding the model limit of 1.')
             runner.validate_log(case, 'logical', 2, 1, single + axis + error, 'cuda')
-            for bad in (error, axis + error.replace(key, 'other'), axis + error.replace('28', '1'),
+            runner.validate_log(case, 'physical', 2, 1, two + axis + peers + error, 'cuda')
+            for bad in (error, fallback + error, axis + fallback + error, axis * 2 + error,
+                        axis + error.split('\n', 1)[1], axis + error.replace('Partition 1', 'Partition 2'),
+                        axis + error.replace('of 1', 'of 2'),
+                        axis + error.replace(key, 'other'), axis + error.replace('28', '1'),
                         axis + 'CUDA Error:\nError code: 715', axis + error + 'CUDA Error'):
                 with self.assertRaises(checks.CheckError):
                     runner.validate_log(case, 'logical', 2, 1, single + bad, 'cuda')

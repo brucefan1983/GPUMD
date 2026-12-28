@@ -135,4 +135,5 @@ def cases(repo, p):
     for key, counts in (('radial', '1 53'), ('angular', '53 1')):
         tiny = text.replace('cutoff 5 5 53 53', 'cutoff 5 5 ' + counts, 1)
         yield Case('overflow_' + key, 'errors', inputs(model, tiny, valid), outputs=(), partitions=(2,),
-                   kind='reject', reason=f'NEP {key} neighbor count for atom', quick=True)
+                   kind='reject', reason=f'NEP {key} neighbor count for atom', quick=True,
+                   spec=dict(neighbor_limit=1))

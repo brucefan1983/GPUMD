@@ -58,21 +58,20 @@ def validate_log(case, kind, p, status, log, backend):
     exact('DEBUG is on:' in log, 'Use -DDEBUG for reproducible GPUMD comparisons')
     visible = p if kind == 'physical' else 1
     exact(re.findall(r'number of GPUs = (\d+)', log) == [str(visible)], 'Incorrect visible GPU count')
+    limit = case.spec.get('neighbor_limit')
     if case.kind in NEGATIVE:
         exact(status != 0 and not finished, 'Expected failure, GPUMD succeeded')
         exact(status > 0 and 'Input Error' in log and case.reason in log,
               f'Expected input error containing {case.reason!r}')
-        if case.name in ('overflow_radial', 'overflow_angular'):
-            exact(f'GPU partitions along {case.axis} = {p}.' in log, 'Overflow outside partitioned run')
-            match = re.search(re.escape(case.reason) + r' \d+ is (\d+), exceeding the model limit of 1\.', log)
-            exact(match and int(match[1]) > 1, 'Expected neighbor count above one')
         if case.name == 'geometry_shrink':
             exact(f'GPU partitions along x = {p}.' in log and log.count('Speed of this run') == 1
                   and log.find('Change box:') > log.find('Speed of this run'),
                   'Expected first run to complete before shrinking the box')
-        return {}
-    exact(status == 0 and finished, f'GPUMD did not finish normally (status {status})')
-    distributed = case.kind == 'distributed' and p > 1
+        if limit is None:
+            return {}
+    else:
+        exact(status == 0 and finished, f'GPUMD did not finish normally (status {status})')
+    distributed = (case.kind == 'distributed' and p > 1) or limit is not None
     partitions = re.findall(r'GPU partitions along ([xyz]) = (\d+)\.', log)
     expected = [(case.axis, str(p))] if distributed else []
     exact(partitions == expected, f'Expected partition log {expected}, found {partitions}')
@@ -83,6 +82,13 @@ def validate_log(case, kind, p, status, log, backend):
     count = visible if distributed else 1
     pairs = [(str(i), str(j)) for i in range(count) for j in range(count) if i != j]
     exact(sorted((a, b) for a, mode, b in peers) == sorted(pairs), 'Incomplete or duplicate peer matrix')
+    if limit is not None:
+        owners = re.findall(r'Partition (\d+), local index\.', log)
+        exact(p > 1 and len(owners) == 1 and int(owners[0]) < p, 'Expected one valid overflow partition')
+        match = re.search(r'Error text:\s*' + re.escape(case.reason) +
+                          r' \d+ is (\d+), exceeding the model limit of (\d+)\.', log)
+        exact(match and int(match[1]) > int(match[2]) == limit, f'Expected neighbor count above limit {limit}')
+        return {}
     info = dict(visible=visible, partitions=partitions, fallback=reasons, peers=peers,
                 gpu_names=re.findall(r'Device name:\s+([^\n]+)', log))
     if case.kind == 'replica':

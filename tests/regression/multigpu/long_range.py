@@ -269,7 +269,7 @@ def cases(repo, p):
                  'run.in': 'potential nep.txt\ntime_step .05\nensemble nve\nrun 1\n'}
         kind = 'radial' if model == 'qnep3' else 'angular'
         yield Case(model + '_overflow', 'long_range', files, (), (2,), kind='reject',
-                   reason=f'NEP {kind} neighbor count for atom')
+                   reason=f'NEP {kind} neighbor count for atom', spec=dict(neighbor_limit=1))
     for name, model, xyz, reason in (
             ('vdw_open', 'nep_vdw', slab, 'Cannot use non-periodic boundaries for vdW NEP models.'),
             ('qnep_open', 'qnep3', slab.replace('T T F', 'T F T'), 'qNEP MD supports only'),
