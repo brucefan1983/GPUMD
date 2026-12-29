@@ -1734,7 +1734,7 @@ void ILP_NEP::compute_forces(
   double* g_fx = domain.force;
   double* g_fy = g_fx + domain.num_owned;
   double* g_fz = g_fy + domain.num_owned;
-  ilp_data_.compute_interlayer(domain, ilp_para_);
+  ilp_data_.compute_interlayer(domain, ilp_para_, gpu_find_force);
 
   const int BLOCK_SIZE_NEP = 64;
   const int grid_size_nep = (domain.num_centers - 1) / BLOCK_SIZE_NEP + 1;

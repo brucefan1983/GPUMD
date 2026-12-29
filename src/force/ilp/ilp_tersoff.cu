@@ -1122,7 +1122,7 @@ void ILP_TERSOFF::compute_forces(
   const double* x = domain.position;
   const double* y = x + domain.position_stride;
   const double* z = y + domain.position_stride;
-  ilp_data_.compute_interlayer(domain, ilp_para_);
+  ilp_data_.compute_interlayer(domain, ilp_para_, gpu_find_force);
 
   find_force_tersoff_step1<<<grid_size, BLOCK_SIZE_FORCE, 0, domain.stream>>>(
     domain.num_centers,

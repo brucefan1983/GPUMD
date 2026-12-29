@@ -870,7 +870,7 @@ void ILP_TMD_SW::compute_forces(
   ilp_data_.f12y_ilp_neigh.fill_async(0, domain.stream);
   ilp_data_.f12z_ilp_neigh.fill_async(0, domain.stream);
 
-  ilp_data_.compute_interlayer(domain, ilp_para_);
+  ilp_data_.compute_interlayer(domain, ilp_para_, gpu_find_force);
 
   gpu_find_force_sw3_partial<<<grid_size, BLOCK_SIZE_FORCE, 0, domain.stream>>>(
     domain.num_centers,

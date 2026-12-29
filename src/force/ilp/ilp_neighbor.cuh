@@ -58,8 +58,9 @@ struct ILP_Data {
   void set_cutoffs(int i, int j, double normal_rc, double inter_rc, double& rc);
   void initialize(int n, int normal_capacity, double rc, double intra_rc);
   void resize_inter(int slots);
-  template <typename Parameters>
-  void compute_interlayer(const Force_Domain& domain, const Parameters& parameters)
+  template <typename Parameters, typename Kernel>
+  void compute_interlayer(
+    const Force_Domain& domain, const Parameters& parameters, Kernel gpu_find_force)
   {
     const int n = domain.num_owned;
     gpu_find_force<<<(domain.num_centers - 1) / 128 + 1, 128, 0, domain.stream>>>(
