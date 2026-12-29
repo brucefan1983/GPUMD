@@ -96,7 +96,8 @@ static Force_Model non_nep_model(const std::string& name)
   if (name == "molecular")
     return {
       {name, false, Model::Molecular, Model::Topology, Model::Slot, true},
-      create_molecular_partitions};
+      create_molecular_partitions,
+      check_molecular_partitions};
   return {external_potential(name)};
 }
 

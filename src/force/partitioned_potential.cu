@@ -588,6 +588,23 @@ std::unique_ptr<Partitioned_Potential> create_vdw_partitions(const Partition_Inp
   return std::make_unique<Charge_Partitions<NEP_Charge_VDW_Model>>(input);
 }
 
+const char* check_molecular_partitions(
+  const std::vector<std::string>& tokens, const Box& box, const Atom& atom, double& cutoff)
+{
+  if (tokens.size() != 3)
+    return nullptr;
+  const auto input = read_molecular_input(tokens[1].c_str(), tokens[2].c_str(), atom);
+  cutoff = std::max(cutoff, input.cutoff_);
+  if (!input.pppm_spacing_)
+    for (float charge : input.charges_)
+      if (charge != 0.0f)
+        return "molecular Ewald";
+  if (
+    MultiGPU::neighbor_cells(box, input.cutoff_) > std::max(1048576.0, 64.0 * atom.number_of_atoms))
+    return "sparse molecular grid";
+  return nullptr;
+}
+
 std::unique_ptr<Partitioned_Potential> create_molecular_partitions(const Partition_Input& input)
 {
   const auto& tokens = input.tokens;

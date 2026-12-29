@@ -23,7 +23,6 @@ Major contributors:
 #ifdef GPUMD_WPE_ENABLED
 #include "wpe_adapter.cuh"
 #endif
-#include "force/molecular/input.cuh"
 #include "force/neighbor.cuh"
 #include "measure/action.cuh"
 #include "model/multigpu.cuh"
@@ -33,7 +32,6 @@ Major contributors:
 #include "utilities/error.cuh"
 #include "utilities/gpu_macro.cuh"
 #include "utilities/nep_io/compact_nep.cuh"
-#include "utilities/read_file.cuh"
 #include "utilities/run_input.cuh"
 #include <algorithm>
 #include <cmath>
@@ -367,9 +365,7 @@ static double required_cutoff(const RunInput& input, const RunInputLine*& unsupp
 }
 #endif
 
-namespace
-{
-std::string single_gpu_reason(const RunInput& run_input, const Box& box, Atom& atom)
+static std::string single_gpu_reason(const RunInput& run_input, const Box& box, Atom& atom)
 {
 #ifdef GPUMD_WPE_ENABLED
   return "WPE";
@@ -399,21 +395,11 @@ std::string single_gpu_reason(const RunInput& run_input, const Box& box, Atom& a
     const auto& model = definition.model;
     if (!definition.build)
       return "potential " + model.name;
-    if (model.is_nep) {
+    if (definition.check) {
+      if (const char* reason = definition.check(tokens, box, atom, cutoff))
+        return reason;
+    } else if (model.is_nep) {
       cutoff = std::max<double>(cutoff, radial_cutoff);
-    } else if (model.type == Potential_Model::Molecular) {
-      if (tokens.size() != 3)
-        continue;
-      const auto input = read_molecular_input(tokens[1].c_str(), tokens[2].c_str(), atom);
-      cutoff = std::max(cutoff, input.cutoff_);
-      if (!input.pppm_spacing_)
-        for (float charge : input.charges_)
-          if (charge != 0.0f)
-            return "molecular Ewald";
-      if (
-        MultiGPU::neighbor_cells(box, input.cutoff_) >
-        std::max(1048576.0, 64.0 * atom.number_of_atoms))
-        return "sparse molecular grid";
     } else if (need_cutoff) {
       gpu_detail::Device_Guard guard(MultiGPU::partition_device(0));
       auto potential = create_single_potential(model, tokens, box, atom, run_input);
@@ -430,7 +416,6 @@ std::string single_gpu_reason(const RunInput& run_input, const Box& box, Atom& a
     return "no periodic direction";
   return {};
 #endif
-}
 }
 
 int Force::select_partitions(

@@ -80,10 +80,16 @@ Partition_Builder create_charge_partitions;
 Partition_Builder create_vdw_partitions;
 Partition_Builder create_molecular_partitions;
 
+using Partition_Check =
+  const char*(const std::vector<std::string>&, const Box&, const Atom&, double&);
+
+Partition_Check check_molecular_partitions;
+
 struct Force_Model {
   Potential_Model model;
   Partition_Builder* build =
     model.layout == Potential_Model::Domain ? create_domain_partitions : nullptr;
+  Partition_Check* check = nullptr;
 };
 
 void check_nep_parameters(const std::vector<std::string>& tokens);
