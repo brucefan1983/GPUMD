@@ -9,7 +9,6 @@
 Use the `extended XYZ format <https://github.com/libAtoms/extxyz>`_ for training and prediction (``train.xyz``) and optional testing (``test.xyz``).
 Supply at least one structure in ``train.xyz``.
 Blank lines between structures are ignored.
-Use :ref:`response.xyz <response_xyz>` for grouped magnetic responses.
 
 Format for a single structure
 -----------------------------

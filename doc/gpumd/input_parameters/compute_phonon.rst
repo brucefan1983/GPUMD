@@ -6,7 +6,6 @@
 ======================
 
 Compute phonon modes or a dispersion by finite displacements.
-Supply the wave vectors in :ref:`kpoints.in <kpoints_in>`.
 
 Syntax
 ------
@@ -23,6 +22,19 @@ Parameters
   The default is twice the largest potential cutoff, with a minimum of 8 Å.
   An explicit value overrides this minimum.
 
+.. index::
+   single: kpoints.in
+
+.. _kpoints_in:
+
+``kpoints.in``
+^^^^^^^^^^^^^^
+
+Give one point per line as ``k_x k_y k_z label``, using fractional coordinates in the reciprocal basis of the cell before replication.
+For a single :math:`\Gamma` point, write ``0 0 0 G``.
+For a dispersion, give at least two points per path and separate disconnected paths with a blank line.
+Each segment is divided into 100 equal intervals.
+
 Output
 ------
 
@@ -35,6 +47,17 @@ Examples
 Use a displacement of 0.01 Å and a force-constant cutoff of 6 Å::
 
    compute_phonon 0.01 6
+
+For two disconnected paths, use this ``kpoints.in`` file::
+
+   0 0 0 G
+   0.5 0 0.5 X
+
+   0.375 0.375 0.75 K
+   0 0 0 G
+
+This gives 201 points. The path length excludes the gap between X and K.
+The first point after X is 1% of the way from K to G.
 
 Notes
 -----

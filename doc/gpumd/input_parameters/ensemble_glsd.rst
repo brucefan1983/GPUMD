@@ -13,12 +13,9 @@
 =======================
 
 Evolve both the directions and magnitudes of magnetic moments using generalized
-Langevin spin dynamics (GLSD). A Spin potential and ``spin:R:3`` magnetic moments
-in ``model.xyz`` are required. For fixed-magnitude dynamics, use
-:ref:`SIB <kw_ensemble_sib>`.
-
-The equation of motion follows P. W. Ma and S. L. Dudarev,
-`Phys. Rev. B 86, 054416 (2012) <https://doi.org/10.1103/PhysRevB.86.054416>`_.
+Langevin spin dynamics (GLSD) [Ma2012]_.
+A Spin potential and ``spin:R:3`` magnetic moments in ``model.xyz`` are required.
+For fixed-magnitude dynamics, use :ref:`SIB <kw_ensemble_sib>`.
 
 Syntax
 ------

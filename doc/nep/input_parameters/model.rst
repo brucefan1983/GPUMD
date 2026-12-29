@@ -43,14 +43,14 @@ For prediction, match the ``model`` field in :ref:`nep.txt <nep_txt>`.
    * - ``qnep2``
      - Charge NEP with reciprocal-space electrostatics [Cheng2025]_
    * - ``qnep3``
-     - ``qnep2`` with charge self-energy correction [Fan2026]_
+     - ``qnep2`` with charge self-energy correction
    * - ``nep_vdw``
      - NEP with learned long-range vdW
    * - ``qnep3_vdw``
      - ``qnep3`` with learned long-range vdW
 
 See :ref:`train.xyz and test.xyz <train_test_xyz>` for labels and boundary conditions.
-For dipole and polarizability models, :ref:`atomic_v <kw_atomic_v>` selects global or atomic targets.
+For dipole and polarizability models [Xu2024]_, :ref:`atomic_v <kw_atomic_v>` selects global or atomic targets.
 
 Output
 ------
@@ -70,7 +70,7 @@ Notes
 Long-range models
 ^^^^^^^^^^^^^^^^^
 
-The four charge models predict atomic charges and use the electrostatic terms listed above for periodic structures.
+The four charge models predict atomic charges [Fan2026]_ and use the electrostatic terms listed above for periodic structures.
 ``nep_vdw`` and ``qnep3_vdw`` learn dispersion coefficients for the long-range :math:`r^{-6}` interaction.
 
 For charge models, :ref:`lambda_q <kw_lambda_q>` and :ref:`lambda_z <kw_lambda_z>` weight the total-charge and Born-effective-charge errors, respectively.

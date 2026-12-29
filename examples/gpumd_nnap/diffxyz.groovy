@@ -1,10 +1,10 @@
-import jse.atom.data.DataXYZ
+import jse.atom.data.DumpXYZ
 import jse.code.IO
 import jse.math.matrix.IMatrix
 import jsex.nnap.NNAP
 
 def pot = new NNAP('../../potentials/nnap/Cu.json')
-def data = DataXYZ.read('dump.1.xyz')
+def data = DumpXYZ.read('dump.xyz').last()
 
 double eng = (double)data.parameter('energy')
 def force = (IMatrix)data.property('forces')

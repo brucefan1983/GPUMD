@@ -24,7 +24,7 @@ Parameters
 * ``first_mode`` and ``last_mode`` select an inclusive range in :ref:`eigenvector.in <eigenvector_in>`, counting from 1.
 * Use ``bin_size <size>`` for a fixed number of consecutive modes per bin, or ``f_bin_size <size>`` for a frequency width in THz.
 * By default all atoms participate. ``atom_range`` selects an inclusive range of type indices, counting from 0.
-  For :math:`N` participating atoms, match the eigenvectors to their input order and select modes within 1 to :math:`3N`.
+  For :math:`N` participating atoms, select modes from 1 to :math:`3N`.
 
 Output
 ------
@@ -45,7 +45,35 @@ To output each mode separately, use::
 Notes
 -----
 
+.. index::
+   single: eigenvector.in
+   single: eigenvector.out
+
+.. _eigenvector_in:
+
+``eigenvector.in``
+^^^^^^^^^^^^^^^^^^
+
+For all-atom analysis, use the full MD cell as the basis for :ref:`compute_phonon <kw_compute_phonon>` with the same potential.
+If ``model.xyz`` contains the full cell, start ``run.in`` with ``replicate 1 1 1``.
+Put ``0 0 0 G`` in :ref:`kpoints.in <kpoints_in>`. After the phonon calculation, copy the modes for GKMA or :ref:`HNEMA <kw_compute_hnema>`::
+
+   cp eigenvector.out eigenvector.in
+
+Match the MD atom order and masses. With ``atom_range``, include only the selected atoms in their original order.
+For :math:`N` participating atoms, store all :math:`3N` modes as native 32-bit floating-point values without headers or record markers:
+
+1. Write the :math:`3N` eigenvalues :math:`\omega_n^2` in ascending order in ps\ :sup:`-2`.
+   Positive eigenvalues give :math:`f_n=\sqrt{\omega_n^2}/(2\pi)` in THz. Negative values give imaginary frequencies.
+2. For each mode, write all :math:`N` components along :math:`x`, then all along :math:`y`, then all along :math:`z`.
+   Use the orthonormal eigenvectors of the mass-weighted dynamical matrix without additional mass factors.
+
+The file size is :math:`4(3N+9N^2)` bytes.
+
 .. _modal_current:
+
+Modal heat current
+^^^^^^^^^^^^^^^^^^
 
 For mode :math:`n`, the scalar mode velocity and potential heat current are
 

@@ -6,7 +6,7 @@
 ===================
 
 Write per-atom data to a user-specified NetCDF trajectory file based on the
-`AMBER 1.0 conventions <http://ambermd.org/netcdf/nctraj.pdf>`_.
+`AMBER 1.0 conventions <https://ambermd.org/netcdf/nctraj.pdf>`_.
 
 Syntax
 ------

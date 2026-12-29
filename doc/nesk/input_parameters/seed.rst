@@ -24,6 +24,13 @@ Default
 
 ``seed 2024``
 
+Examples
+--------
+
+::
+
+  seed 42
+
 Notes
 -----
 

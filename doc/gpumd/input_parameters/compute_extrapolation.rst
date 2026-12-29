@@ -20,7 +20,7 @@ Parameters
 ----------
 
 * ``nep_file`` selects an independent :ref:`NEP model <nep_txt>` (``nep``, ``nep_dipole`` or ``nep_polarizability``).
-* ``asi_file`` is the active set inversion file. Generate it with `nep_active <https://github.com/psn417/nep_active>`_.
+* ``asi_file`` is the active set inversion file. Generate it with ``select_active.py`` from `nep_extrapolation <https://github.com/psn417/nep_extrapolation>`_.
 
 Optional settings:
 

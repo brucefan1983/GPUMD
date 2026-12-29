@@ -32,3 +32,8 @@ Examples
 ::
 
   cutoff 6 4 5
+
+Notes
+-----
+
+None.

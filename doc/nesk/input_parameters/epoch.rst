@@ -33,3 +33,8 @@ Examples
 ::
 
   epoch 1000
+
+Notes
+-----
+
+None.

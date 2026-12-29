@@ -21,8 +21,8 @@ Parameters
 
 * ``sample_interval`` is the number of MD steps between samples. It must divide ``output_interval``, the number of steps per output block.
 * ``Fe_x``, ``Fe_y`` and ``Fe_z`` specify the driving field in Å\ :sup:`-1`. Use a small positive field along a single axis, as in :ref:`compute_hnemd <kw_compute_hnemd>`.
-* Mode indices start at 1 and atom type indices at 0.
-  Follow :ref:`compute_gkma <kw_compute_gkma>` for the inclusive ranges, eigenvector order and choice of ``bin_size`` (modes) or ``f_bin_size`` (THz).
+* Supply the modes in :ref:`eigenvector.in <eigenvector_in>`. Mode indices start at 1 and atom type indices at 0.
+  Follow :ref:`compute_gkma <kw_compute_gkma>` for the inclusive ranges and choice of ``bin_size`` (modes) or ``f_bin_size`` (THz).
 
 Output
 ------

@@ -15,7 +15,7 @@ For a molecular dynamics simulation:
    For example, use :ref:`dump_thermo <kw_dump_thermo>` to write :ref:`thermo.out <thermo_out>`.
 4. Run ``gpumd`` in the input directory and inspect the selected :doc:`output files <output_files/index>`.
 
-Try the `PbTe example <https://github.com/brucefan1983/GPUMD/tree/master/examples/gpumd_dynamic>`_ or see the :ref:`two-stage example <multiple_runs>` for equilibration and production.
+Try the `silicon example <https://github.com/brucefan1983/GPUMD/tree/master/examples/gpumd_dynamic>`_ or see the :ref:`two-stage example <multiple_runs>` for equilibration and production.
 
 For static calculations, see :ref:`energy minimization <kw_minimize>`, :ref:`elastic constants <kw_compute_elastic>`, and :ref:`phonon dispersions <kw_compute_phonon>`.
 To continue a simulation from a saved configuration, see :ref:`restart.xyz <restart_xyz>`.

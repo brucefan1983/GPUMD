@@ -1,4 +1,5 @@
-potential   ../nep_train/nep.txt
+replicate   3 3 3
+potential   ../../potentials/nep/Si_2022_NEP4_3body.txt
 velocity    300
 
 ensemble    nvt_lan 300 300 100

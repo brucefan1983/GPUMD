@@ -1,0 +1,28 @@
+name: Documentation
+
+on:
+  pull_request:
+    branches: [master]
+    paths:
+      - 'doc/**'
+      - '.github/workflows/documentation.yml'
+
+permissions:
+  contents: read
+
+jobs:
+  html:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@v7
+        with:
+          python-version: '3.11'
+      - name: Install documentation dependencies
+        run: |
+          python -m pip install Sphinx==8.1.3 sphinx-rtd-theme==3.0.2 \
+            sphinx-sitemap==2.3.0 sphinx-tabs==3.5.0 sphinxcontrib-bibtex==2.6.3
+      - name: Build HTML documentation
+        run: sphinx-build -W -b html doc build/html

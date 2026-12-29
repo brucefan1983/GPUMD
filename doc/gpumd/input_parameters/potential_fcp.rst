@@ -5,7 +5,7 @@
 Force constant potential
 ========================
 
-A force constant potential (FCP) [Brorsson2021]_ uses atomic displacements from a reference structure.
+A force constant potential (FCP) [Brorsson2022]_ uses atomic displacements from a reference structure.
 Pass the driver file to :ref:`potential <kw_potential>`.
 
 File format

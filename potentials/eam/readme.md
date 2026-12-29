@@ -1,18 +1,27 @@
 # EAM potential files
 
-| File | Contents |
-| --- | --- |
-| [Cu_Zhou_2004.txt](Cu_Zhou_2004.txt) | Cu potential in the analytical Zhou form. |
-| [Cu_Dai_2006.txt](Cu_Dai_2006.txt) | Cu potential in the analytical Dai form. |
-| [eam_zhou_2004_Cu.txt](eam_zhou_2004_Cu.txt) | Cu potential in the analytical Zhou form. |
-| [eam_zhou_2004_CuFeNi.txt](eam_zhou_2004_CuFeNi.txt) | Cu-Fe-Ni potential in the analytical Zhou form. |
-| [eam_zhou_2004_AlCoCuFeNi.txt](eam_zhou_2004_AlCoCuFeNi.txt) | Al-Co-Cu-Fe-Ni potential in the analytical Zhou form. |
-| [eam_zhou_2004_CoCrNi.txt](eam_zhou_2004_CoCrNi.txt) | Co-Cr-Ni potential in the analytical Zhou form. |
-| [eam_zhou_2004_18Elements.txt](eam_zhou_2004_18Elements.txt) | Element-labeled parameter table for preparing Zhou-form potential files. |
-| [eam_zhou_2004_18Elements_unified.txt](eam_zhou_2004_18Elements_unified.txt) | 18-element Zhou-form potential file with a GPUMD header. |
-| [CuNi.eam.alloy](CuNi.eam.alloy) | Tabulated Cu-Ni potential in `eam/alloy` format, based on Zhou parameters. |
+## Zhou potentials
 
-The element-labeled parameter table is reference data; use a potential file with the appropriate header in `run.in`. See the [EAM manual](../../doc/gpumd/input_parameters/potential_eam.rst) for file formats and usage.
+The last parameter for each element sets its cutoff. GPUMD uses the largest cutoff for all elements.
+
+| File | Elements | Cutoff in file (Å) |
+| --- | --- | ---: |
+| [Cu_Zhou_2004.txt](Cu_Zhou_2004.txt) | Cu | 5.0 |
+| [eam_zhou_2004_Cu.txt](eam_zhou_2004_Cu.txt) | Cu | 6.5 |
+| [eam_zhou_2004_CuFeNi.txt](eam_zhou_2004_CuFeNi.txt) | Cu Fe Ni | 6.5 |
+| [eam_zhou_2004_AlCoCuFeNi.txt](eam_zhou_2004_AlCoCuFeNi.txt) | Al Co Cu Fe Ni | 6.5 |
+| [eam_zhou_2004_CoCrNi.txt](eam_zhou_2004_CoCrNi.txt) | Co Cr Ni | 6.5 |
+| [eam_zhou_2004_18Elements_unified.txt](eam_zhou_2004_18Elements_unified.txt) | All 18 elements | 6.0 |
+
+Use [eam_zhou_2004_18Elements.txt](eam_zhou_2004_18Elements.txt) as a parameter table to prepare files for other element combinations.
+Each row lists the element and its 21 parameters, including a cutoff of 6.5 Å.
+
+## Other EAM potentials
+
+- [Cu_Dai_2006.txt](Cu_Dai_2006.txt) — analytical Dai potential for Cu.
+- [CuNi.eam.alloy](CuNi.eam.alloy) — tabulated Cu–Ni potential based on Zhou parameters.
+
+See the [EAM file formats](../../doc/gpumd/input_parameters/potential_eam.rst).
 
 ## References
 
