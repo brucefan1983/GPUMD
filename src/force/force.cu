@@ -674,8 +674,7 @@ template <class Model>
 class Charge_Partitions final : public Partitioned_Potential
 {
 public:
-  Charge_Partitions(const char* filename, const RunInput& input, bool needs_ghost_charge)
-    : model_(filename, input), needs_ghost_charge_(needs_ghost_charge)
+  Charge_Partitions(const char* filename, const RunInput& input) : model_(filename, input)
   {
     rc = model_.cutoff();
     if (model_.has_charge())
@@ -722,11 +721,8 @@ public:
       atoms.D_C6[p] = data.D_C6.data();
     }
 
-    if (has_charge) {
-      remove_mean(devices, atoms.charge);
-      if (needs_ghost_charge_)
-        devices.exchange_inner(atoms.charge);
-    }
+    if (has_charge)
+      remove_mean(devices, atoms.charge, Rows::Centers);
 
     pppm_.compute(
       devices,
@@ -755,7 +751,7 @@ public:
       }
       if (!box.pbc_z)
         correct_slab(batch, atoms);
-      remove_mean(devices, atoms.D_real);
+      remove_mean(devices, atoms.D_real, Rows::Owned);
       devices.exchange_inner(atoms.D_real);
     }
     if (dispersion)
@@ -773,7 +769,7 @@ public:
 
 private:
   Model model_;
-  bool needs_ghost_charge_;
+  enum class Rows { Owned, Centers };
   NEP_Slab slab_;
   Partitioned_PPPM pppm_;
   struct Partition {
@@ -865,7 +861,7 @@ private:
     }
   }
 
-  void remove_mean(MultiGPU& devices, float* const* field)
+  void remove_mean(MultiGPU& devices, float* const* field, Rows rows)
   {
     const auto atoms = make_atom_range(&devices);
     for (auto local_atoms : atoms) {
@@ -880,10 +876,11 @@ private:
     devices.reduce_sum(sums_, &total, 1);
     const float mean = float(total / devices.number_of_atoms());
     for (auto local_atoms : atoms) {
-      const int n = local_atoms.atom.number_of_atoms;
-      if (!n)
+      const int owned = local_atoms.atom.number_of_atoms;
+      if (!owned)
         continue;
       const int p = local_atoms.index;
+      const int n = rows == Rows::Centers ? devices.partition(p).num_centers : owned;
       subtract_charge_mean<<<(n - 1) / 128 + 1, 128, 0, local_atoms.stream>>>(n, mean, field[p]);
       GPU_CHECK_KERNEL
     }
@@ -1219,14 +1216,13 @@ std::unique_ptr<Partitioned_Potential> create_spin_partitions(
 }
 
 std::unique_ptr<Partitioned_Potential> create_charge_partitions(
-  const Potential_Model& model,
+  const Potential_Model&,
   const std::vector<std::string>& tokens,
   const Box&,
   Atom&,
   const RunInput& input)
 {
-  return std::make_unique<Charge_Partitions<NEP_Charge_Model>>(
-    tokens[1].c_str(), input, model.name == "qnep1");
+  return std::make_unique<Charge_Partitions<NEP_Charge_Model>>(tokens[1].c_str(), input);
 }
 
 std::unique_ptr<Partitioned_Potential> create_vdw_partitions(
@@ -1236,7 +1232,7 @@ std::unique_ptr<Partitioned_Potential> create_vdw_partitions(
   Atom&,
   const RunInput& input)
 {
-  return std::make_unique<Charge_Partitions<NEP_Charge_VDW_Model>>(tokens[1].c_str(), input, false);
+  return std::make_unique<Charge_Partitions<NEP_Charge_VDW_Model>>(tokens[1].c_str(), input);
 }
 
 std::unique_ptr<Partitioned_Potential> create_molecular_partitions(
