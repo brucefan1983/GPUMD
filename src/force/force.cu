@@ -575,7 +575,11 @@ int Force::select_partitions(
   return 1;
 }
 
-Force_Domain Force_Batch::domain(int p) const { return devices.partition(p).force_domain(box); }
+Force_Domain Force_Batch::domain(int p) const
+{
+  auto& part = devices.partition(p);
+  return part.force_domain(box, part.neighbor_error.data());
+}
 
 Candidate_List Force_Batch::candidates(int p) const { return devices.partition(p).candidates(); }
 
@@ -607,12 +611,7 @@ public:
       auto& part = batch.devices.partition(p);
       auto& potential = *local_[p];
       part.neighbor_manager.check_cutoff(potential.domain_cutoff());
-      potential.compute_domain(
-        part.force_domain(batch.box, part.neighbor_error.data()),
-        batch.candidates(p),
-        batch.context(p));
-      if (batch.last)
-        part.read_neighbor_error();
+      potential.compute_domain(batch.domain(p), batch.candidates(p), batch.context(p));
     }
   }
 
@@ -711,9 +710,7 @@ public:
       auto& work = partitions_[p];
       auto& data = work.data;
       const auto local = batch.domain(p);
-      auto& part = devices.partition(p);
-      model.find_neighbors(local, batch.candidates(p), data, part.neighbor_error.data());
-      part.read_neighbor_error();
+      model.find_neighbors(local, batch.candidates(p), data, local.pending_error);
       model.compute_descriptors(local, work.ann, data);
       atoms.charge[p] = data.charge.data();
       atoms.C6[p] = data.C6.data();
@@ -1148,23 +1145,22 @@ void Force::compute_on_partition_streams(Box& box, Evaluation evaluation)
   }
   for (size_t i = 0; i < partitioned_.size(); ++i)
     partitioned_[i]->compute_partitions(
-      {multigpu,
-       box,
-       static_cast<float>(temperature_),
-       rebuilt,
-       i == 0,
-       i + 1 == partitioned_.size()});
-  if (potential_mode_ == PotentialMode::Average) {
-    for (auto local_atoms : make_atom_range(multigpu_)) {
-      auto& atom = local_atoms.atom;
-      if (atom.number_of_atoms)
-        average_properties(
-          atom.number_of_atoms,
-          atom.potential_per_atom,
-          atom.force_per_atom,
-          atom.virial_per_atom,
-          local_atoms.stream);
-    }
+      {multigpu, box, static_cast<float>(temperature_), rebuilt, i == 0});
+  const bool average = potential_mode_ == PotentialMode::Average;
+  for (int p = 0; p < multigpu.number_of_partitions(); ++p) {
+    auto& part = multigpu.partition(p);
+    auto& atom = part.atom;
+    if (!atom.number_of_atoms || (!average && !part.neighbor_error.size()))
+      continue;
+    gpu_detail::Device_Guard guard(part.device_id);
+    part.read_neighbor_error();
+    if (average)
+      average_properties(
+        atom.number_of_atoms,
+        atom.potential_per_atom,
+        atom.force_per_atom,
+        atom.virial_per_atom,
+        part.stream.get());
   }
   if (evaluation == Evaluation::StreamVerlet && !rebuilt)
     multigpu.wait_for_ghost_reads();

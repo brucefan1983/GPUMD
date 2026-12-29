@@ -39,7 +39,6 @@ struct Force_Batch {
   float temperature;
   bool rebuilt;
   bool publish;
-  bool last;
 
   Force_Domain domain(int p) const;
   Candidate_List candidates(int p) const;
