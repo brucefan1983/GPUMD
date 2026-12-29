@@ -78,7 +78,6 @@ public:
   NEP_Charge_VDW_Model(const char* filename, const RunInput& input);
   void initialize(Workspace& work, int n, const RunInput& input) const;
   bool has_charge() const { return paramb_.has_charge; }
-  bool needs_ghost_charge() const { return false; }
   float cutoff() const { return paramb_.rc_radial; }
   int max_neighbors() const { return paramb_.MN_radial; }
   void compute_large_box(

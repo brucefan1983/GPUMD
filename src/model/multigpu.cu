@@ -2230,7 +2230,8 @@ template <class Model>
 class Force::Charge_Partitions : public Collective
 {
 public:
-  Charge_Partitions(const char* filename, const RunInput& input) : model_(filename, input)
+  Charge_Partitions(const char* filename, const RunInput& input, bool needs_ghost_charge)
+    : model_(filename, input), needs_ghost_charge_(needs_ghost_charge)
   {
     rc = model_.cutoff();
     if (model_.has_charge())
@@ -2279,7 +2280,7 @@ public:
 
     if (has_charge) {
       remove_mean(devices, atoms.charge);
-      if (model.needs_ghost_charge())
+      if (needs_ghost_charge_)
         devices.exchange_inner(atoms.charge);
     }
 
@@ -2328,6 +2329,7 @@ public:
 
 private:
   Model model_;
+  bool needs_ghost_charge_;
   NEP_Slab slab_;
   struct Partition {
     typename Model::ANN ann;
@@ -2768,9 +2770,11 @@ std::unique_ptr<Potential> Force::create_partitioned_potential(
   } else if (mode == Partition_Mode::Reciprocal) {
     const char* filename = tokens[1].c_str();
     if (model.type == Potential_Model::Charge)
-      collective = std::make_unique<Charge_Partitions<NEP_Charge_Model>>(filename, input);
+      collective = std::make_unique<Charge_Partitions<NEP_Charge_Model>>(
+        filename, input, model.name == "qnep1");
     else
-      collective = std::make_unique<Charge_Partitions<NEP_Charge_VDW_Model>>(filename, input);
+      collective =
+        std::make_unique<Charge_Partitions<NEP_Charge_VDW_Model>>(filename, input, false);
   }
   if (collective) {
     parts.collective = collective.get();
@@ -2794,7 +2798,8 @@ std::unique_ptr<Potential> Force::create_partitioned_potential(
     } else if (model.is_nep) {
       if (!p || multigpu_->device_id(p) != multigpu_->device_id(0))
         parts.models.push_back(std::make_unique<NEP_Model>(file, p == 0));
-      local = std::make_unique<NEP>(*parts.models.back(), 0);
+      local = std::make_unique<NEP>(*parts.models.back(), 1);
+      CHECK(gpuStreamSynchronize(nullptr));
     } else {
       local = create_single_potential(model, tokens, box, atom, input);
     }

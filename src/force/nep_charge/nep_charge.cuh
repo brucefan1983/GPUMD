@@ -76,7 +76,6 @@ public:
   NEP_Charge_Model(const char* filename, const RunInput& input, bool verbose = true);
   void initialize(Workspace& work, int n, gpuStream_t stream, bool verbose) const;
   bool has_charge() const { return true; }
-  bool needs_ghost_charge() const { return paramb_.charge_mode == 1; }
   float cutoff() const { return paramb_.rc_radial; }
   int max_neighbors() const { return paramb_.MN_radial; }
   void compute_large_box(
