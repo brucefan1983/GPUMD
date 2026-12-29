@@ -21,6 +21,7 @@ References:
 Major contributors:
   Shuning Pan: Initial implementation.
   Chengbing Chen: Corrected Nose-Hoover chain force updates.
+  Zheyong Fan: Corrected the scaling of cell tilt components.
 ------------------------------------------------------------------------------*/
 
 #include "ensemble_mttk.cuh"
@@ -587,6 +588,7 @@ void Ensemble_MTTK::propagate_box_diagonal()
   h_[0][0] *= expfac;
   h_[0][0] += dt2_ * (omega_dot_[0][1] * h_[1][0] + omega_dot_[0][2] * h_[2][0]);
   h_[0][0] *= expfac;
+  expfac *= expfac;
   if (need_scale_[1][0])
     h_[1][0] *= expfac;
   if (need_scale_[2][0])
@@ -596,6 +598,7 @@ void Ensemble_MTTK::propagate_box_diagonal()
   h_[1][1] *= expfac;
   h_[1][1] += dt2_ * (omega_dot_[1][0] * h_[0][1] + omega_dot_[1][2] * h_[2][1]);
   h_[1][1] *= expfac;
+  expfac *= expfac;
   if (need_scale_[0][1])
     h_[0][1] *= expfac;
   if (need_scale_[2][1])
@@ -605,6 +608,7 @@ void Ensemble_MTTK::propagate_box_diagonal()
   h_[2][2] *= expfac;
   h_[2][2] += dt2_ * (omega_dot_[2][0] * h_[0][2] + omega_dot_[2][1] * h_[1][2]);
   h_[2][2] *= expfac;
+  expfac *= expfac;
   if (need_scale_[0][2])
     h_[0][2] *= expfac;
   if (need_scale_[1][2])
