@@ -34,7 +34,7 @@ Major contributors:
 #define BLOCK_SIZE_FORCE 128
 
 static void read_spline(
-  std::istream& input, const char* filename, int n, double dx, std::vector<double4>& table)
+  std::istream& input, const char* filename, int n, double dx, std::vector<ADP_Data::Spline>& table)
 {
   std::vector<double> y;
   for (int i = 0; i < n; ++i) {
@@ -59,17 +59,11 @@ static void read_spline(
 
   for (int m = 0; m < n - 1; ++m) {
     const double dy = y[m + 1] - y[m];
-    const double c4 = 3.0 * dy - 2.0 * s[m] - s[m + 1];
+    const double c2 = 3.0 * dy - 2.0 * s[m] - s[m + 1];
     const double c3 = s[m] + s[m + 1] - 2.0 * dy;
-    table.push_back(make_double4(y[m], s[m] / dx, c4 / (dx * dx), c3 / (dx * dx * dx)));
+    table.push_back({y[m], s[m] / dx, c2 / (dx * dx), c3 / (dx * dx * dx)});
   }
-  table.push_back(make_double4(y[n - 1], 0.0, 0.0, 0.0));
-}
-
-static void upload_spline(GPU_Vector<double4>& device, const std::vector<double4>& host)
-{
-  device.resize(host.size());
-  device.copy_from_host(host.data());
+  table.push_back({y[n - 1], 0.0, 0.0, 0.0});
 }
 
 ADP::ADP(const char* file_potential) : Potential("ADP") { initialize(file_potential); }
@@ -109,7 +103,7 @@ void ADP::initialize(const char* filename)
     PRINT_INPUT_ERROR((std::string("Invalid ADP potential grid in ") + filename).c_str());
   }
 
-  std::vector<double4> F_rho, rho_r, phi_r, u_r, w_r;
+  std::vector<ADP_Data::Spline> F_rho, rho_r, phi_r, u_r, w_r;
   for (int i = 0; i < elements; ++i) {
     std::string field;
     for (int j = 0; j < 4; ++j) {
@@ -125,11 +119,11 @@ void ADP::initialize(const char* filename)
       read_spline(input, filename, nr_, dr_, *table);
   }
 
-  upload_spline(data_.F_rho, F_rho);
-  upload_spline(data_.rho_r, rho_r);
-  upload_spline(data_.phi_r, phi_r);
-  upload_spline(data_.u_r, u_r);
-  upload_spline(data_.w_r, w_r);
+  data_.F_rho.assign(F_rho);
+  data_.rho_r.assign(rho_r);
+  data_.phi_r.assign(phi_r);
+  data_.u_r.assign(u_r);
+  data_.w_r.assign(w_r);
 }
 
 void ADP::ensure_capacity(int number_of_atoms)
@@ -147,20 +141,20 @@ void ADP::ensure_capacity(int number_of_atoms)
   }
 }
 
-static __device__ __forceinline__ void
-interpolate(const double4* table, int index, double x_frac, double dx, double& y, double& yp)
+static __device__ __forceinline__ void interpolate(
+  const ADP_Data::Spline* table, int index, double x_frac, double dx, double& y, double& yp)
 {
-  const double4 c = table[index];
+  const auto s = table[index];
   const double t = x_frac * dx;
-  y = c.x + t * (c.y + t * (c.z + t * c.w));
-  yp = c.y + t * (2.0 * c.z + 3.0 * t * c.w);
+  y = s.c0 + t * (s.c1 + t * (s.c2 + t * s.c3));
+  yp = s.c1 + t * (2.0 * s.c2 + 3.0 * t * s.c3);
 }
 
 static __device__ __forceinline__ double
-interpolate_value(const double4* table, int index, double t)
+interpolate_value(const ADP_Data::Spline* table, int index, double t)
 {
-  const double4 c = table[index];
-  return c.x + t * (c.y + t * (c.z + t * c.w));
+  const auto s = table[index];
+  return s.c0 + t * (s.c1 + t * (s.c2 + t * s.c3));
 }
 
 static __device__ __forceinline__ int get_pair_index(int type1, int type2)
@@ -191,10 +185,10 @@ static __global__ void find_force_adp_step1(
   const double* __restrict__ g_x,
   const double* __restrict__ g_y,
   const double* __restrict__ g_z,
-  const double4* __restrict__ F_rho,
-  const double4* __restrict__ rho_r,
-  const double4* __restrict__ u_r,
-  const double4* __restrict__ w_r,
+  const ADP_Data::Spline* __restrict__ F_rho,
+  const ADP_Data::Spline* __restrict__ rho_r,
+  const ADP_Data::Spline* __restrict__ u_r,
+  const ADP_Data::Spline* __restrict__ w_r,
   double* __restrict__ g_Fp,
   double* __restrict__ g_mu,
   double* __restrict__ g_lambda,
@@ -338,10 +332,10 @@ static __global__ void find_force_adp_step2(
   const double* __restrict__ g_x,
   const double* __restrict__ g_y,
   const double* __restrict__ g_z,
-  const double4* __restrict__ rho_r,
-  const double4* __restrict__ phi_r,
-  const double4* __restrict__ u_r,
-  const double4* __restrict__ w_r,
+  const ADP_Data::Spline* __restrict__ rho_r,
+  const ADP_Data::Spline* __restrict__ phi_r,
+  const ADP_Data::Spline* __restrict__ u_r,
+  const ADP_Data::Spline* __restrict__ w_r,
   double* __restrict__ g_fx,
   double* __restrict__ g_fy,
   double* __restrict__ g_fz,
