@@ -1064,10 +1064,18 @@ bool MultiGPU::any_partition_changed()
 
 void MultiGPU::wait_for_ghost_reads()
 {
-  for (int p = 0; p < number_of_partitions_; ++p)
-    for (const auto& block : partitions_[p].exchange.ghosts)
-      if (block.first)
-        partitions_[block.from].stream.wait(partitions_[p].ghost_ready);
+  for (int p = 0; p < number_of_partitions_; ++p) {
+    const auto& part = partitions_[p];
+    for (const auto& block : part.exchange.ghosts) {
+      if (!block.first)
+        continue;
+      if (!use_transfer_events && device_id(block.from) != part.device_id) {
+        part.ghost_ready.synchronize();
+        break;
+      }
+      partitions_[block.from].stream.wait(part.ghost_ready);
+    }
+  }
 }
 
 bool MultiGPU::update_partitions(Box& box)
@@ -1127,8 +1135,12 @@ bool MultiGPU::update_partitions(Box& box)
       if (use_transfer_events && rebuild && block.first)
         part.stream.wait_on_current_device(partitions_[block.from].send_ready);
       if (!rebuild && block.staged) {
-        if (block.first)
-          part.communication.wait_on_current_device(src.host_ready);
+        if (block.first) {
+          if (use_transfer_events)
+            part.communication.wait_on_current_device(src.host_ready);
+          else
+            src.host_ready.synchronize();
+        }
         CHECK(gpuMemcpyAsync(
           dst, src.staged.data() + start, bytes, gpuMemcpyHostToDevice, part.communication.get()));
       } else {
