@@ -16,7 +16,7 @@
 /*----------------------------------------------------------------------------80
 Major contributors:
   Tobias Hainer: Initial implementation.
-  Zheyong Fan: Corrected force-kernel bounds and optimized GPU memory usage.
+  Zheyong Fan: Fixed force-kernel bounds and UF free energies, and optimized GPU memory usage.
 ------------------------------------------------------------------------------*/
 
 #include "ensemble_ti_liquid.cuh"
@@ -716,6 +716,14 @@ const double spline100[][4] = {
   {0.313392159433000, 130.578037878597000, -18.813490995166400, -16.780165757696200},
   {-0.141130719794000, 135.895955565553000, -39.553369974307900, 10.181676915205200}};
 
+static double uf_reduced_density(double sigma_sqrd, double volume_per_atom)
+{
+  const double x = std::pow(PI * sigma_sqrd, 1.5) / (2.0 * volume_per_atom);
+  if (!(x > 0.0 && x <= 4.0 * (1.0 + 8.0 * std::numeric_limits<double>::epsilon())))
+    PRINT_INPUT_ERROR("ti_liquid requires 0 < x_UF <= 4. Check sigmasqrd and the volume per atom.");
+  return x > 4.0 ? 4.0 : x;
+}
+
 static __global__ void calc_UF_force(
   const int N,
   Candidate_List list,
@@ -879,38 +887,21 @@ Ensemble_TI_Liquid::Ensemble_TI_Liquid(const std::vector<std::string>& tokens)
 double
 Ensemble_TI_Liquid::fe(double x, const double coef[4], const double sum_spline[106], int index)
 {
-  double result;
-  double x_0 = 0.0;
-
-  if (x < 0.0025) {
-    result = coef[0] * (x * x) / 2.0 + coef[1] * x;
-    return result;
-  } else if (x < 0.1) {
-    if (static_cast<int>(x * 10000) % 25 == 0) {
-      return sum_spline[index - 1];
-    } else {
-      x_0 = 0.0025 * static_cast<int>(x * 400);
-    }
-  } else if (x < 1) {
-    if (static_cast<int>(x * 1000) % 25 == 0) {
-      return sum_spline[index - 1];
-    } else {
-      x_0 = 0.025 * static_cast<int>(x * 40);
-    }
-  } else if (x < 4) {
-    if (static_cast<int>(x * 100) % 10 == 0) {
-      return sum_spline[index - 1];
-    } else {
-      x_0 = 0.1 * static_cast<int>(x * 10);
-    }
-  } else {
+  if (index == 0)
+    return coef[0] * (x * x) / 2.0 + coef[1] * x;
+  if (x == 4.0)
     return sum_spline[index];
-  }
 
-  result = sum_spline[index - 1] + coef[0] * (x * x - x_0 * x_0) / 2.0 + coef[1] * (x - x_0) +
-           (coef[2] - 1.0) * std::log(x / x_0) - coef[3] * (1.0 / x - 1.0 / x_0);
+  double x_0;
+  if (index < 40)
+    x_0 = index / 400.0;
+  else if (index < 76)
+    x_0 = (index - 36) / 40.0;
+  else
+    x_0 = (index - 66) / 10.0;
 
-  return result;
+  return sum_spline[index - 1] + coef[0] * (x * x - x_0 * x_0) / 2.0 + coef[1] * (x - x_0) +
+         (coef[2] - 1.0) * std::log(x / x_0) - coef[3] * (1.0 / x - 1.0 / x_0);
 }
 
 void Ensemble_TI_Liquid::init(const int number_of_steps, Atom& atom)
@@ -950,7 +941,7 @@ void Ensemble_TI_Liquid::finalize_run(const Atom& atom, const Box& box)
 
   V_ = box.get_volume() / N;
 
-  double x_UF = pow(PI * sigma_sqrd_, 1.5) / (2.0 * V_);
+  const double x_UF = uf_reduced_density(sigma_sqrd_, V_);
 
   int index = 0;
   if (x_UF < 0.1) {
@@ -1093,10 +1084,11 @@ void Ensemble_TI_Liquid::initialize_before_first_step(
   const double,
   const int number_of_steps,
   const std::vector<Group>&,
-  Box&,
+  Box& box,
   Atom& atom,
   GPU_Vector<double>&)
 {
+  uf_reduced_density(sigma_sqrd_, box.get_volume() / atom.number_of_atoms);
   init(number_of_steps, atom);
 }
 
