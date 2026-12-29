@@ -16,7 +16,7 @@
 /*----------------------------------------------------------------------------80
 Major contributors:
   Benrui Tang: Initial implementation.
-  Zheyong Fan: Fix XYZ header parsing and uniform sampling on the deposition plane.
+  Zheyong Fan: Fix XYZ header parsing.
 ------------------------------------------------------------------------------*/
 
 #include "deposition.cuh"
@@ -296,23 +296,6 @@ read_deposition_header(std::ifstream& input, int& count, std::string& line, Box&
   return result;
 }
 
-static int get_deposition_axis(const Box& box, int direction)
-{
-  int axis = -1;
-  int count = 0;
-  for (int j = 0; j < 3; ++j) {
-    if (box.cpu_h[3 * direction + j] != 0.0) {
-      axis = j;
-      ++count;
-    }
-  }
-  if (count != 1) {
-    PRINT_INPUT_ERROR(
-      "deposit atom requires two cell vectors perpendicular to the deposition direction.");
-  }
-  return axis;
-}
-
 void Deposition::analyze_run(const RunInput& run_input)
 {
   bool has_deposit = false;
@@ -470,7 +453,6 @@ void Deposition::deposit(const std::string& input_xyz, const std::string& output
   std::string comment_line;
   Box box;
   const auto properties = read_deposition_header(input, original_num_atoms, comment_line, box);
-  const int axis = has_file ? -1 : get_deposition_axis(box, direction);
   const int num_group_methods = find_property(properties, "group");
   const bool has_group = num_group_methods > 0;
   int group_offset = -1;
@@ -493,6 +475,11 @@ void Deposition::deposit(const std::string& input_xyz, const std::string& output
   }
   if (total_new_atoms > static_cast<size_t>(INT_MAX - original_num_atoms)) {
     PRINT_INPUT_ERROR("Too many atoms for deposit.");
+  }
+
+  double l[3];
+  for (int m = 0; m < 3; ++m) {
+    l[m] = box.get_cell_vector_length(m);
   }
 
 #ifdef DEBUG
@@ -562,16 +549,8 @@ void Deposition::deposit(const std::string& input_xyz, const std::string& output
     for (size_t s = 0; s < atom_types.size(); ++s) {
       const double velocity = velocities[s];
       for (int n = 0; n < num_atoms[s]; ++n) {
-        double fractional[3] = {dist01(rng_), dist01(rng_), dist01(rng_)};
-        const double height = sample_height(dist01);
-        fractional[axis] = height / box.cpu_h[3 * direction + axis];
-        double pos[3];
-        for (int d = 0; d < 3; ++d) {
-          const double* row = box.cpu_h + 3 * d;
-          pos[d] = d == direction
-                     ? height
-                     : row[0] * fractional[0] + row[1] * fractional[1] + row[2] * fractional[2];
-        }
+        double pos[3] = {dist01(rng_) * l[0], dist01(rng_) * l[1], dist01(rng_) * l[2]};
+        pos[direction] = sample_height(dist01);
 
         double vel[3] = {0.0, 0.0, 0.0};
         vel[direction] = velocity;
@@ -609,9 +588,6 @@ void Deposition::initialize(const RunInput& run_input)
   has_mass_ = find_property(properties, "mass") > 0;
 
   analyze_run(run_input);
-  if (!has_file) {
-    get_deposition_axis(box, direction);
-  }
   copy_file("run.in", "run.in.original");
   copy_file("model.xyz", "model.xyz.original");
   printf("Split run.in into %d sub-runs.\n", num_subruns);

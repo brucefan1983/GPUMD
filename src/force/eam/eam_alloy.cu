@@ -16,7 +16,7 @@
 /*----------------------------------------------------------------------------80
 Major contributors:
   Yongchao Wu: Initial implementation.
-  Zheyong Fan: Faster EAM force evaluation and consistent embedding at negative density.
+  Zheyong Fan: Faster EAM force evaluation.
 ------------------------------------------------------------------------------*/
 
 #include "eam_alloy.cuh"
