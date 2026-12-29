@@ -12,9 +12,6 @@
 # along with GPUMD. If not, see <https://www.gnu.org/licenses/>.
 # Major contributors: Zheyong Fan (NEP multi-GPU release tests).
 
-
-"""Deterministic NEP89 inputs; all coordinates and velocities use XYZ units."""
-
 from functools import lru_cache
 from io import StringIO
 import math
@@ -38,9 +35,9 @@ REPEATS = 3
 
 
 def prepare_atoms(atoms, rng):
-    rng.shuffle(atoms)  # Input IDs deliberately differ from spatial order.
+    rng.shuffle(atoms)
     for i, atom in enumerate(atoms):
-        atom[3] += i * 1e-8  # Unique mass tags independently check atom order.
+        atom[3] += i * 1e-8
     total_mass = math.fsum(atom[3] for atom in atoms)
     mean = [math.fsum(atom[3] * atom[2][j] for atom in atoms) / total_mass for j in range(3)]
     for atom in atoms:
@@ -76,14 +73,12 @@ def crystal(variant='solid', axis=0, partitions=3):
     prepare_atoms(atoms, rng)
     if variant == 'migration':
         for atom in atoms:
-            atom[2][axis] -= .5  # A/fs; rigid translation exercises slab/PBC crossings.
+            atom[2][axis] -= .5
     return {'box': box, 'pbc': (True, False, True) if variant == 'partial_pbc'
             else (True, True, True), 'atoms': atoms}
 
 
 def water(repo, repeats=(12, 2, 4)):
-    # Reuse an MD snapshot of 21 water molecules; no melting/equilibration run.
-    # Default copies give 6048 atoms in a 102.17 x 24.56 x 24.72 A periodic box.
     frame = only_frame(Path(repo) / WATER)
     species = frame['data'].get('species', [])
     if (frame['n'] != 63 or species.count('H') != 42 or species.count('O') != 21 or
@@ -148,7 +143,6 @@ def correctness(name):
     spec = {'name': name, 'axis': axis, 'executions': 1, 'times': [.25, .5],
             'steps': [10], 'selected': True, 'kind': 'short', 'changing_box': False}
     if name.startswith('energy_'):
-        # A short NVE check; this does not establish long-time energy stability.
         dt = '.1' if name == 'energy_water' else '.25'
         text = 'potential potential.txt\ntime_step {}\nensemble nve\n'.format(dt)
         text += 'dump_thermo 10\nrun 100\n'
@@ -172,7 +166,6 @@ def performance(phase):
     dt = '.25' if phase == 'water' else '.5'
     text = 'replicate {} {} {}\npotential potential.txt\n'.format(*tile)
     text += 'time_step {}\nensemble nve\nrun {}\n'.format(dt, WARMUP)
-    # One final thermo sample synchronizes GPU work before GPUMD stops its timer.
     text += 'ensemble nve\ndump_thermo {}\nrun {}\n'.format(STEPS, STEPS)
     return text
 
@@ -182,6 +175,19 @@ def model_text(repo, variant, axis, p):
     if variant == 'water':
         return state_text(water(repo, (4 * max(3, p), 2, 4)))
     return state_text(crystal(variant, axis, p))
+
+
+def silicon_case(repo, axis):
+    cut = 'x' if axis == 'auto' else axis
+    text = 'potential nep.txt\ntime_step 1e-12\n' + segment(1, 1)
+    text += 'time_step .25\n' + segment(3, 3)
+    files = {'model.xyz': silicon(cut), 'run.in': text,
+             'nep.txt': repo / 'potentials/nep/Si_2022_NEP4_3body.txt'}
+    spec = dict(kind='short', name='si_' + axis, times=[1e-12, .75], selected=True,
+                changing_box=False)
+    return Case('si_' + axis, 'partition', files,
+                ('state.xyz', 'restart.xyz', 'selected.xyz', 'thermo.out'),
+                (1,) + ALL, cut, quick=True, minimum=1, spec=spec)
 
 
 def cases(repo, p, names=None):
@@ -214,16 +220,7 @@ def cases(repo, p, names=None):
                    repeat=name in ('axis_x', 'empty'))
 
     for axis in ('auto', 'x', 'y', 'z'):
-        cut = 'x' if axis == 'auto' else axis
-        text = 'potential nep.txt\ntime_step 1e-12\n' + segment(1, 1)
-        text += 'time_step .25\n' + segment(3, 3)
-        files = {'model.xyz': silicon(cut), 'run.in': text,
-                 'nep.txt': repo / 'potentials/nep/Si_2022_NEP4_3body.txt'}
-        spec = dict(kind='short', name='si_' + axis, times=[1e-12, .75], selected=True,
-                    changing_box=False)
-        yield Case('si_' + axis, 'partition', files,
-                   ('state.xyz', 'restart.xyz', 'selected.xyz', 'thermo.out'),
-                   (1,) + ALL, cut, quick=True, minimum=1, spec=spec)
+        yield silicon_case(repo, axis)
 
     files = {'model.xyz': silicon(nx=36, seeded=True), 'nep.txt': repo / 'potentials/nep/Si_2022_NEP4_3body.txt',
              'run.in': 'potential nep.txt\nvelocity 300 seed 987\ntime_step .25\n'

@@ -1,133 +1,173 @@
-# GPUMD partition tests
+# GPU partition tests
 
-This opt-in suite uses Python 3.9+ and the standard library on Linux. It uses
-models and fixtures already in the repository. It runs separately from
-the differential regression suite and pytest. Run commands from the repository root.
+Run from the repository root on Linux with Python 3.9 or later. These tests use
+the standard library and repository fixtures. The commands below run independently
+of pytest and the differential regression suite.
 
-## Builds and device selection
+## Prepare the executables
 
-Build from the same sources with the same backend, architecture and optimization
-flags. Use clean, separate build directories when changing flags.
+The ordinary build supplies the one-device reference and every physical run.
+A logical run uses a second build with `-DZHEYONG` and places every partition on
+the first selected GPU. Both builds need `-DDEBUG` for repeatable random seeds.
+Use the same revision, backend, architecture and optimization options for both.
 
-| Role | Default executable | Required flags | Visible devices |
-|---|---|---|---|
-| Reference | `src/gpumd` | `-DDEBUG` | First selected device |
-| Logical partitions | `src_multigpu/gpumd` | `-DDEBUG -DZHEYONG` | First selected device |
-| Physical partitions | Reference executable | `-DDEBUG` | First P selected devices |
-
-Use `--single` and `--zheyong` for alternative paths. The ordinary executable
-also follows the common `GPUMD_COMMAND` and `GPUMD` settings. Physical runs
-need only the ordinary executable. The runner sets `GPUMD_ZHEYONG_PARTITIONS`
-only for logical processes. It takes the ordered device list from
-`CUDA_VISIBLE_DEVICES`, or `HIP_VISIBLE_DEVICES` with `--backend hip`, and falls
-back to device 0. Use `--devices 3,1` to override the list.
-
-## Run
-
-List the catalogue and test the Python tools without any GPUs or executables.
+This CUDA example builds in fresh directories. Set `arch` to match the GPUs.
+A physical-only machine can omit the two commands for the logical build.
 
 ```sh
 suite=tests/regression/multigpu
+results=$(mktemp -d)
+arch=sm_89
+git archive HEAD src | tar -x -C "$results"
+cp -R "$results/src" "$results/logical"
+make -C "$results/src" -j4 gpumd CUDA_ARCH="-arch=$arch -DDEBUG"
+make -C "$results/logical" -j4 gpumd CUDA_ARCH="-arch=$arch -DDEBUG -DZHEYONG"
+```
+
+With existing builds, pass their paths to `--single` and `--zheyong`.
+The defaults are `src/gpumd` and `src_multigpu/gpumd`. The ordinary build
+also follows `GPUMD_COMMAND` and `GPUMD`. The runner rejects identical binaries
+when logical partitions are requested.
+
+## Correctness
+
+List cases and test the Python tools without GPU hardware or executables.
+
+```sh
 python3 -B "$suite/run_tests.py" --list
 python3 -B "$suite/test_tools.py"
 ```
 
-The Python entry point defaults to a quick logical run. A full run uses the
-partition counts listed for each case. With fewer physical devices it caps
-the default physical counts at the visible count and removes duplicates.
-P=1 runs the ordinary reference and checks selected logical paths.
-Distributed physical checks require P=2 through 8. In `both` mode with
-one selected device and no explicit counts, the physical suite is reported
-as skipped. Explicit requests for unavailable physical GPUs fail.
+Run the full logical suite on one GPU. The default matrix includes P=1
+and distributed runs with P=2 through 8. Use `--mode quick` for a short run.
+The spelling `--mode full` selects the same cases as `--mode correctness`.
 
 ```sh
-CUDA_VISIBLE_DEVICES=0 python3 -B "$suite/run_tests.py" --mode quick
-CUDA_VISIBLE_DEVICES=0 python3 -B "$suite/run_tests.py" --mode full
-CUDA_VISIBLE_DEVICES=0,1 python3 -B "$suite/run_tests.py" --mode full --execution physical
-CUDA_VISIBLE_DEVICES=3,1,2 python3 -B "$suite/run_tests.py" --mode full --execution both
+python3 -B "$suite/run_tests.py" --mode correctness --execution logical --devices 0 \
+  --single "$results/src/gpumd" --zheyong "$results/logical/gpumd" \
+  --work-dir "$results" --report "$results/logical.json"
 ```
 
-Select individual cases or groups with comma-separated names. Filters replace
-the quick subset. Required control runs are selected automatically.
-An explicit partition list overrides the default counts within each case's
-supported range. For example, some exchanges require exactly two partitions.
+On a physical allocation, select two through eight devices in runtime order.
+The runner exposes the first P devices to each physical process. It caps
+each case's default counts at the size of the allocation and removes duplicates.
+The reference always sees the first device. With both builds available, use
+`--execution both` and add `--zheyong "$results/logical/gpumd"` for direct
+logical versus physical comparisons at matching P.
 
 ```sh
-python3 -B "$suite/run_tests.py" --group geometry --partitions 2,3,8
-python3 -B "$suite/run_tests.py" --case migration_nvt,geometry_exchange --partitions 4 --keep
-python3 -B "$suite/run_tests.py" --features long --case nve_1000
+devices=0,1
+python3 -B "$suite/run_tests.py" --mode correctness --execution physical --devices "$devices" \
+  --single "$results/src/gpumd" --work-dir "$results" --report "$results/physical.json"
 ```
 
-Add optional checks with `--features long,netcdf,plumed`. Select only the
-features available in the builds. NetCDF requires `-DUSE_NETCDF` and `ncdump`.
-PLUMED requires `-DUSE_PLUMED` and a configured PLUMED installation.
-The long check runs 1000 NVE steps with a silicon potential.
+Without `--devices`, the runner inherits `CUDA_VISIBLE_DEVICES` or
+`HIP_VISIBLE_DEVICES` with `--backend hip`, falling back to device 0.
+Physical and combined modes require at least two selected devices.
+Any explicit request for more physical partitions than selected GPUs fails.
+Only logical processes receive `GPUMD_ZHEYONG_PARTITIONS`.
 
-## Coverage
+Use comma-separated names to select cases or groups. Filters replace the
+quick subset and automatically include required controls. An explicit
+`--partitions` list overrides the default counts subject to each case's
+bounds. Some cases require exactly two partitions. Prefer the default
+matrix for full coverage.
+
+```sh
+python3 -B "$suite/run_tests.py" --group geometry --partitions 2,3,8 \
+  --single "$results/src/gpumd" --zheyong "$results/logical/gpumd"
+python3 -B "$suite/run_tests.py" --case qnep1_pppm_derivative --partitions 3 --keep \
+  --single "$results/src/gpumd" --zheyong "$results/logical/gpumd"
+```
+
+Use `--features long,netcdf,plumed` to enable optional checks supported by
+the builds. The long test runs 1000 NVE steps with a silicon potential.
+NetCDF requires `-DUSE_NETCDF` and `ncdump`. PLUMED requires `-DUSE_PLUMED`
+and a configured PLUMED installation.
 
 | Group | Checks |
 |---|---|
-| `partition` | Automatic and explicit x, y and z directions, shuffled atom order, selected groups, P=1 through 8 |
-| `nep89` | Original solid, alloy and liquid inputs, skewed and partially periodic boxes, empty partitions, migration, multiple runs, append, restart and NVE drift |
-| `geometry` | Periodic axis selection, rejection of open axes, eight-cell limit, box resize, migration, atoms outside open faces, periodic images, empty partitions receiving atoms and indirect NEP forces |
-| `potentials` | NEP variants, sums and averages, D3, LJ, EAM, ADP, MEAM, SW, Tersoff and ILP |
+| `partition` | Automatic and explicit x, y and z directions, shuffled atom order, selected groups |
+| `nep89` | Solids, alloys, liquid water, skewed and partially periodic boxes, empty partitions, migration, multiple runs, append, restart and NVE drift |
+| `geometry` | Open axes, eight-cell limit, box resize, atoms outside open faces, periodic images, empty partitions receiving atoms, indirect NEP forces |
+| `potentials` | NEP variants, temperature and ordinary NEP in both orders, sums and averages, D3, LJ, EAM, ADP, MEAM, SW, Tersoff and ILP |
+| `advanced` | FCP, ReaxFF, charge equilibration, molecular topologies and bonds across partitions, sparse grids, PPPM and Ewald |
+| `long_range` | qNEP and vdW, charge neutrality, Born effective charges, finite-difference forces, PPPM, Ewald, slabs, mixed potential order and neighbor overflow |
+| `spin` | Spin FIRE, fixed groups, fields, ZBL, TSPIN, SIB, GLSD, continuation and restart |
 | `auxiliary` | Active learning, observers, dipoles, polarizability, extrapolation and auxiliary cutoffs |
 | `integrators` | Thermostats and barostats, walls, shocks, heat baths, moving groups, minimization, time steps, QTB and TTM |
 | `ti` | Thermodynamic integration, spring constants, switching, multiple models and analytic dimer checks |
 | `measurements` | Transport, structure, profiles, external actions, enhanced sampling, coarse graining and modal projections |
-| `dispatch` | Single-device fallback reasons and outputs including fully nonperiodic boxes, consistent axes and independent replica allocation |
+| `dispatch` | Single-device fallback reasons and outputs, consistent axes and independent replica allocation |
 | `errors` | Invalid commands and partition counts, conflicting axes and radial/angular neighbor overflow |
 
-MEAM, ILP, liquid TI, GKMA, HNEMA and native enhanced sampling check GPU 0 fallback.
-Molecular cases exercise the common neighbor list, topology remapping after migration,
-empty partitions, PPPM and fallback for very sparse grids or direct Ewald.
-The spin ZBL case sets the outer radius equal to the radial cutoff, beyond the angular cutoff.
-The orientational order test breaks distance ties across a partition boundary using global atom indices.
+The runner checks each positive trajectory independently and compares it
+with the ordinary result for the same input hash. Checks cover output
+shape, finite values, atom identity, thermo and frame consistency, and
+selected controls. The replica case verifies scheduling and the temperature
+ladder independently. Restart checks compare each target's continuation
+against a continuous run. The NVE cases check energy drift and compare the
+first sampled total energy per atom. Field tolerances are in `checks.py`.
+Cases may define per-output tolerances. `--repeats` controls marked
+repeatability checks and defaults to two runs.
 
-Positive comparisons use the same generated input and checks on each target.
-The runner reuses the ordinary result within a case for identical input hashes.
-When both targets run at the same P it also compares their outputs directly.
-The replica case checks scheduling and the temperature ladder independently.
-Failure cases require the expected diagnostic. Radial and angular overflow cases require a
-partitioned run and an input error reporting a neighbor count above the model limit.
-
-Checks include numerical finiteness, output shape, atom identity, thermo and
-frame consistency, and comparisons against controls. The restart check uses
-each target's own restart and compares the final state with a continuous run.
-The NVE tests check each path's drift and compare the first sampled total
-energy per atom. Field tolerances are in `checks.py`. Cases can set additional
-output tolerances. `--repeats` controls marked repeatability checks (default 2).
-
-Each distributed physical run must report the requested partition count,
-direction and every directed peer-access pair. The report records whether
-access was enabled. Hardware and runtime determine which links are available.
-A logical run cannot exercise inter-device copies. Peer capability alone
-does not identify the path taken by every transfer.
-
-## Results
-
-Use `--work-dir` to choose a parent for isolated runs and `--report` for a JSON
-file. By default the report is next to the temporary run directory. It records
-the revision, executable and input hashes, selected devices, skipped checks,
-timings, comparison metrics and failures. A failure returns a nonzero exit
-status and preserves the run directory. Successful runs remove it unless
-`--keep` is set. Use `--fail-fast` to stop at the first failed comparison.
-The default per-process timeout is 900 seconds, adjustable with `--timeout`.
+Rejection cases require the expected input error. Distributed overflow cases
+also require a valid partition and a count exceeding the model limit. A mixed
+case exceeds both models' limits and checks that the first error survives.
+Fallback cases verify the exact reason for running on GPU 0. Distributed
+physical cases require the requested device count, partition count, direction
+and every directed peer-access pair. The report distinguishes `can` and
+`cannot` links. Peer capability alone does not establish which path each copy
+took. Logical runs cannot exercise inter-device copies.
 
 ## Performance
 
+Use the same builds. Run either command independently of the full suite.
+Logical timing measures partition overhead on one GPU. Only physical timing
+measures scaling across GPUs.
+
 ```sh
-CUDA_VISIBLE_DEVICES=0,1,2,3 python3 -B "$suite/run_tests.py" --mode performance --execution physical --partitions 2,4
+python3 -B "$suite/run_tests.py" --mode performance --execution logical --devices 0 \
+  --single "$results/src/gpumd" --zheyong "$results/logical/gpumd" \
+  --work-dir "$results" --report "$results/performance-logical.json"
+python3 -B "$suite/run_tests.py" --mode performance --execution physical --devices "$devices" \
+  --single "$results/src/gpumd" --work-dir "$results" --report "$results/performance-physical.json"
 ```
 
 Performance mode first checks a short silicon trajectory on each requested
 target. Use `--mode all` for full correctness before benchmarking. Select
-`--phase solid`, `--phase water` or both (default). The fixed systems are
-1,105,920 Cu atoms at 0.5 fs and 1,102,248 water atoms at 0.25 fs.
+`--phase solid`, `--phase water` or both (default). Default logical counts
+are 2, 3, 4 and 8. The physical default covers every count from 2 through
+the size of the allocation. Use `--partitions 2,4` to select specific counts.
 
-Each sample uses a fresh process, 10 warmup steps and 100 measured NVE steps
-with a final thermo sample. Three samples alternate execution order. The
-runner checks the reported rate against atom count and elapsed time, then
-reports the arithmetic mean, sample coefficient of variation and ratio to
-the single-device mean. Only physical runs report parallel efficiency.
-There is no speedup threshold.
+Both systems use NEP89. The solid has 1,105,920 Cu atoms at 0.5 fs and the
+liquid has 1,102,248 water atoms at 0.25 fs. Each fresh process runs 10 warmup
+steps and 100 measured NVE steps with a final thermo sample. Three samples
+alternate execution order. The runner verifies the measured rate against
+atom count and elapsed time. It reports mean atom-steps per second, sample
+coefficient of variation in percent and ratio to the single-device mean.
+Physical rows include speedup and parallel efficiency (speedup divided by P).
+A performance pass verifies valid measurements. There is no speedup threshold.
+
+On CUDA, `nvidia-smi` polls the GPUMD process about twice a second throughout
+each launch. `peak_mib` records the largest reading for each GPU UUID across
+all repeats. Sampling may miss short peaks and can affect timing. Missing
+tools, unsupported drivers, missing devices or inconsistent UUID sets leave
+the aggregate peak null. The console prints `UNAVAILABLE` and the JSON
+retains each sample's status and readings. HIP memory sampling is unavailable.
+
+## Results
+
+The final line reports PASS, FAIL or ERROR. Failures return a nonzero exit
+status and preserve the run directory. Successful runs remove it unless
+`--keep` is set. Use `--fail-fast` to stop at the first incorrect result.
+The default timeout is 900 seconds per process, adjustable with `--timeout`.
+There are no automatic retries.
+
+The JSON report records the revision, executable and input hashes, devices,
+skip reasons, timings, comparison metrics and failures. `summary` counts
+correctness checks, including benchmark preflight checks. `performance_summary`
+counts individual benchmark samples including the single-device reference.
+`NOT_RUN` counts planned work left incomplete. Optional and inapplicable cases
+appear under `skipped`. The default report path is next to the temporary run
+directory. Use a distinct `--report` for each run.

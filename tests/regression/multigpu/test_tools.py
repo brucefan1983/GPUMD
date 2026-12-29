@@ -12,9 +12,6 @@
 # along with GPUMD. If not, see <https://www.gnu.org/licenses/>.
 # Major contributors: Zheyong Fan (NEP multi-GPU release tests).
 
-
-"""CPU-only parser, physical-oracle and temporary-runner checks."""
-
 import contextlib
 import io
 import math
@@ -36,7 +33,6 @@ import performance
 import runner
 from specs import Case
 
-# A zero-force temporary executable exercises controller behavior, not NEP physics.
 REPORT = '''Run performance: {atoms} atoms, {steps} steps, {layout}
 ---------------------------------------------------------------
 Section               Wall time (s)        ms/step      % Total
@@ -88,7 +84,6 @@ def xyz(path, chosen, time, is_restart=False, positions_only=False):
     with open(path, 'w' if is_restart else 'a') as out:
         out.write(str(len(chosen)) + '\n' + meta + '\n')
         for a in chosen:
-            # Input schema: species pos vel mass group. Restart order differs.
             mass, group = a[7], a[8]
             row = a[:4]
             if not positions_only:
@@ -164,17 +159,6 @@ class ToolTests(unittest.TestCase):
         with self.assertRaises(checks.CheckError):
             data = dict(frame['data'], id=[2, 1])
             checks.compare_frame(frame, dict(frame, data=data), 'pair', (1e-6, 0))
-
-    def test_cuda_startup_error(self):
-        message = ('CUDA Error:\n    File:       utilities/main_common.cu\n    Line:       50\n'
-                   '    Error code: 1\n    Error text: invalid argument\n\nGPU information:\n')
-        self.assertTrue(runner.cuda_startup_error(1, message))
-        self.assertFalse(runner.cuda_startup_error(0, message))
-        self.assertFalse(runner.cuda_startup_error(1, message + 'Started running GPUMD.'))
-        self.assertFalse(runner.cuda_startup_error(1, message + 'number of GPUs = 1\n'))
-        self.assertFalse(runner.cuda_startup_error(1, message.replace('50', '51')))
-        self.assertFalse(runner.cuda_startup_error(1, message.replace('code: 1', 'code: 700')))
-        self.assertFalse(runner.cuda_startup_error(1, message + message))
 
     def setUp(self):
         self.temp = tempfile.TemporaryDirectory()
@@ -534,7 +518,7 @@ class ToolTests(unittest.TestCase):
             self.assertEqual(hip['ROCR_VISIBLE_DEVICES'], '2,5')
             self.assertEqual(hip['HIP_VISIBLE_DEVICES'], 'GPU-a,GPU-b')
             self.assertNotIn('CUDA_VISIBLE_DEVICES', hip)
-            for device in ('', ' ', '0,,2', '1,1', '-1', 'foo', '0,1,2,3,4,5,6,7,8'):
+            for device in ('', ' ', '0,,2', '1,1', '0,00', '-1', 'foo', '0,1,2,3,4,5,6,7,8'):
                 with self.assertRaises(checks.CheckError):
                     runner.devices('cuda', device)
 
@@ -561,6 +545,9 @@ class ToolTests(unittest.TestCase):
                     normal.replace('Finished running GPUMD.', ''), normal + 'CUDA Error'):
             with self.assertRaises(checks.CheckError):
                 runner.validate_log(case, 'physical', 2, 0, bad, 'cuda')
+        case.spec['atoms'] = 10
+        with self.assertRaises(checks.CheckError):
+            runner.validate_log(case, 'physical', 2, 0, normal.replace('10 atoms', '9 atoms'), 'cuda')
         case.kind, case.reason = 'fallback', 'mc.'
         runner.validate_log(case, 'physical', 2, 0, two + fallback + end, 'cuda')
         runner.validate_log(case, 'single', 1, 0, single + end, 'cuda')
@@ -569,6 +556,10 @@ class ToolTests(unittest.TestCase):
                 runner.validate_log(case, 'physical', 2, 0, bad, 'cuda')
         case.kind, case.reason = 'reject', 'partition direction'
         runner.validate_log(case, 'logical', 2, 1, single + 'Input Error: partition direction', 'cuda')
+        for status, log in ((2, 'Input Error: partition direction'), (1, 'partition direction\nInput Error: x'),
+                            (1, 'Input Error: partition direction\nInput Error: y')):
+            with self.assertRaises(checks.CheckError):
+                runner.validate_log(case, 'logical', 2, status, single + log, 'cuda')
         case.spec['neighbor_limit'] = 1
         for key, name in (('radial', 'qnep3_overflow'), ('angular', 'qnep3_vdw_overflow')):
             case.name = name
@@ -605,7 +596,7 @@ class ToolTests(unittest.TestCase):
                     self.assertEqual(pbc[1].upper().split()['xyz'.index(case.axis)], 'T', key)
         a = cli.arguments(['--mode', 'full', '--execution', 'both', '--devices', '7,3'])
         skip = []
-        tasks = cli.plan(a, base, cli.execution_modes(a, skip), skip)
+        tasks = cli.plan(a, base, cli.execution_modes(a), skip)
         self.assertEqual(set(tasks), set(range(1, 9)))
         self.assertEqual(tasks[2]['nvt_nhc'], ['physical'])
         self.assertEqual(tasks[3]['nvt_nhc'], ['logical'])
@@ -617,13 +608,14 @@ class ToolTests(unittest.TestCase):
         self.assertEqual(set(cli.plan(a, base, ['physical'], [])[2]), {'sum', 'average'})
         a.partitions = [4]
         with self.assertRaises(checks.CheckError):
-            cli.execution_modes(a, [])
+            cli.execution_modes(a)
         a.partitions = []
         a.devices = ['7']
-        self.assertEqual(cli.execution_modes(a, []), ['logical'])
+        with self.assertRaises(checks.CheckError):
+            cli.execution_modes(a)
         a.execution = 'physical'
         with self.assertRaises(checks.CheckError):
-            cli.execution_modes(a, [])
+            cli.execution_modes(a)
 
     def test_wrong_stress_and_bad_numeric_output(self):
         directory, initial, spec = self.sample()
@@ -651,7 +643,46 @@ class ToolTests(unittest.TestCase):
         self.assertEqual((path / 'prefix/restart.xyz').read_bytes(),
                          (path / 'continuation/model.xyz').read_bytes())
 
-    def test_performance_physical_and_logical(self):
+    def test_partition_selection(self):
+        for execution, partitions in (('physical', '1'), ('logical', '2,2'), ('logical', '0'),
+                                      ('physical', '3'), ('logical', '9'), ('logical', '')):
+            with self.assertRaises(checks.CheckError):
+                args = cli.arguments(['--single', 'gpumd', '--mode', 'performance', '--execution', execution,
+                                      '--devices', '7,3', '--partitions', partitions])
+                cli.benchmark_targets(args, cli.execution_modes(args))
+        args = cli.arguments(['--single', 'gpumd', '--mode', 'performance', '--execution', 'both',
+                              '--devices', '0,1,2,3,4,5,6,7'])
+        targets = cli.benchmark_targets(args, cli.execution_modes(args))
+        self.assertEqual([p for kind, p in targets if kind == 'physical'], list(range(2, 9)))
+
+    def test_device_memory(self):
+        with patch.object(performance.shutil, 'which', return_value='/bin/nvidia-smi'):
+            memory = performance.DeviceMemory('cuda', 2)
+            self.assertEqual(performance.DeviceMemory('hip', 1).result()['status'], 'UNAVAILABLE')
+        memory.update(12, '13, GPU-a, 2500\n12, GPU-a, 400')
+        self.assertEqual(memory.result()['status'], 'UNAVAILABLE')
+        memory.update(12, '12, GPU-a, 300\n12, GPU-b, 700')
+        result = memory.result()
+        self.assertEqual(result['status'], 'SAMPLED')
+        self.assertEqual(result['peak_mib'], {'GPU-a': 400, 'GPU-b': 700})
+        self.assertEqual(result['samples'], 2)
+        for text in ('12, GPU-a, [N/A]', '12, GPU-a, 1\n12, GPU-a, 2', '12, [N/A], 42'):
+            with self.assertRaises(ValueError):
+                memory.update(12, text)
+
+    def test_failed_preflight_prevents_benchmark(self):
+        path = self.root / 'performance.json'
+        args = ['--mode', 'performance', '--phase', 'solid', '--devices', '4,2', '--execution', 'physical',
+                '--single', str(self.executable('single')), '--work-dir', str(self.root), '--report', str(path)]
+        with patch.dict(os.environ, {'NEP_TEST_EMULATOR_FAIL': '1'}), contextlib.redirect_stdout(io.StringIO()):
+            self.assertEqual(cli.main(args), 1)
+        report = json.loads(path.read_text())
+        self.assertEqual(report['summary']['FAIL'], 1)
+        self.assertEqual(report['performance_summary'], dict(planned=6, PASS=0, FAIL=0, NOT_RUN=6))
+        self.assertFalse(report['performance'])
+
+    @patch.object(performance.shutil, 'which', return_value=None)
+    def test_performance_physical_and_logical(self, which):
         args = cli.arguments(['--single', str(self.executable('single')), '--devices', '0,1,2',
                               '--zheyong', str(self.executable('logical'))])
         report = {'executables': {}, 'performance': []}
@@ -667,6 +698,26 @@ class ToolTests(unittest.TestCase):
         self.assertNotIn('efficiency', logical)
         self.assertEqual(physical['efficiency'], 1 / 6)
         self.assertEqual(logical['samples'], physical['samples'])
+        self.assertEqual(physical['speedup'], .5)
+        self.assertEqual(physical['peer_access'], ['cannot'])
+        self.assertEqual(logical['peer_access'], [])
+        self.assertEqual(report['performance_summary'], dict(planned=9, PASS=9, FAIL=0, NOT_RUN=0))
+        for row in (single, logical, physical):
+            self.assertIsNone(row['peak_mib'])
+            self.assertTrue(all(m['status'] == 'UNAVAILABLE' for m in row['memory']))
+
+    def test_performance_failure_retains_counts(self):
+        args = cli.arguments(['--single', str(self.executable('single')), '--devices', '0,1'])
+        report = {'executables': {}, 'performance': []}
+        case = Case('solid', 'performance', {'model.xyz': cases.state_text(self.tiny),
+                                             'run.in': cases.performance('solid')})
+        with contextlib.redirect_stdout(io.StringIO()), patch.object(performance.shutil, 'which', return_value=None), \
+                patch.object(performance, 'benchmark', return_value=(case, 999)):
+            run = runner.Runner(self.root, args, ['physical'], report)
+            with self.assertRaises(checks.CheckError):
+                performance.run(run, [('physical', 2)], ['solid'])
+        self.assertEqual(report['performance_summary'], dict(planned=6, PASS=0, FAIL=1, NOT_RUN=5))
+        self.assertIn('error', report['performance'][0]['results'][0])
 
     def test_runner_reference_reuse_report_and_cleanup(self):
         text, spec = cases.correctness('axis_x')

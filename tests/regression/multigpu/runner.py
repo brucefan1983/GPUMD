@@ -8,7 +8,6 @@ import shutil
 import signal
 import subprocess
 import sys
-import time
 
 import checks
 from checks import CheckError, exact, require_metrics
@@ -30,7 +29,7 @@ def devices(backend, selection):
     exact(len(set(values)) == len(values) and 1 <= len(values) <= 8,
           'Select 1 to 8 distinct devices')
     for value in values:
-        exact(re.fullmatch(r'(?:\d+|(?:GPU|MIG|MIG-GPU)-[\w./-]+)', value),
+        exact(re.fullmatch(r'(?:0|[1-9][0-9]*|(?:GPU|MIG)-[a-zA-Z0-9][a-zA-Z0-9/-]*)', value),
               f'Invalid device {value!r}')
     return values
 
@@ -51,7 +50,7 @@ def environment(backend, visible, kind, p, override=None):
 
 def validate_log(case, kind, p, status, log, backend):
     finished = 'Finished running GPUMD.' in log
-    failed = 'CUDA Error' in log or 'HIP Error' in log
+    failed = any(message in log for message in ('CUDA Error', 'HIP Error', 'GPU BLAS Error'))
     if failed:
         diagnostic = re.search(r'Error text:\s*([^\n]+)', log)
         raise CheckError(diagnostic[1] if diagnostic else f'{backend} runtime error')
@@ -62,8 +61,8 @@ def validate_log(case, kind, p, status, log, backend):
     reports = list(RUN_PERFORMANCE_RE.finditer(raw))
     limit = case.spec.get('neighbor_limit')
     if case.kind in NEGATIVE:
-        exact(status != 0 and not finished, 'Expected failure, GPUMD succeeded')
-        exact(status > 0 and 'Input Error' in log and case.reason in log,
+        diagnostic = log.partition('Input Error:')[2]
+        exact(status == 1 and not finished and log.count('Input Error:') == 1 and case.reason in diagnostic,
               f'Expected input error containing {case.reason!r}')
         if case.name == 'geometry_shrink':
             exact(f'GPU partitions along x = {p}.' in log and len(reports) == 1
@@ -107,6 +106,9 @@ def validate_log(case, kind, p, status, log, backend):
         layout += f' along {case.axis}'
     exact([int(m['steps']) for m in reports] == steps and
           all(m['devices'].decode() == layout for m in reports), 'Unexpected run performance header')
+    if 'atoms' in case.spec:
+        atoms = re.findall(r'^Run performance: (\d+) atoms?,', log, re.M)
+        exact(atoms == [str(case.spec['atoms'])] * len(steps), 'Unexpected benchmark atom count')
     rates = [float(m['rate']) for m in reports]
     elapsed = [float(m['elapsed']) for m in reports]
     exact(all(math.isfinite(x) and x > 0 for x in rates + elapsed), 'Invalid timing records')
@@ -127,27 +129,24 @@ def stage(files, directory):
             dest.write_text(value, encoding='utf-8')
 
 
-def run_process(binary, directory, env, timeout, log):
+def run_process(binary, directory, env, timeout, log, monitor=None):
     with log.open('w') as stream:
         process = subprocess.Popen([str(binary)], cwd=directory, env=env, stdout=stream,
                                    stderr=subprocess.STDOUT, start_new_session=True)
         try:
+            if monitor is not None:
+                monitor.start(process.pid)
             return process.wait(timeout=timeout)
-        except (subprocess.TimeoutExpired, KeyboardInterrupt):
+        except BaseException:
             try:
                 os.killpg(process.pid, signal.SIGKILL)
             except ProcessLookupError:
                 pass
             process.wait()
             raise
-
-
-def cuda_startup_error(status, text):
-    return (status > 0 and 'GPU information:' in text and 'number of GPUs =' not in text
-            and text.count('CUDA Error:') == 1 and 'Started running GPUMD.' not in text
-            and re.search(r'CUDA Error:\s*File:\s*(?:\S*/)?utilities/main_common\.cu\s+'
-                          r'Line:\s*50\s+Error code:\s*1\s+Error text:\s*invalid argument\s*(?:\n|$)', text)
-            is not None)
+        finally:
+            if monitor is not None:
+                monitor.stop()
 
 
 class Runner:
@@ -188,7 +187,7 @@ class Runner:
             parts.append((name, digest))
         return hashlib.sha256(repr(parts).encode()).hexdigest()
 
-    def execute(self, case, kind, p, directory):
+    def execute(self, case, kind, p, directory, monitor=None):
         build = 'logical' if kind == 'logical' else 'single'
         binary = self.binaries[build]
         expected = self.report['executables'][build]['sha256']
@@ -199,15 +198,8 @@ class Runner:
         stage(case.files, directory)
         for i in range(case.spec.get('executions', 1)):
             path = directory / ('run.log' if not i else f'run-{i+1}.log')
-            for attempt, delay in enumerate((2, 5, 0), 1):
-                status = run_process(binary, directory, env, self.args.timeout, path)
-                log = path.read_text(errors='replace')
-                if not delay or self.args.backend != 'cuda' or not cuda_startup_error(status, log):
-                    break
-                saved = path.rename(path.with_name(f'{path.stem}-startup-{attempt}.log'))
-                self.report.setdefault('startup_failures', []).append(str(saved))
-                print(f'CUDA startup failed. Saved {saved}. Retrying in {delay}s.')
-                time.sleep(delay)
+            status = run_process(binary, directory, env, self.args.timeout, path, monitor)
+            log = path.read_text(errors='replace')
             try:
                 info = validate_log(case, kind, p, status, log, self.args.backend)
             except CheckError as error:

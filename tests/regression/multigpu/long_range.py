@@ -125,7 +125,11 @@ def check_efield(path, control):
             exact(abs(value - delta) < 1e-5, f'{path}: electric field on atom {i}, component {d}')
 
 
-def check_derivative(path, control):
+def check_derivative(path, control, pppm=False):
+    if pppm:
+        for folder in (path, control):
+            exact('PPPM mesh:' in (folder / 'run.log').read_text(errors='replace'),
+                  f'{folder}: missing PPPM mesh')
     plus, = frames(path / 'state.xyz')
     minus, = frames(control / 'state.xyz')
     u, v = plus['data'], minus['data']
@@ -221,9 +225,17 @@ def cases(repo, p):
         yield case(name, model, 'ewald', xyz=displaced(p, .025), steps=1, counts=(2,), dt='1e-12',
                    spec=dict(control=name + '_minus', compare_control=check_derivative))
 
+    for shift, suffix in ((-.025, '_minus'), (.025, '')):
+        control = {} if suffix else dict(
+            control='qnep1_pppm_derivative_minus', compare_control=partial(check_derivative, pppm=True))
+        yield case('qnep1_pppm_derivative' + suffix, 'qnep1', 'pppm .25', xyz=displaced(p, shift),
+                   steps=1, counts=(2, 3, 8), dt='1e-12', spec=control)
+    models['nep'] = auxiliary_model('nep', 5.5, 671, 'H O')
     extra = {'aux.txt': qnep.replace('\n1.4\n', '\n.95\n').replace('\n-1.6\n', '\n-1.1\n')}
     yield case('qnep_mixed', prefix=('potential aux.txt', 'potential_mode average'),
-               extra={'aux.txt': auxiliary_model('nep', 5.5, 671, 'H O')}, counts=(2, 3))
+               extra={'aux.txt': models['nep']}, counts=(2, 3))
+    yield case('qnep_mixed_nep_first', 'nep', prefix=('potential aux.txt', 'potential_mode average'),
+               extra={'aux.txt': models['qnep3_vdw']}, counts=(2, 3))
     yield case('qnep_average', prefix=('potential aux.txt', 'potential_mode average'), extra=extra)
     actions = ('active 1 1 1 1 0 aux.txt', 'dump_observer 1 1 1 1 aux.txt')
     outputs = ('active.out', 'active.xyz', 'observer0.out', 'observer1.out', 'observer0.xyz', 'observer1.xyz')
@@ -262,14 +274,31 @@ def cases(repo, p):
                    {**files, 'run.in': '\n'.join(commands) + '\n'},
                    ('active.out',) if keyword == 'active' else ('observer0.out', 'observer1.out'),
                    (2, 3), kind='fallback', reason=keyword + '.')
+
+    def overflow(name, model, kind, combined=False):
+        commands = ['potential nep.txt']
+        files = {'model.xyz': interfaces(p), 'nep.txt': model}
+        if combined:
+            commands += ['potential aux.txt', 'potential_mode average']
+            files['aux.txt'] = models['nep'].replace('100 80', '1 80', 1)
+        commands += ['kspace pppm', 'time_step .05', 'ensemble nve', 'run 1']
+        files['run.in'] = '\n'.join(commands) + '\n'
+        return Case(name, 'long_range', files, (), (2,), kind='reject',
+                    reason=f'NEP {kind} neighbor count for atom', spec=dict(neighbor_limit=1))
+
+    for model, kind in (('qnep1', 'radial'), ('qnep2', 'angular'), ('qnep3', 'radial'),
+                        ('qnep3_vdw', 'angular'), ('nep_vdw', 'radial')):
+        value = models[model]
+        text = value if isinstance(value, str) else value.read_text()
+        limits = '1 128' if kind == 'radial' else '128 1'
+        tiny = text.replace('cutoff 6 4 128 128', 'cutoff 6 4 ' + limits, 1)
+        exact(tiny != text, 'Unexpected neighbor limits for ' + model)
+        yield overflow(model + '_overflow', tiny, kind)
+        if model == 'qnep3_vdw':
+            yield overflow('qnep_mixed_overflow_radial', text, 'radial', combined=True)
+            yield overflow('qnep_mixed_overflow_angular', tiny, 'angular', combined=True)
+
     slab = interfaces(p).replace('T T T', 'T T F')
-    for model, limits in (('qnep3', '1 128'), ('qnep3_vdw', '128 1')):
-        potential = models[model].read_text().replace('cutoff 6 4 128 128', 'cutoff 6 4 ' + limits, 1)
-        files = {'nep.txt': potential, 'model.xyz': interfaces(p),
-                 'run.in': 'potential nep.txt\ntime_step .05\nensemble nve\nrun 1\n'}
-        kind = 'radial' if model == 'qnep3' else 'angular'
-        yield Case(model + '_overflow', 'long_range', files, (), (2,), kind='reject',
-                   reason=f'NEP {kind} neighbor count for atom', spec=dict(neighbor_limit=1))
     for name, model, xyz, reason in (
             ('vdw_open', 'nep_vdw', slab, 'Cannot use non-periodic boundaries for vdW NEP models.'),
             ('qnep_open', 'qnep3', slab.replace('T T F', 'T F T'), 'qNEP MD supports only'),

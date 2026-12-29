@@ -12,9 +12,6 @@
 # along with GPUMD. If not, see <https://www.gnu.org/licenses/>.
 # Major contributors: Zheyong Fan (NEP multi-GPU release tests).
 
-
-"""Strict standard-library readers and independent MD output checks."""
-
 from array import array
 from itertools import zip_longest
 import math
@@ -132,7 +129,6 @@ def thermo_rows(path, expected=None):
     with Path(path).open() as stream:
         for line in stream:
             stripped = line.strip()
-            # GPUMD writes a comment header at the start of each run segment.
             if not stripped or stripped.startswith('#'):
                 continue
             row = numbers(line.split(), str(path))
@@ -220,7 +216,6 @@ def check_crossings(initial, frame, p, axis):
 
 
 def check_run(directory, initial, spec):
-    """Check each executable independently before any baseline comparison."""
     directory = Path(directory)
     n = initial['n']
     metrics = {}
@@ -261,8 +256,6 @@ def check_run(directory, initial, spec):
         metrics[prefix + 'temperature_from_ke'] = metric([2 * ke / (3 * n * 8.617343e-5)],
                                                          [temperature], 1e-5, 1e-8)
         total_virial = header(frame, 'virial', 9)
-        # The header is symmetric; its upper triangle is the sum of the matching
-        # per-atom components. Do not assume per-atom tensors are symmetric.
         for d in (0, 1, 2, 4, 5, 8):
             metrics[prefix + 'virial_sum:{}'.format(d)] = metric(
                 [math.fsum(data['virial'][d::9]) / n], [total_virial[d] / n], 1e-8)

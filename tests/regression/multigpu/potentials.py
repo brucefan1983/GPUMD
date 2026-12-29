@@ -87,6 +87,13 @@ def nep_models(potential, p):
         commands = ['potential nep.txt', 'time_step .05', 'ensemble ' + ensemble, 'run 4']
         yield trajectory(name, files, commands, partitions=(2, 3))
 
+    files = {'model.xyz': model, 'nep.txt': potential, 'temp.txt': temperature_model(potential)}
+    pair = ['potential nep.txt', 'potential temp.txt']
+    for name, order, comparison in (('temperature_last', pair, {}),
+                                    ('temperature_first', pair[::-1], {'control': 'temperature_last'})):
+        commands = order + ['potential_mode average', 'time_step .01', 'ensemble nvt_ber 300 500 100', 'run 4']
+        yield trajectory(name, files, commands, partitions=(2, 3), spec=comparison)
+
     larger = zbl.replace('cutoff 5 5 53 53', 'cutoff 5.7 5.7 96 96')
     exact(larger != zbl and zbl != potential, 'Unexpected Si NEP header')
     files = {'model.xyz': silicon(nx=44, crossing=True), 'nep.txt': potential, 'second.txt': larger}

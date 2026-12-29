@@ -57,10 +57,13 @@ def catalogue(p=2, names=None):
 
 
 def selection(value, choices, label):
-    values = value.split(',') if value else []
+    if value is None:
+        return []
+    values = value.split(',')
+    exact(len(set(values)) == len(values), f'Duplicate {label}: {value}')
     invalid = set(values) - set(choices)
     exact(not invalid, f'Unknown {label}: {sorted(invalid)}')
-    return list(dict.fromkeys(values))
+    return values
 
 
 def arguments(argv):
@@ -88,30 +91,30 @@ def arguments(argv):
         return args
     if not math.isfinite(args.timeout) or args.timeout <= 0 or args.repeats < 1:
         parser.error('timeout and repeats must be positive')
-    if args.mode == 'performance' and (args.case or args.group):
+    if args.mode == 'performance' and any(v is not None for v in (args.case, args.group, args.features)):
         parser.error('Use --phase to select a benchmark')
     if args.mode == 'correctness':
         args.mode = 'full'
     args.devices = devices(args.backend, args.devices)
     args.features = selection(args.features, FEATURES, 'features')
     args.partitions = [int(x) for x in selection(args.partitions, map(str, range(1, 9)), 'partitions')]
+    if args.partitions and 1 in args.partitions:
+        exact(args.execution != 'physical' and args.mode != 'performance',
+              'P=1 is only available for logical correctness checks')
     if not args.single:
         args.single = Path(find_executable(REPO, 'gpumd'))
     return args
 
 
-def execution_modes(args, skipped):
+def execution_modes(args):
     modes = []
     if args.execution != 'physical':
         modes.append('logical')
     if args.execution != 'logical':
-        if len(args.devices) < 2:
-            exact(args.execution == 'both' and not args.partitions, 'Physical mode requires at least two GPUs')
-            skipped.append('physical: only one device selected')
-        else:
-            exact(not any(p > len(args.devices) for p in args.partitions),
-                  'Requested partition count exceeds visible physical GPUs')
-            modes.append('physical')
+        exact(len(args.devices) >= 2, 'Physical mode requires at least two GPUs')
+        exact(not any(p > len(args.devices) for p in args.partitions),
+              'Requested partition count exceeds visible physical GPUs')
+        modes.append('physical')
     return modes
 
 
@@ -156,6 +159,10 @@ def plan(args, catalogue, modes, skipped):
     exact(tasks, 'No applicable correctness checks selected')
     missing = set(names) - {name for table in tasks.values() for name in table}
     exact(not missing, f'No applicable target for requested cases: {sorted(missing)}')
+    executions = {mode for table in tasks.values() for requested in table.values() for mode in requested}
+    exact(executions == set(modes), f'No checks for requested execution: {sorted(set(modes) - executions)}')
+    missing = set(args.partitions) - tasks.keys()
+    exact(not missing, f'No checks for requested partition counts: {sorted(missing)}')
     return tasks
 
 
@@ -172,7 +179,7 @@ def run_cases(runner, tasks, base):
     passed = True
     for p in sorted(tasks):
         selected = tasks[p]
-        models = base if p == 2 else catalogue(p, selected)
+        models = base if p == 2 or set(selected) == {'si_x'} else catalogue(p, selected)
         exact(set(selected) <= models.keys(), f'Missing cases at P={p}')
         for name, modes in selected.items():
             case = models[name]
@@ -205,6 +212,8 @@ def describe(base):
 
 
 def revision():
+    if not shutil.which('git'):
+        return None
     result = subprocess.run(['git', 'rev-parse', 'HEAD'], cwd=REPO, capture_output=True, text=True)
     return result.stdout.strip() if not result.returncode else None
 
@@ -212,19 +221,23 @@ def revision():
 def main(argv=None):
     try:
         args = arguments(argv)
-        base = catalogue()
         if args.list:
-            describe(base)
+            describe(catalogue())
             return 0
         skipped = []
-        modes = execution_modes(args, skipped)
+        modes = execution_modes(args)
         targets = benchmark_targets(args, modes) if args.mode in ('all', 'performance') else []
+        phases = list(cases.PERFORMANCE) if args.phase == 'both' else [args.phase]
         if args.mode == 'performance':
+            base = {'si_x': cases.silicon_case(REPO, 'x')}
             tasks = {}
-            for mode, p in targets:
-                tasks.setdefault(p, {}).setdefault('si_x', []).append(mode)
         else:
+            base = catalogue()
             tasks = plan(args, base, modes, skipped)
+        for mode, p in targets:
+            checks = tasks.setdefault(p, {}).setdefault('si_x', [])
+            if mode not in checks:
+                checks.append(mode)
         if args.work_dir:
             args.work_dir.mkdir(exist_ok=True, parents=True)
         root = Path(tempfile.mkdtemp(prefix='gpumd-partitions-', dir=args.work_dir)).resolve()
@@ -235,6 +248,8 @@ def main(argv=None):
     report = dict(mode=args.mode, execution=args.execution, backend=args.backend, devices=args.devices,
                   features=args.features, executables={}, checks=[], skipped=skipped, performance=[],
                   planned=sum(len(v) for table in tasks.values() for v in table.values()), status='ERROR')
+    if targets:
+        report['performance_summary'] = performance.summary(targets, phases)
     print(f'GPUMD {args.mode} | {args.backend} devices {",".join(args.devices)} | work {root}')
     for reason in skipped:
         print('SKIP', reason)
@@ -245,8 +260,9 @@ def main(argv=None):
             print('Performance preflight only. Full correctness suite NOT_RUN.')
         ok = run_cases(runner, tasks, base)
         if ok and targets:
-            phases = list(cases.PERFORMANCE) if args.phase == 'both' else [args.phase]
             performance.run(runner, targets, phases)
+            totals = report['performance_summary']
+            exact(totals['PASS'] == totals['planned'], 'Incomplete performance run')
         report['status'] = 'PASS' if ok else 'FAIL'
     except (KeyboardInterrupt, Exception) as error:
         report['error'] = f'{type(error).__name__}: {error}'
@@ -255,7 +271,14 @@ def main(argv=None):
         totals = Counter(row.get('status', 'ERROR') for row in report['checks'])
         totals['NOT_RUN'] = report['planned'] - len(report['checks'])
         report['summary'] = dict(totals)
-        print(f"{report['status']} {dict(totals)}, {len(skipped)} skipped")
+        print(f"Correctness {totals['PASS']} passed, {totals['FAIL']} failed, {totals['ERROR']} errors, "
+              f"{len(skipped)} skipped, {totals['NOT_RUN']} not run")
+        if targets:
+            samples = report['performance_summary']
+            print(f"Performance {samples['PASS']}/{samples['planned']} samples passed, "
+                  f"{samples['FAIL']} failed, {samples['NOT_RUN']} not run")
+        else:
+            print('Performance NOT_RUN')
         for mode in ('logical', 'physical'):
             rows = [r for r in report['checks'] if r['execution'] == mode]
             counts = sorted({r['p'] for r in rows if r.get('partitions') and r.get('status') == 'PASS'})
@@ -265,10 +288,11 @@ def main(argv=None):
         report_path.parent.mkdir(exist_ok=True, parents=True)
         report_path.write_text(json.dumps(report, indent=2, allow_nan=False) + '\n')
         print('Report:', report_path.resolve())
-        if args.keep or report['status'] != 'PASS' or report.get('startup_failures'):
+        if args.keep or report['status'] != 'PASS':
             print('Retained run files:', root)
         else:
             shutil.rmtree(root)
+        print(f"===== GPUMD {args.mode} | {args.execution} | {report['status']} =====")
     return int(report['status'] != 'PASS')
 
 
