@@ -54,7 +54,7 @@ For the CMake build, AMD GPUs through ROCm/HIP, and optional interfaces, follow 
 From the repository root (`GPUMD/`), run:
 
 ```bash
-(cd examples/gpumd_dynamic && ../../src/gpumd)
+(cd examples/gpumd_dynamic && CUDA_VISIBLE_DEVICES=0 ../../src/gpumd)
 ```
 
 The executable reads `run.in` and `model.xyz` in the working directory. This example uses the supplied model at `examples/nep_train/nep.txt`; keep the example directory structure intact, or update the potential path in `run.in`.

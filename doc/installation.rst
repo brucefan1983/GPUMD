@@ -92,13 +92,21 @@ See the repository's `examples <https://github.com/brucefan1983/GPUMD/tree/maste
 GPU selection
 =============
 
-Ordinary MD uses the first visible GPU. NeSK uses one GPU.
+GPUMD can distribute an MD simulation across up to eight visible GPUs on a single node.
+For multi-GPU MD, the simulation cell must be sufficiently long in at least one periodic direction.
+
+NeSK uses one GPU.
 NEP training uses all visible GPUs, and :ref:`replica dynamics <kw_multi_replica>` distributes complete replicas across them.
 
 On CUDA systems, select devices with ``CUDA_VISIBLE_DEVICES``.
-For example, run MD on GPU 1::
 
-   CUDA_VISIBLE_DEVICES=1 gpumd
+Run a small MD example on GPU 0::
+
+   CUDA_VISIBLE_DEVICES=0 gpumd
+
+Run a large MD simulation on GPUs 0 and 1::
+
+   CUDA_VISIBLE_DEVICES=0,1 gpumd
 
 Train a model on GPUs 0 and 1::
 

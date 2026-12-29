@@ -5,7 +5,7 @@ This example performs a one-step, zero-time-step GPUMD calculation with the NEP 
 Run:
 
 ```bash
-/path/to/gpumd
+CUDA_VISIBLE_DEVICES=0 /path/to/gpumd
 python3 check_force.py
 ```
 

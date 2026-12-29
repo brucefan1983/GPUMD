@@ -5,7 +5,7 @@ This example runs 10,000 steps of NVT Langevin molecular dynamics at 300 K using
 Run:
 
 ```bash
-/path/to/gpumd
+CUDA_VISIBLE_DEVICES=0 /path/to/gpumd
 python3 plot_thermo.py
 ```
 
