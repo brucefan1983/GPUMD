@@ -1530,28 +1530,6 @@ public:
   };
 
   virtual void compute_partitions(const Batch& batch) = 0;
-
-protected:
-  struct Reciprocal_Atoms {
-    float* charge[MultiGPU::max_partitions];
-    const float* C6[MultiGPU::max_partitions];
-    float* D_real[MultiGPU::max_partitions];
-    float* D_C6[MultiGPU::max_partitions];
-  };
-
-  void compute_pppm(
-    MultiGPU& devices,
-    const Box& box,
-    const Reciprocal_Atoms& atoms,
-    float alpha,
-    bool need_peratom_virial,
-    double mesh_spacing,
-    bool has_charge,
-    bool has_vdw);
-
-private:
-  struct Mesh;
-  std::unique_ptr<Mesh> mesh_;
 };
 
 namespace
@@ -1587,7 +1565,7 @@ struct Mesh_Average {
 };
 }
 
-struct Force::Collective::Mesh {
+struct Partitioned_PPPM::Mesh {
   struct FFT {
     FFT_Layout layout;
     GPU_Vector<gpufftComplex> grid;
@@ -1656,7 +1634,7 @@ static void transform_data(gpufftHandle plan, gpufftComplex* values, int directi
     PRINT_INPUT_ERROR("Distributed FFT failed.");
 }
 
-void Force::Collective::Mesh::reset_fft(MultiGPU& devices)
+void Partitioned_PPPM::Mesh::reset_fft(MultiGPU& devices)
 {
   const int count = devices.number_of_partitions();
   if (fft) {
@@ -1731,7 +1709,7 @@ static __global__ void unpack_transpose(
   }
 }
 
-void Force::Collective::Mesh::transform(MultiGPU& devices, bool inverse)
+void Partitioned_PPPM::Mesh::transform(MultiGPU& devices, bool inverse)
 {
   const int batch = inverse ? fields : 1;
   const int direction = inverse ? GPUFFT_INVERSE : GPUFFT_FORWARD;
@@ -1984,7 +1962,7 @@ evaluate_modes(PPPM::Para para, FFT_Layout layout, bool vdw, gpufftComplex* mesh
   }
 }
 
-void Force::Collective::Mesh::locate(
+void Partitioned_PPPM::Mesh::locate(
   MultiGPU& devices, const Box& box, const Reciprocal_Atoms& atoms, const char* label)
 {
   const int count = devices.number_of_partitions();
@@ -2036,7 +2014,7 @@ void Force::Collective::Mesh::locate(
     para.print_force_error(devices.number_of_atoms(), box, squared_charge, label);
 }
 
-void Force::Collective::Mesh::exchange(MultiGPU& devices, bool reverse, unsigned* sources)
+void Partitioned_PPPM::Mesh::exchange(MultiGPU& devices, bool reverse, unsigned* sources)
 {
   const int count = devices.number_of_partitions();
   std::fill_n(sources, count, 0u);
@@ -2081,7 +2059,7 @@ void Force::Collective::Mesh::exchange(MultiGPU& devices, bool reverse, unsigned
 }
 
 template <int nfields>
-void Force::Collective::Mesh::apply_mesh(
+void Partitioned_PPPM::Mesh::apply_mesh(
   MultiGPU& devices, const Reciprocal_Atoms& atoms, bool vdw, Mesh_Average average)
 {
   for (auto local : make_atom_range(&devices)) {
@@ -2120,7 +2098,7 @@ void Force::Collective::Mesh::apply_mesh(
   }
 }
 
-void Force::Collective::Mesh::channel(MultiGPU& devices, const Reciprocal_Atoms& atoms, bool vdw)
+void Partitioned_PPPM::Mesh::channel(MultiGPU& devices, const Reciprocal_Atoms& atoms, bool vdw)
 {
   const int count = devices.number_of_partitions();
   apply_mesh<0>(devices, atoms, vdw, {});
@@ -2169,7 +2147,11 @@ void Force::Collective::Mesh::channel(MultiGPU& devices, const Reciprocal_Atoms&
   wait_for_receivers(devices, sources);
 }
 
-void Force::Collective::compute_pppm(
+Partitioned_PPPM::Partitioned_PPPM() = default;
+
+Partitioned_PPPM::~Partitioned_PPPM() = default;
+
+void Partitioned_PPPM::compute(
   MultiGPU& devices,
   const Box& box,
   const Reciprocal_Atoms& atoms,
@@ -2284,7 +2266,7 @@ public:
         devices.exchange_inner(atoms.charge);
     }
 
-    compute_pppm(
+    pppm_.compute(
       devices,
       box,
       atoms,
@@ -2331,6 +2313,7 @@ private:
   Model model_;
   bool needs_ghost_charge_;
   NEP_Slab slab_;
+  Partitioned_PPPM pppm_;
   struct Partition {
     typename Model::ANN ann;
     NEP_Charge_Data data;
@@ -2465,6 +2448,7 @@ private:
     std::vector<int> ids;
   };
   MolecularInput input_;
+  Partitioned_PPPM pppm_;
   float alpha_;
   std::unique_ptr<Partition[]> partitions_;
   std::vector<int> index_, mapped_, ghosts_;
@@ -2646,7 +2630,7 @@ void Force::Molecular_Partitions::compute_partitions(const Batch& batch)
     }
   }
   if (has_charge)
-    compute_pppm(devices, batch.box, atoms, alpha_, true, input_.pppm_spacing_, true, false);
+    pppm_.compute(devices, batch.box, atoms, alpha_, true, input_.pppm_spacing_, true, false);
 }
 
 void Force::initialize_partitions(const Box& box)

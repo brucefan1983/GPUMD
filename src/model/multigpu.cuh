@@ -142,3 +142,30 @@ struct MultiGPU::Partition {
   void check_neighbor_error(int p) const;
   void synchronize_stream(int p) const;
 };
+
+struct Reciprocal_Atoms {
+  float* charge[MultiGPU::max_partitions];
+  const float* C6[MultiGPU::max_partitions];
+  float* D_real[MultiGPU::max_partitions];
+  float* D_C6[MultiGPU::max_partitions];
+};
+
+class Partitioned_PPPM
+{
+public:
+  Partitioned_PPPM();
+  ~Partitioned_PPPM();
+  void compute(
+    MultiGPU& devices,
+    const Box& box,
+    const Reciprocal_Atoms& atoms,
+    float alpha,
+    bool need_peratom_virial,
+    double mesh_spacing,
+    bool has_charge,
+    bool has_vdw);
+
+private:
+  struct Mesh;
+  std::unique_ptr<Mesh> mesh_;
+};
