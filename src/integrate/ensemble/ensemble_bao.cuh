@@ -49,7 +49,7 @@ public:
     Force& force) override;
 
 private:
-  double c1_, c2_;
+  double c1_;
   Langevin_State local_states_;
 
   void parse(const std::vector<std::string>& tokens);
