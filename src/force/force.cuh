@@ -45,11 +45,13 @@ struct Force_Batch {
   Force_Context context(int p) const;
 };
 
-class Partitioned_Potential : public Potential
+class Partitioned_Potential
 {
 public:
+  virtual ~Partitioned_Potential() = default;
+  virtual double cutoff() const = 0;
+  virtual void initialize_atoms(Atom&) {}
   virtual void compute_partitions(const Force_Batch& batch) = 0;
-  virtual Potential& primary() { return *this; }
 };
 
 using Partition_Builder = std::unique_ptr<Partitioned_Potential>(

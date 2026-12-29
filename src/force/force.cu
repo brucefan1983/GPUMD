@@ -214,14 +214,15 @@ void Force::parse_potential(
     auto potential = definition.build(model, tokens, box, atom, run_input);
     if (!potential)
       PRINT_INPUT_ERROR("Potential creation failed.");
+    potential->initialize_atoms(atom);
     partitioned_.push_back(std::move(potential));
   } else {
     auto potential = create_single_potential(model, tokens, box, atom, run_input);
     if (!potential)
       PRINT_INPUT_ERROR("Potential creation failed.");
+    potential->initialize_atoms(atom);
     potentials_.push_back(std::move(potential));
   }
-  get_potential(index).initialize_atoms(atom);
   is_fcp_ = model.type == Potential_Model::Fcp;
   is_short_range_nep_ = (index == 0 || is_short_range_nep_) && model.type == Potential_Model::Nep &&
                         !run_input.contains("dftd3");
@@ -329,10 +330,10 @@ int Force::get_number_of_potentials() const
 
 Potential& Force::get_potential(const int index)
 {
-  if (index < 0 || index >= get_number_of_potentials()) {
+  if (index < 0 || static_cast<size_t>(index) >= potentials_.size()) {
     PRINT_INPUT_ERROR("Potential index is out of range.");
   }
-  return multigpu_ ? partitioned_[index]->primary() : *potentials_[index];
+  return *potentials_[index];
 }
 
 const GPU_Vector<double>& Force::apply_pbc(
@@ -600,7 +601,9 @@ namespace
 class Domain_Partitions final : public Partitioned_Potential
 {
 public:
-  Potential& primary() override { return *local_.front(); }
+  double cutoff() const override { return local_.front()->rc; }
+
+  void initialize_atoms(Atom& atom) override { local_.front()->initialize_atoms(atom); }
 
   void compute_partitions(const Force_Batch& batch) override
   {
@@ -622,9 +625,10 @@ public:
     const double cutoff = potential->domain_cutoff();
     if (!(cutoff > 0.0 && potential->rc >= cutoff && std::isfinite(potential->rc)))
       PRINT_INPUT_ERROR("Invalid partitioned potential cutoff.");
-    if (!local_.empty() && (cutoff != primary().domain_cutoff() || potential->rc != rc))
+    if (
+      !local_.empty() &&
+      (cutoff != local_.front()->domain_cutoff() || potential->rc != local_.front()->rc))
       PRINT_INPUT_ERROR("Potential cutoffs differ between partitions.");
-    rc = potential->rc;
     local_.push_back(std::move(potential));
   }
 
@@ -673,9 +677,10 @@ template <class Model>
 class Charge_Partitions final : public Partitioned_Potential
 {
 public:
+  double cutoff() const override { return model_.cutoff(); }
+
   Charge_Partitions(const char* filename, const RunInput& input) : model_(filename, input)
   {
-    rc = model_.cutoff();
     if (model_.has_charge())
       slab_.initialize(input, model_.slab_cutoff());
   }
@@ -887,9 +892,10 @@ private:
 class Molecular_Partitions final : public Partitioned_Potential
 {
 public:
+  double cutoff() const override { return input_.cutoff_; }
+
   Molecular_Partitions(MolecularInput input, Atom& atom) : input_(std::move(input))
   {
-    rc = input_.cutoff_;
     alpha_ = Molecular::prepare_charges(input_, atom);
     index_.resize(atom.number_of_atoms, -1);
     mapped_.resize(
@@ -1098,8 +1104,12 @@ void Force::initialize_partitions(const Box& box)
   if (!multigpu_ || multigpu_->initialized())
     return;
   double cutoff = 0.0;
-  for (const auto& potential : partitioned_)
-    cutoff = std::max(cutoff, potential->rc);
+  for (const auto& potential : partitioned_) {
+    const double rc = potential->cutoff();
+    if (!(rc > 0.0 && std::isfinite(rc)))
+      PRINT_INPUT_ERROR("Invalid partitioned potential cutoff.");
+    cutoff = std::max(cutoff, rc);
+  }
   multigpu_->initialize(box, cutoff, !has_non_nep_ && !multigpu_->global_atom().has_spin);
 }
 
