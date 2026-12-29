@@ -112,6 +112,8 @@ Ensemble_MTTK::Ensemble_MTTK(const std::vector<std::string>& tokens) : Ensemble_
         PRINT_INPUT_ERROR("Missing value for tperiod keyword.");
       if (!is_valid_real(tokens[i + 1], &t_period_))
         PRINT_INPUT_ERROR("Wrong inputs for tperiod keyword.");
+      if (t_period_ <= 0.0)
+        PRINT_INPUT_ERROR("tperiod must be positive.");
       i += 2;
     } else if (tokens[i] == "pperiod") {
       if (i + 1 >= num_params)
@@ -135,6 +137,8 @@ Ensemble_MTTK::Ensemble_MTTK(const std::vector<std::string>& tokens) : Ensemble_
         PRINT_INPUT_ERROR("Wrong inputs for t_start keyword.");
       if (!is_valid_real(tokens[i + 2], &t_stop))
         PRINT_INPUT_ERROR("Wrong inputs for t_stop keyword.");
+      if (t_start <= 0.0 || t_stop <= 0.0)
+        PRINT_INPUT_ERROR("Both target temperatures must be positive.");
       t_target = t_start;
       i += 3;
     } else if (tokens[i] == "iso" || tokens[i] == "aniso" || tokens[i] == "tri") {
@@ -333,6 +337,8 @@ void Ensemble_MTTK::initialize_nose_hoover_chains()
 
 void Ensemble_MTTK::initialize_run(const double time_step, Atom&, Box&, const std::vector<Group>&)
 {
+  if (time_step <= 0.0)
+    PRINT_INPUT_ERROR("MTTK requires a positive time step.");
   dt_ = time_step;
 }
 
@@ -890,6 +896,8 @@ void Ensemble_MTTK::initialize_before_first_step(
   GPU_Vector<double>& thermo)
 {
   init_mttk(group, box, atom, thermo);
+  if (use_barostat_ && (!std::isfinite(t_for_barostat_) || t_for_barostat_ <= 0.0))
+    PRINT_INPUT_ERROR("Barostat reference temperature must be finite and positive.");
 }
 
 void Ensemble_MTTK::compute1(
