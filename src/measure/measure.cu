@@ -110,6 +110,12 @@ struct Action_Input {
   }
 };
 
+double cutoff_value(const std::string& token)
+{
+  double value;
+  return is_valid_real(token, &value) ? value : 0.0;
+}
+
 bool partition_action(
   const std::vector<std::string>& tokens, Action_Input* input, double* cutoff = nullptr)
 {
@@ -149,20 +155,20 @@ bool partition_action(
     return !input || input->add<IC>(input->atom);
   if (name == "compute_rdf") {
     if (cutoff && tokens.size() > 1)
-      *cutoff = std::max(*cutoff, std::atof(tokens[1].c_str()));
+      *cutoff = std::max(*cutoff, cutoff_value(tokens[1]));
     return !input || input->add<RDF>(input->atom.cpu_type_size);
   }
   if (name == "compute_sro") {
     if (cutoff && tokens.size() > 1)
-      *cutoff = std::max(*cutoff, std::atof(tokens.back().c_str()));
+      *cutoff = std::max(*cutoff, cutoff_value(tokens.back()));
     return !input || input->add<SRO>(input->atom);
   }
   if (name == "compute_cna") {
     if (cutoff && tokens.size() >= 3) {
-      double rc = tokens[2] == "cutoff" && tokens.size() > 3 ? std::atof(tokens[3].c_str()) : 6.0;
+      double rc = tokens[2] == "cutoff" && tokens.size() > 3 ? cutoff_value(tokens[3]) : 6.0;
       for (size_t i = 3; i + 1 < tokens.size(); ++i)
         if (tokens[i] == "rc_max")
-          rc = std::atof(tokens[i + 1].c_str());
+          rc = cutoff_value(tokens[i + 1]);
       if (std::find(tokens.begin(), tokens.end(), "diamond") != tokens.end())
         rc *= 2;
       *cutoff = std::max(*cutoff, rc);
@@ -174,16 +180,15 @@ bool partition_action(
   if (name == "compute_adf") {
     if (cutoff) {
       if (tokens.size() == 5)
-        *cutoff = std::max(*cutoff, std::atof(tokens[4].c_str()));
+        *cutoff = std::max(*cutoff, cutoff_value(tokens[4]));
       for (size_t i = 9; i < tokens.size(); i += 7)
-        *cutoff =
-          std::max({*cutoff, std::atof(tokens[i - 2].c_str()), std::atof(tokens[i].c_str())});
+        *cutoff = std::max({*cutoff, cutoff_value(tokens[i - 2]), cutoff_value(tokens[i])});
     }
     return !input || input->add<ADF>(input->box, input->number_of_types);
   }
   if (name == "compute_orientorder") {
     if (cutoff && tokens.size() >= 5) {
-      double rc = tokens[2] == "cutoff" ? std::atof(tokens[3].c_str()) : 6.0;
+      double rc = tokens[2] == "cutoff" ? cutoff_value(tokens[3]) : 6.0;
       int ndegrees;
       if (is_valid_int(tokens[4], &ndegrees) && ndegrees > 0) {
         const size_t i = 5 + static_cast<size_t>(ndegrees);
@@ -197,7 +202,7 @@ bool partition_action(
   }
   if (name == "compute_angular_rdf") {
     if (cutoff && tokens.size() > 1)
-      *cutoff = std::max(*cutoff, std::atof(tokens[1].c_str()));
+      *cutoff = std::max(*cutoff, cutoff_value(tokens[1]));
     return !input || input->add<AngularRDF>(input->box, input->number_of_types);
   }
   if (name == "compute_dpdt")

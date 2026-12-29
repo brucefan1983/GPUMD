@@ -725,9 +725,9 @@ void MultiGPU::reduce_locals(
 int MultiGPU::Atom_Samples::select(int p, int n, const int* selected, size_t& offset)
 {
   const auto range = Partition::split_range(n, p, number_of_partitions());
-  if (target.empty())
-    target.resize(number_of_partitions());
-  auto& ids = target[p];
+  if (target_.empty())
+    target_.resize(number_of_partitions());
+  auto& ids = target_[p];
   offset = ids.size();
   for (int i = range.begin; i < range.begin + range.count; ++i)
     ids.push_back(selected ? selected[i] : i);
@@ -736,27 +736,27 @@ int MultiGPU::Atom_Samples::select(int p, int n, const int* selected, size_t& of
 
 void MultiGPU::Atom_Samples::build_routes()
 {
-  const int count = gpu->number_of_partitions_;
-  routes.resize(count);
-  pack.resize(count);
-  unpack.resize(count);
+  const int count = gpu_->number_of_partitions_;
+  routes_.resize(count);
+  pack_.resize(count);
+  unpack_.resize(count);
   std::vector<int> index(number_of_atoms());
-  const auto owner = gpu->index_atoms(index.data());
+  const auto owner = gpu_->index_atoms(index.data());
   std::vector<int> send[max_partitions], receive[max_partitions];
   for (int p = 0; p < count; ++p) {
-    auto& route = routes[p];
-    const auto& ids = gpu->partitions_[p].cpu_global_id;
+    auto& route = routes_[p];
+    const auto& ids = gpu_->partitions_[p].cpu_global_id;
     route.active = true;
-    route.count = target[p].size();
+    route.count = target_[p].size();
     send[p].reserve(ids.size());
-    receive[p].resize(target[p].size());
+    receive[p].resize(target_[p].size());
   }
   for (int p = 0; p < count; ++p) {
-    auto* incoming = routes[p].incoming;
+    auto* incoming = routes_[p].incoming;
     for (int q = 0; q < count; ++q)
       incoming[q] = {static_cast<int>(send[q].size()), 0, 0};
-    for (size_t i = 0; i < target[p].size(); ++i) {
-      const int id = target[p][i];
+    for (size_t i = 0; i < target_[p].size(); ++i) {
+      const int id = target_[p][i];
       if (id < 0 || id >= number_of_atoms() || owner[id] < 0)
         PRINT_INPUT_ERROR("Per-atom state lost an atom during migration.");
       const int q = owner[id];
@@ -765,18 +765,18 @@ void MultiGPU::Atom_Samples::build_routes()
     }
     for (int q = 1; q < count; ++q)
       incoming[q].offset = incoming[q - 1].offset + incoming[q - 1].size;
-    for (size_t i = 0; i < target[p].size(); ++i)
-      receive[p][i] += incoming[owner[target[p][i]]].offset;
+    for (size_t i = 0; i < target_[p].size(); ++i)
+      receive[p][i] += incoming[owner[target_[p][i]]].offset;
   }
-  for (auto atoms : make_atom_range(gpu)) {
+  for (auto atoms : make_atom_range(gpu_)) {
     const int p = atoms.index;
-    MultiGPU::resize_field(pack[p], send[p].size());
-    MultiGPU::resize_field(unpack[p], receive[p].size());
-    pack[p].copy_from_host_async(send[p].data(), atoms.stream);
-    unpack[p].copy_from_host_async(receive[p].data(), atoms.stream);
+    MultiGPU::resize_field(pack_[p], send[p].size());
+    MultiGPU::resize_field(unpack_[p], receive[p].size());
+    pack_[p].copy_from_host_async(send[p].data(), atoms.stream);
+    unpack_[p].copy_from_host_async(receive[p].data(), atoms.stream);
   }
   for (int p = 0; p < count; ++p)
-    gpu->partitions_[p].synchronize_stream(p);
+    gpu_->partitions_[p].synchronize_stream(p);
 }
 
 static __global__ void pack_samples(
@@ -825,19 +825,19 @@ void MultiGPU::Atom_Samples::sample(GPU_Vector<double> Atom::* field, int direct
 {
   if (direction >= 3)
     PRINT_INPUT_ERROR("Invalid virial components for atom sampling.");
-  if (routes.empty() || generation != gpu->atom_generation_) {
+  if (routes_.empty() || generation_ != gpu_->atom_generation_) {
     build_routes();
-    generation = gpu->atom_generation_;
+    generation_ = gpu_->atom_generation_;
   }
   const int virial_count = direction < 0 ? 0 : 3;
-  width = 3 + virial_count;
-  const size_t bytes = width * sizeof(double);
-  for (auto atoms : make_atom_range(gpu)) {
+  width_ = 3 + virial_count;
+  const size_t bytes = width_ * sizeof(double);
+  for (auto atoms : make_atom_range(gpu_)) {
     const int p = atoms.index;
     const auto& atom = atoms.atom;
     const size_t n = atom.number_of_atoms;
-    const size_t count = pack[p].size();
-    auto* send = Partition::state_buffer(gpu->partition(p).state_send, count * bytes);
+    const size_t count = pack_[p].size();
+    auto* send = Partition::state_buffer(gpu_->partition(p).state_send, count * bytes);
     if (!count)
       continue;
     if ((atom.*field).size() != 3 * n || (virial_count && atom.virial_per_atom.size() != 9 * n))
@@ -845,7 +845,7 @@ void MultiGPU::Atom_Samples::sample(GPU_Vector<double> Atom::* field, int direct
     pack_samples<<<(count + 127) / 128, 128, 0, atoms.stream>>>(
       count,
       n,
-      pack[p].data(),
+      pack_[p].data(),
       (atom.*field).data(),
       atom.virial_per_atom.data(),
       virial_count,
@@ -853,7 +853,7 @@ void MultiGPU::Atom_Samples::sample(GPU_Vector<double> Atom::* field, int direct
       reinterpret_cast<double*>(send));
     GPU_CHECK_KERNEL
   }
-  gpu->transfer_state(routes.data(), bytes);
+  gpu_->transfer_state(routes_.data(), bytes);
 }
 
 Local_Atoms MultiGPU::Atom_Samples::store(
@@ -861,19 +861,22 @@ Local_Atoms MultiGPU::Atom_Samples::store(
 {
   auto atoms = local(p);
   Sample_Frame output{};
-  for (int d = 0; d < width; ++d)
+  for (int d = 0; d < width_; ++d)
     output.fields[d] = frame[d].data() + step * count;
   unpack_samples<<<(count + 127) / 128, 128, 0, atoms.stream>>>(
     count,
     output,
-    unpack[p].data() + offset,
-    reinterpret_cast<const double*>(gpu->partitions_[p].state_receive.data()),
-    width);
+    unpack_[p].data() + offset,
+    reinterpret_cast<const double*>(gpu_->partitions_[p].state_receive.data()),
+    width_);
   GPU_CHECK_KERNEL
   return atoms;
 }
 
-Local_Atoms MultiGPU::Atom_Samples::local(int p) const { return Local_Atoms(gpu->partition(p), p); }
+Local_Atoms MultiGPU::Atom_Samples::local(int p) const
+{
+  return Local_Atoms(gpu_->partition(p), p);
+}
 
 void MultiGPU::configure_integration(Integration mode)
 {
@@ -966,7 +969,7 @@ void Local_Atom_Range::scale_positions(
     auto& atom = local.atom;
     scale(atom.number_of_atoms, atom.position_per_atom.data(), components, factors, local.stream);
     if (sample) {
-      auto& position = multi_->local_position(local.index);
+      auto& position = multi_->partition(local.index).local_position;
       scale(
         static_cast<int>(position.size() / 3), position.data(), components, factors, local.stream);
     }

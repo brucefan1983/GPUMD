@@ -345,14 +345,26 @@ void CorrelationHistory::read_blocks(
   for (auto* values : components)
     values->assign(size, 0.0);
   const size_t width = steps_ * components.size();
-  GPU_Pinned_Vector<double> partial;
-  for (size_t i = 0; i < blocks_.size(); ++i) {
-    const size_t offset = static_cast<size_t>(blocks_[i].group) * steps_;
-    const double* source = samples_.read_block(blocks_, i, width, partial);
-    for (auto* values : components) {
-      for (int j = 0; j < steps_; ++j)
-        (*values)[offset + j] += source[j];
-      source += steps_;
+  const size_t batch = samples_.number_of_partitions();
+  GPU_Pinned_Vector<double> partial(width * std::min(batch, blocks_.size()));
+  for (size_t first = 0; first < blocks_.size(); first += batch) {
+    const size_t end = std::min(first + batch, blocks_.size());
+    for (size_t i = first; i < end; ++i) {
+      auto& block = blocks_[i];
+      auto local = samples_.local(block.partition);
+      block.sum.copy_to_host_async(partial.data() + (i - first) * width, width, local.stream);
+    }
+    for (size_t i = first; i < end; ++i) {
+      const auto& block = blocks_[i];
+      auto local = samples_.local(block.partition);
+      CHECK(gpuStreamSynchronize(local.stream));
+      const size_t offset = static_cast<size_t>(block.group) * steps_;
+      const double* source = partial.data() + (i - first) * width;
+      for (auto* values : components) {
+        for (int j = 0; j < steps_; ++j)
+          (*values)[offset + j] += source[j];
+        source += steps_;
+      }
     }
   }
 }

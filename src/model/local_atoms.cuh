@@ -86,7 +86,6 @@ public:
   int device_id(int p) const;
   gpuStream_t stream(int p) const;
   Atom& local_atom(int p);
-  GPU_Vector<double>& local_position(int p);
 
   void receive(int from, int to, const void* src, void* dst, size_t bytes);
   const double*
@@ -174,44 +173,25 @@ public:
   class Atom_Samples
   {
   public:
-    void bind(MultiGPU* devices) { gpu = devices; }
-    bool distributed() const { return gpu != nullptr; }
-    int number_of_atoms() const { return gpu->number_of_atoms(); }
-    int number_of_partitions() const { return gpu->number_of_partitions(); }
+    void bind(MultiGPU* devices) { gpu_ = devices; }
+    bool distributed() const { return gpu_ != nullptr; }
+    int number_of_atoms() const { return gpu_->number_of_atoms(); }
+    int number_of_partitions() const { return gpu_->number_of_partitions(); }
     int select(int p, int n, const int* selected, size_t& offset);
-    int global_id(int p, size_t i) const { return target[p][i]; }
+    int global_id(int p, size_t i) const { return target_[p][i]; }
     Local_Atoms local(int p) const;
     void sample(GPU_Vector<double> Atom::* field, int direction);
     Local_Atoms
     store(int p, size_t offset, size_t count, GPU_Vector<double>* frame, int step) const;
 
-    template <class Block>
-    const double* read_block(
-      std::vector<Block>& blocks, size_t i, size_t width, GPU_Pinned_Vector<double>& partial) const
-    {
-      const size_t batch = number_of_partitions();
-      if (!i)
-        partial.resize(width * std::min(batch, blocks.size()));
-      if (i % batch == 0) {
-        for (size_t j = i; j < std::min(i + batch, blocks.size()); ++j) {
-          auto& block = blocks[j];
-          gpu_detail::Device_Guard guard(gpu->device_id(block.partition));
-          block.sum.copy_to_host_async(partial.data() + (j - i) * width, width, block.stream);
-        }
-      }
-      gpu_detail::Device_Guard guard(gpu->device_id(blocks[i].partition));
-      CHECK(gpuStreamSynchronize(blocks[i].stream));
-      return partial.data() + (i % batch) * width;
-    }
-
   private:
     void build_routes();
-    MultiGPU* gpu = nullptr;
-    std::vector<std::vector<int>> target;
-    std::vector<State_Route> routes;
-    std::vector<GPU_Vector<int>> pack, unpack;
-    int width = 0;
-    size_t generation = 0;
+    MultiGPU* gpu_ = nullptr;
+    std::vector<std::vector<int>> target_;
+    std::vector<State_Route> routes_;
+    std::vector<GPU_Vector<int>> pack_, unpack_;
+    int width_ = 0;
+    size_t generation_ = 0;
   };
 
 private:
@@ -253,7 +233,6 @@ private:
   void stage_ghosts(size_t width);
   void transfer_to_current(
     int from, int to, const void* src, void* dst, size_t bytes, const GPU_Stream& stream);
-  bool any_partition_changed();
   bool needs_rebuild(const Box& box);
   void migrate(Box& box);
   void classify(const Box& box, bool ghosts);
@@ -264,14 +243,17 @@ private:
 };
 
 struct Local_Atoms {
-  gpu_detail::Device_Guard guard;
+private:
+  gpu_detail::Device_Guard guard_;
+
+public:
   Atom& atom;
   gpuStream_t stream;
   const int* global_id;
   int index;
 
   Local_Atoms(Atom& global, gpuStream_t default_stream)
-    : guard(0, false),
+    : guard_(0, false),
       atom(global),
       stream(default_stream),
       global_id(nullptr),

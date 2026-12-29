@@ -75,9 +75,11 @@ struct MultiGPU::Partition {
     int size(int k) const { return starts[k + 1] - starts[k]; }
     std::vector<int> moved;
 
-    void select_atoms(int n, int k, int start, gpuStream_t stream);
     void prepare_indices(int n, int buckets, bool keep_local, gpuStream_t stream);
     void assemble(Partition& part, bool rebuild, int first, int end, gpuStream_t stream);
+
+  private:
+    void select_atoms(int n, int k, int start, gpuStream_t stream);
   };
 
   int device_id = -1;
@@ -116,7 +118,6 @@ struct MultiGPU::Partition {
     return buffer.data();
   }
 
-  void create_streams();
   void initialize_atoms(
     const Atom& global, const std::vector<Group>& groups, GPU_Vector<double>& thermo);
   void resize_owned(int n);
@@ -141,6 +142,9 @@ struct MultiGPU::Partition {
 
   void check_neighbor_error(int p) const;
   void synchronize_stream(int p) const;
+
+private:
+  void create_streams();
 };
 
 struct Reciprocal_Atoms {

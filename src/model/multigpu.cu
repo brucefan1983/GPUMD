@@ -27,13 +27,11 @@ Major contributors:
 #include "utilities/gpu_macro.cuh"
 #include "utilities/read_file.cuh"
 #include <algorithm>
-#include <cfloat>
 #include <climits>
 #include <cmath>
 #include <cstdlib>
 #include <limits>
 #include <memory>
-#include <utility>
 #ifndef USE_HIP
 #include <cufft.h>
 #endif
@@ -61,15 +59,13 @@ Atom& MultiGPU::local_atom(int p) { return partitions_[p].atom; }
 
 MultiGPU::Partition& MultiGPU::partition(int p) { return partitions_[p]; }
 
-GPU_Vector<double>& MultiGPU::local_position(int p) { return partitions_[p].local_position; }
-
 void MultiGPU::receive(int from, int to, const void* src, void* dst, size_t bytes)
 {
   transfer_to_current(from, to, src, dst, bytes, partitions_[to].stream);
 }
 
 Local_Atoms::Local_Atoms(MultiGPU::Partition& part, int p)
-  : guard(part.device_id),
+  : guard_(part.device_id),
     atom(part.atom),
     stream(part.stream.get()),
     global_id(part.global_id.data()),
@@ -1046,18 +1042,12 @@ bool MultiGPU::needs_rebuild(const Box& box)
     GPU_CHECK_KERNEL
     data.changed.copy_to_host_async(changed_.data() + p, stream);
   }
-  return any_partition_changed();
-}
-
-bool MultiGPU::any_partition_changed()
-{
   bool rebuild = false;
   for (int p = 0; p < number_of_partitions_; ++p) {
     if (!partitions_[p].atom.number_of_atoms)
       continue;
     partitions_[p].synchronize_stream(p);
-    if (changed_[p])
-      rebuild = true;
+    rebuild |= changed_[p] != 0;
   }
   return rebuild;
 }
