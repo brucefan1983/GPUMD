@@ -82,7 +82,7 @@ void Force::parse_potential(
       check_nep_parameters(tokens);
     if (!definition.build)
       PRINT_INPUT_ERROR(("MultiGPU does not support potential " + model.name + ".").c_str());
-    auto potential = definition.build(model, tokens, box, atom, run_input);
+    auto potential = definition.build({model, tokens, box, atom, run_input, index == 0});
     if (!potential)
       PRINT_INPUT_ERROR("Potential creation failed.");
     potential->initialize_atoms(atom);
@@ -523,9 +523,9 @@ void Force::compute_on_partition_streams(Box& box, Evaluation evaluation)
     if (!rebuilt && part.num_local > atom.number_of_atoms)
       part.stream.wait_on_current_device(part.ghost_ready);
   }
-  for (size_t i = 0; i < partitioned_.size(); ++i)
-    partitioned_[i]->compute_partitions(
-      {multigpu, box, static_cast<float>(temperature_), rebuilt, i == 0});
+  const Force_Batch batch{multigpu, box, static_cast<float>(temperature_), rebuilt};
+  for (const auto& potential : partitioned_)
+    potential->compute_partitions(batch);
   const bool average = potential_mode_ == PotentialMode::Average;
   for (int p = 0; p < multigpu.number_of_partitions(); ++p) {
     auto& part = multigpu.partition(p);

@@ -38,7 +38,6 @@ struct Force_Batch {
   Box& box;
   float temperature;
   bool rebuilt;
-  bool publish;
 
   Force_Domain domain(int p) const;
   Candidate_List candidates(int p) const;
@@ -54,8 +53,16 @@ public:
   virtual void compute_partitions(const Force_Batch& batch) = 0;
 };
 
-using Partition_Builder = std::unique_ptr<Partitioned_Potential>(
-  const Potential_Model&, const std::vector<std::string>&, const Box&, Atom&, const RunInput&);
+struct Partition_Input {
+  const Potential_Model& model;
+  const std::vector<std::string>& tokens;
+  const Box& box;
+  Atom& atom;
+  const RunInput& run_input;
+  bool first;
+};
+
+using Partition_Builder = std::unique_ptr<Partitioned_Potential>(const Partition_Input&);
 
 Partition_Builder create_domain_partitions;
 Partition_Builder create_nep_partitions;

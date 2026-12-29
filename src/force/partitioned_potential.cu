@@ -121,10 +121,13 @@ class Charge_Partitions final : public Partitioned_Potential
 public:
   double cutoff() const override { return model_.cutoff(); }
 
-  Charge_Partitions(const char* filename, const RunInput& input) : model_(filename, input)
+  explicit Charge_Partitions(const Partition_Input& input)
+    : model_(input.tokens[1].c_str(), input.run_input),
+      publish_charge_(input.first && model_.has_charge())
   {
     if (model_.has_charge())
-      slab_.initialize(input, model_.slab_cutoff());
+      slab_.initialize(input.run_input, model_.slab_cutoff());
+    initialize(*input.atom.partitions);
   }
 
   void compute_partitions(const Force_Batch& batch) override
@@ -135,8 +138,6 @@ public:
     auto& box = batch.box;
     const bool has_charge = model.has_charge();
     check_charge_boundaries(box, has_charge);
-    if (partitions_.empty())
-      initialize(model, devices);
     if (!box.pbc_z)
       prepare_slab(batch);
 
@@ -146,7 +147,7 @@ public:
       const int p = local_atoms.index;
       auto& atom = local_atoms.atom;
       const int n = atom.number_of_atoms;
-      if (batch.publish && has_charge) {
+      if (publish_charge_) {
         if (atom.model_charge.size() != size_t(n))
           MultiGPU::resize_field(atom.model_charge, n);
         if (model.options().need_bec && atom.model_bec.size() != size_t(9) * n)
@@ -186,7 +187,7 @@ public:
         auto& work = partitions_[p];
         const auto local = batch.domain(p);
         model.compute_charge_terms(local, work.data);
-        if (batch.publish) {
+        if (publish_charge_) {
           local_atoms.atom.model_charge.copy_from_device_async(
             work.data.charge.data(), local.stream);
           if (model.options().need_bec)
@@ -213,6 +214,7 @@ public:
 
 private:
   Model model_;
+  const bool publish_charge_;
   enum class Rows { Owned, Centers };
   NEP_Slab slab_;
   Partitioned_PPPM pppm_;
@@ -224,20 +226,20 @@ private:
   std::vector<Partition> partitions_;
   GPU_Vector<double> sums_[MultiGPU::max_partitions];
 
-  void initialize(const Model& model, MultiGPU& devices)
+  void initialize(MultiGPU& devices)
   {
     const int count = devices.number_of_partitions();
     partitions_.resize(count);
     std::vector<float> parameters;
     std::vector<double> reference;
-    const auto& weights = model.weights();
+    const auto& weights = model_.weights();
     const int source = weights.parameters.device_id();
     for (int p = 0; p < count; ++p) {
       const int device = devices.device_id(p);
       gpu_detail::Device_Guard guard(device);
       auto& work = partitions_[p];
       if (device == source) {
-        work.ann = model.make_ann(weights);
+        work.ann = model_.make_ann(weights);
       } else {
         if (parameters.empty()) {
           gpu_detail::Device_Guard source_guard(source);
@@ -248,9 +250,9 @@ private:
         }
         work.weights.parameters.assign(parameters);
         work.weights.energy_reference.assign(reference);
-        work.ann = model.make_ann(work.weights);
+        work.ann = model_.make_ann(work.weights);
       }
-      if (model.has_charge())
+      if (model_.has_charge())
         sums_[p].resize(3);
       CHECK(gpuStreamSynchronize(nullptr));
     }
@@ -336,7 +338,9 @@ class Molecular_Partitions final : public Partitioned_Potential
 public:
   double cutoff() const override { return input_.cutoff_; }
 
-  Molecular_Partitions(MolecularInput input, Atom& atom) : input_(std::move(input))
+  Molecular_Partitions(MolecularInput input, Atom& atom)
+    : input_(std::move(input)),
+      partitions_(std::make_unique<Partition[]>(atom.partitions->number_of_partitions()))
   {
     alpha_ = Molecular::prepare_charges(input_, atom);
     index_.resize(atom.number_of_atoms, -1);
@@ -510,8 +514,6 @@ void Molecular_Partitions::compute_partitions(const Force_Batch& batch)
   const bool has_charge = !input_.charges_.empty();
   if (size_t(devices.number_of_atoms()) != index_.size())
     PRINT_INPUT_ERROR("The atom count must match the fixed molecular topology.");
-  if (!partitions_)
-    partitions_ = std::make_unique<Partition[]>(devices.number_of_partitions());
   if (batch.rebuilt)
     devices.synchronize();
   Reciprocal_Atoms atoms{};
@@ -539,78 +541,51 @@ void Molecular_Partitions::compute_partitions(const Force_Batch& batch)
 
 }
 
-std::unique_ptr<Partitioned_Potential> create_domain_partitions(
-  const Potential_Model& model,
-  const std::vector<std::string>& tokens,
-  const Box& box,
-  Atom& atom,
-  const RunInput& input)
+std::unique_ptr<Partitioned_Potential> create_domain_partitions(const Partition_Input& input)
 {
   auto parts = std::make_unique<Domain_Partitions>();
-  for (auto local : make_atom_range(atom.partitions)) {
+  for (auto local : make_atom_range(input.atom.partitions)) {
     (void)local;
-    parts->append(create_single_potential(model, tokens, box, atom, input));
+    parts->append(
+      create_single_potential(input.model, input.tokens, input.box, input.atom, input.run_input));
   }
   return parts;
 }
 
-std::unique_ptr<Partitioned_Potential> create_nep_partitions(
-  const Potential_Model&,
-  const std::vector<std::string>& tokens,
-  const Box&,
-  Atom& atom,
-  const RunInput&)
+std::unique_ptr<Partitioned_Potential> create_nep_partitions(const Partition_Input& input)
 {
-  const auto file = NEP_Model::read(tokens[1].c_str());
+  const auto file = NEP_Model::read(input.tokens[1].c_str());
   auto parts = std::make_unique<Domain_Partitions>();
-  for (auto local : make_atom_range(atom.partitions))
-    parts->append_nep(file, atom.partitions->device_id(local.index), local.index == 0);
+  auto& devices = *input.atom.partitions;
+  for (auto local : make_atom_range(&devices))
+    parts->append_nep(file, devices.device_id(local.index), local.index == 0);
   return parts;
 }
 
-std::unique_ptr<Partitioned_Potential> create_spin_partitions(
-  const Potential_Model&,
-  const std::vector<std::string>& tokens,
-  const Box&,
-  Atom& atom,
-  const RunInput& input)
+std::unique_ptr<Partitioned_Potential> create_spin_partitions(const Partition_Input& input)
 {
-  const auto file = NEP_Spin::read_model(tokens[1].c_str(), input);
+  const auto file = NEP_Spin::read_model(input.tokens[1].c_str(), input.run_input);
   auto parts = std::make_unique<Domain_Partitions>();
-  for (auto local : make_atom_range(atom.partitions))
+  for (auto local : make_atom_range(input.atom.partitions))
     parts->append(std::make_unique<NEP_Spin>(file, 0, local.index == 0));
   return parts;
 }
 
-std::unique_ptr<Partitioned_Potential> create_charge_partitions(
-  const Potential_Model&,
-  const std::vector<std::string>& tokens,
-  const Box&,
-  Atom&,
-  const RunInput& input)
+std::unique_ptr<Partitioned_Potential> create_charge_partitions(const Partition_Input& input)
 {
-  return std::make_unique<Charge_Partitions<NEP_Charge_Model>>(tokens[1].c_str(), input);
+  return std::make_unique<Charge_Partitions<NEP_Charge_Model>>(input);
 }
 
-std::unique_ptr<Partitioned_Potential> create_vdw_partitions(
-  const Potential_Model&,
-  const std::vector<std::string>& tokens,
-  const Box&,
-  Atom&,
-  const RunInput& input)
+std::unique_ptr<Partitioned_Potential> create_vdw_partitions(const Partition_Input& input)
 {
-  return std::make_unique<Charge_Partitions<NEP_Charge_VDW_Model>>(tokens[1].c_str(), input);
+  return std::make_unique<Charge_Partitions<NEP_Charge_VDW_Model>>(input);
 }
 
-std::unique_ptr<Partitioned_Potential> create_molecular_partitions(
-  const Potential_Model& model,
-  const std::vector<std::string>& tokens,
-  const Box&,
-  Atom& atom,
-  const RunInput& input)
+std::unique_ptr<Partitioned_Potential> create_molecular_partitions(const Partition_Input& input)
 {
-  if (tokens.size() != 3 || input.contains("dftd3"))
-    PRINT_INPUT_ERROR(("MultiGPU does not support potential " + model.name + ".").c_str());
+  const auto& tokens = input.tokens;
+  if (tokens.size() != 3 || input.run_input.contains("dftd3"))
+    PRINT_INPUT_ERROR(("MultiGPU does not support potential " + input.model.name + ".").c_str());
   return std::make_unique<Molecular_Partitions>(
-    read_molecular_input(tokens[1].c_str(), tokens[2].c_str(), atom), atom);
+    read_molecular_input(tokens[1].c_str(), tokens[2].c_str(), input.atom), input.atom);
 }
