@@ -161,7 +161,8 @@ public:
   bool update_partitions(Box& box);
   double structure_cutoff = 0;
   double cutoff() const { return rc_; }
-  void exchange_inner(float* const* field);
+  void exchange_inner(float* const* field, size_t width = 1);
+  void add_inner(float* const* field, size_t width);
   void wait_for_ghost_reads();
   void order_partition_streams() { order_partition_streams(nullptr); }
   void synchronize();

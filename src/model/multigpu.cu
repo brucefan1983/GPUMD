@@ -31,6 +31,7 @@ Major contributors:
 #include <climits>
 #include <cmath>
 #include <cstdlib>
+#include <limits>
 #include <memory>
 #include <utility>
 #ifndef USE_HIP
@@ -1221,50 +1222,6 @@ static void wait_for_receivers(MultiGPU& devices, const unsigned* sources)
         devices.partition(p).stream.wait(devices.partition(q).receive_done);
 }
 
-static __global__ void pack_inner(int n, const int* order, const float* field, float* packed)
-{
-  const int i = blockIdx.x * blockDim.x + threadIdx.x;
-  if (i < n)
-    packed[i] = field[order[i]];
-}
-
-void MultiGPU::exchange_inner(float* const* field)
-{
-  const int count = number_of_partitions_;
-  for (int p = 0; p < count; ++p) {
-    auto& data = partitions_[p].exchange;
-    const int n = data.starts[2];
-    if (!n)
-      continue;
-    gpu_detail::Device_Guard guard(device_id(p));
-    ensure_capacity(data.send_field, n);
-    pack_inner<<<(n - 1) / 128 + 1, 128, 0, stream(p)>>>(
-      n, data.order.data(), field[p], data.send_field.data());
-    GPU_CHECK_KERNEL
-    if (use_transfer_events)
-      partitions_[p].send_ready.record_on_current_device(stream(p));
-  }
-  if (!use_transfer_events)
-    order_partition_streams();
-  unsigned sources[max_partitions] = {};
-  for (int p = 0; p < count; ++p) {
-    const int n = local_atom(p).number_of_atoms;
-    if (!n)
-      continue;
-    gpu_detail::Device_Guard guard(device_id(p));
-    for (auto block : partitions_[p].exchange.ghosts) {
-      if (!block.inner)
-        break;
-      wait_for_source(*this, block.from, p, sources);
-      block.size = block.inner;
-      const auto& src = partitions_[block.from].exchange;
-      receive_block(*this, block.from, p, block, src.send_field, field[p] + n);
-    }
-  }
-  record_receives(*this, sources);
-  wait_for_receivers(*this, sources);
-}
-
 template <bool pack, typename T>
 static __global__ void
 reorder_state(size_t n, size_t width, size_t planes, const int* order, const T* source, T* dest)
@@ -1296,6 +1253,101 @@ static void launch_reorder(
   reorder_state<pack><<<(n * width + 255) / 256, 256, 0, stream>>>(
     n, width, planes, order, static_cast<const T*>(src), static_cast<T*>(dst));
   GPU_CHECK_KERNEL
+}
+
+static __global__ void pack_inner(int n, const int* order, const float* field, float* packed)
+{
+  const int i = blockIdx.x * blockDim.x + threadIdx.x;
+  if (i < n)
+    packed[i] = field[order[i]];
+}
+
+static __global__ void
+add_inner_values(size_t size, size_t width, const int* order, const float* packed, float* field)
+{
+  const size_t i = size_t(blockIdx.x) * blockDim.x + threadIdx.x;
+  if (i < size)
+    field[order[i / width] * width + i % width] += packed[i];
+}
+
+template <bool add>
+static void transfer_inner(MultiGPU& devices, float* const* field, size_t width)
+{
+  if (!devices.distributed())
+    return;
+  if (!width || !field)
+    PRINT_INPUT_ERROR("Invalid inner ghost field.");
+  const size_t limit =
+    std::min(size_t(INT_MAX) * 256, std::numeric_limits<size_t>::max() / sizeof(float));
+  const int count = devices.number_of_partitions();
+  for (int p = 0; p < count; ++p) {
+    auto& part = devices.partition(p);
+    const int owned = part.atom.number_of_atoms;
+    if (!owned)
+      continue;
+    if (!field[p] || part.num_centers < owned || width > limit / part.num_centers)
+      PRINT_INPUT_ERROR("Invalid inner ghost field size.");
+    auto& data = part.exchange;
+    const int n = data.starts[2];
+    const bool sending = add ? part.num_centers > owned : n > 0;
+    if (!n && !sending)
+      continue;
+    gpu_detail::Device_Guard guard(part.device_id);
+    const auto stream = part.stream.get();
+    ensure_capacity(data.send_field, n * width);
+    if (!add) {
+      if (width == 1) {
+        pack_inner<<<(n - 1) / 128 + 1, 128, 0, stream>>>(
+          n, data.order.data(), field[p], data.send_field.data());
+        GPU_CHECK_KERNEL
+      } else {
+        launch_reorder<true, float>(
+          n, width * sizeof(float), 1, data.order.data(), field[p], data.send_field.data(), stream);
+      }
+    }
+    if (use_transfer_events && sending)
+      part.send_ready.record_on_current_device(stream);
+  }
+  if (!use_transfer_events)
+    devices.order_partition_streams();
+  unsigned sources[MultiGPU::max_partitions] = {};
+  for (int p = 0; p < count; ++p) {
+    auto& part = devices.partition(p);
+    const int owned = part.atom.number_of_atoms;
+    if (!owned || part.num_centers == owned)
+      continue;
+    gpu_detail::Device_Guard guard(part.device_id, !add);
+    for (const auto& block : part.exchange.ghosts) {
+      if (!block.inner)
+        break;
+      auto& owner = devices.partition(block.from);
+      gpu_detail::Device_Guard owner_guard(owner.device_id, add);
+      const int from = add ? p : block.from;
+      const int to = add ? block.from : p;
+      wait_for_source(devices, from, to, sources);
+      auto* packed = owner.exchange.send_field.data() + width * block.start;
+      auto* ghost = field[p] + width * (owned + block.offset);
+      const size_t size = width * block.inner;
+      devices.receive(from, to, add ? ghost : packed, add ? packed : ghost, size * sizeof(float));
+      if (add) {
+        add_inner_values<<<(size + 255) / 256, 256, 0, owner.stream.get()>>>(
+          size, width, owner.exchange.order.data() + block.start, packed, field[to]);
+        GPU_CHECK_KERNEL
+      }
+    }
+  }
+  record_receives(devices, sources);
+  wait_for_receivers(devices, sources);
+}
+
+void MultiGPU::exchange_inner(float* const* field, size_t width)
+{
+  transfer_inner<false>(*this, field, width);
+}
+
+void MultiGPU::add_inner(float* const* field, size_t width)
+{
+  transfer_inner<true>(*this, field, width);
 }
 
 template <bool pack>
