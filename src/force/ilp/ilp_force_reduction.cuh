@@ -20,6 +20,7 @@ Major contributors:
 
 #pragma once
 #include "model/box.cuh"
+#include "utilities/gpu_macro.cuh"
 
 static __global__ void reduce_force_many_body(
   const int number_of_particles,
