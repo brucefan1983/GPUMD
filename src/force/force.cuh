@@ -53,6 +53,25 @@ public:
   virtual Potential& primary() { return *this; }
 };
 
+using Partition_Builder = std::unique_ptr<Partitioned_Potential>(
+  const Potential_Model&, const std::vector<std::string>&, const Box&, Atom&, const RunInput&);
+
+Partition_Builder create_domain_partitions;
+Partition_Builder create_nep_partitions;
+Partition_Builder create_spin_partitions;
+Partition_Builder create_charge_partitions;
+Partition_Builder create_vdw_partitions;
+Partition_Builder create_molecular_partitions;
+
+struct Force_Model {
+  Potential_Model model;
+  Partition_Builder* build =
+    model.layout == Potential_Model::Domain ? create_domain_partitions : nullptr;
+};
+
+Force_Model
+read_force_model(const std::string& filename, const Atom& atom, float* radial_cutoff = nullptr);
+
 class Force
 {
 public:
