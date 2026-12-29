@@ -28,7 +28,9 @@ For ``direction`` 0, 1 or 2 (x, y or z), set a positive height ``hmin`` in Å.
 To sample heights uniformly, also supply ``hmax >= hmin``.
 Give the signed velocity along the selected direction in Å/fs.
 
-* ``atom`` adds a positive integer ``count`` of each element at random lateral positions, with zero transverse velocity.
+* ``atom`` adds a positive integer ``count`` of each element with zero transverse velocity.
+  Two cell vectors must be perpendicular to the deposition direction.
+  At each sampled height, lateral positions are uniform over the parallelogram spanned by these two vectors.
   Repeat the element symbol, count, velocity and optional mass for each species.
 * ``file`` adds all atoms listed in ``filename`` at each deposition.
   Give one row per atom with positions in Å and velocities in Å/fs::
