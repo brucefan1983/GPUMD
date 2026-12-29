@@ -29,10 +29,29 @@
 #include <vector>
 
 class RunInput;
-struct NEP_Model;
 class Atom;
 class MultiGPU;
 class NeighborManager;
+
+struct Force_Batch {
+  MultiGPU& devices;
+  Box& box;
+  float temperature;
+  bool rebuilt;
+  bool publish;
+  bool last;
+
+  Force_Domain domain(int p) const;
+  Candidate_List candidates(int p) const;
+  Force_Context context(int p) const;
+};
+
+class Partitioned_Potential : public Potential
+{
+public:
+  virtual void compute_partitions(const Force_Batch& batch) = 0;
+  virtual Potential& primary() { return *this; }
+};
 
 class Force
 {
@@ -96,26 +115,9 @@ public:
   Potential& get_potential(const int index);
 
 private:
-  Potential& partition_potential(size_t index, int p);
   void compute_on_partition_streams(Box& box, Evaluation evaluation);
-  class Collective;
-  struct Potential_Partitions {
-    std::vector<std::unique_ptr<NEP_Model>> models;
-    std::vector<std::unique_ptr<Potential>> copies;
-    Collective* collective = nullptr;
-  };
-  template <class Model>
-  class Charge_Partitions;
-  class Molecular_Partitions;
-  std::unique_ptr<Potential> create_partitioned_potential(
-    const Potential_Model& model,
-    const std::vector<std::string>& tokens,
-    const Box& box,
-    Atom& atom,
-    const RunInput& input,
-    Potential_Partitions& parts);
   MultiGPU* multigpu_ = nullptr;
-  std::vector<Potential_Partitions> partitioned_;
+  std::vector<std::unique_ptr<Partitioned_Potential>> partitioned_;
   Neighbor_Request request_;
   std::unique_ptr<NeighborManager> fallback_;
   void complete_neighbors(Box& box, int n, const GPU_Vector<double>& position);

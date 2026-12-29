@@ -173,6 +173,13 @@ std::unique_ptr<Potential> create_single_potential(
   return potential;
 }
 
+static std::unique_ptr<Partitioned_Potential> create_partitioned_potential(
+  const Potential_Model& model,
+  const std::vector<std::string>& tokens,
+  const Box& box,
+  Atom& atom,
+  const RunInput& input);
+
 void Force::parse_potential(
   const std::vector<std::string>& tokens, const Box& box, Atom& atom, const RunInput& run_input)
 {
@@ -204,25 +211,28 @@ void Force::parse_potential(
     PRINT_INPUT_ERROR("All potential commands must precede potential_mode.");
   }
   const auto model = read_potential_model(tokens[1], atom);
-  std::unique_ptr<Potential> potential;
+  const int index = get_number_of_potentials();
   if (multigpu_) {
     if (model.is_nep)
       check_nep_parameters(tokens);
-    Potential_Partitions parts;
-    potential = create_partitioned_potential(model, tokens, box, atom, run_input, parts);
-    partitioned_.push_back(std::move(parts));
+    auto potential = create_partitioned_potential(model, tokens, box, atom, run_input);
+    if (!potential)
+      PRINT_INPUT_ERROR("Potential creation failed.");
+    partitioned_.push_back(std::move(potential));
   } else {
-    potential = create_single_potential(model, tokens, box, atom, run_input);
+    auto potential = create_single_potential(model, tokens, box, atom, run_input);
+    if (!potential)
+      PRINT_INPUT_ERROR("Potential creation failed.");
+    potentials_.push_back(std::move(potential));
   }
-  if (!potential)
-    PRINT_INPUT_ERROR("Potential creation failed.");
-  potential->initialize_atoms(atom);
+  get_potential(index).initialize_atoms(atom);
   is_fcp_ = model.type == Potential_Model::Fcp;
-  is_short_range_nep_ = (potentials_.empty() || is_short_range_nep_) &&
-                        model.type == Potential_Model::Nep && !run_input.contains("dftd3");
-  potentials_.push_back(std::move(potential));
+  is_short_range_nep_ = (index == 0 || is_short_range_nep_) && model.type == Potential_Model::Nep &&
+                        !run_input.contains("dftd3");
+  stream_verlet_ =
+    is_short_range_nep_ || (!model.is_nep && model.layout == Potential_Model::Domain);
   has_non_nep_ = has_non_nep_ || !model.is_nep;
-  if (potentials_.size() > 1 && has_non_nep_) {
+  if (index && has_non_nep_) {
     PRINT_INPUT_ERROR("Multiple potentials may only be used with NEP potentials.\n");
   }
 #endif
@@ -246,7 +256,7 @@ void Force::parse_potential_mode(const std::vector<std::string>& tokens)
   if (potential_mode_ != PotentialMode::Unspecified) {
     PRINT_INPUT_ERROR("potential_mode can only appear once.");
   }
-  if (potentials_.size() < 2) {
+  if (get_number_of_potentials() < 2) {
     PRINT_INPUT_ERROR("potential_mode requires at least two potential commands.");
   }
   if (tokens[1] == "sum" && !is_short_range_nep_) {
@@ -257,7 +267,7 @@ void Force::parse_potential_mode(const std::vector<std::string>& tokens)
 
 void Force::check_potential_mode() const
 {
-  if (potentials_.size() > 1 && potential_mode_ == PotentialMode::Unspecified) {
+  if (get_number_of_potentials() > 1 && potential_mode_ == PotentialMode::Unspecified) {
     PRINT_INPUT_ERROR("Multiple potentials require potential_mode sum or average.");
   }
 }
@@ -299,7 +309,11 @@ void Force::average_properties(
   gpuStream_t stream)
 {
   gpu_average_properties<<<(n - 1) / 128 + 1, 128, 0, stream>>>(
-    n, potential.data(), force.data(), virial.data(), static_cast<double>(potentials_.size()));
+    n,
+    potential.data(),
+    force.data(),
+    virial.data(),
+    static_cast<double>(get_number_of_potentials()));
   GPU_CHECK_KERNEL
 }
 
@@ -312,14 +326,17 @@ void Force::set_temperature_range(
 
 void Force::advance_temperature() { temperature_ += delta_T_; }
 
-int Force::get_number_of_potentials() const { return potentials_.size(); }
+int Force::get_number_of_potentials() const
+{
+  return static_cast<int>(multigpu_ ? partitioned_.size() : potentials_.size());
+}
 
 Potential& Force::get_potential(const int index)
 {
-  if (index < 0 || static_cast<size_t>(index) >= potentials_.size()) {
+  if (index < 0 || index >= get_number_of_potentials()) {
     PRINT_INPUT_ERROR("Potential index is out of range.");
   }
-  return *potentials_[index];
+  return multigpu_ ? partitioned_[index]->primary() : *potentials_[index];
 }
 
 const GPU_Vector<double>& Force::apply_pbc(
@@ -575,21 +592,74 @@ int Force::select_partitions(
   return 1;
 }
 
-class Force::Collective : public Potential
+Force_Domain Force_Batch::domain(int p) const { return devices.partition(p).force_domain(box); }
+
+Candidate_List Force_Batch::candidates(int p) const { return devices.partition(p).candidates(); }
+
+Force_Context Force_Batch::context(int p) const
+{
+  auto& part = devices.partition(p);
+  return {
+    part.group,
+    temperature,
+    part.local_id.data(),
+    rebuilt,
+    &part.local_spin,
+    &part.atom.mforce_per_atom};
+}
+
+namespace
+{
+class Domain_Partitions final : public Partitioned_Potential
 {
 public:
-  struct Batch {
-    MultiGPU& devices;
-    Box& box;
-    bool publish;
-    bool rebuilt = false;
+  Potential& primary() override { return *local_.front(); }
 
-    Force_Domain domain(int p) const { return devices.partition(p).force_domain(box); }
+  void compute_partitions(const Force_Batch& batch) override
+  {
+    for (auto atoms : make_atom_range(&batch.devices)) {
+      if (!atoms.atom.number_of_atoms)
+        continue;
+      const int p = atoms.index;
+      auto& part = batch.devices.partition(p);
+      auto& potential = *local_[p];
+      part.neighbor_manager.check_cutoff(potential.domain_cutoff());
+      potential.compute_domain(
+        part.force_domain(batch.box, part.neighbor_error.data()),
+        batch.candidates(p),
+        batch.context(p));
+      if (batch.last)
+        part.read_neighbor_error();
+    }
+  }
 
-    Candidate_List candidates(int p) const { return devices.partition(p).candidates(); }
-  };
+  void append(std::unique_ptr<Potential> potential)
+  {
+    if (!potential)
+      PRINT_INPUT_ERROR("Potential creation failed.");
+    const double cutoff = potential->domain_cutoff();
+    if (!(cutoff > 0.0 && potential->rc >= cutoff && std::isfinite(potential->rc)))
+      PRINT_INPUT_ERROR("Invalid partitioned potential cutoff.");
+    if (!local_.empty() && (cutoff != primary().domain_cutoff() || potential->rc != rc))
+      PRINT_INPUT_ERROR("Potential cutoffs differ between partitions.");
+    rc = potential->rc;
+    local_.push_back(std::move(potential));
+  }
 
-  virtual void compute_partitions(const Batch& batch) = 0;
+  void append_nep(const NEP_Model_File& file, int device, bool verbose)
+  {
+    if (models_.size() <= size_t(device))
+      models_.resize(device + 1);
+    auto& model = models_[device];
+    if (!model)
+      model = std::make_unique<NEP_Model>(file, verbose);
+    append(std::make_unique<NEP>(*model, 1));
+    CHECK(gpuStreamSynchronize(nullptr));
+  }
+
+private:
+  std::vector<std::unique_ptr<NEP_Model>> models_;
+  std::vector<std::unique_ptr<Potential>> local_;
 };
 
 static __global__ void sum_charge_field(int n, const float* field, double* result)
@@ -618,7 +688,7 @@ static __global__ void subtract_charge_mean(int n, float mean, float* field)
 }
 
 template <class Model>
-class Force::Charge_Partitions : public Collective
+class Charge_Partitions final : public Partitioned_Potential
 {
 public:
   Charge_Partitions(const char* filename, const RunInput& input, bool needs_ghost_charge)
@@ -629,7 +699,7 @@ public:
       slab_.initialize(input, model_.slab_cutoff());
   }
 
-  void compute_partitions(const Batch& batch) override
+  void compute_partitions(const Force_Batch& batch) override
   {
     const auto& model = model_;
     const bool dispersion = model.has_dispersion();
@@ -765,7 +835,7 @@ private:
 
   double slab_origin_ = 0.0;
 
-  void prepare_slab(const Batch& batch)
+  void prepare_slab(const Force_Batch& batch)
   {
     auto& devices = batch.devices;
     slab_.check_box(batch.box);
@@ -787,7 +857,7 @@ private:
     slab_origin_ = bounds[0];
   }
 
-  void correct_slab(const Batch& batch, const Reciprocal_Atoms& atoms)
+  void correct_slab(const Force_Batch& batch, const Reciprocal_Atoms& atoms)
   {
     auto& devices = batch.devices;
     const auto range = make_atom_range(&devices);
@@ -837,7 +907,7 @@ private:
   }
 };
 
-class Force::Molecular_Partitions : public Collective
+class Molecular_Partitions final : public Partitioned_Potential
 {
 public:
   Molecular_Partitions(MolecularInput input, Atom& atom) : input_(std::move(input))
@@ -848,7 +918,7 @@ public:
     mapped_.resize(
       std::max({input_.angles_.size(), input_.dihedrals_.size(), input_.impropers_.size()}), -1);
   }
-  void compute_partitions(const Batch& batch) override;
+  void compute_partitions(const Force_Batch& batch) override;
 
 private:
   struct Partition {
@@ -915,7 +985,7 @@ private:
   }
 };
 
-void Force::Molecular_Partitions::update(MultiGPU& devices, int p)
+void Molecular_Partitions::update(MultiGPU& devices, int p)
 {
   auto& local_partition = partitions_[p];
   auto& ids = local_partition.ids;
@@ -1009,7 +1079,7 @@ void Force::Molecular_Partitions::update(MultiGPU& devices, int p)
   CHECK(gpuStreamSynchronize(nullptr));
 }
 
-void Force::Molecular_Partitions::compute_partitions(const Batch& batch)
+void Molecular_Partitions::compute_partitions(const Force_Batch& batch)
 {
   auto& devices = batch.devices;
   const bool has_charge = !input_.charges_.empty();
@@ -1042,16 +1112,17 @@ void Force::Molecular_Partitions::compute_partitions(const Batch& batch)
     pppm_.compute(devices, batch.box, atoms, alpha_, true, input_.pppm_spacing_, true, false);
 }
 
+}
+
 void Force::initialize_partitions(const Box& box)
 {
-  if (potentials_.empty())
+  if (!get_number_of_potentials())
     PRINT_INPUT_ERROR("A potential must be specified before the first run.");
   if (!multigpu_ || multigpu_->initialized())
     return;
   double cutoff = 0.0;
-  for (const auto& potential : potentials_)
+  for (const auto& potential : partitioned_)
     cutoff = std::max(cutoff, potential->rc);
-  stream_verlet_ = is_short_range_nep_ || (has_non_nep_ && !partitioned_.front().collective);
   multigpu_->initialize(box, cutoff, !has_non_nep_ && !multigpu_->global_atom().has_spin);
 }
 
@@ -1060,11 +1131,6 @@ Force::Evaluation Force::step_evaluation(bool nve, bool updates) const
   if (!nve || !multigpu_ || multigpu_->global_atom().has_spin || updates)
     return Evaluation::Step;
   return stream_verlet_ ? Evaluation::StreamVerlet : Evaluation::Step;
-}
-
-Potential& Force::partition_potential(size_t index, int p)
-{
-  return p ? *partitioned_[index].copies[p - 1] : *potentials_[index];
 }
 
 void Force::compute_on_partition_streams(Box& box, Evaluation evaluation)
@@ -1100,35 +1166,14 @@ void Force::compute_on_partition_streams(Box& box, Evaluation evaluation)
     if (!rebuilt && part.num_local > atom.number_of_atoms)
       part.stream.wait_on_current_device(part.ghost_ready);
   }
-  for (size_t i = 0; i < potentials_.size(); ++i) {
-    auto& model_parts = partitioned_[i];
-    if (model_parts.collective) {
-      model_parts.collective->compute_partitions({multigpu, box, i == 0, rebuilt});
-      continue;
-    }
-    if (model_parts.copies.empty())
-      PRINT_INPUT_ERROR("Missing partitioned potential implementation.");
-    for (auto local_atoms : make_atom_range(multigpu_)) {
-      if (!local_atoms.atom.number_of_atoms)
-        continue;
-      const int p = local_atoms.index;
-      auto& part = multigpu.partition(p);
-      auto& model = partition_potential(i, p);
-      part.neighbor_manager.check_cutoff(model.domain_cutoff());
-      auto domain = part.force_domain(box, part.neighbor_error.data());
-      model.compute_domain(
-        domain,
-        part.candidates(),
-        {part.group,
-         static_cast<float>(temperature_),
-         part.local_id.data(),
-         rebuilt,
-         &part.local_spin,
-         &part.atom.mforce_per_atom});
-      if (i + 1 == potentials_.size())
-        part.read_neighbor_error();
-    }
-  }
+  for (size_t i = 0; i < partitioned_.size(); ++i)
+    partitioned_[i]->compute_partitions(
+      {multigpu,
+       box,
+       static_cast<float>(temperature_),
+       rebuilt,
+       i == 0,
+       i + 1 == partitioned_.size()});
   if (potential_mode_ == PotentialMode::Average) {
     for (auto local_atoms : make_atom_range(multigpu_)) {
       auto& atom = local_atoms.atom;
@@ -1147,67 +1192,42 @@ void Force::compute_on_partition_streams(Box& box, Evaluation evaluation)
     multigpu.synchronize();
 }
 
-std::unique_ptr<Potential> Force::create_partitioned_potential(
+static std::unique_ptr<Partitioned_Potential> create_partitioned_potential(
   const Potential_Model& model,
   const std::vector<std::string>& tokens,
   const Box& box,
   Atom& atom,
-  const RunInput& input,
-  Potential_Partitions& parts)
+  const RunInput& input)
 {
   const auto mode = partition_mode(model);
-  std::unique_ptr<Collective> collective;
   if (mode == Partition_Mode::Molecular && tokens.size() == 3 && !input.contains("dftd3")) {
-    collective = std::make_unique<Molecular_Partitions>(
+    return std::make_unique<Molecular_Partitions>(
       read_molecular_input(tokens[1].c_str(), tokens[2].c_str(), atom), atom);
-  } else if (mode == Partition_Mode::Reciprocal) {
+  }
+  if (mode == Partition_Mode::Reciprocal) {
     const char* filename = tokens[1].c_str();
     if (model.type == Potential_Model::Charge)
-      collective = std::make_unique<Charge_Partitions<NEP_Charge_Model>>(
+      return std::make_unique<Charge_Partitions<NEP_Charge_Model>>(
         filename, input, model.name == "qnep1");
-    else
-      collective =
-        std::make_unique<Charge_Partitions<NEP_Charge_VDW_Model>>(filename, input, false);
-  }
-  if (collective) {
-    parts.collective = collective.get();
-    return collective;
+    return std::make_unique<Charge_Partitions<NEP_Charge_VDW_Model>>(filename, input, false);
   }
   if (mode != Partition_Mode::Domain)
     PRINT_INPUT_ERROR(("MultiGPU does not support potential " + model.name + ".").c_str());
-
-  NEP_Model_File file;
-  NEP_Spin_Model_File spin_file;
-  if (model.uses_spin())
-    spin_file = NEP_Spin::read_model(tokens[1].c_str(), input);
-  else if (model.is_nep)
-    file = NEP_Model::read(tokens[1].c_str());
-  std::unique_ptr<Potential> primary;
-  for (auto atoms : make_atom_range(multigpu_)) {
-    const int p = atoms.index;
-    std::unique_ptr<Potential> local;
-    if (model.uses_spin()) {
-      local = std::make_unique<NEP_Spin>(spin_file, 0, p == 0);
-    } else if (model.is_nep) {
-      if (!p || multigpu_->device_id(p) != multigpu_->device_id(0))
-        parts.models.push_back(std::make_unique<NEP_Model>(file, p == 0));
-      local = std::make_unique<NEP>(*parts.models.back(), 1);
-      CHECK(gpuStreamSynchronize(nullptr));
-    } else {
-      local = create_single_potential(model, tokens, box, atom, input);
-    }
-    if (!local)
-      PRINT_INPUT_ERROR("Potential creation failed.");
-    const double cutoff = local->domain_cutoff();
-    if (!p) {
-      if (!(cutoff > 0.0 && local->rc >= cutoff && std::isfinite(local->rc)))
-        PRINT_INPUT_ERROR("Invalid partitioned potential cutoff.");
-      primary = std::move(local);
-    } else {
-      if (cutoff != primary->domain_cutoff() || local->rc != primary->rc)
-        PRINT_INPUT_ERROR("Potential cutoffs differ between partitions.");
-      parts.copies.push_back(std::move(local));
+  auto parts = std::make_unique<Domain_Partitions>();
+  auto& devices = *atom.partitions;
+  if (model.uses_spin()) {
+    const auto file = NEP_Spin::read_model(tokens[1].c_str(), input);
+    for (auto atoms : make_atom_range(&devices))
+      parts->append(std::make_unique<NEP_Spin>(file, 0, atoms.index == 0));
+  } else if (model.is_nep) {
+    const auto file = NEP_Model::read(tokens[1].c_str());
+    for (auto atoms : make_atom_range(&devices))
+      parts->append_nep(file, devices.device_id(atoms.index), atoms.index == 0);
+  } else {
+    for (auto atoms : make_atom_range(&devices)) {
+      (void)atoms;
+      parts->append(create_single_potential(model, tokens, box, atom, input));
     }
   }
-  return primary;
+  return parts;
 }
