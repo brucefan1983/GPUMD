@@ -12,6 +12,8 @@ Run:
 /path/to/gpumd
 ```
 
-The calculation writes energy, force, and virial information to `dump.1.xyz`.
+The optional script compares the energy, forces, and stress in the last frame of `dump.xyz` with the Java/JSE NNAP results.
 
-`diffxyz.groovy` is an optional cross-check against the original Java/JSE NNAP implementation. It is kept because there is currently no equivalent Python reference implementation in this repository.
+```bash
+jse diffxyz.groovy
+```

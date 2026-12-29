@@ -57,7 +57,7 @@ From the repository root (`GPUMD/`), run:
 (cd examples/gpumd_dynamic && CUDA_VISIBLE_DEVICES=0 ../../src/gpumd)
 ```
 
-The executable reads `run.in` and `model.xyz` in the working directory. This example uses the supplied model at `examples/nep_train/nep.txt`; keep the example directory structure intact, or update the potential path in `run.in`.
+GPUMD reads `run.in` and `model.xyz` and simulates crystalline silicon at 300 K for 10 ps using [Si_2022_NEP4_3body.txt](potentials/nep/Si_2022_NEP4_3body.txt).
 
 ### Train or evaluate a NEP model
 

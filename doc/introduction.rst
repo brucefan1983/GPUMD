@@ -82,5 +82,5 @@ To :ref:`predict bands <kw_nesk_prediction>` for a new structure, supply the sav
 Examples and tutorials
 ----------------------
 
-The `PbTe example <https://github.com/brucefan1983/GPUMD/tree/master/examples/gpumd_dynamic>`_ runs MD at 300 K with a supplied NEP model.
+The `silicon example <https://github.com/brucefan1983/GPUMD/tree/master/examples/gpumd_dynamic>`_ runs MD at 300 K with a supplied NEP model.
 See the `example collection <https://github.com/brucefan1983/GPUMD/tree/master/examples>`_, `potential library <https://github.com/brucefan1983/GPUMD/tree/master/potentials>`_ and `GPUMD tutorials <https://github.com/brucefan1983/GPUMD-Tutorials>`_ for other systems and applications.
