@@ -1441,7 +1441,7 @@ struct Mesh_Bounds {
 };
 
 struct Mesh_Average {
-  float value[7];
+  float value[6];
 };
 }
 
@@ -1779,7 +1779,6 @@ static __global__ void mesh_values(
   if (fields == 4) {
     for (int d = 0; d < 6; ++d)
       pppm_add_virial(i, n, d, average.value[d], virial);
-    potential[i] += average.value[6];
   }
   if (vdw)
     pppm_add_vdw_self(alpha, source, D[i], potential[i]);
@@ -1792,9 +1791,9 @@ evaluate_modes(PPPM::Para para, FFT_Layout layout, bool vdw, gpufftComplex* mesh
   const int i = blockIdx.x * blockDim.x + threadIdx.x;
   const int n = layout.spectrum_size();
   const int t = threadIdx.x;
-  __shared__ double sum[7][128];
+  __shared__ double sum[6][128];
   if (!per_atom) {
-    for (int d = 0; d < 7; ++d)
+    for (int d = 0; d < 6; ++d)
       sum[d][t] = 0.0;
   }
   if (i < n) {
@@ -1825,19 +1824,18 @@ evaluate_modes(PPPM::Para para, FFT_Layout layout, bool vdw, gpufftComplex* mesh
       const float ss = S.x * S.x + S.y * S.y;
       for (int d = 0; d < 6; ++d)
         sum[d][t] = B[d] * ss;
-      sum[6][t] = G * ss;
     }
   }
   if (!per_atom) {
     __syncthreads();
     for (int step = blockDim.x / 2; step; step /= 2) {
       if (t < step) {
-        for (int d = 0; d < 7; ++d)
+        for (int d = 0; d < 6; ++d)
           sum[d][t] += sum[d][t + step];
       }
       __syncthreads();
     }
-    if (t < 7)
+    if (t < 6)
       atomicAdd(totals + t, sum[t][0]);
   }
 }
@@ -1849,7 +1847,7 @@ void Partitioned_PPPM::Mesh::locate(
   if (!extent.size())
     extent.resize(count);
   if (fields == 4 && !host_totals.size())
-    host_totals.resize(7 * count);
+    host_totals.resize(6 * count);
   for (auto local : make_atom_range(&devices)) {
     const int p = local.index;
     auto& w = work[p];
@@ -1858,7 +1856,7 @@ void Partitioned_PPPM::Mesh::locate(
     if (!w.bounds.size())
       w.bounds.resize(1);
     if (fields == 4 && !w.totals.size()) {
-      w.totals.resize(7);
+      w.totals.resize(6);
       w.totals_ready.create(devices.device_id(p));
     }
     CHECK(gpuMemsetAsync(w.bounds.data(), 0, sizeof(Mesh_Bounds), stream));
@@ -2001,7 +1999,7 @@ void Partitioned_PPPM::Mesh::channel(MultiGPU& devices, const Reciprocal_Atoms& 
     }
     GPU_CHECK_KERNEL
     if (fields == 4) {
-      w.totals.copy_to_host_async(host_totals.data() + 7 * p, stream);
+      w.totals.copy_to_host_async(host_totals.data() + 6 * p, stream);
       w.totals_ready.record_on_current_device(stream);
     }
   }
@@ -2010,14 +2008,14 @@ void Partitioned_PPPM::Mesh::channel(MultiGPU& devices, const Reciprocal_Atoms& 
   record_receives(devices, sources);
   Mesh_Average average = {};
   if (fields == 4) {
-    double sum[7] = {};
+    double sum[6] = {};
     for (int p = 0; p < count; ++p) {
       work[p].totals_ready.synchronize();
-      for (int d = 0; d < 7; ++d)
-        sum[d] += host_totals[7 * p + d];
+      for (int d = 0; d < 6; ++d)
+        sum[d] += host_totals[6 * p + d];
     }
     const float scale = (vdw ? 1.0f : K_C_SP) / devices.number_of_atoms();
-    for (int d = 0; d < 7; ++d)
+    for (int d = 0; d < 6; ++d)
       average.value[d] = scale * sum[d];
   }
   if (fields == 10)

@@ -21,6 +21,7 @@ References:
 Major contributors:
   Shuning Pan: Initial implementation.
   Chengbing Chen: Corrected Nose-Hoover chain force updates.
+  Zheyong Fan: Corrected the scaling of cell tilt components.
 ------------------------------------------------------------------------------*/
 
 #include "ensemble_mttk.cuh"
@@ -111,6 +112,8 @@ Ensemble_MTTK::Ensemble_MTTK(const std::vector<std::string>& tokens) : Ensemble_
         PRINT_INPUT_ERROR("Missing value for tperiod keyword.");
       if (!is_valid_real(tokens[i + 1], &t_period_))
         PRINT_INPUT_ERROR("Wrong inputs for tperiod keyword.");
+      if (t_period_ <= 0.0)
+        PRINT_INPUT_ERROR("tperiod must be positive.");
       i += 2;
     } else if (tokens[i] == "pperiod") {
       if (i + 1 >= num_params)
@@ -134,6 +137,8 @@ Ensemble_MTTK::Ensemble_MTTK(const std::vector<std::string>& tokens) : Ensemble_
         PRINT_INPUT_ERROR("Wrong inputs for t_start keyword.");
       if (!is_valid_real(tokens[i + 2], &t_stop))
         PRINT_INPUT_ERROR("Wrong inputs for t_stop keyword.");
+      if (t_start <= 0.0 || t_stop <= 0.0)
+        PRINT_INPUT_ERROR("Both target temperatures must be positive.");
       t_target = t_start;
       i += 3;
     } else if (tokens[i] == "iso" || tokens[i] == "aniso" || tokens[i] == "tri") {
@@ -332,6 +337,8 @@ void Ensemble_MTTK::initialize_nose_hoover_chains()
 
 void Ensemble_MTTK::initialize_run(const double time_step, Atom&, Box&, const std::vector<Group>&)
 {
+  if (time_step <= 0.0)
+    PRINT_INPUT_ERROR("MTTK requires a positive time step.");
   dt_ = time_step;
 }
 
@@ -587,6 +594,7 @@ void Ensemble_MTTK::propagate_box_diagonal()
   h_[0][0] *= expfac;
   h_[0][0] += dt2_ * (omega_dot_[0][1] * h_[1][0] + omega_dot_[0][2] * h_[2][0]);
   h_[0][0] *= expfac;
+  expfac *= expfac;
   if (need_scale_[1][0])
     h_[1][0] *= expfac;
   if (need_scale_[2][0])
@@ -596,6 +604,7 @@ void Ensemble_MTTK::propagate_box_diagonal()
   h_[1][1] *= expfac;
   h_[1][1] += dt2_ * (omega_dot_[1][0] * h_[0][1] + omega_dot_[1][2] * h_[2][1]);
   h_[1][1] *= expfac;
+  expfac *= expfac;
   if (need_scale_[0][1])
     h_[0][1] *= expfac;
   if (need_scale_[2][1])
@@ -605,6 +614,7 @@ void Ensemble_MTTK::propagate_box_diagonal()
   h_[2][2] *= expfac;
   h_[2][2] += dt2_ * (omega_dot_[2][0] * h_[0][2] + omega_dot_[2][1] * h_[1][2]);
   h_[2][2] *= expfac;
+  expfac *= expfac;
   if (need_scale_[0][2])
     h_[0][2] *= expfac;
   if (need_scale_[1][2])
@@ -886,6 +896,8 @@ void Ensemble_MTTK::initialize_before_first_step(
   GPU_Vector<double>& thermo)
 {
   init_mttk(group, box, atom, thermo);
+  if (use_barostat_ && (!std::isfinite(t_for_barostat_) || t_for_barostat_ <= 0.0))
+    PRINT_INPUT_ERROR("Barostat reference temperature must be finite and positive.");
 }
 
 void Ensemble_MTTK::compute1(

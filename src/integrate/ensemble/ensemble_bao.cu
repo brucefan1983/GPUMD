@@ -21,6 +21,7 @@ References:
 
 Major contributors:
   Jintu Zhang: Initial implementation.
+  Zheyong Fan: Fixed temperature ramps in the BAOAB thermostat.
 ------------------------------------------------------------------------------*/
 
 #include "ensemble_bao.cuh"
@@ -58,7 +59,6 @@ double Ensemble_BAO::get_temperature2() const { return temperature2_; }
 void Ensemble_BAO::initialize_run(const double, Atom& atom, Box&, const std::vector<Group>&)
 {
   c1_ = exp(-1.0 / temperature_coupling);
-  c2_ = sqrt((1 - c1_ * c1_) * K_B * temperature);
   local_states_.initialize(get_local_atoms(atom), rand());
 }
 
@@ -73,7 +73,8 @@ void Ensemble_BAO::compute1(
 {
   velocity_verlet_v(time_step, group, atom);
   velocity_verlet_x(0.5 * time_step, group, atom);
-  local_states_.apply(atom, c1_, c2_);
+  const double c2 = sqrt((1 - c1_ * c1_) * K_B * temperature);
+  local_states_.apply(atom, c1_, c2);
   velocity_verlet_x(0.5 * time_step, group, atom);
 }
 

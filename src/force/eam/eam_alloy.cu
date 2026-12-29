@@ -347,8 +347,6 @@ static __global__ void find_force_eam_step1(
     float dx_F = rho - jj * drho;
     if (dx_F > drho)
       dx_F = drho;
-    if (dx_F < 0.0f)
-      dx_F = 0.0f;
     float4 Fc = __ldg(&F_rho_coef[i_type * nrho + jj]);
     float F_val = Fc.x + (Fc.y + (Fc.z + Fc.w * dx_F) * dx_F) * dx_F;
     float fp_local = Fc.y + (2.0f * Fc.z + 3.0f * Fc.w * dx_F) * dx_F;

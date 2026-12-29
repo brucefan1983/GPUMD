@@ -16,16 +16,19 @@
 /*----------------------------------------------------------------------------80
 Major contributors:
   Benrui Tang: Initial implementation.
+  Zheyong Fan: Fix XYZ header parsing.
 ------------------------------------------------------------------------------*/
 
 #include "deposition.cuh"
 #include "model/atom.cuh"
+#include "model/box.cuh"
 #include "utilities/error.cuh"
 #include "utilities/nep_io/compact_nep.cuh"
 #include "utilities/read_file.cuh"
 #include "utilities/run_input.cuh"
 #include <algorithm>
 #include <chrono>
+#include <climits>
 #include <cmath>
 #include <cstdlib>
 #include <fstream>
@@ -199,32 +202,6 @@ void Deposition::parse_deposition(const std::vector<std::string>& tokens)
   }
 }
 
-static std::vector<std::pair<std::string, int>> get_property_list(const std::string& comment_line)
-{
-  std::vector<std::pair<std::string, int>> properties;
-
-  const std::string properties_marker = "Properties=";
-  size_t value_start = comment_line.find(properties_marker);
-  if (value_start == std::string::npos) {
-    return properties;
-  }
-  value_start += properties_marker.length();
-
-  const size_t value_end = comment_line.find_first_of(" \t", value_start);
-  std::string value = comment_line.substr(
-    value_start, value_end == std::string::npos ? value_end : value_end - value_start);
-
-  for (auto& letter : value) {
-    letter = (letter == ':') ? ' ' : std::tolower(letter);
-  }
-
-  const std::vector<std::string> tokens = get_tokens(value);
-  for (size_t k = 0; k + 2 < tokens.size(); k += 3) {
-    properties.emplace_back(tokens[k], get_int_from_token(tokens[k + 2], __FILE__, __LINE__));
-  }
-  return properties;
-}
-
 static int
 find_property(const std::vector<std::pair<std::string, int>>& properties, const std::string& name)
 {
@@ -234,6 +211,89 @@ find_property(const std::vector<std::pair<std::string, int>>& properties, const 
     }
   }
   return 0;
+}
+
+static std::vector<std::pair<std::string, int>>
+read_deposition_header(std::ifstream& input, int& count, std::string& line, Box& box)
+{
+  const auto first = get_tokens(input);
+  count = first.size() == 1 ? get_int_from_token(first[0], __FILE__, __LINE__) : 0;
+  if (count <= 0) {
+    PRINT_INPUT_ERROR("Invalid atom count in the xyz file for deposit.");
+  }
+  std::getline(input, line);
+  auto fields = get_tokens_without_unwanted_spaces(line);
+  for (auto& field : fields) {
+    convert_to_lowercase(field);
+  }
+
+  bool has_lattice = false;
+  std::string properties;
+  const std::string lattice_key = "lattice=";
+  const std::string properties_key = "properties=";
+  for (size_t n = 0; n < fields.size(); ++n) {
+    if (fields[n].find(lattice_key) == 0) {
+      if (
+        has_lattice || fields.size() - n < 9 || fields[n].find("lattice=\"") != 0 ||
+        fields[n + 8].back() != '"') {
+        PRINT_INPUT_ERROR("deposit requires one quoted lattice with nine values in the xyz file.");
+      }
+      has_lattice = true;
+      fields[n].erase(0, lattice_key.size() + 1);
+      fields[n + 8].pop_back();
+      for (int m = 0; m < 9; ++m) {
+        if (!is_valid_real(fields[n + m], &box.cpu_h[3 * (m % 3) + m / 3])) {
+          PRINT_INPUT_ERROR("Invalid lattice value in the xyz file for deposit.");
+        }
+      }
+      n += 8;
+    } else if (fields[n].find(properties_key) == 0) {
+      if (!properties.empty() || fields[n].size() == properties_key.size()) {
+        PRINT_INPUT_ERROR("deposit requires one nonempty properties field in the xyz file.");
+      }
+      properties = fields[n].substr(properties_key.size());
+    }
+  }
+  if (!has_lattice) {
+    PRINT_INPUT_ERROR("Missing lattice in the xyz file for deposit.");
+  }
+  const double volume = box.get_volume();
+  if (!std::isfinite(volume) || volume == 0.0) {
+    PRINT_INPUT_ERROR(
+      "Invalid lattice in the xyz file for deposit: expected a finite nonzero volume.");
+  }
+
+  box.get_inverse();
+  for (int n = 9; n < 18; ++n) {
+    if (!std::isfinite(box.cpu_h[n])) {
+      PRINT_INPUT_ERROR("Invalid inverse lattice in the xyz file for deposit.");
+    }
+  }
+
+  if (
+    properties.empty() || properties.front() == ':' || properties.back() == ':' ||
+    properties.find("::") != std::string::npos) {
+    PRINT_INPUT_ERROR("Missing or invalid properties in the xyz file for deposit.");
+  }
+  std::replace(properties.begin(), properties.end(), ':', ' ');
+  const auto tokens = get_tokens(properties);
+  if (tokens.size() % 3 != 0) {
+    PRINT_INPUT_ERROR("Incomplete properties in the xyz file for deposit.");
+  }
+  std::vector<std::pair<std::string, int>> result;
+  int columns = 0;
+  for (size_t k = 0; k < tokens.size(); k += 3) {
+    const int width = get_int_from_token(tokens[k + 2], __FILE__, __LINE__);
+    if (width < 1 || width > INT_MAX - columns) {
+      PRINT_INPUT_ERROR("Invalid property column count in the xyz file for deposit.");
+    }
+    if (find_property(result, tokens[k])) {
+      PRINT_INPUT_ERROR("Duplicate property in the xyz file for deposit.");
+    }
+    columns += width;
+    result.emplace_back(tokens[k], width);
+  }
+  return result;
 }
 
 void Deposition::analyze_run(const RunInput& run_input)
@@ -389,18 +449,10 @@ void Deposition::deposit(const std::string& input_xyz, const std::string& output
     exit(1);
   }
 
-  std::string line;
-  std::getline(input, line);
-  int original_num_atoms = get_int_from_token(get_tokens(line)[0], __FILE__, __LINE__);
-
-  std::getline(input, line);
-  std::string comment_line = line;
-
-  const std::vector<std::pair<std::string, int>> properties = get_property_list(comment_line);
-  if (properties.empty()) {
-    PRINT_INPUT_ERROR(
-      "deposit requires the Properties field in the second line of the xyz file.\n");
-  }
+  int original_num_atoms;
+  std::string comment_line;
+  Box box;
+  const auto properties = read_deposition_header(input, original_num_atoms, comment_line, box);
   const int num_group_methods = find_property(properties, "group");
   const bool has_group = num_group_methods > 0;
   int group_offset = -1;
@@ -413,7 +465,7 @@ void Deposition::deposit(const std::string& input_xyz, const std::string& output
     column_offset += property.second;
   }
 
-  int total_new_atoms = 0;
+  size_t total_new_atoms = 0;
   if (has_file) {
     total_new_atoms = file_atoms.size();
   } else {
@@ -421,27 +473,13 @@ void Deposition::deposit(const std::string& input_xyz, const std::string& output
       total_new_atoms += n;
     }
   }
-
-  double h[9] = {0.0};
-  const std::string lattice_marker = "Lattice=\"";
-  const size_t lattice_pos = comment_line.find(lattice_marker);
-  if (lattice_pos != std::string::npos) {
-    const size_t value_start = lattice_pos + lattice_marker.length();
-    const size_t value_end = comment_line.find("\"", value_start);
-    const std::string lattice_values = comment_line.substr(value_start, value_end - value_start);
-    const std::vector<std::string> lattice_tokens = get_tokens(lattice_values);
-    if (lattice_tokens.size() < 9) {
-      PRINT_INPUT_ERROR("Lattice in the xyz file should have 9 numbers.\n");
-    }
-    for (int m = 0; m < 9; ++m) {
-      h[m] = get_double_from_token(lattice_tokens[m], __FILE__, __LINE__);
-    }
+  if (total_new_atoms > static_cast<size_t>(INT_MAX - original_num_atoms)) {
+    PRINT_INPUT_ERROR("Too many atoms for deposit.");
   }
 
   double l[3];
   for (int m = 0; m < 3; ++m) {
-    const double* v = h + 3 * m;
-    l[m] = std::sqrt(v[0] * v[0] + v[1] * v[1] + v[2] * v[2]);
+    l[m] = box.get_cell_vector_length(m);
   }
 
 #ifdef DEBUG
@@ -460,14 +498,26 @@ void Deposition::deposit(const std::string& input_xyz, const std::string& output
   out << original_num_atoms + total_new_atoms << "\n";
   out << comment_line << "\n";
 
-  std::vector<int> max_group(num_group_methods, -1);
+  std::string line;
+  std::vector<int> max_group;
   for (int n = 0; n < original_num_atoms; ++n) {
-    std::getline(input, line);
+    if (!std::getline(input, line)) {
+      PRINT_INPUT_ERROR("Missing atom record in the xyz file for deposit.");
+    }
     out << line << "\n";
     if (has_group) {
-      std::vector<std::string> tokens = get_tokens(line);
+      const auto tokens = get_tokens(line);
+      if (tokens.size() < static_cast<size_t>(group_offset + num_group_methods)) {
+        PRINT_INPUT_ERROR("Missing group label in the xyz file for deposit.");
+      }
+      if (n == 0) {
+        max_group.resize(num_group_methods, -1);
+      }
       for (int g = 0; g < num_group_methods; ++g) {
         const int group_label = get_int_from_token(tokens[group_offset + g], __FILE__, __LINE__);
+        if (group_label < 0 || group_label >= original_num_atoms) {
+          PRINT_INPUT_ERROR("Invalid group label in the xyz file for deposit.");
+        }
         max_group[g] = std::max(max_group[g], group_label);
       }
     }
@@ -520,27 +570,26 @@ void Deposition::initialize_rng()
 
 void Deposition::initialize(const RunInput& run_input)
 {
-  copy_file("run.in", "run.in.original");
-  copy_file("model.xyz", "model.xyz.original");
-
   initialize_rng();
 
   std::string potential_filename = get_last_potential_filename(run_input);
   atom_symbols = get_atom_symbols(potential_filename);
 
   std::ifstream model_input("model.xyz");
-  if (model_input.is_open()) {
-    std::string line;
-    std::getline(model_input, line);
-    std::getline(model_input, line);
-    const std::vector<std::pair<std::string, int>> properties = get_property_list(line);
-    has_group_ = find_property(properties, "group") > 0;
-    has_vel_ = find_property(properties, "vel") > 0;
-    has_mass_ = find_property(properties, "mass") > 0;
-    model_input.close();
+  if (!model_input) {
+    PRINT_INPUT_ERROR("Failed to open model.xyz for deposit.");
   }
+  int num_atoms_in_model;
+  std::string line;
+  Box box;
+  const auto properties = read_deposition_header(model_input, num_atoms_in_model, line, box);
+  has_group_ = find_property(properties, "group") > 0;
+  has_vel_ = find_property(properties, "vel") > 0;
+  has_mass_ = find_property(properties, "mass") > 0;
 
   analyze_run(run_input);
+  copy_file("run.in", "run.in.original");
+  copy_file("model.xyz", "model.xyz.original");
   printf("Split run.in into %d sub-runs.\n", num_subruns);
 }
 

@@ -214,14 +214,14 @@ __device__ inline void pppm_add_fields(
   double* potential)
 {
   const float factor = prefactor * source;
-  const float force_factor = per_atom ? 2.0f * factor : factor * 2.0f;
+  const float force_factor = 2.0f * factor;
   derivative[n] = 2.0f * prefactor * values[0];
   for (int d = 0; d < 3; ++d)
     force[n + d * N] += force_factor * values[d + 1];
+  potential[n] += factor * values[0];
   if (per_atom) {
     for (int d = 0; d < 6; ++d)
       pppm_add_virial(n, N, d, factor * values[4 + d], virial);
-    potential[n] += factor * values[0];
   }
 }
 

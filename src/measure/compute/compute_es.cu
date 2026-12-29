@@ -442,7 +442,7 @@ void Compute_es::parse(const std::vector<std::string>& tokens)
   printf("Compute electrostatic energy and force.\n");
 
   if (num_param != 2) {
-    PRINT_INPUT_ERROR("compute_dpdt should have 1 parameter.\n");
+    PRINT_INPUT_ERROR("compute_es should have 1 parameter.\n");
   }
 
   if (!is_valid_int(tokens[1], &sample_interval)) {

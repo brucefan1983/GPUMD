@@ -269,16 +269,15 @@ __global__ void interpolate_mesh(
 }
 
 template <bool charge_only>
-__global__ void find_potential_and_virial(
+__global__ void find_virial(
   int N,
   PPPM::Para para,
   PPPM::Channel channel,
   const float* g_kx,
   const float* g_ky,
   const float* g_kz,
-  float potential_factor,
-  double* virial,
-  double* potential)
+  float virial_factor,
+  double* virial)
 {
   const int tid = threadIdx.x;
   const int component = blockIdx.x;
@@ -316,9 +315,6 @@ __global__ void find_potential_and_virial(
         case 5:
           data -= GSS * (alpha_k_factor * kz * kx);
           break;
-        case 6:
-          data += GSS;
-          break;
       }
     } else {
       const float H = channel.vdw_H ? channel.vdw_H[n] : pppm_charge_H(para.alpha_factor, G, ksq);
@@ -342,9 +338,6 @@ __global__ void find_potential_and_virial(
         case 5:
           data -= HSS * kz * kx;
           break;
-        case 6:
-          data += GSS;
-          break;
       }
     }
   }
@@ -355,12 +348,9 @@ __global__ void find_potential_and_virial(
       s_data[tid] += s_data[tid + offset];
     __syncthreads();
   }
-  const float value = s_data[0] * potential_factor;
+  const float value = s_data[0] * virial_factor;
   for (int n = tid; n < N; n += blockDim.x) {
-    if (component == 6)
-      potential[n] += value;
-    else
-      pppm_add_virial(n, N, component, value, virial);
+    pppm_add_virial(n, N, component, value, virial);
   }
 }
 
@@ -485,16 +475,8 @@ void PPPM::Workspace::solve_channel(const Para& para, const Force_Domain& domain
     interpolate<false>(para, domain, channel);
     const int N = domain.num_owned;
     const float prefactor = channel.vdw_H ? 1.0f : K_C_SP;
-    find_potential_and_virial<charge_only><<<7, 1024, 0, stream_>>>(
-      N,
-      para,
-      channel,
-      kx_.data(),
-      ky_.data(),
-      kz_.data(),
-      prefactor / N,
-      domain.virial,
-      domain.potential);
+    find_virial<charge_only><<<6, 1024, 0, stream_>>>(
+      N, para, channel, kx_.data(), ky_.data(), kz_.data(), prefactor / N, domain.virial);
     GPU_CHECK_KERNEL
   }
 }
