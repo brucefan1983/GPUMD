@@ -70,6 +70,8 @@ struct Force_Model {
     model.layout == Potential_Model::Domain ? create_domain_partitions : nullptr;
 };
 
+void check_nep_parameters(const std::vector<std::string>& tokens);
+
 Force_Model
 read_force_model(const std::string& filename, const Atom& atom, float* radial_cutoff = nullptr);
 
