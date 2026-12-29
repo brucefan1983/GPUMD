@@ -97,8 +97,6 @@ void Force::parse_potential(
   is_fcp_ = model.type == Potential_Model::Fcp;
   is_short_range_nep_ = (index == 0 || is_short_range_nep_) && model.type == Potential_Model::Nep &&
                         !run_input.contains("dftd3");
-  stream_verlet_ =
-    is_short_range_nep_ || (!model.is_nep && model.layout == Potential_Model::Domain);
   has_non_nep_ = has_non_nep_ || !model.is_nep;
   if (index && has_non_nep_) {
     PRINT_INPUT_ERROR("Multiple potentials may only be used with NEP potentials.\n");
@@ -447,11 +445,7 @@ int Force::select_partitions(
   return 1;
 }
 
-Force_Domain Force_Batch::domain(int p) const
-{
-  auto& part = devices.partition(p);
-  return part.force_domain(box, part.neighbor_error.data());
-}
+Force_Domain Force_Batch::domain(int p) const { return devices.partition(p).force_domain(box); }
 
 Candidate_List Force_Batch::candidates(int p) const { return devices.partition(p).candidates(); }
 
@@ -474,20 +468,25 @@ void Force::initialize_partitions(const Box& box)
   if (!multigpu_ || multigpu_->initialized())
     return;
   double cutoff = 0.0;
+  bool device_error = false;
   for (const auto& potential : partitioned_) {
+    device_error = device_error || potential->device_error;
     const double rc = potential->cutoff();
     if (!(rc > 0.0 && std::isfinite(rc)))
       PRINT_INPUT_ERROR("Invalid partitioned potential cutoff.");
     cutoff = std::max(cutoff, rc);
   }
-  multigpu_->initialize(box, cutoff, !has_non_nep_ && !multigpu_->global_atom().has_spin);
+  multigpu_->initialize(box, cutoff, device_error);
 }
 
 Force::Evaluation Force::step_evaluation(bool nve, bool updates) const
 {
   if (!nve || !multigpu_ || multigpu_->global_atom().has_spin || updates)
     return Evaluation::Step;
-  return stream_verlet_ ? Evaluation::StreamVerlet : Evaluation::Step;
+  for (const auto& potential : partitioned_)
+    if (!potential->stream_verlet)
+      return Evaluation::Step;
+  return Evaluation::StreamVerlet;
 }
 
 void Force::compute_on_partition_streams(Box& box, Evaluation evaluation)

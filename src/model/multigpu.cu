@@ -78,7 +78,7 @@ Local_Atoms::Local_Atoms(MultiGPU::Partition& part, int p)
 {
 }
 
-Force_Domain MultiGPU::Partition::force_domain(const Box& box, Neighbor_Error* pending)
+Force_Domain MultiGPU::Partition::force_domain(const Box& box)
 {
   return make_force_domain(
     atom.number_of_atoms,
@@ -91,7 +91,7 @@ Force_Domain MultiGPU::Partition::force_domain(const Box& box, Neighbor_Error* p
     atom.force_per_atom,
     atom.virial_per_atom,
     stream.get(),
-    pending ? pending : mapped_error);
+    neighbor_error.size() ? neighbor_error.data() : mapped_error);
 }
 
 void MultiGPU::Partition::check_neighbor_error(int p) const

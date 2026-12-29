@@ -43,6 +43,11 @@ namespace
 class Domain_Partitions final : public Partitioned_Potential
 {
 public:
+  Domain_Partitions(bool stream_verlet, bool device_error)
+    : Partitioned_Potential(stream_verlet, device_error)
+  {
+  }
+
   double cutoff() const override { return local_.front()->rc; }
 
   void initialize_atoms(Atom& atom) override { local_.front()->initialize_atoms(atom); }
@@ -122,7 +127,8 @@ public:
   double cutoff() const override { return model_.cutoff(); }
 
   explicit Charge_Partitions(const Partition_Input& input)
-    : model_(input.tokens[1].c_str(), input.run_input),
+    : Partitioned_Potential(false, true),
+      model_(input.tokens[1].c_str(), input.run_input),
       publish_charge_(input.first && model_.has_charge())
   {
     if (model_.has_charge())
@@ -543,7 +549,7 @@ void Molecular_Partitions::compute_partitions(const Force_Batch& batch)
 
 std::unique_ptr<Partitioned_Potential> create_domain_partitions(const Partition_Input& input)
 {
-  auto parts = std::make_unique<Domain_Partitions>();
+  auto parts = std::make_unique<Domain_Partitions>(true, false);
   for (auto local : make_atom_range(input.atom.partitions)) {
     (void)local;
     parts->append(
@@ -555,7 +561,8 @@ std::unique_ptr<Partitioned_Potential> create_domain_partitions(const Partition_
 std::unique_ptr<Partitioned_Potential> create_nep_partitions(const Partition_Input& input)
 {
   const auto file = NEP_Model::read(input.tokens[1].c_str());
-  auto parts = std::make_unique<Domain_Partitions>();
+  auto parts = std::make_unique<Domain_Partitions>(
+    input.model.type == Potential_Model::Nep && !input.run_input.contains("dftd3"), true);
   auto& devices = *input.atom.partitions;
   for (auto local : make_atom_range(&devices))
     parts->append_nep(file, devices.device_id(local.index), local.index == 0);
@@ -565,7 +572,7 @@ std::unique_ptr<Partitioned_Potential> create_nep_partitions(const Partition_Inp
 std::unique_ptr<Partitioned_Potential> create_spin_partitions(const Partition_Input& input)
 {
   const auto file = NEP_Spin::read_model(input.tokens[1].c_str(), input.run_input);
-  auto parts = std::make_unique<Domain_Partitions>();
+  auto parts = std::make_unique<Domain_Partitions>(false, false);
   for (auto local : make_atom_range(input.atom.partitions))
     parts->append(std::make_unique<NEP_Spin>(file, 0, local.index == 0));
   return parts;

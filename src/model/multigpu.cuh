@@ -132,7 +132,7 @@ struct MultiGPU::Partition {
   const T* finish_readback(GPU_Vector<T>& source, std::vector<T>& scratch);
 
   Candidate_List candidates() const { return candidate_list(neighbor_manager, num_centers); }
-  Force_Domain force_domain(const Box& box, Neighbor_Error* pending = nullptr);
+  Force_Domain force_domain(const Box& box);
   void read_neighbor_error()
   {
     if (neighbor_error.size())

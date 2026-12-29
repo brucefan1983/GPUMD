@@ -47,10 +47,19 @@ struct Force_Batch {
 class Partitioned_Potential
 {
 public:
+  const bool stream_verlet;
+  const bool device_error;
+
   virtual ~Partitioned_Potential() = default;
   virtual double cutoff() const = 0;
   virtual void initialize_atoms(Atom&) {}
   virtual void compute_partitions(const Force_Batch& batch) = 0;
+
+protected:
+  Partitioned_Potential(bool allow_stream_verlet = false, bool need_device_error = false)
+    : stream_verlet(allow_stream_verlet), device_error(need_device_error)
+  {
+  }
 };
 
 struct Partition_Input {
@@ -162,7 +171,6 @@ private:
   bool is_fcp_ = false;
   bool has_non_nep_ = false;
   bool is_short_range_nep_ = false;
-  bool stream_verlet_ = false;
 
   void average_properties(
     int n,
