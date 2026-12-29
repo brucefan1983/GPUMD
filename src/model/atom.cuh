@@ -21,6 +21,7 @@
 constexpr int VIRIAL_ROW_MAJOR[9] = {0, 3, 4, 6, 1, 5, 7, 8, 2};
 
 class Box;
+class MultiGPU;
 
 class Atom
 {
@@ -50,6 +51,9 @@ public:
   GPU_Vector<double> heat_per_atom;
   GPU_Vector<double> virial_per_atom;
   GPU_Vector<double> potential_per_atom;
+  GPU_Vector<float> model_charge;
+  GPU_Vector<float> model_bec;
+  MultiGPU* partitions = nullptr;
   bool has_spin = false;
   bool spin_velocity_initialized = false;
   int number_of_beads = 0;
@@ -67,5 +71,5 @@ public:
   void update_type_size();
   void print_type_size() const;
   void enable_unwrapped_position();
-  void update_unwrapped_position(const Box& box);
+  void update_unwrapped_position(const Box& box, gpuStream_t stream = nullptr);
 };

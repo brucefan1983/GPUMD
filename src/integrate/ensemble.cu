@@ -569,6 +569,14 @@ void Ensemble::find_thermo(
   const GPU_Vector<double>* virial,
   bool feedback_only)
 {
+  if (atom.partitions) {
+    invalidate_thermo();
+    const int n = get_number_of_atoms_for_temperature(atom.number_of_atoms, group);
+    if (atom.partitions->find_thermo(
+          n, volume, thermo, virial, host, count, feedback_only, host_thermo_))
+      thermo_source_ = &thermo;
+    return;
+  }
   find_thermo(
     volume,
     group,
@@ -625,6 +633,10 @@ const double* Ensemble::temperature_for_scaling(
   double* host,
   int count)
 {
+  if (atom.partitions) {
+    find_thermo(volume, group, atom, thermo, host, count);
+    return nullptr;
+  }
   find_thermo(volume, group, atom, thermo);
   if (count > 2)
     thermo.copy_to_host(host + 2, count - 2, 2);
@@ -833,36 +845,38 @@ void Ensemble::scale_velocity_local(
   scale_bath_groups(atom, group, factors);
 }
 
+static void
+scale_npt_coordinates(int n, double* x, int components, const double* factors, gpuStream_t stream)
+{
+  if (!n)
+    return;
+  const int blocks = (n + 127) / 128;
+  if (components == 1) {
+    gpu_pressure_isotropic<<<blocks, 128, 0, stream>>>(n, factors[0], x, x + n, x + 2 * n);
+  } else if (components == 3) {
+    gpu_pressure_orthogonal<<<blocks, 128, 0, stream>>>(
+      n, factors[0], factors[1], factors[2], x, x + n, x + 2 * n);
+  } else {
+    gpu_pressure_triclinic<<<blocks, 128, 0, stream>>>(
+      n,
+      factors[0],
+      factors[1],
+      factors[2],
+      factors[3],
+      factors[4],
+      factors[5],
+      factors[6],
+      factors[7],
+      factors[8],
+      x,
+      x + n,
+      x + 2 * n);
+  }
+  GPU_CHECK_KERNEL
+}
+
 void Ensemble::scale_positions_npt(Atom& atom, const double* factors)
 {
-  for (auto local_atoms : get_local_atoms(atom)) {
-    const int n = local_atoms.atom.number_of_atoms;
-    if (!n)
-      continue;
-    double* x = local_atoms.atom.position_per_atom.data();
-    const int blocks = (n + 127) / 128;
-    if (num_target_pressure_components == 1) {
-      gpu_pressure_isotropic<<<blocks, 128, 0, local_atoms.stream>>>(
-        n, factors[0], x, x + n, x + 2 * n);
-    } else if (num_target_pressure_components == 3) {
-      gpu_pressure_orthogonal<<<blocks, 128, 0, local_atoms.stream>>>(
-        n, factors[0], factors[1], factors[2], x, x + n, x + 2 * n);
-    } else {
-      gpu_pressure_triclinic<<<blocks, 128, 0, local_atoms.stream>>>(
-        n,
-        factors[0],
-        factors[1],
-        factors[2],
-        factors[3],
-        factors[4],
-        factors[5],
-        factors[6],
-        factors[7],
-        factors[8],
-        x,
-        x + n,
-        x + 2 * n);
-    }
-    GPU_CHECK_KERNEL
-  }
+  get_local_atoms(atom).scale_positions(
+    num_target_pressure_components, factors, scale_npt_coordinates);
 }

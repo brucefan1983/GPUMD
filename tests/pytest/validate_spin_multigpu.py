@@ -82,19 +82,26 @@ def structure(dims=(48,12,12), variant='bcc'):
     velocity -= velocity.mean(axis=0)
     return pos,spin,cell,velocity
 
-def execute(args, name, xyz, gpus, ensemble='nve', steps=1, dt=0, field='', reference=False):
+def check_partitions(directory, gpus, axis='x'):
+    if gpus > 1:
+        assert f'GPU partitions along {axis} = {gpus}.' in (directory/'run.log').read_text(), directory
+
+def execute(args, name, xyz, gpus, ensemble='nve', steps=1, dt=0, field='', reference=False, direction=''):
     path = args.output/name; path.mkdir()
     shutil.copyfile(args.model,path/'nep.txt'); shutil.copyfile(xyz,path/'model.xyz')
-    run = ('potential nep.txt\n'
+    potential = 'potential nep.txt'
+    run = (f'{potential}\n'
            f'ensemble {ensemble}\ntime_step {dt}\n'+field+
            f'dump_xyz {steps} state.xyz precision double velocity force potential spin mforce virial\nrun {steps}\n')
     (path/'run.in').write_text(run)
     env = dict(os.environ); env['CUDA_VISIBLE_DEVICES'] = ','.join(args.devices[:gpus])
+    env['GPUMD_PARTITION_AXIS'] = direction or 'x'
     exe = args.reference if reference and args.reference else args.binary
     start=time.perf_counter()
     with (path/'run.log').open('w') as log:
         proc=subprocess.run([str(exe)],cwd=path,env=env,stdout=log,stderr=subprocess.STDOUT)
     if proc.returncode: raise RuntimeError(f'{name}: exit {proc.returncode}: {path}/run.log')
+    check_partitions(path, gpus, direction or 'x')
     return frame(path/'state.xyz'),time.perf_counter()-start
 
 def main():
@@ -169,9 +176,15 @@ def main():
             pos,spin,cell,vel=structure((2,2,2) if variant=='small' else (48,12,12),variant)
         write_xyz(xyz,pos,spin,cell,vel)
         ref,_=execute(a,variant+'-reference',xyz,1,reference=True)
-        for g in report['visible_gpu_counts']:
+        for g in ((1,) if variant == 'small' else report['visible_gpu_counts']):
             out,_=execute(a,f'{variant}-g{g}',xyz,g)
             record(f'{variant}-g{g}',out,ref,outputs)
+    for axis in 'xyz':
+        dims = tuple(48 if d == axis else 6 for d in 'xyz')
+        write_xyz(xyz, *structure(dims))
+        ref,_=execute(a,f'bcc-{axis}-reference',xyz,1,reference=True)
+        out,_=execute(a,f'bcc-{axis}',xyz,4,direction=axis)
+        record(f'bcc-{axis}',out,ref,outputs)
     # n_max_angular=8 and ten angular channels need 16*(90+9*80)*4 = 51,840 shared bytes,
     # exceeding the 48 KiB direct-force limit and selecting the generic fallback.
     dim = 5 + 9 * 10 + 34

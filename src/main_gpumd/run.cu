@@ -26,7 +26,6 @@ Major contributors:
 #include "integrate/replica/replica.cuh"
 #include "mc/gcmc_driver.cuh"
 #include "measure/measure.cuh"
-#include "measure/modify/deform.cuh"
 #include "minimize/minimize.cuh"
 #include "model/atom.cuh"
 #include "model/box.cuh"
@@ -57,12 +56,12 @@ namespace
 class Run
 {
 public:
-  explicit Run(const RunInput& run_input);
+  explicit Run(const RunInput& run_input, int partitions = 1);
 
 private:
   void execute_run_in(const RunInput& run_input, size_t first);
   void perform_a_run(const int number_of_steps);
-  void compute_force();
+  void compute_force(Force::Evaluation evaluation = Force::Evaluation::Synchronized);
   void parse_one_keyword(const std::vector<std::string>& tokens, const RunInput& run_input);
 
   void parse_velocity_ramp(const std::vector<std::string>& tokens);
@@ -87,6 +86,7 @@ private:
   Box box_;
   std::vector<Group> group_;
 
+  MultiGPU multigpu_;
   Force force_;
   Integrate integrate_;
   Measure measure_;
@@ -159,7 +159,7 @@ parse_velocity(const std::vector<std::string>& tokens, double& initial_temperatu
   }
 }
 
-Run::Run(const RunInput& run_input)
+Run::Run(const RunInput& run_input, int partitions)
 {
   print_line_1();
   printf("Started initializing positions and related parameters.\n");
@@ -200,7 +200,8 @@ Run::Run(const RunInput& run_input)
       "Initialized velocities with %s T = %g K.\n", velocity ? "input" : "default", temperature);
   }
 
-  allocate_memory_gpu(group_, atom_, thermo_);
+  multigpu_.configure(
+    force_.select_partitions(partitions, run_input, box_, atom_), atom_, group_, thermo_);
 
   print_line_1();
   printf("Finished initializing positions and related parameters.\n");
@@ -242,7 +243,7 @@ void Run::execute_run_in(const RunInput& run_input, size_t first)
   print_line_2();
 }
 
-void Run::compute_force()
+void Run::compute_force(Force::Evaluation evaluation)
 {
   if (is_pimd(integrate_.get_type())) {
     for (int k = 0; k < integrate_.get_number_of_beads(); ++k) {
@@ -257,7 +258,7 @@ void Run::compute_force()
         atom_.virial_beads[k]);
     }
   } else {
-    force_.compute(box_, atom_, group_);
+    force_.compute(box_, atom_, group_, evaluation);
   }
 }
 
@@ -285,6 +286,7 @@ print_run_section(const char* name, RunClock::duration elapsed, int steps, doubl
 static void print_run_performance(
   int atoms,
   int steps,
+  const MultiGPU* multi,
   double simulated_fs,
   RunClock::duration total,
   RunClock::duration force,
@@ -297,11 +299,21 @@ static void print_run_performance(
   const double inverse_seconds = seconds > 0.0 ? 1.0 / seconds : 0.0;
 
   printf(
-    "Run performance: %d atom%s, %d step%s, 1 GPU\n",
+    "Run performance: %d atom%s, %d step%s, ",
     atoms,
     atoms == 1 ? "" : "s",
     steps,
     steps == 1 ? "" : "s");
+  if (multi) {
+    const int count = multi->number_of_partitions();
+    const char axis = "xyz"[multi->partition_direction()];
+    if (multi->device_id(0) == multi->device_id(count - 1))
+      printf("1 GPU, %d logical partitions along %c\n", count, axis);
+    else
+      printf("%d GPUs along %c\n", count, axis);
+  } else {
+    puts("1 GPU");
+  }
   puts(line);
   printf("%-17s%18s%15s%13s\n", "Section", "Wall time (s)", "ms/step", "% Total");
   puts(line);
@@ -335,15 +347,18 @@ void Run::perform_a_run(const int number_of_steps)
     PRINT_INPUT_ERROR("Adaptive time stepping is not supported by NVT-QTB, TI_AS, or TI_RS.");
   }
   force_.request_neighbors(integrate_.neighbor_cutoff());
+  force_.initialize_partitions(box_);
+  const auto atoms = make_atom_range(atom_);
+  auto* multi = atoms.partitions();
   integrate_.initialize(time_step_, atom_, box_, group_);
   measure_.pre_run(
     number_of_steps, time_step_, adaptive_time_step, integrate_, group_, atom_, box_, force_);
 
-  const auto atoms = make_atom_range(atom_);
   compute_force();
   atoms.update_unwrapped_position(box_);
   measure_.setup_force(time_step_, integrate_, group_, atom_, box_, force_);
 
+  const auto evaluation = force_.step_evaluation(type == EnsembleType::NVE, measure_.has_updates());
   const double initial_time_step = time_step_;
   const int progress_interval = std::max(1, number_of_steps / 10);
   if (adaptive_time_step && max_v2_.empty()) {
@@ -358,7 +373,7 @@ void Run::perform_a_run(const int number_of_steps)
 
   for (int step = 0; step < number_of_steps; ++step) {
     auto start = RunClock::now();
-    measure_.plan(step);
+    const auto sample = measure_.plan(step);
     add_elapsed_time(start, measurement_time);
 
     velocity_.correct_velocity(step, group_, atoms);
@@ -369,6 +384,8 @@ void Run::perform_a_run(const int number_of_steps)
     global_time_ += time_step_;
 
     integrate_.compute1(time_step_, step, number_of_steps, group_, box_, atom_, thermo_);
+    if (multi)
+      multi->finish_updates();
     add_elapsed_time(start, integration_time);
 
     measure_.post_integrate1(step, time_step_, integrate_, group_, atom_, box_, force_);
@@ -380,17 +397,19 @@ void Run::perform_a_run(const int number_of_steps)
     measure_.pre_force(number_of_steps, step, time_step_, integrate_, group_, atom_, box_, force_);
     add_elapsed_time(start, measurement_time);
 
-    compute_force();
+    compute_force(sample.atoms ? Force::Evaluation::Step : evaluation);
     add_elapsed_time(start, force_time);
 
-    atoms.update_unwrapped_position(box_);
+    atoms.finish_force(box_);
     add_elapsed_time(start, integration_time);
 
     measure_.post_force(step, time_step_, integrate_, group_, atom_, box_, force_);
     add_elapsed_time(start, measurement_time);
 
+    if (multi)
+      multi->prepare_thermo(step + 1 == number_of_steps, sample.thermo);
     integrate_.compute2(time_step_, step, number_of_steps, group_, box_, atom_, thermo_, force_);
-    atoms.update_unwrapped_position(box_);
+    multigpu_.finish_integration(box_, sample.atoms, sample.unwrapped);
     add_elapsed_time(start, integration_time);
 
     measure_.end_of_step(
@@ -403,10 +422,12 @@ void Run::perform_a_run(const int number_of_steps)
     }
   }
 
+  if (multi)
+    multi->synchronize();
   auto output_start = RunClock::now();
   measure_.finish_output();
   add_elapsed_time(output_start, measurement_time);
-  if (gpu_error_check()) {
+  if (!multi && gpu_error_check()) {
     CHECK(gpuStreamSynchronize(nullptr));
     check_gpu_errors();
   }
@@ -415,6 +436,7 @@ void Run::perform_a_run(const int number_of_steps)
   print_run_performance(
     atom_.number_of_atoms,
     number_of_steps,
+    multi,
     (global_time_ - initial_time) * TIME_UNIT_CONVERSION,
     total,
     force_time,
@@ -446,6 +468,7 @@ void Run::parse_one_keyword(const std::vector<std::string>& tokens, const RunInp
     force_.parse_potential_mode(tokens);
   } else if (tokens[0] == "minimize") {
     force_.check_potential_mode();
+    force_.initialize_partitions(box_);
     Minimize minimize;
     minimize.parse_minimize(
       tokens,
@@ -767,7 +790,7 @@ void Run::parse_change_box(const std::vector<std::string>& tokens)
   }
   box_ = new_box;
 
-  deform_atoms(make_atom_range(atom_), deformation_matrix);
+  multigpu_.change_box(box_, deformation_matrix);
 
   printf("    Changed box h = [a, b, c] is\n");
   for (int d1 = 0; d1 < 3; ++d1) {
@@ -824,13 +847,17 @@ void run_gpumd(const RunInput& run_input)
   }
   check_initialization_order(run_input);
   if (has_gcmc(run_input)) {
+    if (MultiGPU::requested_partitions() > 1)
+      printf("Using GPU 0 only: mc gcmc.\n");
     run_gcmc(run_input);
   } else if (!run_input.contains("deposit")) {
-    run_subrun(run_input);
+    Run run(run_input, MultiGPU::requested_partitions());
   } else {
     if (run_input.contains("add_indenter")) {
       PRINT_INPUT_ERROR("add_indenter is not supported with deposit.");
     }
+    if (MultiGPU::requested_partitions() > 1)
+      printf("Using GPU 0 only: deposit.\n");
     Deposition deposition;
     deposition.initialize(run_input);
     for (int i = 0; i < deposition.num_subruns; ++i) {

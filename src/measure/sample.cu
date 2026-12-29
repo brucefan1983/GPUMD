@@ -34,6 +34,14 @@ void Measure_Sample::prepare_cells(int n)
   }
 }
 
+void Measure_Sample::bind(MultiGPU* gpu)
+{
+  gpu_ = gpu;
+  structure_cutoff() = 0.0;
+  for (auto* field : fields())
+    field->bind(gpu ? this : nullptr);
+}
+
 void Measure_Sample::begin()
 {
   virial_ready_ = 0;
@@ -54,9 +62,18 @@ void Measure_Sample::invalidate_forces()
   atom_virial.begin();
 }
 
+void Measure_Sample::gather(GPU_Vector<double> Atom::* source, std::vector<double>& values)
+{
+  gpu_->gather<double>(source, values, nullptr, &scratch_double_, true);
+}
+
 void Measure_Sample::copy_types(Atom& atom, std::vector<int>& values)
 {
-  atom.type.copy_to_host(values.data());
+  if (gpu_) {
+    gpu_->gather<int>(&Atom::type, values, nullptr, nullptr, true);
+  } else {
+    atom.type.copy_to_host(values.data());
+  }
 }
 
 GPU_Vector<float>& Measure_Sample::charge_source(Atom& atom, Force& force) const
@@ -70,21 +87,32 @@ GPU_Vector<float>& Measure_Sample::bec_source(Force& force) const
   return force.get_potential(0).get_bec_reference();
 }
 
-const std::vector<float>& Measure_Sample::charge(Atom& atom, Force& force, bool enabled, bool)
+const std::vector<float>&
+Measure_Sample::charge(Atom& atom, Force& force, bool enabled, bool predicted)
 {
-  if (enabled && !charge_ready_) {
-    charge_source(atom, force).copy_to_host(atom.cpu_charge.data());
+  if (enabled && (!charge_ready_ || predicted_charge_ != predicted)) {
+    if (gpu_) {
+      const auto source = predicted ? &Atom::model_charge : &Atom::charge;
+      gpu_->gather<float>(source, charge_, nullptr, &scratch_float_, true);
+    } else {
+      charge_source(atom, force).copy_to_host(atom.cpu_charge.data());
+    }
+    predicted_charge_ = predicted;
     charge_ready_ = true;
   }
-  return atom.cpu_charge;
+  return gpu_ ? charge_ : atom.cpu_charge;
 }
 
 const std::vector<float>& Measure_Sample::bec(Force& force, bool enabled)
 {
   if (enabled && !bec_ready_) {
-    auto& field = bec_source(force);
-    bec_.resize(field.size());
-    field.copy_to_host(bec_.data());
+    if (gpu_) {
+      gpu_->gather<float>(&Atom::model_bec, bec_, nullptr, &scratch_float_, true);
+    } else {
+      auto& field = bec_source(force);
+      bec_.resize(field.size());
+      field.copy_to_host(bec_.data());
+    }
     bec_ready_ = true;
   }
   return bec_;
@@ -95,32 +123,46 @@ void Measure_Sample::prepare_virial(int components)
   if (total_.size() >= size_t(components))
     return;
   total_.resize(components);
-  partial_.resize(1);
-  for (size_t p = 0; p < partial_.size(); ++p) {
-    partial_[p].resize(components);
-  }
+  partial_.resize(gpu_ ? gpu_->number_of_partitions() : 1);
+  Local_Atom_Range::resize_partials(partial_, components);
 }
 
 const std::vector<double>& Measure_Sample::virial(GPU_Vector<double>& data, size_t components)
 {
+  if (gpu_)
+    components = total_.size();
   if (virial_ready_ >= components)
     return total_;
   const size_t count = components - virial_ready_;
-  for (size_t p = 0; p < partial_.size(); ++p) {
+  if (gpu_) {
+    auto atoms = make_atom_range(gpu_);
+    for (auto local : atoms) {
+      const int n = local.atom.number_of_atoms;
+      if (n)
+        sum_components(
+          n,
+          count,
+          local.atom.virial_per_atom.data() + virial_ready_ * n,
+          partial_[local.index].data(),
+          1,
+          local.stream);
+    }
+    atoms.reduce_sum(partial_.data(), total_.data(), total_.size());
+  } else {
     const int n = data.size() / 9;
-    if (!n)
-      continue;
-    gpuStream_t stream = nullptr;
-    sum_components(n, count, data.data() + virial_ready_ * n, partial_[p].data(), 1, stream);
+    if (n)
+      sum_components(n, count, data.data() + virial_ready_ * n, partial_[0].data(), 1, nullptr);
+    partial_[0].copy_to_host(total_.data() + virial_ready_, count);
   }
-  partial_[0].copy_to_host(total_.data() + virial_ready_, count);
   virial_ready_ = components;
   return total_;
 }
 
-Structure_Data
-Measure_Sample::structure_data(const Atom& atom, const Box&, int, Structure_Data::Layout, bool bead)
+Structure_Data Measure_Sample::structure_data(
+  const Atom& atom, const Box&, int p, Structure_Data::Layout, bool bead)
 {
+  if (gpu_)
+    return partition_data(p);
   return {
     atom.type,
     bead ? atom.position_beads[0] : atom.position_per_atom,
@@ -131,11 +173,15 @@ Measure_Sample::structure_data(const Atom& atom, const Box&, int, Structure_Data
 
 const std::vector<double>& Sample_Field::get(Atom& atom, bool enabled)
 {
-  auto& host = host_ ? atom.*host_ : data_;
+  auto& host = host_ && !sample_ ? atom.*host_ : data_;
   if (enabled && !valid_) {
-    auto& field = source(atom);
-    host.resize(field.size());
-    field.copy_to_host(host.data());
+    if (sample_) {
+      sample_->gather(source_, host);
+    } else {
+      auto& field = source(atom);
+      host.resize(field.size());
+      field.copy_to_host(host.data());
+    }
     valid_ = true;
   }
   return host;
@@ -143,7 +189,7 @@ const std::vector<double>& Sample_Field::get(Atom& atom, bool enabled)
 
 const std::vector<double>& Sample_Field::read(Atom& atom, std::vector<double>& scratch)
 {
-  if (valid_)
+  if (sample_ || valid_)
     return get(atom);
   auto& field = source(atom);
   if (scratch.size() < field.size())
@@ -172,7 +218,7 @@ static __global__ void gather_dumped_atoms(
 
 template <typename T>
 static const std::vector<T>& read_sample(
-  const GPU_Vector<T>& source,
+  const GPU_Vector<T>* source,
   const std::vector<T>* cached,
   int n,
   int components,
@@ -181,6 +227,8 @@ static const std::vector<T>& read_sample(
   GPU_Vector<T>& gathered,
   std::vector<T>& host)
 {
+  if (cached && cached->size() != size_t(n) * components)
+    PRINT_INPUT_ERROR("Invalid NetCDF field size.");
   if (!group && cached)
     return *cached;
   const int count = group ? group->cpu_size[label] : n;
@@ -188,7 +236,7 @@ static const std::vector<T>& read_sample(
   if (host.size() < size)
     host.resize(size);
   if (!group) {
-    source.copy_to_host(host.data(), size);
+    source->copy_to_host(host.data(), size);
   } else if (cached) {
     const int* ids = group->cpu_contents.data() + group->cpu_size_sum[label];
     for (int d = 0; d < components; ++d)
@@ -198,7 +246,7 @@ static const std::vector<T>& read_sample(
     if (gathered.size() < size)
       gathered.resize(size);
     gather_dumped_atoms<<<(count - 1) / 128 + 1, 128>>>(
-      count, n, components, group->ids(label), source.data(), gathered.data());
+      count, n, components, group->ids(label), source->data(), gathered.data());
     GPU_CHECK_KERNEL
     gathered.copy_to_host(host.data(), size);
   }
@@ -209,7 +257,7 @@ const std::vector<double>&
 Measure_Sample::read(Atom& atom, Sample_Field& field, int components, const Group* group, int label)
 {
   return read_sample(
-    field.source(atom),
+    &field.source(atom),
     field.cached(atom),
     atom.number_of_atoms,
     components,
@@ -222,27 +270,35 @@ Measure_Sample::read(Atom& atom, Sample_Field& field, int components, const Grou
 const std::vector<float>&
 Measure_Sample::read_charge(Atom& atom, Force& force, const Group* group, int label)
 {
+  const auto* cached =
+    gpu_ || charge_ready_ ? &charge(atom, force, true, predicted_charge_) : nullptr;
+  const auto* source = cached ? nullptr : &charge_source(atom, force);
   return read_sample(
-    charge_source(atom, force),
-    charge_ready_ ? &atom.cpu_charge : nullptr,
-    atom.number_of_atoms,
-    1,
-    group,
-    label,
-    gathered_float_,
-    scratch_float_);
+    source, cached, atom.number_of_atoms, 1, group, label, gathered_float_, scratch_float_);
 }
 
 const std::vector<float>&
 Measure_Sample::read_bec(Atom& atom, Force& force, const Group* group, int label)
 {
+  const auto* cached = gpu_ || bec_ready_ ? &bec(force, true) : nullptr;
+  const auto* source = cached ? nullptr : &bec_source(force);
   return read_sample(
-    bec_source(force),
-    bec_ready_ ? &bec_ : nullptr,
-    atom.number_of_atoms,
-    9,
-    group,
-    label,
-    gathered_float_,
-    scratch_float_);
+    source, cached, atom.number_of_atoms, 9, group, label, gathered_float_, scratch_float_);
+}
+
+Structure_Data Measure_Sample::partition_data(int p)
+{
+  if (structure_cutoff() > gpu_->cutoff())
+    PRINT_INPUT_ERROR("Structure cutoff exceeds the partition neighbor radius.");
+  if (parts_.empty())
+    parts_ = std::vector<Structure_Data::Partition>(gpu_->number_of_partitions());
+  return parts_[p].bind(*gpu_, p);
+}
+
+GPU_Vector<double>& Structure_Data::Partition::clear_histogram(size_t n)
+{
+  if (histogram.size() != n)
+    histogram.resize_reuse(n);
+  histogram.fill(0.0);
+  return histogram;
 }

@@ -20,25 +20,54 @@ Major contributors:
 
 #include "action.cuh"
 #include "force/force.cuh"
+#include "sample.cuh"
 
 Action::Action(void) = default;
 
 Action::~Action(void) = default;
 
-const GPU_Vector<float>& Action::model_bec(Atom&, Force& force) const
+void Action::bind(Measure_Sample& sample)
 {
-  return force.get_potential(0).get_bec_reference();
+  sample_ = &sample;
+  if (unwrapped_interval_ && sample.multigpu())
+    sample.multigpu()->enable_unwrapped_position();
 }
 
-const GPU_Vector<float>& Action::model_charge(Atom&, Force& force) const
+bool Action::distributed() const { return sample_ && sample_->multigpu(); }
+
+int Action::local_count() const
 {
-  return force.get_potential(0).get_charge_reference();
+  return distributed() ? sample_->multigpu()->number_of_partitions() : 1;
+}
+
+const GPU_Vector<float>& Action::model_bec(Atom& atom, Force& force) const
+{
+  return distributed() ? atom.model_bec : force.get_potential(0).get_bec_reference();
+}
+
+const GPU_Vector<float>& Action::model_charge(Atom& atom, Force& force) const
+{
+  return distributed() ? atom.model_charge : force.get_potential(0).get_charge_reference();
+}
+
+void Action::share_sum(std::vector<GPU_Vector<double>>& partial, size_t width, bool broadcast)
+{
+  if (distributed())
+    sample_->multigpu()->reduce_locals(
+      partial.data(),
+      host_values_,
+      width,
+      broadcast ? MultiGPU::Result::All : MultiGPU::Result::Root);
 }
 
 void Action::accumulate_locals(std::vector<GPU_Vector<double>>& partial, double* total, int width)
 {
-  host_values_.resize(width);
-  partial[0].copy_to_host(host_values_.data(), width);
+  if (distributed())
+    sample_->multigpu()->reduce_locals(partial.data(), host_values_, width, MultiGPU::Result::Host);
+  else {
+    host_values_.resize(width);
+    partial[0].copy_to_host(host_values_.data(), width);
+  }
   for (int i = 0; i < width; ++i)
     total[i] += host_values_[i];
 }

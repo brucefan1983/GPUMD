@@ -30,16 +30,82 @@
 
 class RunInput;
 class Atom;
-
+class MultiGPU;
 class NeighborManager;
+
+struct Force_Batch {
+  MultiGPU& devices;
+  Box& box;
+  float temperature;
+  bool rebuilt;
+
+  Force_Domain domain(int p) const;
+  Candidate_List candidates(int p) const;
+  Force_Context context(int p) const;
+};
+
+class Partitioned_Potential
+{
+public:
+  const bool stream_verlet;
+  const bool device_error;
+
+  virtual ~Partitioned_Potential() = default;
+  virtual double cutoff() const = 0;
+  virtual void initialize_atoms(Atom&) {}
+  virtual void compute_partitions(const Force_Batch& batch) = 0;
+
+protected:
+  Partitioned_Potential(bool allow_stream_verlet = false, bool need_device_error = false)
+    : stream_verlet(allow_stream_verlet), device_error(need_device_error)
+  {
+  }
+};
+
+struct Partition_Input {
+  const Potential_Model& model;
+  const std::vector<std::string>& tokens;
+  const Box& box;
+  Atom& atom;
+  const RunInput& run_input;
+  bool first;
+};
+
+using Partition_Builder = std::unique_ptr<Partitioned_Potential>(const Partition_Input&);
+
+Partition_Builder create_domain_partitions;
+Partition_Builder create_nep_partitions;
+Partition_Builder create_spin_partitions;
+Partition_Builder create_charge_partitions;
+Partition_Builder create_vdw_partitions;
+Partition_Builder create_molecular_partitions;
+
+using Partition_Check =
+  const char*(const std::vector<std::string>&, const Box&, const Atom&, double&);
+
+Partition_Check check_molecular_partitions;
+
+struct Force_Model {
+  Potential_Model model;
+  Partition_Builder* build =
+    model.layout == Potential_Model::Domain ? create_domain_partitions : nullptr;
+  Partition_Check* check = nullptr;
+};
+
+void check_nep_parameters(const std::vector<std::string>& tokens);
+
+Force_Model
+read_force_model(const std::string& filename, const Atom& atom, float* radial_cutoff = nullptr);
 
 class Force
 {
 public:
   Force(void);
   ~Force();
+  int select_partitions(int partitions, const RunInput& input, const Box& box, Atom& atom) const;
 
   void request_neighbors(double cutoff);
+  void initialize_partitions(const Box& box);
   Candidate_List sampled_neighbors(double cutoff) const
   {
     return cutoff <= request_.coverage ? request_.list : Candidate_List{};
@@ -65,7 +131,13 @@ public:
     const GPU_Vector<double>* spin = nullptr,
     GPU_Vector<double>* mforce = nullptr);
 
-  void compute(Box& box, Atom& atom, const std::vector<Group>& group);
+  enum class Evaluation { Synchronized, Step, StreamVerlet, Minimization };
+  Evaluation step_evaluation(bool nve, bool updates) const;
+  void compute(
+    Box& box,
+    Atom& atom,
+    const std::vector<Group>& group,
+    Evaluation evaluation = Evaluation::Synchronized);
 
   const GPU_Vector<double>& apply_pbc(
     const Box& box,
@@ -87,6 +159,9 @@ public:
   Potential& get_potential(const int index);
 
 private:
+  void compute_on_partition_streams(Box& box, Evaluation evaluation);
+  MultiGPU* multigpu_ = nullptr;
+  std::vector<std::unique_ptr<Partitioned_Potential>> partitioned_;
   Neighbor_Request request_;
   std::unique_ptr<NeighborManager> fallback_;
   void complete_neighbors(Box& box, int n, const GPU_Vector<double>& position);

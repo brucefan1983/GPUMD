@@ -9,6 +9,7 @@ check, not by the history of a particular feature's development.
 | [regression/gpumd/](regression/gpumd/README.md) | 142 differential simulation cases. |
 | [regression/nep/](regression/nep/README.md) | 24 differential training and prediction cases. |
 | [regression/nesk/](regression/nesk/README.md) | 36 independent differential training/prediction cases. |
+| [regression/multigpu/](regression/multigpu/README.md) | Correctness and performance checks for logical and physical GPU partitions. |
 | `common/` | Shared read-only output validators and independent numerical oracles. |
 
 Use a normal debug build on one GPU for ordinary acceptance. Optional NetCDF,

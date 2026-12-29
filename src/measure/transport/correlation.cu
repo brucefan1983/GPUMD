@@ -188,7 +188,12 @@ void CorrelationHistory::initialize(
   origins_ = 0;
   direction_ = direction;
   all_groups_ = method >= 0 && group < 0 ? &groups[method] : nullptr;
+  samples_.bind(atoms.partitions());
   const int n = atoms.number_of_atoms();
+  if (samples_.distributed()) {
+    initialize_blocks(groups, method, group, mass_weighted ? &atoms.global().cpu_mass : nullptr);
+    return;
+  }
   selected_ = all_groups_ ? Group_Selection{n, all_groups_->contents.data()}
                           : select_group(n, groups, method, group);
   const int skipped = first_group() ? all_groups_->cpu_size[0] : 0;
@@ -197,10 +202,16 @@ void CorrelationHistory::initialize(
     single_.load_mass(atoms.global(), selected_.ids ? selected_.ids + skipped : nullptr);
 }
 
-void CorrelationHistory::initialize(const Local_Atom_Range&, int steps, const std::vector<int>& ids)
+void CorrelationHistory::initialize(
+  const Local_Atom_Range& atoms, int steps, const std::vector<int>& ids)
 {
   steps_ = steps;
   origins_ = 0;
+  samples_.bind(atoms.partitions());
+  if (samples_.distributed()) {
+    add_group(0, ids.size(), ids.data(), nullptr);
+    return;
+  }
   ids_.assign(ids);
   selected_ = {int(ids.size()), ids_.data()};
   single_.allocate(ids.size(), steps, 1, false);
@@ -225,6 +236,10 @@ void CorrelationHistory::sample(const Atom& atom, int sample, bool position)
   const bool ready = sample >= steps_ - 1;
   if (ready)
     ++origins_;
+  if (samples_.distributed()) {
+    sample_blocks(position, step, ready);
+    return;
+  }
   const auto field = position ? &Atom::unwrapped_position : &Atom::velocity_per_atom;
   if (position && all_groups_) {
     if (!single_.count)
@@ -261,5 +276,95 @@ void CorrelationHistory::read(std::initializer_list<std::vector<double>*> compon
   if (components.size() != (direction_ < 0 ? 3u : 4u))
     PRINT_INPUT_ERROR("Invalid number of correlation components.");
   const size_t size = size_t(steps_) * group_count();
-  single_.read(components, size);
+  if (samples_.distributed())
+    read_blocks(components, size);
+  else
+    single_.read(components, size);
+}
+
+void CorrelationHistory::initialize_blocks(
+  const std::vector<Group>& groups, int method, int group, const std::vector<double>* mass)
+{
+  if (method < 0) {
+    add_group(0, samples_.number_of_atoms(), nullptr, mass);
+    return;
+  }
+  const auto& selection = groups[method];
+  for (int i = first_group(); i < group_count(); ++i) {
+    const int label = all_groups_ ? i : group;
+    if (selection.cpu_size[label])
+      add_group(
+        i,
+        selection.cpu_size[label],
+        selection.cpu_contents.data() + selection.cpu_size_sum[label],
+        mass);
+  }
+}
+
+void CorrelationHistory::add_group(
+  int group, int n, const int* ids, const std::vector<double>* mass)
+{
+  for (int p = 0; p < samples_.number_of_partitions(); ++p) {
+    size_t offset;
+    const int count = samples_.select(p, n, ids, offset);
+    if (!count)
+      continue;
+    auto local = samples_.local(p);
+    blocks_.emplace_back();
+    auto& block = blocks_.back();
+    block.partition = p;
+    block.offset = offset;
+    block.stream = local.stream;
+    block.group = group;
+    block.allocate(count, steps_, 1, direction_ >= 0);
+    if (mass) {
+      std::vector<double> weights(count);
+      for (int j = 0; j < count; ++j)
+        weights[j] = (*mass)[samples_.global_id(p, offset + j)];
+      block.mass.assign(weights);
+    }
+  }
+}
+
+void CorrelationHistory::sample_blocks(bool position, int step, bool ready)
+{
+  const auto field = position ? &Atom::unwrapped_position : &Atom::velocity_per_atom;
+  if (blocks_.empty())
+    return;
+  samples_.sample(field, direction_);
+  for (auto& block : blocks_) {
+    auto local = samples_.store(block.partition, block.offset, block.count, block.frame, step);
+    if (ready)
+      block.correlate(position, direction_, steps_, step, block.count, 0, 0);
+  }
+}
+
+void CorrelationHistory::read_blocks(
+  std::initializer_list<std::vector<double>*> components, size_t size)
+{
+  for (auto* values : components)
+    values->assign(size, 0.0);
+  const size_t width = steps_ * components.size();
+  const size_t batch = samples_.number_of_partitions();
+  GPU_Pinned_Vector<double> partial(width * std::min(batch, blocks_.size()));
+  for (size_t first = 0; first < blocks_.size(); first += batch) {
+    const size_t end = std::min(first + batch, blocks_.size());
+    for (size_t i = first; i < end; ++i) {
+      auto& block = blocks_[i];
+      auto local = samples_.local(block.partition);
+      block.sum.copy_to_host_async(partial.data() + (i - first) * width, width, local.stream);
+    }
+    for (size_t i = first; i < end; ++i) {
+      const auto& block = blocks_[i];
+      auto local = samples_.local(block.partition);
+      CHECK(gpuStreamSynchronize(local.stream));
+      const size_t offset = static_cast<size_t>(block.group) * steps_;
+      const double* source = partial.data() + (i - first) * width;
+      for (auto* values : components) {
+        for (int j = 0; j < steps_; ++j)
+          (*values)[offset + j] += source[j];
+        source += steps_;
+      }
+    }
+  }
 }

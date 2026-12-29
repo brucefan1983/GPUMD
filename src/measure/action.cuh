@@ -33,7 +33,8 @@ public:
   Action(void);
   virtual ~Action(void);
 
-  void bind(Measure_Sample& sample) { sample_ = &sample; }
+  static bool supports_partitions(const std::vector<std::string>& tokens, double* cutoff = nullptr);
+  void bind(Measure_Sample& sample);
   enum class Update { None, Position, BeforeForce, AfterForce };
   void apply_every_step(int sample_interval = 0, Update phase = Update::AfterForce)
   {
@@ -100,11 +101,11 @@ public:
 
 protected:
   Local_Atom_Range get_local_atoms(Atom& atom) const { return make_atom_range(atom); }
-  int local_count() const { return 1; }
-  bool distributed() const { return false; }
+  int local_count() const;
+  bool distributed() const;
   void add_atom_forces(Atom& atom, Atom_State<double, true>& forces);
   void accumulate_locals(std::vector<GPU_Vector<double>>& partial, double* total, int width);
-  void share_sum(std::vector<GPU_Vector<double>>&, size_t, bool = true) {}
+  void share_sum(std::vector<GPU_Vector<double>>& partial, size_t width, bool broadcast = true);
   const GPU_Vector<float>& model_bec(Atom& atom, Force& force) const;
   const GPU_Vector<float>& model_charge(Atom& atom, Force& force) const;
   Measure_Sample* sample_ = nullptr;
@@ -131,7 +132,8 @@ protected:
 
   void request_unwrapped_position(Atom& atom, int interval)
   {
-    atom.enable_unwrapped_position();
+    if (atom.position_per_atom.size())
+      atom.enable_unwrapped_position();
     unwrapped_interval_ = interval;
   }
 

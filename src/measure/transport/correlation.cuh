@@ -49,6 +49,9 @@ public:
 
 private:
   struct Block {
+    int group = 0;
+    int partition = 0;
+    size_t offset = 0;
     size_t count = 0;
     gpuStream_t stream = nullptr;
     GPU_Vector<double> mass;
@@ -65,6 +68,8 @@ private:
     void find_k(int steps, int step, int n, size_t start, size_t result);
   };
 
+  MultiGPU::Atom_Samples samples_;
+  std::vector<Block> blocks_;
   Block single_;
   const Group* all_groups_ = nullptr;
   Group_Selection selected_{};
@@ -74,5 +79,10 @@ private:
   int direction_ = -1;
   int first_group() const { return all_groups_ && direction_ >= 0 ? 1 : 0; }
   int group_count() const { return all_groups_ ? all_groups_->number : 1; }
+  void initialize_blocks(
+    const std::vector<Group>& groups, int method, int group, const std::vector<double>* mass);
+  void sample_blocks(bool position, int step, bool ready);
+  void read_blocks(std::initializer_list<std::vector<double>*> components, size_t size);
+  void add_group(int group, int n, const int* ids, const std::vector<double>* mass);
   void sample(const Atom& atom, int sample, bool position);
 };
