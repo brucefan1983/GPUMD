@@ -31,13 +31,21 @@ Parameters
 * ``number`` must be at least 2.
   See :ref:`kw_multi_replica` for GPU allocation and other supported commands.
 * ``exchange <interval>`` sets the positive number of MD steps between exchange rounds.
-* ``temp`` sets the positive, strictly increasing temperatures in K.
-  NVT uses one temperature per replica.
-  Use ``spacing geometric`` (default) or ``spacing linear`` for a range, or replace the range and its count with ``temp <filename>`` using a :ref:`temperature file <replica_temperatures>`.
+* ``temp`` sets positive temperatures in K, one per replica in NVT or one per temperature level in NPT.
+  For a range, use ``spacing geometric`` (default) or ``spacing linear``.
 * Match the ``ensemble`` temperatures to the ladder endpoints and set ``T_coup`` to at least one MD step.
 * ``equilibrate <steps>`` adds independent equilibration steps before production (default 0).
 * ``resume <prefix>`` continues from :ref:`restart files <replica_restart>`, normally with ``resume remd``.
   Omit equilibration when resuming.
+
+.. index::
+   single: REMD; temperature file
+
+.. _replica_temperatures:
+
+Use ``temp <filename>`` in place of the temperature range (including ``M_T`` in NPT).
+List the temperatures in strictly increasing order, separated by whitespace, with no initial count.
+Start comments with ``#``.
 
 NPT settings
 ^^^^^^^^^^^^
@@ -67,7 +75,13 @@ Collect equilibrium samples by condition label, since a replica can visit differ
 Examples
 --------
 
-For NVT see the :ref:`complete input <replica_run_in>`.
+For four NVT replicas, put ``300 340 390 450`` in ``temps.in`` and use::
+
+  ensemble nvt_bdp 300 450 100
+  multi_replica remd replicas 4 exchange 1000 temp temps.in
+
+See the :ref:`complete NVT example <replica_run_in>` for a geometric ladder.
+
 For six temperatures and four pressures in NPT::
 
   potential nep.txt
