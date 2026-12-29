@@ -45,5 +45,5 @@ Examples
 Notes
 -----
 
-For two charge states of a point defect [Hainer2025]_ or two polaronic states [Berger2026]_, supply the original and relabeled models in the order required by the sign of ``F_diff``.
+For two charge states of a point defect [Hainer2026]_ or two polaronic states [Berger2026]_, supply the original and relabeled models in the order required by the sign of ``F_diff``.
 This difference is one contribution to the defect formation free energy.

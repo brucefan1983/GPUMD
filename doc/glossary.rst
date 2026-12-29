@@ -81,7 +81,7 @@ Glossary
         :ref:`multiscale shock technique <msst>` [Reed2003]_
 
    MTTK
-        :ref:`Martyna-Tuckerman-Tobias-Klein integrator <mttk>` [Martyna1994]_
+        :ref:`Martyna-Tuckerman-Tobias-Klein integrator <mttk>` [Martyna1996]_
 
    NEMD
         :ref:`nonequilibrium molecular dynamics <nemd>`

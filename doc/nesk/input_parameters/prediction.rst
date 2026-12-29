@@ -36,3 +36,8 @@ Examples
 ::
 
   prediction 1
+
+Notes
+-----
+
+None.

@@ -53,3 +53,8 @@ Examples
 ::
 
   basis sp3d5
+
+Notes
+-----
+
+None.

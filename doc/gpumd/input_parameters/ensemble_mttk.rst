@@ -9,8 +9,7 @@
 ``ensemble`` (MTTK)
 =======================
 
-Use :term:`MTTK` for temperature control with a Nosé-Hoover thermostat [Hoover1996]_, pressure control with a Parrinello-Rahman barostat [Parrinello1981]_, or both.
-Both controls use :ref:`Nosé-Hoover chains <nose_hoover_chain_thermostat>` [Martyna1994]_.
+Use :term:`MTTK` for temperature control with :ref:`Nosé-Hoover chains <nose_hoover_chain_thermostat>` [Martyna1992]_, pressure control with a flexible cell [Parrinello1981]_ [Martyna1994]_, or both.
 
 Syntax
 ------

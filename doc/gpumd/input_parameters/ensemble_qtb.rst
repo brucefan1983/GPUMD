@@ -53,9 +53,3 @@ Notes
 -----
 
 The kinetic temperature in :ref:`thermo.out <thermo_out>` can exceed the target because the noise spectrum includes zero-point energy.
-
-.. only:: html
-
-   .. rubric:: References
-
-.. [Dammak2009] H\. Dammak, Y. Chalopin, M. Laroche, M. Hayoun, and J.-J. Greffet, *Quantum Thermal Bath for Molecular Dynamics Simulation*, Phys. Rev. Lett. **103**, 190601 (2009).

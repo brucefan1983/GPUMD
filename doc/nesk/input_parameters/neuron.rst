@@ -30,3 +30,8 @@ Examples
 ::
 
   neuron 40 30
+
+Notes
+-----
+
+None.

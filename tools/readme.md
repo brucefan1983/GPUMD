@@ -28,5 +28,5 @@ usage, and supported GPUMD versions.
 | [somd](https://github.com/initqp/somd) | Molecular dynamics with SIESTA and NEP. |
 | [NepTrain](https://github.com/aboys-cb/NepTrain) | Automate NEP training and data-generation workflows. |
 | [NepTrainKit](https://github.com/aboys-cb/NepTrainKit) | Visualize and process NEP training datasets. |
-| [NEP_Active](https://github.com/psn417/NEP_Active) | Build training datasets through active learning. |
+| [nep_extrapolation](https://github.com/psn417/nep_extrapolation) | Build training datasets through active learning. |
 | [nep_maker](https://github.com/psn417/nep_maker) | Construct NEP models through active learning. |

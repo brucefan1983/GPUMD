@@ -97,7 +97,7 @@ Please cite **[Xu2025](https://doi.org/10.1002/mgea.70028)** for GPUMD and the p
 
 | Method or model | Reference |
 | --- | --- |
-| Force constant potentials (FCP) | [Brorsson2021](https://doi.org/10.1002/adts.202100217) |
+| Force constant potentials (FCP) | [Brorsson2022](https://doi.org/10.1002/adts.202100217) |
 | Modified Stillinger–Weber and interlayer potentials (`sw_ilp`) | [Jiang2025](https://doi.org/10.1021/acsnano.4c12148) |
 | NEP and interlayer potentials (`nep_ilp`) | [Bu2026](https://doi.org/10.1016/j.jmps.2026.106540) |
 | [CGNEP](https://github.com/lmqnuaa/CGNEP) for multilayer graphene | [Li2025](https://doi.org/10.1038/s41524-025-01849-2) |

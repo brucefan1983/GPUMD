@@ -19,7 +19,7 @@ Prerequisites
 
 For NVIDIA GPUs, use a CUDA toolkit and driver that support the target GPU, with a compatible host compiler.
 
-* **Make:** the Linux makefile uses C++14. On Windows, use ``cl.exe`` from Microsoft Visual Studio and a `64-bit make.exe <http://www.equation.com/servlet/equation.cmd?fa=make>`_.
+* **Make:** the Linux makefile uses C++14. On Windows, use ``cl.exe`` from Microsoft Visual Studio and a `64-bit make.exe <https://www.equation.com/servlet/equation.cmd?fa=make>`_.
 * **CMake (pre-release):** use CMake 3.24 or newer and a host compiler with C++17 support. On Windows, use ``cl.exe`` from Microsoft Visual Studio.
 
 For AMD GPUs, use ROCm/HIP and follow :ref:`Building for AMD GPUs <build_amd_hip>`.
@@ -115,7 +115,7 @@ Train a model on GPUs 0 and 1::
 GNEP setup
 ==========
 
-The optional ``gnep`` program trains NEP models using `analytical gradients <https://doi.org/10.1016/j.cpc.2025.109994>`_.
+The optional ``gnep`` program trains NEP models using analytical gradients [Huang2026]_.
 Build it with the same architecture as the other programs.
 
 .. tabs::

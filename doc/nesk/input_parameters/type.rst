@@ -32,3 +32,8 @@ Examples
 ::
 
   type 2 Si Ge
+
+Notes
+-----
+
+None.

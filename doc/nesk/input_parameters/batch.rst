@@ -33,3 +33,8 @@ Examples
 ::
 
   batch 64
+
+Notes
+-----
+
+None.
