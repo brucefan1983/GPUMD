@@ -19,7 +19,11 @@
 #include "utilities/gpu_vector.cuh"
 
 struct ADP_Data {
-  GPU_Vector<double4> F_rho, rho_r, phi_r, u_r, w_r;
+  struct alignas(16) Spline {
+    double c0, c1, c2, c3;
+  };
+
+  GPU_Vector<Spline> F_rho, rho_r, phi_r, u_r, w_r;
   GPU_Vector<double> Fp, mu, lambda;
   GPU_Vector<int> NN, NL;
 };
