@@ -107,7 +107,9 @@ cutoff <r1> <a1> <r2> <a2> ... <rT> <aT> <max_radial_neighbors> <max_angular_nei
 
 where `T` is the number of elements.
 
-For types `i` and `j`, the pair cutoffs are `(ri + rj) / 2` and `(ai + aj) / 2`. The final two integers are the largest radial and angular neighbor counts encountered during training. Cutoff distances are in angstroms.
+For types `i` and `j`, the pair cutoffs are `(ri + rj) / 2` and `(ai + aj) / 2`. Cutoff distances are in angstroms.
+The final two integers set the radial and angular neighbor limits.
+`nep` writes the maximum counts across the training set and any test set.
 
 ### 3.3.1 `smooth_cutoff` (optional)
 
@@ -162,6 +164,7 @@ l_max 4 2 1 0 0 0 0
 The last four flags may be omitted when they are zero.
 
 `q_222` is represented by `0` or `2`. The other optional many-body terms are represented by `0` or `1`.
+`q_123` and `q_233` require `L_max >= 3`, and `q_134` requires `L_max >= 4`.
 
 The angular descriptor dimension is
 
@@ -170,7 +173,8 @@ The angular descriptor dimension is
 (L_max + number_of_enabled_optional_many_body_terms)
 ```
 
-and must not exceed 135. The full ANN input dimension must not exceed 150.
+For non-spin models, the file reader accepts up to 135 angular components and 150 ANN inputs.
+Training with `nep` allows up to 90 angular components. See Section 5.1 for spin models.
 
 ### 3.7 `ann`
 
