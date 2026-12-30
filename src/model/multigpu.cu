@@ -261,7 +261,6 @@ void MultiGPU::configure(
       partitions_[p].device_id = partition_device(p);
     host_counts_.resize(max_partitions * partitions);
     neighbor_status_.resize(partitions);
-    changed_.resize(partitions);
     partial_sums_.resize(8 * partitions);
     thermo.resize(12, 0.0);
     CHECK(gpuStreamSynchronize(nullptr));
@@ -980,7 +979,7 @@ static __global__ void check_displacement_and_pack(
   const int* send_index,
   const double* spin,
   double* values,
-  int* changed)
+  Neighbor_Change::Flag changed)
 {
   const int i = blockIdx.x * blockDim.x + threadIdx.x;
   if (i >= n)
@@ -996,7 +995,7 @@ static __global__ void check_displacement_and_pack(
     deformation.subtract(reference[i], reference[j], reference[k], dx, dy, dz);
   apply_mic(box, dx, dy, dz);
   if (!(dx * dx + dy * dy + dz * dz < limit_squared))
-    atomicExch(changed, 1);
+    changed.set();
 }
 
 bool MultiGPU::same_periodicity(const Box& box) const
@@ -1038,16 +1037,15 @@ bool MultiGPU::needs_rebuild(const Box& box)
       data.starts[4] ? data.bucket.data() : nullptr,
       part.atom.spin_per_atom.data(),
       data.send_values.data(),
-      data.changed.data());
+      data.changed.flag());
     GPU_CHECK_KERNEL
-    data.changed.copy_to_host_async(changed_.data() + p, stream);
   }
   bool rebuild = false;
   for (int p = 0; p < number_of_partitions_; ++p) {
     if (!partitions_[p].atom.number_of_atoms)
       continue;
     partitions_[p].synchronize_stream(p);
-    rebuild |= changed_[p] != 0;
+    rebuild |= partitions_[p].exchange.changed.value() != 0;
   }
   return rebuild;
 }
@@ -1155,9 +1153,8 @@ bool MultiGPU::update_partitions(Box& box)
     if (rebuild && n) {
       MultiGPU::resize_field(data.reference, part.atom.position_per_atom.size());
       data.reference.copy_from_device_async(part.atom.position_per_atom.data(), local.stream);
-      if (!data.changed.size())
-        data.changed.resize(1);
-      data.changed.fill_async(0, local.stream);
+      data.changed.reset_host();
+      data.changed.device.fill_async(0, local.stream);
     }
   }
   if (rebuild) {

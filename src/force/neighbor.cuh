@@ -16,6 +16,7 @@
 #pragma once
 #include "force/force_domain.cuh"
 #include "model/group.cuh"
+#include "utilities/gpu_pinned_vector.cuh"
 #include "utilities/gpu_scan.cuh"
 #include "utilities/gpu_vector.cuh"
 #include <algorithm>
@@ -320,6 +321,30 @@ struct NeighborBuild {
   gpuStream_t stream = nullptr;
 };
 
+class Neighbor_Change
+{
+public:
+  struct Flag {
+    int* device;
+    int* mapped;
+
+    __device__ void set() const
+    {
+      if (atomicExch(device, 1) == 0)
+        *mapped = 1;
+    }
+  };
+
+  GPU_Vector<int> device;
+  void reset_host();
+  int value() const { return host_[0]; }
+  Flag flag() { return {device.data(), mapped_}; }
+
+private:
+  GPU_Pinned_Vector<int> host_;
+  int* mapped_ = nullptr;
+};
+
 class Neighbor
 {
 public:
@@ -354,7 +379,7 @@ public:
     gpuStream_t stream = nullptr);
 
 private:
-  GPU_Vector<int> changed_;
+  Neighbor_Change changed_;
   GPU_Exclusive_Scan cell_scan_;
   GPU_Vector<int> cell_count_, cell_count_sum_, cell_contents_;
   GPU_Vector<double> position_at_build_;

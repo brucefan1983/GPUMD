@@ -218,7 +218,6 @@ private:
   double rc_ = 0.0;
   Box box_at_build_{};
   bool partitions_valid_ = false;
-  GPU_Pinned_Vector<int> changed_;
   GPU_Pinned_Vector<int> host_counts_;
   GPU_Pinned_Vector<int> neighbor_status_;
   GPU_Vector<double> local_thermo_[max_partitions];
