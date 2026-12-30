@@ -24,6 +24,7 @@ class NEP : public Potential
 {
 public:
   NEP(const char* file_potential, const int num_atoms, const RunInput& run_input);
+  explicit NEP(const NEP_Model& model);
   NEP(const NEP_Model& model, int num_atoms, const RunInput* input = nullptr);
   virtual ~NEP(void);
   void reset_state() override { neighbor_manager_.invalidate(); }

@@ -61,9 +61,10 @@ NEP::NEP(const char* file_potential, int num_atoms, const RunInput& input)
   initialize(num_atoms);
 }
 
-NEP::NEP(const NEP_Model& model, int num_atoms, const RunInput* input) : model_(model)
+NEP::NEP(const NEP_Model& model) : model_(model) { rc = model_.paramb.rc_radial_max; }
+
+NEP::NEP(const NEP_Model& model, int num_atoms, const RunInput* input) : NEP(model)
 {
-  rc = model_.paramb.rc_radial_max;
   if (input)
     initialize_dftd3(*input);
   initialize(num_atoms);
