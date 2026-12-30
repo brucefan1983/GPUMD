@@ -18,6 +18,7 @@ Parameters
 ----------
 
 Both values must be positive integers.
+NeSK uses one onsite network per element and one hopping network per element pair.
 
 Default
 -------

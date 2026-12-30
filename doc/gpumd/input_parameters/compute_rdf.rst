@@ -25,10 +25,17 @@ Parameters
 Keep species populations fixed during the run.
 Path-integral runs use bead 0.
 
+.. _rdf_out:
+
 Output
 ------
 
-:ref:`rdf.out <rdf_out>` gives the average of the individually normalized samples.
+.. index::
+   single: rdf.out (output file)
+
+Each run appends a header and ``num_bins`` rows to ``rdf.out``, averaging the individually normalized samples.
+The first two columns give the radial bin center in Å and the total RDF.
+The remaining columns give one partial RDF per unordered pair of populated types, including like pairs, in header order.
 
 Examples
 --------

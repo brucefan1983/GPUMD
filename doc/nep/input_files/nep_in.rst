@@ -10,10 +10,7 @@ This file selects the model and controls NEP training or prediction.
 File format
 -----------
 
-Write one keyword per line::
-
-  keyword parameter_1 parameter_2 ...
-
+Write one keyword per line.
 Blank lines are ignored. Leave a space before ``#`` for an inline comment.
 Start with :ref:`type <kw_type>`, which must precede :ref:`cutoff <kw_cutoff>` and :ref:`spin_cutoff <kw_spin_cutoff>`.
 For ordinary NEP training, all other :ref:`keywords <nep_input_parameters>` have defaults.
@@ -28,7 +25,7 @@ For the :ref:`PbTe example in train.xyz <train_test_xyz>`, use a radial cutoff o
   cutoff  8 4
   neuron  30
 
-For a magnetic system, see the :ref:`NEP-spin example <spin_training_example>`.
+See the `complete PbTe training example <https://github.com/brucefan1983/GPUMD/tree/master/examples/nep_train>`_ or the :ref:`NEP-spin example <spin_training_example>`.
 
 .. _nep_optimization_procedure:
 .. _nep_loss_function:
@@ -49,8 +46,8 @@ For the standard energy model, the loss on a training batch is
      + \lambda_1 R_1 + \lambda_2 R_2.
 
 The three :term:`RMSE` terms measure energy per atom (eV/atom), force components (eV/Å), and virial components per atom (eV/atom).
-The regularization terms :math:`R_1` and :math:`R_2` are the mean absolute value and root mean square of the fitted parameters, respectively.
-Use :ref:`lambda_e <kw_lambda_e>`, :ref:`lambda_f <kw_lambda_f>`, and :ref:`lambda_v <kw_lambda_v>` to balance the errors and :ref:`lambda_1 <kw_lambda_1>` and :ref:`lambda_2 <kw_lambda_2>` to set the regularization.
+Use :ref:`lambda_e <kw_lambda_e>`, :ref:`lambda_f <kw_lambda_f>` and :ref:`lambda_v <kw_lambda_v>` to balance these errors.
+:ref:`lambda_1 <kw_lambda_1>` and :ref:`lambda_2 <kw_lambda_2>` weight the :math:`\mathcal{L}_1` and :math:`\mathcal{L}_2` regularization terms :math:`R_1` and :math:`R_2`, respectively.
 
 Optional terms include :ref:`energy differences <kw_lambda_d>`, :ref:`total charge <kw_lambda_q>`, :ref:`Born effective charges <kw_lambda_z>`, :ref:`magnetic forces <kw_lambda_m>`, :ref:`torques <kw_lambda_tau>`, and :ref:`grouped magnetic responses <kw_lambda_spin_response>`.
 See :ref:`loss.out <loss_out>` for the reported errors.

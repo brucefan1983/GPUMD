@@ -21,10 +21,20 @@ Parameters
 
 ``nep_file`` is a :ref:`NEP model file <nep_txt>` with ``model nep_polarizability``.
 
+.. _gpumd_polarizability_out:
+
 Output
 ------
 
-The time step and predicted polarizability are written to :ref:`polarizability.out <gpumd_polarizability_out>`.
+.. index::
+   single: polarizability.out (output file)
+
+Each run appends a ``#`` header and one row per sample to ``polarizability.out``::
+
+   step pol_xx pol_yy pol_zz pol_xy pol_yz pol_zx
+
+The step index starts at zero within each run, so an interval of 100 gives 99 as the first value.
+The polarizability components are sums over all atoms in the units used to train the response model.
 
 Examples
 --------

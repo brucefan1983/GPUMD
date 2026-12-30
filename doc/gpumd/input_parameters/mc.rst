@@ -95,8 +95,14 @@ The following options can follow the species list.
 * ``overlap_cutoff <count> <species> <d> ...`` supplies ``count`` species-distance pairs.
   Reject an insertion or deletion if the atom is closer than ``d`` Å to another atom. Use distances from zero to the NEP radial cutoff.
 
+.. _gcmc_files:
+
 GCMC files and timing
 ^^^^^^^^^^^^^^^^^^^^^
+
+.. only:: html
+
+   .. index:: !model.xyz.original
 
 Place one ``mc gcmc`` line anywhere in :ref:`run.in <run_in>`.
 Use exactly one ``run`` with a step count divisible by ``md_steps``.

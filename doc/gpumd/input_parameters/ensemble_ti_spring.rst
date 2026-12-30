@@ -34,6 +34,8 @@ For ``ti_spring``, ``ti_liquid``, ``ti_nep``, ``ti_as`` and ``ti_rs``, specify b
 The system equilibrates, switches forward, equilibrates at the other endpoint and switches back.
 Allow at least ``2 * (tequil + tswitch)`` steps.
 
+.. _ti_spring_output:
+
 Output
 ------
 

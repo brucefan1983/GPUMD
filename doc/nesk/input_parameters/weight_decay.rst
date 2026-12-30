@@ -35,4 +35,4 @@ Examples
 Notes
 -----
 
-The RMSE in :ref:`loss.out <nesk_loss_out>` measures band errors alone.
+None.

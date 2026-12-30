@@ -69,7 +69,7 @@ Each replica evolves its own box with BDP [Bussi2007b]_ and isotropic SCR [Berne
 Output
 ------
 
-Use the :ref:`NVT diagnostics <replica_output_files>` or :ref:`NPT diagnostics <replica_remd_npt_output>` to track assignments and acceptance rates.
+Use the :ref:`NVT diagnostics <replica_remd_nvt_output>` or :ref:`NPT diagnostics <replica_remd_npt_output>` to track assignments and acceptance rates.
 Collect equilibrium samples by condition label, since a replica can visit different conditions.
 
 Examples

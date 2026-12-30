@@ -20,12 +20,15 @@ Parameters
 Set ``interval`` to a positive number of MD steps.
 For each integer flag, use zero to omit and a nonzero value to include the corresponding quantity.
 
+.. _beads_output:
+
 Output
 ------
 
 Append one frame per bead to the corresponding ``beads_dump_<k>.xyz`` file in `extended XYZ format <https://github.com/libAtoms/extxyz>`_.
 Bead indices run from 0 to ``num_beads - 1``.
-The frame header gives the time, periodic boundary flags and cell.
+The header gives the time (fs), periodic boundary flags and cell (Å).
+Each atom row gives the species and position (Å), optionally followed by velocity (Å/fs) and force (eV/Å).
 
 Examples
 --------

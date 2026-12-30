@@ -31,6 +31,10 @@ Optional settings:
 Output
 ------
 
+.. only:: html
+
+   .. index:: !extrapolation_dump.xyz
+
 .. _extrapolation_dump_xyz:
 
 Selected structures are appended to ``extrapolation_dump.xyz`` in extended XYZ format.

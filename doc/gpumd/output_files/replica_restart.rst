@@ -5,6 +5,10 @@
 Replica restart files
 =====================
 
+.. only:: html
+
+   .. index:: !remd_restart.meta, !prd_restart.meta, !prd_basin_restart.xyz
+
 GPUMD writes a checkpoint at normal completion.
 Keep the entire set together, with one replica file for each zero-based replica index.
 
@@ -36,6 +40,6 @@ Notes
   For PRD, preserve the event, quench, dephasing and correlation settings.
 * Keep ``dftd3`` and ``kspace`` settings unchanged, including whether a PPPM spacing was specified.
 * Existing diagnostics and trajectories should end at the checkpoint.
-  See :ref:`replica_output_files` for files that append or overwrite.
+  See :ref:`Replica dynamics <replica_output_files>` for files that append or overwrite.
 * A split run can give different exchange outcomes or event times.
   In PRD the final block can be shorter than the event interval, adding a basin check.

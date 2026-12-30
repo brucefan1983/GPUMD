@@ -25,10 +25,17 @@ Parameters
 Use a fixed time step and a positive reference temperature.
 For NVE production, first run a thermostat at the desired temperature in the same execution.
 
+.. _ic_out:
+
 Output
 ------
 
-:ref:`ic.out <ic_out>` gives the three directional conductivities.
+.. index::
+   single: ic.out (output file)
+
+Each run appends ``Nc`` rows to ``ic.out``.
+Column 1 gives correlation time in ps, starting at zero and increasing by the sampling interval.
+Columns 2–4 give the Nernst–Einstein ionic conductivities along :math:`x,y,z` in mS/cm.
 
 Examples
 --------

@@ -1,4 +1,6 @@
 .. _kw_add_mfield:
+.. index::
+   single: add_mfield (keyword in run.in)
 
 ``add_mfield``
 ==================

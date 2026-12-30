@@ -5,6 +5,10 @@
 ``deposit``
 ===============
 
+.. only:: html
+
+   .. index:: !run.in.original, !model.xyz.original
+
 Add atoms at regular intervals during a simulation.
 Use a fresh working directory because GPUMD rewrites ``run.in`` and ``model.xyz``, saving the originals as ``run.in.original`` and ``model.xyz.original``.
 
@@ -41,6 +45,8 @@ Give the signed velocity along the selected direction in Å/fs.
 An optional positive mass in Da applies only when :ref:`model.xyz <model_xyz>` contains a mass property.
 The default is the standard elemental mass.
 For each grouping method, all deposited atoms share a new label one above the original maximum.
+
+.. _deposit_output:
 
 Output
 ------

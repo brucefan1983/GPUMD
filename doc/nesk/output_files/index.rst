@@ -25,7 +25,7 @@ Each run overwrites its output files.
 
 .. toctree::
    :maxdepth: 1
-   :caption: Contents
+   :hidden:
 
    loss_out
    nesk_txt

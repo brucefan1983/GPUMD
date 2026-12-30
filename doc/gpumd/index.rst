@@ -21,7 +21,7 @@ For static calculations, see :ref:`energy minimization <kw_minimize>`, :ref:`ela
 To continue a simulation from a saved configuration, see :ref:`restart.xyz <restart_xyz>`.
 
 .. toctree::
-   :maxdepth: 2
+   :maxdepth: 1
    :caption: Contents
 
    input_files/index

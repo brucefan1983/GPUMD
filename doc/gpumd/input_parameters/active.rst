@@ -25,11 +25,26 @@ Parameters
 * ``nep2``, ``nep3``, ... are the filenames of one or more auxiliary NEP energy models.
   Each must cover the active species. GPUMD matches elements by symbol.
 
+.. _active_out:
+.. _active_xyz:
+
 Output
 ------
 
-Each check appends the time and uncertainty to :ref:`active.out <active_out>`.
-GPUMD appends the structure to :ref:`active.xyz <active_xyz>` if :math:`\sigma_f > \delta` or any atomic uncertainty is NaN.
+.. index::
+   single: active.out (output file)
+   single: active.xyz (output file)
+
+Each check appends the simulation time (fs) and force uncertainty :math:`\sigma_f` (eV/Å) to ``active.out``.
+Nonfinite model forces give a NaN uncertainty.
+
+If :math:`\sigma_f > \delta` or any atomic uncertainty is NaN, GPUMD appends an extended XYZ frame to ``active.xyz``.
+
+* The header gives ``Time`` (fs), ``pbc``, ``uncertainty`` (eV/Å), ``Lattice`` (Å), ``energy`` and ``virial`` (eV) and the pressure tensor ``stress`` (eV/Å³).
+* Each atom line gives the species and position (Å), optionally followed by velocity (Å/fs), force (eV/Å) and atomic uncertainty (eV/Å).
+
+Energy, virial and forces come from the main model alone, excluding external forces.
+Pressure includes the kinetic contribution.
 
 Examples
 --------

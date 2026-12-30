@@ -29,7 +29,6 @@ See :ref:`run.in <run_in>` for command order and how settings apply to successiv
 
    minimize
    minimize_spin_fire
-   change_box
    compute_cohesive
    compute_elastic
    compute_hessian
@@ -80,6 +79,7 @@ See :ref:`run.in <run_in>` for command order and how settings apply to successiv
    move
    correct_velocity
    velocity_ramp
+   change_box
    deform
    deposit
    electron_stop

@@ -20,6 +20,8 @@ Parameters
 * End the command with ``spring`` and one element symbol and positive spring constant (eV/Å²) per element.
   Springs are centered on the positions at the start of the run.
 
+.. _ti_output:
+
 Output
 ------
 

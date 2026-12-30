@@ -33,6 +33,8 @@ Save the evaluation structures there as :ref:`train.xyz <train_test_xyz>` and se
 
   prediction 1
 
+The `PbTe prediction example <https://github.com/brucefan1983/GPUMD/tree/master/examples/nep_prediction>`_ includes a trained model and all input files.
+
 Notes
 -----
 

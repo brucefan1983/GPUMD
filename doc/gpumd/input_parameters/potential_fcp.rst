@@ -11,6 +11,10 @@ Pass the driver file to :ref:`potential <kw_potential>`.
 File format
 -----------
 
+.. only:: html
+
+   .. index:: !r0.in
+
 The driver file has three lines.
 
 ::

@@ -31,17 +31,11 @@ None.
 Examples
 --------
 
-To fine-tune Si and C from ``potentials/nep/nep89_20250409``, copy the two files to the training directory and use::
+To fine-tune NEP89 for PbTe, copy the model and restart files from ``potentials/nep/nep89_20250409`` to the training directory.
+The `complete input file <https://github.com/brucefan1983/GPUMD/blob/master/potentials/nep/nep89_20250409/nep.in>`_ starts with::
 
-  type       2 Si C
+  type       2 Te Pb
   fine_tune  nep89_20250409.txt nep89_20250409.restart
-  version    4
-  zbl        2
-  cutoff     6 5
-  n_max      4 4
-  basis_size 8 8
-  l_max      4 1 1
-  neuron     80
 
 Notes
 -----

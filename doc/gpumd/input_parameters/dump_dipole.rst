@@ -21,10 +21,20 @@ Parameters
 
 ``nep_file`` is a :ref:`NEP model file <nep_txt>` with ``model nep_dipole``.
 
+.. _gpumd_dipole_out:
+
 Output
 ------
 
-The time step and predicted dipole are written to :ref:`dipole.out <gpumd_dipole_out>`.
+.. index::
+   single: dipole.out (output file)
+
+Each run appends a ``#`` header and one row per sample to ``dipole.out``::
+
+   step dipole_x dipole_y dipole_z
+
+The step index starts at zero within each run, so an interval of 100 gives 99 as the first value.
+The dipole components are sums over all atoms in the units used to train the response model.
 
 Examples
 --------

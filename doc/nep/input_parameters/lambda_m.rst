@@ -14,7 +14,13 @@ Syntax
 
   lambda_m <weight>
 
-Alternatively, use both of the following keywords::
+.. _kw_lambda_m_parallel:
+.. _kw_lambda_m_perp:
+.. index::
+   single: lambda_m_parallel (keyword in nep.in)
+   single: lambda_m_perp (keyword in nep.in)
+
+For separate component weights, replace ``lambda_m`` with the following pair::
 
   lambda_m_parallel <weight_parallel>
   lambda_m_perp <weight_perp>
@@ -27,7 +33,7 @@ Use ``lambda_m`` (default 1) to weight its RMSE.
 Only atoms enabled by :ref:`spin_type <kw_spin_type>` in frames containing ``mforce:R:3`` contribute.
 Each contributes three components, even at zero spin.
 
-For separate magnitude and direction losses, replace ``lambda_m`` with both ``lambda_m_parallel`` and ``lambda_m_perp``.
+``lambda_m_parallel`` and ``lambda_m_perp`` weight the errors parallel and perpendicular to the local spin, respectively.
 Use finite non-negative weights. Zero disables the corresponding term.
 
 Output
@@ -50,12 +56,6 @@ Alternatively, fit parallel and perpendicular components with separate weights::
 
 Notes
 -----
-
-.. _kw_lambda_m_parallel:
-.. _kw_lambda_m_perp:
-.. index::
-   single: lambda_m_parallel (keyword in nep.in)
-   single: lambda_m_perp (keyword in nep.in)
 
 Independent parallel and perpendicular losses
 ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^

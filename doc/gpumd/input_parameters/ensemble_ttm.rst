@@ -37,19 +37,27 @@ Options
 
 * ``ttm_out_interval <steps>`` sets the positive snapshot interval (default 1).
 * ``ttm_infile <file>`` supplies initial temperatures as ``ix iy iz T_e`` in K.
-  Use nonnegative temperatures and set ``T_e`` to zero in every inactive cell.
+  Set ``T_e`` to a positive value in cells that exchange energy and to zero in inactive cells.
 * ``ttm_properties_file <file>`` supplies ``ix iy iz C_vol kappa_e gamma_p eta``.
   These override the uniform heat capacity ``Ce * rho_e`` in eV/(K Å³), conductivity and electron-phonon friction.
-  Use nonnegative ``C_vol``, ``kappa_e`` and ``gamma_p``, and ``eta`` between 0 and 1 inclusive.
+  Use positive ``C_vol`` in cells that exchange energy, nonnegative ``kappa_e`` and ``gamma_p``, and ``eta`` between 0 and 1 inclusive.
   Both input files require one row per cell with 1-based indices.
 * ``ttm_source <source>`` adds heat in eV/(ps Å³), multiplied by the dimensionless absorption efficiency ``eta`` if supplied.
 * ``ttm_active_x``, ``ttm_active_y`` and ``ttm_active_z`` each take ``all``, a 1-based cell index or an inclusive range such as ``3:10`` or ``3-10``.
   Inactive cells stay at zero temperature and exchange no energy.
 
+.. _ttm_electron_temperature_out:
+
 Output
 ------
 
-See :ref:`ttm_electron_temperature.out <ttm_electron_temperature_out>`.
+.. index::
+   single: ttm_electron_temperature.out (output file)
+
+Each run overwrites ``ttm_electron_temperature.out`` with a ``#`` header and snapshots at step 0 and every ``ttm_out_interval`` steps thereafter.
+Each snapshot begins with ``# step <step>`` followed by one row per grid cell, ``ix iy iz T_e``.
+Indices start at 1, with ``ix`` varying fastest, then ``iy`` and ``iz``.
+The electron temperature ``T_e`` is in K and is zero in inactive cells.
 
 Examples
 --------
