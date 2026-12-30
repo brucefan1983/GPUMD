@@ -376,7 +376,6 @@ static __global__ void find_descriptor(
   float* g_Fp,
   float* g_charge,
   float* g_charge_derivative,
-  double* g_virial,
   float* g_sum_fxyz)
 {
   int n1 = blockIdx.x * blockDim.x + threadIdx.x;
@@ -988,7 +987,6 @@ void NEP_Charge_Model::compute_descriptors(
     data.Fp.data(),
     data.charge.data(),
     data.charge_derivative.data(),
-    domain.virial,
     data.sum_fxyz.data());
   GPU_CHECK_KERNEL
 }
@@ -1179,7 +1177,6 @@ void NEP_Charge_Model::compute_small_box(
     nep_data.Fp.data(),
     nep_data.charge.data(),
     nep_data.charge_derivative.data(),
-    domain.virial,
     nep_data.sum_fxyz.data());
   GPU_CHECK_KERNEL
 
@@ -1231,7 +1228,6 @@ void NEP_Charge_Model::compute_small_box(
     find_force_charge_real_space_small_box<<<grid_size, BLOCK_SIZE, 0, domain.stream>>>(
       N,
       charge_para_,
-      domain.box,
       small_box_data.NN_radial.data(),
       small_box_data.NL_radial.data(),
       nep_data.charge.data(),

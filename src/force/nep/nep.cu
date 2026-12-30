@@ -801,7 +801,6 @@ void NEP_Model::compute_small_box_forces(
     small_box_data.r12.data() + size_x12 * 5,
     domain.potential,
     data.Fp.data(),
-    domain.virial,
     data.sum_fxyz.data());
   GPU_CHECK_KERNEL
 
