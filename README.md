@@ -8,9 +8,7 @@
 
 GPUMD runs molecular dynamics simulations on one or more GPUs using empirical and machine-learned interatomic potentials. It also provides tools to train neuroevolution potentials (NEP) and neural Slater–Koster (NeSK) tight-binding models.
 
-Applications include thermal transport, lattice dynamics, spin–lattice dynamics, free-energy calculations and shock compression.
-
-[User manual (stable)](https://gpumd.org/) · [Development manual (`master`)](https://gpumd.org/dev/) · [Examples](examples/README.md) · [Resources](#resources) · [Citations](#citations)
+[User manual (release)](https://gpumd.org/) · [User manual (`master`)](https://gpumd.org/dev/) · [Examples](examples/README.md) · [Resources](#resources) · [Citations](#citations)
 
 ## Main programs
 
@@ -50,11 +48,10 @@ Train a NEP model for PbTe or run the independent prediction example with its su
 | Resource | Description |
 | --- | --- |
 | [Tutorials](https://github.com/brucefan1983/GPUMD-Tutorials) | Worked examples of GPUMD applications |
-| [Colab tutorial](https://colab.research.google.com/drive/1QnXAveZgzwut4Mvldsw-r2I0EWIsj1KA?usp=sharing) | NEP training and simulation for PbTe |
 | [Potentials](potentials/readme.md) | Potential files distributed with GPUMD |
 | [NEP data](https://gitlab.com/brucefan1983/nep-data) | Published NEP models and datasets |
 | [Tools](tools/readme.md) | Auxiliary tools and related packages |
-| [NEP_CPU](https://github.com/brucefan1983/NEP_CPU) | CPU implementation of NEP with a [LAMMPS](https://github.com/lammps/lammps) interface |
+| [NEP_CPU](https://github.com/brucefan1983/NEP_CPU) | CPU implementation of NEP |
 
 ## Support and contributions
 
@@ -91,7 +88,6 @@ Please cite **[Xu2025](https://doi.org/10.1002/mgea.70028)** for GPUMD and the p
 | qNEP for dynamic charges and long-range electrostatics | [Fan2026a](https://doi.org/10.1021/acs.jctc.6c00146) |
 | NEP-Spin for magnetic interactions and spin–lattice dynamics | [ChenSpin2026](https://arxiv.org/abs/2611.30076) |
 | Using or fine-tuning the NEP89 foundation model | [Liang2026](https://doi.org/10.1038/s43588-026-01009-6) |
-| NEP training with analytical gradients (`gnep`) | [Huang2026](https://doi.org/10.1016/j.cpc.2025.109994) |
 
 ### Other potentials and coarse-grained models
 
