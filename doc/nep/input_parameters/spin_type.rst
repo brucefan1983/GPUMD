@@ -18,7 +18,7 @@ Parameters
 ----------
 
 List one or more distinct elements from :ref:`type <kw_type>` (default all).
-Prediction and restart restore the saved selection. Any explicit list must match it.
+Prediction, restart and scaler import restore the saved selection. Any explicit list must match it.
 
 Only selected elements contribute to magnetic losses.
 Keep all elements in the input for the geometry, energy and atomic forces.

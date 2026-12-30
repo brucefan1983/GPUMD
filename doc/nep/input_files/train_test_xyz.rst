@@ -90,7 +90,8 @@ Optional labels and weights
   Use ``mforce:R:3`` for the negative Cartesian derivative of energy with respect to the moment (:math:`\mathrm{eV}/\mu_\mathrm{B}`).
   Aliases are ``mforces``, ``force_mag``, ``forces_mag``, ``magnetic_force`` and ``magnetic_forces``.
   Only elements selected by :ref:`spin_type <kw_spin_type>` contribute to magnetic losses.
-* In the training loss, the header field ``weight`` (greater than 0 and at most 100) multiplies the structure's energy, force and virial residuals before squaring.
+* In the training loss, the header field ``weight`` (greater than 0 and at most 100) scales the structure's residuals before squaring.
+  It applies to energy, force, virial, magnetic force, torque, dipole and polarizability.
   The header field ``energy_weight`` further multiplies the squared energy error and weights the energy shift fitted to the training batch.
   The atom column ``force_weight:R:1`` multiplies each atom's squared force error in the training loss only.
   All three weights default to 1. Use finite, non-negative values for ``energy_weight`` and ``force_weight``.

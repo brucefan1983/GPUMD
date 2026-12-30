@@ -26,7 +26,7 @@ Parameters
 Output
 ------
 
-PLUMED writes the files requested in its input, including any requested bias energy.
+PLUMED writes its log to ``<file>.out`` and the requested data to the files specified in ``<file>``.
 
 Examples
 --------

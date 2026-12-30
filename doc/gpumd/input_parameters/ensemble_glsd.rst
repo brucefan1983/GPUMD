@@ -22,7 +22,7 @@ Syntax
 
 ::
 
-  ensemble nve_glsd [lattice on|off] damping <value> [options]
+  ensemble nve_glsd [lattice on] damping <value> [options]
   ensemble nvt_glsd <T_1> <T_2> <T_coup> [lattice on|off] damping <value> [options]
   ensemble nvt_lan_glsd <T_1> <T_2> <T_coup> damping <value> [options]
   ensemble npt_glsd temp <T_1> <T_2> <pressure_control> [tperiod <tau_T>] [pperiod <tau_p>] damping <value> [options]
@@ -93,4 +93,4 @@ Couple spins and atoms at 300 K and save magnetic moments and forces::
 Notes
 -----
 
-Zero moments can evolve under a field or noise.
+With positive ``damping``, initially zero moments on elements selected by ``spin_type`` can evolve under a field or noise.

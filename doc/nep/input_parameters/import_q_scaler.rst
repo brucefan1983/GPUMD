@@ -50,7 +50,7 @@ Fresh NEP-spin training determines the scaler from ``train.xyz``, excluding resp
 Structural components use the inverse range.
 Each magnetic component :math:`q` is scaled by :math:`1/\max(1,\mathrm{RMS}(q),\max q-\min q)` without centering.
 
-For a fresh run, ``import_q_scaler 1`` loads only the scaler.
+For a fresh run, ``import_q_scaler 1`` reads the scaler and :ref:`spin_type <kw_spin_type>` from ``nep.txt``.
 The parameters are initialized anew and the energy reference is fitted to the current data.
 On :ref:`restart <nep_restart>`, the matching ``nep.txt`` supplies the scaler even with ``import_q_scaler 0``.
 ``nep.restart`` supplies the search state and energy reference.

@@ -46,8 +46,8 @@ For the standard energy model, the loss on a training batch is
      + \lambda_1 R_1 + \lambda_2 R_2.
 
 The three :term:`RMSE` terms measure energy per atom (eV/atom), force components (eV/Å), and virial components per atom (eV/atom).
-The regularization terms :math:`R_1` and :math:`R_2` are the mean absolute value and root mean square of the fitted parameters, respectively.
-Use :ref:`lambda_e <kw_lambda_e>`, :ref:`lambda_f <kw_lambda_f>`, and :ref:`lambda_v <kw_lambda_v>` to balance the errors and :ref:`lambda_1 <kw_lambda_1>` and :ref:`lambda_2 <kw_lambda_2>` to set the regularization.
+Use :ref:`lambda_e <kw_lambda_e>`, :ref:`lambda_f <kw_lambda_f>` and :ref:`lambda_v <kw_lambda_v>` to balance these errors.
+:ref:`lambda_1 <kw_lambda_1>` and :ref:`lambda_2 <kw_lambda_2>` weight the :math:`\mathcal{L}_1` and :math:`\mathcal{L}_2` regularization terms :math:`R_1` and :math:`R_2`, respectively.
 
 Optional terms include :ref:`energy differences <kw_lambda_d>`, :ref:`total charge <kw_lambda_q>`, :ref:`Born effective charges <kw_lambda_z>`, :ref:`magnetic forces <kw_lambda_m>`, :ref:`torques <kw_lambda_tau>`, and :ref:`grouped magnetic responses <kw_lambda_spin_response>`.
 See :ref:`loss.out <loss_out>` for the reported errors.

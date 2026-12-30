@@ -18,8 +18,10 @@ Parameters
 * Use a positive temperature ``T`` in K and a positive thermostat period ``tau_T`` in steps (default 100).
 * Follow the :ref:`switching schedule <ti_switching_schedule>` for ``tequil`` and ``tswitch``.
 * Set ``press`` in GPa (default 0) for the Gibbs free energy calculation only.
-* ``sigmasqrd`` sets the positive UF length parameter squared in Å² (default 1).
-  Choose ``p`` from 1 (default), 25, 50, 75 and 100.
+* ``sigmasqrd`` sets :math:`\sigma^2` in Å² (default 1).
+  For volume per atom :math:`v`, choose :math:`\sigma>0` so that :math:`x_\mathrm{UF}=(\pi\sigma^2)^{3/2}/(2v)\le 4`.
+  Each periodic box thickness must exceed :math:`8\sigma`.
+* Choose ``p`` from 1 (default), 25, 50, 75 and 100.
 
 .. _ti_liquid_output:
 

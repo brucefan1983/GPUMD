@@ -47,6 +47,7 @@ For each quantity below, the file lists all ``rmse_<quantity>_train`` columns in
      - Input polarizability units per atom
 
 ``charge`` measures the total-charge error divided by the number of atoms.
+The ``bec`` RMSE gives each labeled structure equal weight.
 For tensor models, :ref:`atomic_v <kw_atomic_v>` selects global quantities divided by the atom count or direct atomic values.
 
 NEP-spin reports Cartesian :ref:`magnetic force <kw_lambda_m>` and :ref:`torque <kw_lambda_tau>` for labeled atoms.

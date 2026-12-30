@@ -24,7 +24,7 @@ Syntax
 
 ::
 
-  ensemble nve_sib [lattice on|off] [options]
+  ensemble nve_sib [lattice on] [options]
   ensemble nvt_sib <T_1> <T_2> <T_coup> [lattice on|off] [options]
   ensemble nvt_lan_sib <T_1> <T_2> <T_coup> [options]
   ensemble npt_sib temp <T_1> <T_2> <pressure_control> [tperiod <tau_T>] [pperiod <tau_p>] [options]

@@ -26,6 +26,7 @@ Output
 
 Each run overwrites the following files. Each row gives one profile along x, starting at :math:`x=0`.
 For a cell of length :math:`L_x` and bin width :math:`\Delta x`, each row has :math:`\lfloor L_x/\Delta x\rfloor+1` columns.
+Pressure and density use the same volume :math:`\Delta x L_y L_z` for every bin.
 
 * ``temperature_hist.txt``: temperature in K after subtracting each bin's center-of-mass velocity. Empty bins report zero.
 * ``pxx_hist.txt``: :math:`P_{xx}` in GPa.
