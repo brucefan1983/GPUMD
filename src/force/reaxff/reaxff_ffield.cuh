@@ -34,7 +34,6 @@ struct ForceFieldHost {
   bool use_double = false;
 
   double gp[MAX_GLOBAL_PARAMS] = {0.0};
-  int n_global = 0;
   ControlParamsT<double> ctrl;
 
   std::vector<SingleBodyParamsT<double>> sbp;
@@ -225,7 +224,6 @@ inline ForceFieldTyped<real> convert_force_field(const ForceFieldHost& src)
   const double rcut = src.ctrl.nonb_cut;
   if (ntab > 0 && ngt > 0 && rcut > rmin) {
     const double dr = (rcut - rmin) / static_cast<double>(ntab);
-    dst.ctrl.tab_dr = static_cast<real>(dr);
     dst.ctrl.tab_inv_dr = static_cast<real>(1.0 / dr);
     const size_t stride = static_cast<size_t>(ntab + 1);
     dst.lr_table.resize(static_cast<size_t>(ngt * ngt) * stride);
@@ -261,7 +259,6 @@ inline ForceFieldTyped<real> convert_force_field(const ForceFieldHost& src)
     }
   } else {
     dst.ctrl.tab_size = 0;
-    dst.ctrl.tab_dr = real(0.0);
     dst.ctrl.tab_inv_dr = real(0.0);
     dst.lr_table.clear();
   }

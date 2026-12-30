@@ -110,7 +110,6 @@ struct ControlParamsT {
   int max_hbonds = 128;
   int tab_size = 4096;
   real tab_rmin = real(0.2);
-  real tab_dr = real(0.0);
   real tab_inv_dr = real(0.0);
 };
 
@@ -284,7 +283,6 @@ struct BondDataT {
 
 template <typename real>
 struct AtomBondStateT {
-  real total_bo_p;
   real Delta_p;
   real Delta_boc;
   real total_bo;
