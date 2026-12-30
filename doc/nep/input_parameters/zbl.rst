@@ -29,6 +29,10 @@ The correction contributes to energy, forces and virial only.
 Flexible ZBL
 ^^^^^^^^^^^^
 
+.. only:: html
+
+   .. index:: !zbl.in
+
 For ``model nep`` with up to 10 elements, supply ``zbl.in`` alongside the ``zbl`` keyword.
 The file overrides the required cutoff argument.
 Prediction reads ZBL parameters from :ref:`nep.txt <nep_txt>`.

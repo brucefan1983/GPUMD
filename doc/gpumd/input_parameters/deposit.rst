@@ -5,6 +5,10 @@
 ``deposit``
 ===============
 
+.. only:: html
+
+   .. index:: !run.in.original, !model.xyz.original
+
 Add atoms at regular intervals during a simulation.
 Use a fresh working directory because GPUMD rewrites ``run.in`` and ``model.xyz``, saving the originals as ``run.in.original`` and ``model.xyz.original``.
 

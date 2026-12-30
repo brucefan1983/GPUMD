@@ -100,6 +100,10 @@ The following options can follow the species list.
 GCMC files and timing
 ^^^^^^^^^^^^^^^^^^^^^
 
+.. only:: html
+
+   .. index:: !model.xyz.original
+
 Place one ``mc gcmc`` line anywhere in :ref:`run.in <run_in>`.
 Use exactly one ``run`` with a step count divisible by ``md_steps``.
 Each block of ``md_steps`` is a separate MD run followed by MC trials. At least two atoms must remain.

@@ -5,6 +5,10 @@
 Replica restart files
 =====================
 
+.. only:: html
+
+   .. index:: !remd_restart.meta, !prd_restart.meta, !prd_basin_restart.xyz
+
 GPUMD writes a checkpoint at normal completion.
 Keep the entire set together, with one replica file for each zero-based replica index.
 

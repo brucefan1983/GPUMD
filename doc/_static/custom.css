@@ -122,6 +122,16 @@ a, a:visited { color: #145da4; }
 .wy-table-responsive table.docutils th { color: #2c4969; background: #edf3fa; }
 .wy-table-responsive table.docutils a.reference.internal { overflow-wrap: normal; word-break: normal; }
 
+#input-parameters .toctree-wrapper > ul {
+    display: grid;
+    grid-template-columns: repeat(auto-fill, minmax(min(100%, 18rem), 1fr));
+    column-gap: 1.5rem;
+}
+
+#search-results li > a[href^="gpumd/"]::before { content: "gpumd · "; }
+#search-results li > a[href^="nep/"]::before { content: "nep · "; }
+#search-results li > a[href^="nesk/"]::before { content: "nesk · "; }
+
 #gpumd-graphics-processing-units-molecular-dynamics > .toctree-wrapper {
     display: inline-block; vertical-align: top; width: 32.7%; padding-right: 10px; margin-top: 8px;
 }

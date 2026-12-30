@@ -12,6 +12,7 @@ from pybtex.database import parse_file
 from pygments.lexer import RegexLexer
 from pygments.token import Comment, Name, Number, Text
 from sphinx.environment.adapters.toctree import TocTree
+from sphinx.transforms import SphinxTransform
 
 project = 'GPUMD'
 author = 'The GPUMD developer team'
@@ -152,6 +153,11 @@ def remove_latex_empty_chapters(app, doctree, docname):
 
 
 def prepare_input_keywords(app, env):
+    # Sphinx compares page titles with plain section titles when merging search hits.
+    for page, title in env.longtitles.items():
+        if any(title.findall(nodes.literal)):
+            env.longtitles[page] = nodes.title('', title.astext())
+
     app.input_commands = {}
     app.input_groups = {}
     for index, pages in env.toctree_includes.items():
@@ -177,6 +183,50 @@ def prepare_input_keywords(app, env):
             ]}
 
         app.add_lexer(program + '-input', InputLexer)
+
+
+class IndexCommandSections(SphinxTransform):
+    """Index ensemble methods and named output files alongside explicit entries."""
+
+    # Run before Sphinx collects the alphabetical index.
+    default_priority = 800
+
+    def apply(self, **kwargs):
+        if not self.env.docname.startswith('gpumd/input_parameters/'):
+            return
+        known = {label.partition(' (')[0] for index in self.document.findall(addnodes.index)
+                 for _, label, *_ in index['entries']}
+        for section in self.document.findall(nodes.section):
+            heading = section[0].astext()
+            if heading == 'Syntax' and self.env.docname.startswith('gpumd/input_parameters/ensemble_'):
+                names = set(re.findall(r'^ensemble (\w+)', section.astext(), re.MULTILINE))
+            elif heading == 'Output':
+                names = {node.astext() for node in section.findall(nodes.literal)
+                         if re.fullmatch(r'[a-z_]+\.(out|txt|csv|yaml)', node.astext())}
+            else:
+                continue
+            suffix = ' (keyword in run.in)' if heading == 'Syntax' else ' (output file)'
+            entries = [('single', name + suffix, section['ids'][0], '', None)
+                       for name in sorted(names - known)]
+            if entries:
+                section += addnodes.index(entries=entries)
+
+
+def index_search_terms(app, doctree, docname):
+    # Search by exact name without changing the labels in the alphabetical index.
+    for index in doctree.findall(addnodes.index):
+        for i, (kind, label, target, _, key) in enumerate(index['entries']):
+            name = label.rsplit('; ', 1)[-1].partition(' (')[0]
+            keyword = ' (keyword in ' in label
+            filename = name.endswith(('.in', '.xyz')) or (name != label and '.' in name)
+            if kind != 'single' or not (keyword or filename):
+                continue
+            if isinstance(index.parent, nodes.document) or target == 'syntax':
+                target = ''
+            elif isinstance(index.parent, nodes.entry):
+                # Include the filename in the search snippet for a table row.
+                target = doctree.set_id(index.parent.parent)
+            index['entries'][i] = (kind, name, target, 'main', key)
 
 
 def highlight_input(app, doctree, docname):
@@ -219,7 +269,9 @@ def group_input_keywords(app, page, template, context, doctree):
 
 def setup_html(app):
     if app.builder.name == 'html':
+        app.add_transform(IndexCommandSections)
         app.connect('env-updated', prepare_input_keywords)
+        app.connect('doctree-resolved', index_search_terms)
         app.connect('doctree-resolved', highlight_input)
         app.connect('html-page-context', group_input_keywords)
 
