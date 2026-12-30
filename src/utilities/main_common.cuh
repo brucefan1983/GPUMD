@@ -17,5 +17,6 @@
 
 constexpr char GPUMD_VERSION[] = "6.0";
 
+void print_welcome_banner(const char* executable);
 void print_compile_information(void);
 void print_gpu_information(bool enable_peer_access = true);
