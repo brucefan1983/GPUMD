@@ -1,11 +1,13 @@
 .. _nesk_executable:
+.. _nesk_model:
 .. index::
    single: nesk executable
 
 nesk executable
 ***************
 
-Use ``nesk`` to train a :ref:`Neural Slater-Koster model <nesk_model>` or predict electronic bands.
+Use ``nesk`` to train a Neural Slater-Koster (NeSK) model or predict electronic bands.
+NeSK uses NEP descriptors of atomic environments to predict onsite energies and hopping integrals in a tight-binding Hamiltonian.
 
 Prepare :ref:`train.xyz <nesk_train_xyz>` with structures and k-points.
 
@@ -19,7 +21,6 @@ Training also writes :ref:`loss.out <nesk_loss_out>` and ``nesk.txt``.
    :maxdepth: 1
    :caption: Contents
 
-   model
    input_files/index
    input_parameters/index
    output_files/index

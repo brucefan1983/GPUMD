@@ -25,41 +25,20 @@ Parameters
 Output
 ------
 
-Output is controlled by the measurement and dump commands enabled for this run; see :doc:`../output_files/index`.
+The measurement and dump commands for this run determine the :doc:`output files <../output_files/index>`.
 
 Examples
 --------
 
-.. _multiple_runs:
+::
 
-Multiple runs
-^^^^^^^^^^^^^
-
-Equilibrate at 300 K, then run NVE production::
-
-  potential nep.txt
-  velocity 300
-  time_step 1
-
-  # Equilibration
-  ensemble nvt_bdp 300 300 100
-  dump_thermo 100
   run 10000
 
-  # Production
-  ensemble nve
-  dump_thermo 100
-  dump_xyz 1000 trajectory.xyz
-  dump_restart 10000
-  run 100000
-
-Repeat ``dump_thermo`` to record both stages. Only the production run writes trajectory and restart files.
+See the :ref:`two-stage example in run.in <multiple_runs>` for equilibration followed by production.
 
 Notes
 -----
 
-Each run continues from the current positions, velocities and cell.
-See :ref:`run.in <run_in_command_order>` for the settings to repeat.
-
 Sampling intervals start over at each run.
 Averages and correlation functions are accumulated separately even when results are appended to the same file.
+See :ref:`run.in <run_in_command_scope>` for the settings to repeat between runs.

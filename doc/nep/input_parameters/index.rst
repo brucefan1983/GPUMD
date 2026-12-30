@@ -15,6 +15,7 @@ See :ref:`nep.in <nep_in>` for the input format and an example training setup.
 
    type
    model
+   atomic_v
    version
    cutoff
    smooth_cutoff
@@ -40,7 +41,6 @@ See :ref:`nep.in <nep_in>` for the input format and an example training setup.
    lambda_1
    lambda_2
    force_delta
-   atomic_v
 
 .. rubric:: Optimization
 
@@ -88,3 +88,7 @@ See :ref:`nep.in <nep_in>` for the input format and an example training setup.
    lambda_m
    lambda_tau
    lambda_spin_response
+
+.. only:: html
+
+   To weight magnetic-force components separately, set :ref:`lambda_m_parallel <kw_lambda_m_parallel>` and :ref:`lambda_m_perp <kw_lambda_m_perp>` together.

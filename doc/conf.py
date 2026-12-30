@@ -171,6 +171,11 @@ def prepare_input_keywords(app, env):
 
         program = index.split('/')[0]
         names = {env.titles[page][0].astext() for page in pages if page in env.titles}
+        # A NEP page can document several keywords under one title.
+        if program == 'nep':
+            entries = env.get_domain('index').entries
+            names.update(label.split()[0] for page in pages for _, label, *_ in entries.get(page, ())
+                         if label.endswith(' (keyword in nep.in)'))
         command = r'^[ \t]*(?:' + '|'.join(map(re.escape, sorted(names))) + r')(?=\s|$)'
         app.input_commands[program] = re.compile(command, re.MULTILINE)
 
