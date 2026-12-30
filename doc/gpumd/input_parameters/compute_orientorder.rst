@@ -35,10 +35,17 @@ Parameters
 The three optional flags use 0 (disabled, the default) or 1 (enabled).
 They are positional: supply earlier flags when setting a later one.
 
+.. _orientorder_out:
+
 Output
 ------
 
-The results are written to the :ref:`orientorder.out <orientorder_out>` file.
+.. index::
+   single: orientorder.out (output file)
+
+Each sample appends a block to ``orientorder.out`` beginning with ``step = <step>`` and a line of column names.
+Each subsequent row gives one atom's :math:`q_l` values followed by the requested :math:`w_l` and :math:`\hat{w}_l` values, each in input degree order.
+For degrees 4 and 6 with both options, the columns are ``ql4 ql6 wl4 wl6 wlhat4 wlhat6``.
 
 Examples
 --------

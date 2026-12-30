@@ -20,6 +20,8 @@ Parameters
 Set ``interval`` to a positive number of MD steps.
 For each integer flag, use zero to omit and a nonzero value to include the corresponding quantity.
 
+.. _beads_output:
+
 Output
 ------
 

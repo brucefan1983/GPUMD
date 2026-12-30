@@ -24,10 +24,17 @@ Parameters
 Each periodic box thickness must exceed twice the largest radius.
 Path-integral runs use bead 0.
 
+.. _sro_out:
+
 Output
 ------
 
-:ref:`sro.out <sro_out>` gives one row per shell at each sampled step.
+.. index::
+   single: sro.out (output file)
+
+Each run appends two ``#`` lines with shell cutoffs in Å and column names to ``sro.out``, followed by one row per shell at each sampled step.
+The first two columns give the MD step and the shell index (starting at 1).
+The remaining columns give SRO parameters for all ordered pairs in atom type order, including like pairs and types with no atoms.
 
 Examples
 --------

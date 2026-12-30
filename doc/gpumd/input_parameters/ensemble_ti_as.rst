@@ -20,6 +20,8 @@ Parameters
   The positive thermostat and barostat periods default to 100 and 1000 steps.
 * Use a fixed :ref:`time step <kw_time_step>` and the :ref:`switching schedule <ti_switching_schedule>`.
 
+.. _ti_as_output:
+
 Output
 ------
 

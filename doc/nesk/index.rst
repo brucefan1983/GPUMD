@@ -16,7 +16,7 @@ Run ``nesk`` in the input directory and read the bands in :ref:`band_train.out <
 Training also writes :ref:`loss.out <nesk_loss_out>` and ``nesk.txt``.
 
 .. toctree::
-   :maxdepth: 2
+   :maxdepth: 1
    :caption: Contents
 
    model

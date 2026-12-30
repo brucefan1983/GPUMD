@@ -40,6 +40,8 @@ Specify stiffnesses in eV/Å².
 * ``decouple`` uses three independent nonnegative stiffnesses with zero rest length.
   Set a stiffness to zero to leave that direction free.
 
+.. _spring_output:
+
 Output
 ------
 
@@ -73,6 +75,9 @@ Notes
 
 You can use multiple springs per run.
 For each grouping method and group ID, new springs take the lowest unused nonnegative ID without an existing output or restart file.
+
+.. _spring_restart:
+
 Each ghost spring saves its anchors at the end of the run in a file with the same stem and the extension ``.restart``.
 
 To resume the first example with spring ID 0 and stop moving the anchor, use::

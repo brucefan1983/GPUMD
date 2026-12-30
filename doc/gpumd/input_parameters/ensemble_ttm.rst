@@ -46,10 +46,18 @@ Options
 * ``ttm_active_x``, ``ttm_active_y`` and ``ttm_active_z`` each take ``all``, a 1-based cell index or an inclusive range such as ``3:10`` or ``3-10``.
   Inactive cells stay at zero temperature and exchange no energy.
 
+.. _ttm_electron_temperature_out:
+
 Output
 ------
 
-See :ref:`ttm_electron_temperature.out <ttm_electron_temperature_out>`.
+.. index::
+   single: ttm_electron_temperature.out (output file)
+
+Each run overwrites ``ttm_electron_temperature.out`` with a ``#`` header and one snapshot every ``ttm_out_interval`` steps.
+Each snapshot begins with ``# step <step>`` followed by one row per grid cell, ``ix iy iz T_e``.
+Indices start at 1, with ``ix`` varying fastest, then ``iy`` and ``iz``.
+The electron temperature ``T_e`` is in K and is zero in inactive cells.
 
 Examples
 --------

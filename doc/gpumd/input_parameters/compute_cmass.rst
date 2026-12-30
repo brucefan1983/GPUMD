@@ -21,10 +21,17 @@ Parameters
 * ``group <group_method> <group>`` selects one group by its zero-based grouping method and group ID.
   Omit ``group`` to include all atoms.
 
+.. _cmass_out:
+
 Output
 ------
 
-The results are written to the :ref:`cmass.out output file <cmass_out>`.
+.. index::
+   single: cmass.out (output file)
+
+Each run appends two ``#`` header lines and one row per sample to ``cmass.out``.
+The four columns give simulation time in ps and the unwrapped center-of-mass coordinates :math:`x,y,z` in Å.
+Sampling starts after ``sample_interval`` steps in each run. Time continues across successive runs in the same execution.
 
 Examples
 --------

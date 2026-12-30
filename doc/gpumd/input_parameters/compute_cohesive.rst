@@ -27,10 +27,17 @@ Only ``direction=6`` scales the cell isotropically.
 The scaling factors are :math:`e_1+0.001n`, with :math:`n=0,\ldots,\operatorname{round}[1000(e_2-e_1)]`.
 Each point is generated from the cell and atomic positions present when the keyword is read, followed by relaxation at the fixed scaled cell.
 
+.. _cohesive_out:
+
 Output
 ------
 
-The results are written to the :ref:`cohesive.out output file <cohesive_out>`.
+.. index::
+   single: cohesive.out (output file)
+
+Each calculation overwrites ``cohesive.out``.
+Column 1 gives the scaling factor and column 2 gives the total potential energy in eV after relaxation at that scale.
+For the energy per atom, divide column 2 by the number of atoms.
 
 Examples
 --------

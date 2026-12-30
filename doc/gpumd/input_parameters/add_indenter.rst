@@ -41,6 +41,8 @@ A plane requires a nonperiodic normal direction.
 
 Choose ``nve``, ``nvt_ber``, ``nvt_nhc``, ``nvt_lan``, ``nvt_bdp``, ``nvt_bao``, ``heat_lan``, ``heat_nhc`` or ``heat_bdp``.
 
+.. _indenter_output:
+
 Output
 ------
 

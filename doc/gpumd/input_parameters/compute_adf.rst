@@ -29,10 +29,27 @@ Each window accepts :math:`r_{\min}\le r<r_{\max}` with :math:`0\le r_{\min}<r_{
 Each periodic box thickness must exceed twice the largest outer radius.
 For each center and distribution, a pair of distinct neighbors counts once if either assignment satisfies both type and distance criteria.
 
+.. _adf_out:
+
 Output
 ------
 
-:ref:`adf.out <adf_out>` gives cumulative probability densities at each sample.
+.. index::
+   single: adf.out (output file)
+
+Each sample appends a header with the zero-based MD step within the run and ``num_bins`` rows to ``adf.out``.
+Column 1 gives angular bin centers :math:`(b+1/2)\Delta\theta` in degrees, with :math:`b` starting at 0 and :math:`\Delta\theta=180^\circ/\mathtt{num\_bins}`.
+Bins include their lower edge and exclude their upper edge, except that the last includes 180°.
+
+The remaining columns give the global ADF or one ADF per triple in input order.
+Each column uses its own counts :math:`H_b` accumulated since the start of the run.
+The probability density in degrees\ :sup:`-1` is
+
+.. math::
+
+   p_b=\frac{H_b}{\Delta\theta\sum_c H_c}.
+
+A column with no valid angles contains zeros.
 
 Examples
 --------

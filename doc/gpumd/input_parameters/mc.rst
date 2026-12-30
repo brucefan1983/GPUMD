@@ -95,6 +95,8 @@ The following options can follow the species list.
 * ``overlap_cutoff <count> <species> <d> ...`` supplies ``count`` species-distance pairs.
   Reject an insertion or deletion if the atom is closer than ``d`` Å to another atom. Use distances from zero to the NEP radial cutoff.
 
+.. _gcmc_files:
+
 GCMC files and timing
 ^^^^^^^^^^^^^^^^^^^^^
 

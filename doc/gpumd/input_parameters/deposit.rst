@@ -42,6 +42,8 @@ An optional positive mass in Da applies only when :ref:`model.xyz <model_xyz>` c
 The default is the standard elemental mass.
 For each grouping method, all deposited atoms share a new label one above the original maximum.
 
+.. _deposit_output:
+
 Output
 ------
 

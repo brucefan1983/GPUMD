@@ -31,11 +31,24 @@ Use each option at most once, in any order.
   Choose a positive multiple of ``sample_interval`` in MD steps.
   Copies are written only at common multiples of both intervals once ``Nc`` samples are available.
 
+.. _msd_out:
+
 Output
 ------
 
-The final results are appended to :ref:`msd.out <msd_out>`.
-Intermediate copies are appended to ``msd_step<step>.out`` using the step number within this run.
+.. index::
+   single: msd.out (output file)
+
+Each run appends the final results to ``msd.out`` and any intermediate copies to ``msd_step<step>.out``, using the step number within this run.
+Each block contains a ``#`` header and ``Nc`` data rows.
+The header records the command, format version, atom and group counts, group sizes, initial cell vectors, sampling interval and column labels.
+
+* Column 1 — correlation time in ps, starting at zero and increasing by the sampling interval.
+* Columns 2–4 — MSD along :math:`x,y,z` in Å².
+* Columns 5–7 — SDC along :math:`x,y,z` in Å²/ps.
+
+With ``all_groups``, the six result columns repeat for each group in ascending order from group 0.
+For :math:`M` groups there are :math:`1+6M` columns, including the shared time column.
 
 Examples
 --------

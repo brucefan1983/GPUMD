@@ -23,7 +23,7 @@ During training both modes require the global :ref:`header field <train_test_xyz
 Output
 ------
 
-The output row counts and normalization for the two modes are described under :ref:`dipole_*.out <nep_dipole_out>` and :ref:`polarizability_*.out <nep_polarizability_out>`.
+See :ref:`tensor prediction files <nep_tensor_files>` for the row counts and normalization in each mode.
 
 Examples
 --------

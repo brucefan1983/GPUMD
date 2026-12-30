@@ -22,6 +22,8 @@ Parameters
 * Use the :ref:`switching schedule <ti_switching_schedule>`. The potential
   :math:`(1-\lambda)U_1 + \lambda U_2` switches from NEP1 to NEP2 and back.
 
+.. _ti_nep_output:
+
 Output
 ------
 

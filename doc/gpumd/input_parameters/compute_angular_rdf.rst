@@ -27,10 +27,21 @@ Parameters
 
 Keep species populations fixed during the run, as for :ref:`compute_rdf <kw_compute_rdf>`.
 
+.. _angular_rdf_out:
+
 Output
 ------
 
-:ref:`angular_rdf.out <angular_rdf_out>` gives the average of the individually normalized samples.
+.. index::
+   single: angular_rdf.out (output file)
+
+Each run appends a header and ``r_num_bins * angular_num_bins`` rows to ``angular_rdf.out``, averaging the individually normalized samples.
+Rows are ordered by radius, then by increasing angle.
+
+* Columns 1 and 2 give the radial and angular bin centers in Å and radians.
+  For zero-based indices :math:`b,c`, these are :math:`(b+1/2)\Delta r` and :math:`-\pi+(c+1/2)\Delta\theta`, with :math:`\Delta r=\mathtt{cutoff}/\mathtt{r\_num\_bins}` and :math:`\Delta\theta=2\pi/\mathtt{angular\_num\_bins}`.
+* Column 3 gives the total ARDF.
+* The remaining ``type_i_j`` columns give the partial ARDFs in the order of the requested pairs.
 
 Examples
 --------

@@ -24,12 +24,26 @@ Parameters
 * ``nep2``, ``nep3``, ... are optional filenames of auxiliary NEP energy models.
   Each must cover the active species. GPUMD matches elements by symbol.
 
+.. _observer_out:
+.. _observer_xyz:
+
 Output
 ------
 
+.. index::
+   single: observer.out (output file)
+   single: observer.xyz (output file)
+
 Whenever either output is due, GPUMD evaluates every model at the current positions and cell.
-With just the main model, it writes :ref:`observer.out <observer_out>` and :ref:`observer.xyz <observer_xyz>`.
-With auxiliary models, GPUMD writes the results of the main model to ``observer0.out`` and ``observer0.xyz``.
+GPUMD appends results to two files per model.
+
+* ``observer.out`` contains the 18 columns of :ref:`thermo.out <thermo_out>` without a ``#`` header.
+  For PIMD, temperature and kinetic energy use centroid velocities, and potential energy and pressure are evaluated at the centroid.
+* ``observer.xyz`` contains extended XYZ frames with positions and optional velocities and forces.
+  Energy, virial and forces come from the corresponding model alone, excluding external forces.
+  The pressure tensor ``stress`` (eV/Å³) includes the kinetic contribution.
+
+With auxiliary models, the main model's files are named ``observer0.out`` and ``observer0.xyz``.
 The auxiliary models are numbered from 1 in the order listed on the ``dump_observer`` line.
 
 Examples
@@ -52,6 +66,5 @@ To evaluate only the main model, omit the auxiliary filenames::
 Notes
 -----
 
-* Each run appends to the output files.
 * Use a single NEP energy model as the main potential.
 * To drive the dynamics with a sum or average of NEP models, use :ref:`potential_mode <kw_potential_mode>`.

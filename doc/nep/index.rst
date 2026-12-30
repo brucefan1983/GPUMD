@@ -15,7 +15,7 @@ The ``nep`` executable trains NEP models [Fan2021]_ [Fan2022a]_ [Fan2022b]_ and 
 See :ref:`nep.restart <nep_restart>` to resume training, :ref:`fine_tune <kw_fine_tune>` to adapt a foundation model or :ref:`prediction <kw_prediction>` to evaluate an existing model.
 
 .. toctree::
-   :maxdepth: 2
+   :maxdepth: 1
    :caption: Contents
 
    input_files/index

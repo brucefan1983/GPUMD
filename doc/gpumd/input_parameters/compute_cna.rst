@@ -33,10 +33,20 @@ Parameters
 Each periodic box thickness must exceed twice the positive search radius (``rc_max`` or ``rc``).
 Path-integral runs use bead 0.
 
+.. _cna_out:
+
 Output
 ------
 
-:ref:`cna.out <cna_out>` gives the counts at each sampled step.
+.. index::
+   single: cna.out (output file)
+
+Each run appends two ``#`` lines with settings and column names to ``cna.out``, followed by one integer row per sampled step::
+
+   step OTHER FCC HCP BCC ICO
+
+The ``diamond`` option adds ``CUBIC_DIAMOND`` and ``HEX_DIAMOND`` in columns 7 and 8.
+The counts sum to the number of atoms in the selected group or the entire system.
 
 Examples
 --------

@@ -35,6 +35,8 @@ For a single :math:`\Gamma` point, write ``0 0 0 G``.
 For a dispersion, give at least two points per path and separate disconnected paths with a blank line.
 Each segment is divided into 100 equal intervals.
 
+.. _phonon_output:
+
 Output
 ------
 

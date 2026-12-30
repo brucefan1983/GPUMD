@@ -24,10 +24,39 @@ Parameters
 * ``E_max`` in eV must exceed both endpoint magnitudes.
   Choose it slightly above the largest absolute tight-binding eigenvalue.
 
+.. _lsqt_dos_out:
+.. _lsqt_velocity_out:
+.. _lsqt_sigma_out:
+
 Output
 ------
 
-Each MD step appends one row to :ref:`lsqt_dos.out <lsqt_dos_out>`, :ref:`lsqt_velocity.out <lsqt_velocity_out>` and :ref:`lsqt_sigma.out <lsqt_sigma_out>`.
+.. index::
+   single: lsqt_dos.out (output file)
+   single: lsqt_velocity.out (output file)
+   single: lsqt_sigma.out (output file)
+
+Each MD step appends one row to each file, with ``num_energies`` columns equally spaced from ``E_1`` to ``E_2``.
+
+.. list-table::
+   :header-rows: 1
+   :widths: 31 44 25
+
+   * - File
+     - Quantity
+     - Unit
+   * - ``lsqt_dos.out``
+     - Electronic density of states
+     - states/(atom eV)
+   * - ``lsqt_velocity.out``
+     - RMS electron velocity along the selected direction
+     - m/s
+   * - ``lsqt_sigma.out``
+     - Running electrical conductivity :math:`\Sigma(E,t)`
+     - S/m
+
+Average the density of states and velocities over equilibrium samples. Exclude energies in band gaps when averaging velocities.
+The conductivity uses the full cell volume. Average it at equal correlation times across independent equilibrium runs.
 
 Examples
 --------

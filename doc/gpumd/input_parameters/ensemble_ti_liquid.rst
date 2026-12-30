@@ -21,6 +21,8 @@ Parameters
 * ``sigmasqrd`` sets the positive UF length parameter squared in Å² (default 1).
   Choose ``p`` from 1 (default), 25, 50, 75 and 100.
 
+.. _ti_liquid_output:
+
 Output
 ------
 

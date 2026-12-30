@@ -27,10 +27,29 @@ Parameters
 * ``types`` selects the listed species at each sample, including species initially absent.
   With ``group``, both conditions must hold.
 
+.. _cluster_out:
+
 Output
 ------
 
-:ref:`cluster.out <cluster_out>` gives the cluster count, size statistics and optional histogram.
+.. index::
+   single: cluster.out (output file)
+
+Each run appends two ``#`` lines with settings and column names to ``cluster.out``, followed by one row per sampled step.
+Let :math:`M` be ``min_size`` and :math:`s` the size of a cluster in atoms.
+The sums :math:`S_1 = \sum s` and :math:`S_2 = \sum s^2` include only clusters with :math:`s\ge M`.
+
+#. MD step.
+#. ``n_selected`` — atoms selected before applying ``min_size``.
+#. ``n_clusters`` — number :math:`n` of qualifying clusters.
+#. ``s_max`` — largest qualifying size :math:`s_{\max}`.
+#. ``s_num_avg`` — number average :math:`S_1/n`.
+#. ``s_wt_avg`` — weight average :math:`S_2/S_1`.
+#. ``s_wt_avg_excl_max`` — weight average excluding one largest cluster, :math:`(S_2-s_{\max}^2)/(S_1-s_{\max})`.
+
+Empty sets give zero for the maximum and averages.
+With ``histo`` :math:`K`, the next :math:`K-1` columns count clusters of sizes :math:`M,\ldots,M+K-2`.
+The last column counts all clusters of size :math:`s\ge M+K-1`.
 
 Examples
 --------
