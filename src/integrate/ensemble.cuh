@@ -122,6 +122,7 @@ public:
   }
 
   virtual void finalize_run(const Atom&, const Box&) {}
+  virtual void request_energy_transfer(Atom&, int) {}
 
   void invalidate_thermo() { thermo_source_ = nullptr; }
   const double* read_thermo(const GPU_Vector<double>& thermo, int count, int offset);
@@ -188,6 +189,8 @@ protected:
   void parse_heat_groups(const std::vector<std::string>& tokens, const std::vector<Group>& group);
   void parse_pressure(const std::vector<std::string>& tokens, const Box& box, double final);
 
+  void prepare_langevin_energy(Local_Atom_Range atoms, int size);
+  double* langevin_record(const Local_Atoms& local);
   void apply_langevin_groups(
     Atom& atom,
     const Group& group,
@@ -206,6 +209,7 @@ protected:
   std::vector<GPU_Vector<double>> local_moments_;
   std::vector<GPU_Vector<double>> langevin_energy_;
   std::vector<double> langevin_totals_;
+  int langevin_offset_ = 0;
   Thermo thermo_;
 
   void initialize_baths(Atom& atom, const std::vector<int>& labels);

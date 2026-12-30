@@ -63,6 +63,11 @@ protected:
 private:
   enum class RunMode { NONE, NVT, HEAT_GROUP, HEAT_REGION };
 
+  void request_energy_transfer(Atom& atom, int interval) override;
+  void collect_energy_transfer(Atom& atom);
+  void apply_half(const std::vector<Group>& group, const Box& box, Atom& atom);
+  int energy_interval_ = 0;
+
   void parse(const std::vector<std::string>& tokens, const std::vector<Group>& group);
   void parse_heat_regions(const std::vector<std::string>& tokens);
 

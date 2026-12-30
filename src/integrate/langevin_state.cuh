@@ -43,7 +43,6 @@ public:
     int p = 0,
     gpuStream_t stream = nullptr);
   GPU_Vector<double>& workspace(int p, int size);
-  const GPU_Vector<double>* workspaces() const { return workspace_.data(); }
 
 private:
   std::vector<GPU_Vector<double>> workspace_;

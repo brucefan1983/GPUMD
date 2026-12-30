@@ -282,7 +282,7 @@ Ensemble_Entry find_ensemble(const std::string& name)
     {"nvt_mttk", EnsembleType::MTTK, Mode::HostThermo},
     {"npt_mttk", EnsembleType::MTTK, Mode::HostThermo},
     {"nph_mttk", EnsembleType::MTTK, Mode::HostThermo},
-    {"heat_lan", EnsembleType::HEAT_LAN, Mode::HostThermo, heat},
+    {"heat_lan", EnsembleType::HEAT_LAN, Mode::Streams, heat},
     {"heat_bdp", EnsembleType::HEAT_BDP, Mode::HostThermo, heat},
     {"heat_nhc", EnsembleType::HEAT_NHC, Mode::HostThermo, heat},
     {"heat_nhc_power", EnsembleType::HEAT_NHC_POWER, Mode::HostThermo, heat},

@@ -32,9 +32,17 @@ Major contributors:
 #define DIM 3
 
 void Compute::pre_run(
-  const int, const double, Integrate&, std::vector<Group>& group, Atom&, Box&, Force&)
+  const int steps,
+  const double,
+  Integrate& integrate,
+  std::vector<Group>& group,
+  Atom& atom,
+  Box&,
+  Force&)
 {
   sample_every(sample_interval);
+  if (compute_temperature && steps / sample_interval >= output_interval)
+    integrate.request_energy_transfer(atom, sample_interval * output_interval);
   number_of_scalars_ = compute_temperature + compute_potential + 9 * compute_virial +
                        3 * (compute_force + compute_jp + compute_jk + compute_momentum);
   if (number_of_scalars_ == 0)
