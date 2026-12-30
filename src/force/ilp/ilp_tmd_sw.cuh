@@ -33,7 +33,6 @@ struct ILP_TMD_Para {
   float epsilon[MAX_TYPE_ILP_TMD_SW][MAX_TYPE_ILP_TMD_SW];
   float C[MAX_TYPE_ILP_TMD_SW][MAX_TYPE_ILP_TMD_SW];
   float delta2inv[MAX_TYPE_ILP_TMD_SW][MAX_TYPE_ILP_TMD_SW];
-  float S[MAX_TYPE_ILP_TMD_SW][MAX_TYPE_ILP_TMD_SW];
   float rcut_global[MAX_TYPE_ILP_TMD_SW][MAX_TYPE_ILP_TMD_SW];
 };
 

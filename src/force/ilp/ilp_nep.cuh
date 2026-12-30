@@ -56,7 +56,6 @@ struct ILP_Para {
   float epsilon[MAX_TYPE_ILP_NEP][MAX_TYPE_ILP_NEP];
   float C[MAX_TYPE_ILP_NEP][MAX_TYPE_ILP_NEP];
   float delta2inv[MAX_TYPE_ILP_NEP][MAX_TYPE_ILP_NEP];
-  float S[MAX_TYPE_ILP_NEP][MAX_TYPE_ILP_NEP];
   float rcut_global[MAX_TYPE_ILP_NEP][MAX_TYPE_ILP_NEP];
 };
 
