@@ -14,6 +14,7 @@
 */
 
 #pragma once
+#include "utilities/gpu_pinned_vector.cuh"
 #include "utilities/gpu_vector.cuh"
 #include <curand_kernel.h>
 #include <random>
@@ -29,9 +30,11 @@ public:
   Adam(Parameters&);
   ~Adam();
 
-  // void zero_gradients();
-  void update(float lr, const std::vector<float>& gradients); // Update moments and parameters
-  float* get_parameters();                                    // get current parameters pointer
+  void update(float lr, const GPU_Pinned_Vector<float>& gradients);
+  void update_device(
+    float lr, const double* local_gradient, const double* peer_sum = nullptr, int peers = 0);
+  float* get_parameters(); // Refresh the host snapshot.
+  const float* device_parameters() const { return gpu_parameters.data(); }
   static bool output_parameters(const std::vector<float>& snapshot);
   void initialize_parameters(
     Parameters& para, const std::vector<Structure>& structures); // Initialize optimizer parameters
@@ -55,13 +58,13 @@ protected:
 
   // CPU vectors
   GPU_Vector<curandState> curand_states;
-  std::vector<float> parameters; // Parameters to be optimized θ
-  std::vector<float> m;          // First moment m
-  std::vector<float> v;          // Second moment v (adaptive learning rate)
+  GPU_Pinned_Vector<float> parameters; // Parameters to be optimized θ
+  std::vector<float> m;                // First moment m
+  std::vector<float> v;                // Second moment v (adaptive learning rate)
   // GPU vectors
-  GPU_Vector<float> gpu_parameters;    // Parameters to be optimized θ
-  GPU_Vector<float> gpu_m;             // First moment m
-  GPU_Vector<float> gpu_v;             // Second moment v
-  GPU_Vector<float> gpu_gradient;      // Host-reduced global gradient
-  GPU_Vector<float> gpu_gradient_norm; // Clipping workspace
+  GPU_Vector<float> gpu_parameters; // Parameters to be optimized θ
+  GPU_Vector<float> gpu_m;          // First moment m
+  GPU_Vector<float> gpu_v;          // Second moment v
+  GPU_Vector<float> gpu_gradient;   // Global gradient before clipping
+  GPU_Vector<float> gpu_clipping;   // Moving average of the norm and current scale
 };

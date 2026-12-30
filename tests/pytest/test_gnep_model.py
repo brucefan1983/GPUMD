@@ -164,6 +164,45 @@ def test_gnep_zbl_pairs(tmp_path, gnep, gpumd_command, mode):
     np.testing.assert_allclose(md_virial, virial.ravel(), atol=1e-6, rtol=5e-5)
 
 
+def test_gnep_neighbor_tiles(tmp_path, gnep):
+    """Dimers span block boundaries, with an isolated atom before each odd-sized group."""
+    sizes = np.array([1, 255, 256, 257, 513])
+    frames = []
+    expected = []
+    # At r = 2, the cutoff is 1/2. A dimer has q_l = (2l+1) cutoff^2 / (4 pi).
+    angular = (3 + 5) / (4 * np.pi)
+    energy = np.tanh(0.5 + 0.25 * angular)
+    force = (np.pi / 4) * (1 + angular) * (1 - energy**2)
+    for atoms in sizes:
+        frames.append(
+            f'{atoms}\nLattice="64 0 0 0 64 0 0 0 64" Properties=species:S:1:pos:R:3:forces:R:3 '
+            'energy=0 virial="0 0 0 0 0 0 0 0 0"\n'
+        )
+        if atoms % 2:
+            frames.append('Ge 62 62 62 0 0 0\n')
+            expected.append((0, 0, 0))
+        for i in range(atoms // 2):
+            x, y, z = 2 + 8 * (i % 8), 2 + 8 * (i // 8 % 8), 2 + 8 * (i // 64)
+            frames.append(f'Ge {x} {y} {z} 0 0 0\nGe {x + 2} {y} {z} 0 0 0\n')
+            expected.extend([(-force, 0, 0), (force, 0, 0)])
+    (tmp_path / 'train.xyz').write_text(''.join(frames))
+    (tmp_path / 'gnep.in').write_text(
+        'type 1 Ge\ncutoff 4 4\nn_max 0 0\nbasis_size 0 0\nl_max 2\nneuron 1\nbatch 5\nprediction 1\n'
+    )
+    (tmp_path / 'nep.txt').write_text(
+        'nep 1 Ge\nformat_version 1\nmodel nep\ncutoff 4 4 1 1\n'
+        'n_max 0 0\nbasis_size 0 0\nl_max 2 0 0\nann 1 0\nenergy_reference 0\n'
+        '@ parameters 8\n1\n1\n1\n0\n1\n0\n1\n1\n@ q_scaler 3\n1\n1\n1\n'
+    )
+    subprocess.run([gnep], cwd=tmp_path, check=True, timeout=90)
+    fraction = 2 * (sizes // 2) / sizes
+    virial = np.zeros((len(sizes), 6))
+    virial[:, 0] = fraction * force
+    for name, ref in [('energy', fraction[:, None] * energy), ('force', expected), ('virial', virial)]:
+        prediction, _ = np.hsplit(np.loadtxt(tmp_path / f'{name}_train.out'), 2)
+        np.testing.assert_allclose(prediction, ref, atol=1e-6, rtol=5e-5, equal_nan=False)
+
+
 def test_gnep_force_cancellation(tmp_path, gnep):
     """Inversion symmetry cancels every force contribution at the central atom."""
     positions = np.indices((5, 5, 5)).reshape(3, -1).T + 6
@@ -190,7 +229,8 @@ def test_gnep_force_cancellation(tmp_path, gnep):
     np.testing.assert_allclose(forces[len(positions) // 2], 0, atol=1e-6, rtol=0)
 
 
-def test_gnep_mixed_gradient(tmp_path, gnep):
+@pytest.mark.parametrize('order', [2, 4, 8])
+def test_gnep_mixed_gradient(tmp_path, gnep, order):
     """Check a complete Adam step and, in diagnostic builds, every gradient."""
     positions = np.array([[1., 1., 1.], [2.5, 1.2, 1.3], [1.4, 3., 2.]])
     (tmp_path / 'train.xyz').write_text(
@@ -199,29 +239,32 @@ def test_gnep_mixed_gradient(tmp_path, gnep):
         + ''.join(f'Ge {x} {y} {z} 0 0 0\n' for x, y, z in positions)
     )
     (tmp_path / 'gnep.in').write_text(
-        'type 1 Ge\ncutoff 4 4\nn_max 0 0\nbasis_size 0 0\nl_max 2\nneuron 1\n'
+        f'type 1 Ge\ncutoff 4 4\nn_max 0 0\nbasis_size 0 0\nl_max {order}\nneuron 1\n'
         'lambda_shear 2\nbatch 1\nepoch 1\nstop_lr 0.001\nseed 42\n'
     )
-    initial = np.array([0.4, -0.3, 0.2, 0.1, 0.7, 0.2, 0.8, -0.6])
+    angular = [-0.3, 0.2, 0.15, -0.1, -0.04, 0.03, 0.02, -0.01]
+    initial = np.array([0.4, *angular[:order], 0.1, 0.7, 0.2, 0.8, -0.6])
     restart = tmp_path / 'gnep.restart'
     np.savetxt(restart, initial)
     subprocess.run([gnep], cwd=tmp_path, check=True)
-    scales = np.array((tmp_path / 'nep.txt').read_text().splitlines()[-3:], float)
+    scales = np.array((tmp_path / 'nep.txt').read_text().splitlines()[-(order + 1):], float)
 
     def energy(r, params):
-        wr, w1, w2, b, w, bias, cr, ca = params
+        wr, *weights, b, w, bias, cr, ca = params
         dr = r[:, None] - r[None, :]
         distance = np.sqrt((dr ** 2).sum(axis=2) + np.eye(3))
         cutoff = (1 + np.cos(np.pi * distance / 4)) / 2
         np.fill_diagonal(cutoff, 0)
         radial = cr * cutoff.sum(axis=1)
-        # Evaluate the l=1,2 invariants independently via the addition theorem.
+        # Evaluate the angular invariants independently via the addition theorem.
         unit = dr / distance[:, :, None]
         cosine = unit @ unit.transpose(0, 2, 1)
         pairs = ca ** 2 * cutoff[:, :, None] * cutoff[:, None, :] / (4 * np.pi)
-        q1 = 3 * (pairs * cosine).sum(axis=(1, 2))
-        q2 = 5 * (pairs * (3 * cosine ** 2 - 1) / 2).sum(axis=(1, 2))
-        z = wr * scales[0] * radial + w1 * scales[1] * q1 + w2 * scales[2] * q2 - b
+        legendre = np.polynomial.legendre.legvander(cosine, order)
+        z = wr * scales[0] * radial - b
+        for degree, weight in enumerate(weights, 1):
+            q = (2 * degree + 1) * (pairs * legendre[..., degree]).sum(axis=(1, 2))
+            z += weight * scales[degree] * q
         return (w * np.tanh(z) - bias).sum()
 
     def loss(params):
@@ -361,6 +404,92 @@ def test_gnep_global_training_errors(tmp_path, gnep):
         assert row[start:start + 3] == [f'{x:.5f}' for x in expected]
 
 
+@pytest.mark.parametrize('batch', [1, 2])
+def test_gnep_clipped_adam(tmp_path, gnep, batch):
+    """Only the type bias learns. Batch two alternates a pair and a singleton each epoch."""
+    frame = (
+        '1\nLattice="20 0 0 0 20 0 0 0 20" Properties=species:S:1:pos:R:3:forces:R:3 '
+        'energy=-0.006\nGe 10 10 10 0 0 0\n'
+    )
+    (tmp_path / 'train.xyz').write_text(frame * 3)
+    (tmp_path / 'gnep.in').write_text(
+        'type 1 Ge\ncutoff 4 4\nn_max 0 0\nbasis_size 0 0\nl_max 2\nneuron 1\n'
+        f'seed 42\nlambda_e 100\nbatch {batch}\nepoch 7\nstart_lr 0.02\nstop_lr 0.02\n'
+    )
+    restart = tmp_path / 'gnep.restart'
+    expected = np.zeros(8)
+    np.savetxt(restart, expected)
+    subprocess.run([gnep], cwd=tmp_path, check=True)
+
+    mean = variance = 0.0
+    for step in range(1, 7 * ((3 + batch - 1) // batch) + 1):
+        gradient = 200 * (expected[5] - 0.006)
+        norm = abs(gradient)
+        average = norm if step == 1 else 0.9 * average + 0.1 * norm
+        gradient = np.clip(gradient, -average, average)
+        mean = 0.9 * mean + 0.1 * gradient
+        variance = 0.999 * variance + 0.001 * gradient**2
+        update = (mean / (1 - 0.9**step)) / (np.sqrt(variance / (1 - 0.999**step)) + 1e-8)
+        expected[5] -= 0.02 * update
+    np.testing.assert_allclose(np.loadtxt(restart), expected, atol=1e-6, rtol=5e-5, equal_nan=False)
+
+
+@pytest.mark.parametrize('epochs', [10, 20])
+def test_gnep_repeated_shards(tmp_path, gnep, epochs):
+    """Revisit uneven batches and compare cached training geometry with fresh prediction."""
+    frames = []
+    for i in range(9):
+        atoms = 1 + i % 4
+        virial = ' virial="1 0 0 0 1 0 0 0 1"' if i % 2 else ''
+        frames.append(
+            f'{atoms}\nLattice="30 0 0 0 30 0 0 0 30" Properties=species:S:1:pos:R:3:forces:R:3 '
+            f'energy={i - 9}{virial}\n'
+            + ''.join(f'Ge {2 + j * (2 + i / 20)} 1 1 {i / 10} 0 0\n' for j in range(atoms))
+        )
+    settings = 'type 1 Ge\ncutoff 6 4\nn_max 1 1\nbasis_size 1 1\nl_max 2\nneuron 3\nseed 42\n'
+    (tmp_path / 'train.xyz').write_text(''.join(frames))
+    (tmp_path / 'gnep.in').write_text(settings + f'batch 5\nepoch {epochs}\nenergy_shift 1\n')
+    result = subprocess.run([gnep], cwd=tmp_path, capture_output=True, text=True, check=True, timeout=90)
+    devices = int(re.search(r'number of GPUs = (\d+)', result.stdout)[1])
+    plan = re.findall(r'active_gpus=(\d+) configurations=(\d+)', result.stdout)
+    assert len(plan) == 2 * epochs
+    for i in range(0, len(plan), 2):
+        assert sorted((int(g), int(c)) for g, c in plan[i:i + 2]) == [(min(devices, c), c) for c in (4, 5)]
+    files = [tmp_path / f'{field}_train.out' for field in ('energy', 'force', 'virial', 'stress')]
+    trained = [np.loadtxt(f) for f in files]
+    (tmp_path / 'train.xyz').write_text(''.join(frames[::2] + frames[1::2]))
+    (tmp_path / 'gnep.in').write_text(settings + 'prediction 1\nbatch 9\n')
+    subprocess.run([gnep], cwd=tmp_path, check=True, timeout=90)
+    for f, expected in zip(files, trained):
+        np.testing.assert_allclose(np.loadtxt(f), expected, rtol=5e-5, atol=1e-6, equal_nan=False)
+
+
+@pytest.mark.parametrize(('angular_order', 'n_max'), [(2, '3 2'), (4, '12 0'), (8, '3 2')])
+def test_gnep_neighbor_groups(tmp_path, gnep, angular_order, n_max):
+    """Cached training pairs and fresh test pairs must agree at fixed parameters."""
+    frames = []
+    for atoms in (1, 3, 33, 5, 2):
+        frames.append(
+            f'{atoms}\nLattice="19 0 0 0 19 0 0 0 19" Properties=species:S:1:pos:R:3:forces:R:3 '
+            f'energy={-atoms} virial="1 2 3 2 -4 5 3 5 6"\n'
+            + ''.join(
+                f'Ge {1.7 * (i % 4)} {1.8 * (i // 4 % 3)} {1.9 * (i // 12)} 0 0 0\n'
+                for i in range(atoms)
+            )
+        )
+    for name in ('train.xyz', 'test.xyz'):
+        (tmp_path / name).write_text(''.join(frames))
+    (tmp_path / 'gnep.in').write_text(
+        f'type 1 Ge\ncutoff 6 4\nn_max {n_max}\nbasis_size 5 3\nneuron 7\n'
+        f'l_max {angular_order}\nbatch 5\nepoch 2\nstart_lr 0\nstop_lr 0\nseed 42\n'
+    )
+    subprocess.run([gnep], cwd=tmp_path, check=True, timeout=90)
+    loss = np.loadtxt(tmp_path / 'loss.out')
+    assert np.isfinite(loss).all() and (loss[:, 2:5] > 0).all()
+    np.testing.assert_array_equal(loss[:, 2:5], loss[:, 5:8])
+    np.testing.assert_array_equal(loss[0, 2:5], loss[1, 2:5])
+
+
 def test_gnep_single_atom_periodic_scaling(tmp_path, gnep):
     """Opposite periodic images cancel odd harmonics even in a sheared cell."""
     frames = [
@@ -463,6 +592,31 @@ def test_gnep_output_schedule(tmp_path, gnep):
         energy = np.loadtxt(run / 'energy_train.out')
         rmse = np.sqrt(np.mean((energy[:, 0] - energy[:, 1]) ** 2))
         np.testing.assert_allclose(rmse, dense_loss[epoch - 1, 5], atol=1e-5, rtol=0)
+
+
+def test_gnep_force_row_order(tmp_path, gnep):
+    """A parallel output range may start inside a structure in a later training batch."""
+    frames, atoms, batch = 129, 128, 7
+    with (tmp_path / 'train.xyz').open('w') as stream:
+        for i in range(frames):
+            stream.write(
+                f'{atoms}\nLattice="40 0 0 0 40 0 0 0 40" '
+                f'Properties=species:S:1:pos:R:3:forces:R:3 energy={i * atoms}\n'
+            )
+            for j in range(atoms):
+                stream.write(f'Ge {4 * (j % 8)} {4 * (j // 8 % 4)} {4 * (j // 32)} {i} {j} {-j}\n')
+    (tmp_path / 'gnep.in').write_text(
+        'type 1 Ge\ncutoff 3 3\nn_max 0 0\nbasis_size 0 0\nl_max 2\nneuron 1\n'
+        f'batch {batch}\nepoch 1\noutput_interval 2\nseed 42\n'
+    )
+    subprocess.run([gnep], cwd=tmp_path, check=True, timeout=90)
+    batches = (frames + batch - 1) // batch
+    order = [i for start in range(batches) for i in range(start, frames, batches)]
+    index = np.tile(np.arange(atoms), frames)
+    expected = np.column_stack((np.repeat(order, atoms), index, -index))
+    forces = np.loadtxt(tmp_path / 'force_train.out')
+    np.testing.assert_array_equal(forces[:, :3], np.zeros_like(expected))
+    np.testing.assert_array_equal(forces[:, 3:], expected)
 
 
 @pytest.mark.skipif(not Path('/dev/full').exists(), reason='requires a full device')

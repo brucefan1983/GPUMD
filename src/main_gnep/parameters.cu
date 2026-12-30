@@ -196,6 +196,7 @@ void Parameters::calculate_parameters()
 
   int device_count;
   CHECK(cudaGetDeviceCount(&device_count));
+  device_count = std::min(device_count, batch_size);
   device_scalers.reserve(device_count);
   for (int device_id = 0; device_id < device_count; ++device_id) {
     DeviceGuard guard(device_id);

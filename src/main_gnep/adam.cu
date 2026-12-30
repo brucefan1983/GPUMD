@@ -39,74 +39,22 @@ static __global__ void initialize_curand_states(curandState* state, int N, int s
   }
 }
 
-static __global__ void update_moments(
-  const int N,
-  const float beta1,
-  const float beta2,
-  const float* __restrict__ gradients,
-  float* __restrict__ m,
-  float* __restrict__ v)
-{
-  const int i = blockIdx.x * blockDim.x + threadIdx.x;
-  if (i < N) {
-    const float g = gradients[i];
-    m[i] = beta1 * m[i] + (1.0f - beta1) * g;
-    v[i] = beta2 * v[i] + (1.0f - beta2) * g * g;
-  }
-}
-
-static __global__ void apply_updates(
-  const int N,
-  const float lr,
-  const float beta1_t,
-  const float beta2_t,
-  const float eps,
-  const float weight_decay,
-  const float* __restrict__ m,
-  const float* __restrict__ v,
-  float* __restrict__ parameters)
-{
-  const int i = blockIdx.x * blockDim.x + threadIdx.x;
-  if (i < N) {
-    // calculate bias correction
-    const float m_hat = m[i] / (1.0f - beta1_t);
-    const float v_hat = v[i] / (1.0f - beta2_t);
-
-    // update parameters
-    parameters[i] -= lr * (m_hat / (sqrt(v_hat) + eps) + weight_decay * parameters[i]);
-  }
-}
-
-__global__ void adam_update(
-  const int N,
-  const float step_size,   // = lr * sqrt(1 - beta2^t)/(1 - beta1^t)
-  const float beta1_power, // = beta1^t
-  const float beta2_power, // = beta2^t
-  const float eps,
-  float* __restrict__ m,
-  float* __restrict__ v,
-  float* __restrict__ param)
-{
-  int i = blockIdx.x * blockDim.x + threadIdx.x;
-  if (i < N) {
-    float bc1 = 1.0f - beta1_power;
-    float bc2 = 1.0f - beta2_power;
-
-    float m_hat = m[i] / bc1;
-    float v_hat = v[i] / bc2;
-
-    // param[i] -= step_size * (m_hat / (sqrt(v_hat) + eps));
-    param[i] = param[i] - step_size * (m_hat / (sqrt(v_hat) + eps));
-  }
-}
-
-__global__ void compute_gradient_norm(const float* grad, int n, float* norm_result)
+static __global__ void compute_gradient_norm(
+  float* grad, const double* local, int n, float* clipping, const double* peer_sum, int peers)
 {
   __shared__ float shared_sum[1024];
   const int tid = threadIdx.x;
   shared_sum[tid] = 0.0f;
 
   for (int i = tid; i < n; i += blockDim.x) {
+    if (local) {
+      // Match the host reduction order and round once before clipping.
+      double sum = local[i];
+      for (int p = 0; p < peers; ++p) {
+        sum += peer_sum[size_t(p) * n + i];
+      }
+      grad[i] = static_cast<float>(sum);
+    }
     shared_sum[tid] += grad[i] * grad[i];
   }
   __syncthreads();
@@ -119,50 +67,43 @@ __global__ void compute_gradient_norm(const float* grad, int n, float* norm_resu
   }
 
   if (tid == 0) {
-    *norm_result = shared_sum[0];
+    const float norm = sqrtf(shared_sum[0]);
+    // Preserve the two separately rounded products of the host moving average.
+    const float previous = clipping[0];
+    const float average =
+      previous < 0.0f ? norm : __fmul_rn(0.9f, previous) + __fmul_rn(0.1f, norm);
+    const float limit = fminf(average, 10.0f);
+    clipping[0] = average;
+    clipping[1] = norm > limit ? limit / norm : 1.0f;
   }
 }
 
-__global__ void apply_gradient_clipping(float* grad, int n, float norm, float max_norm)
+static __global__ void apply_updates(
+  const int N,
+  const float lr,
+  const float beta1,
+  const float beta2,
+  const float beta1_t,
+  const float beta2_t,
+  const float eps,
+  const float weight_decay,
+  const float* __restrict__ gradients,
+  const float* __restrict__ clipping,
+  float* __restrict__ m,
+  float* __restrict__ v,
+  float* __restrict__ parameters)
 {
-  const int tid = blockIdx.x * blockDim.x + threadIdx.x;
-  if (norm > max_norm) {
-    float scale = max_norm / norm;
-    if (tid < n) {
-      grad[tid] *= scale;
-    }
+  const int i = blockIdx.x * blockDim.x + threadIdx.x;
+  if (i < N) {
+    const float g = gradients[i] * clipping[1];
+    // Match the separate moment kernel: round the previous moment's product first.
+    m[i] = fmaf(1.0f - beta1, g, beta1 * m[i]);
+    v[i] = fmaf((1.0f - beta2) * g, g, beta2 * v[i]);
+
+    const float m_hat = m[i] / (1.0f - beta1_t);
+    const float v_hat = v[i] / (1.0f - beta2_t);
+    parameters[i] -= lr * (m_hat / (sqrt(v_hat) + eps) + weight_decay * parameters[i]);
   }
-}
-
-void clip_gradients(float* d_grad, int size, float* d_norm)
-{
-  static float avg_norm = -1.0f;
-
-  CHECK(cudaMemset(d_norm, 0, sizeof(float)));
-
-  // calculate the norm of the gradient
-  int block_size = 1024;
-  compute_gradient_norm<<<1, block_size>>>(d_grad, size, d_norm);
-
-  // apply gradient clipping
-  int grid_size = (size + block_size - 1) / block_size;
-  float h_norm;
-  CHECK(cudaMemcpy(&h_norm, d_norm, sizeof(float), cudaMemcpyDeviceToHost));
-  h_norm = sqrt(h_norm);
-
-  if (avg_norm < 0) {
-    avg_norm = h_norm;
-  } else {
-    avg_norm = 0.9f * avg_norm + 0.1f * h_norm;
-  }
-
-  const float alpha = 1.0f;
-  const float MAX_CLIP_NORM = 10.0f; // modified by parameters?
-  float max_norm = avg_norm * alpha;
-  if (max_norm > MAX_CLIP_NORM)
-    max_norm = MAX_CLIP_NORM;
-
-  apply_gradient_clipping<<<grid_size, block_size>>>(d_grad, size, h_norm, max_norm);
 }
 
 Adam::Adam(Parameters& para)
@@ -182,7 +123,7 @@ Adam::Adam(Parameters& para)
   gpu_m.resize(number_of_variables, 0.0f);
   gpu_v.resize(number_of_variables, 0.0f);
   gpu_gradient.resize(number_of_variables);
-  gpu_gradient_norm.resize(1);
+  gpu_clipping.resize(2, -1.0f);
   curand_states.resize(number_of_variables);
   initialize_curand_states<<<(number_of_variables - 1) / 128 + 1, 128>>>(
     curand_states.data(), number_of_variables, para.seed);
@@ -250,7 +191,6 @@ void Adam::initialize_parameters(Parameters& para, const std::vector<Structure>&
       curand_states.data(),
       gpu_parameters.data());
     GPU_CHECK_KERNEL
-    gpu_parameters.copy_to_host(parameters.data());
   } else {
     for (int n = 0; n < number_of_variables; ++n) {
       int count = fscanf(fid_restart, "%f", &parameters[n]);
@@ -261,19 +201,23 @@ void Adam::initialize_parameters(Parameters& para, const std::vector<Structure>&
   }
 }
 
-void Adam::update(float lr, const std::vector<float>& gradients)
+void Adam::update(float lr, const GPU_Pinned_Vector<float>& gradients)
 {
   DeviceGuard guard(0);
   if (static_cast<int>(gradients.size()) != number_of_variables) {
     PRINT_INPUT_ERROR("Global gradient size does not match the number of variables.");
   }
-  const int block_size = 256;
-  const int grid_size = (number_of_variables + block_size - 1) / block_size + 1;
+  gpu_gradient.copy_from_host_async(gradients.data(), nullptr);
+  update_device(lr, nullptr);
+}
 
-  gpu_gradient.copy_from_host(gradients.data());
-  clip_gradients(gpu_gradient.data(), number_of_variables, gpu_gradient_norm.data());
-  update_moments<<<grid_size, block_size>>>(
-    number_of_variables, beta1, beta2, gpu_gradient.data(), gpu_m.data(), gpu_v.data());
+void Adam::update_device(float lr, const double* local_gradient, const double* peer_sum, int peers)
+{
+  const int block_size = 256;
+  const int grid_size = (number_of_variables + block_size - 1) / block_size;
+
+  compute_gradient_norm<<<1, 1024>>>(
+    gpu_gradient.data(), local_gradient, number_of_variables, gpu_clipping.data(), peer_sum, peers);
   GPU_CHECK_KERNEL
 
   // calculate bias correction
@@ -284,16 +228,19 @@ void Adam::update(float lr, const std::vector<float>& gradients)
   apply_updates<<<grid_size, block_size>>>(
     number_of_variables,
     lr,
+    beta1,
+    beta2,
     beta1_t,
     beta2_t,
     eps,
     weight_decay,
+    gpu_gradient.data(),
+    gpu_clipping.data(),
     gpu_m.data(),
     gpu_v.data(),
     gpu_parameters.data());
   GPU_CHECK_KERNEL
 
-  gpu_parameters.copy_to_host(parameters.data());
   step++;
 }
 
@@ -313,6 +260,7 @@ bool Adam::output_parameters(const std::vector<float>& snapshot)
 float* Adam::get_parameters()
 {
   CHECK(cudaSetDevice(0));
+  gpu_parameters.copy_to_host(parameters.data());
   return parameters.data();
 }
 

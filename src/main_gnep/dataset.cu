@@ -31,7 +31,10 @@ Major contributors:
 Dataset::~Dataset()
 {
   if (device_id >= 0) {
-    cudaSetDevice(device_id);
+    CHECK(cudaSetDevice(device_id));
+    if (training_graph) {
+      CHECK(cudaGraphExecDestroy(training_graph));
+    }
   }
 }
 
@@ -124,20 +127,11 @@ void Dataset::find_Na()
   Na_sum.copy_from_host(Na_sum_cpu.data());
 }
 
-static __global__ void gpu_find_batch_idx(
-  const int N,
-  const int Nc,
-  const int* __restrict__ g_Na,
-  const int* __restrict__ g_Na_sum,
-  int* g_batch_index)
+static __global__ void gpu_find_batch_idx(const int* counts, const int* offsets, int* ids)
 {
-  int n1 = threadIdx.x + blockIdx.x * blockDim.x;
-  if (n1 < N) {
-    int batch_index = 0;
-    while (batch_index < Nc && n1 >= g_Na_sum[batch_index] + g_Na[batch_index]) {
-      batch_index++;
-    }
-    g_batch_index[n1] = batch_index;
+  const int c = blockIdx.x;
+  for (int i = threadIdx.x; i < counts[c]; i += blockDim.x) {
+    ids[offsets[c] + i] = c;
   }
 }
 
@@ -223,6 +217,7 @@ void Dataset::initialize_gpu_data(Parameters& para)
 
 static __global__ void gpu_find_neighbor_number(
   const int N,
+  const int* __restrict__ ids,
   const int* Na,
   const int* Na_sum,
   const int* g_type,
@@ -238,12 +233,14 @@ static __global__ void gpu_find_neighbor_number(
   int* NN_radial,
   int* NN_angular)
 {
-  int N1 = Na_sum[blockIdx.x];
-  int N2 = N1 + Na[blockIdx.x];
-  for (int n1 = N1 + threadIdx.x; n1 < N2; n1 += blockDim.x) {
-    const float* __restrict__ box = g_box + 18 * blockIdx.x;
-    const float* __restrict__ box_original = g_box_original + 9 * blockIdx.x;
-    const int* __restrict__ num_cell = g_num_cell + 3 * blockIdx.x;
+  const int n1 = blockIdx.x * blockDim.x + threadIdx.x;
+  if (n1 < N) {
+    const int c = ids[n1];
+    const int N1 = Na_sum[c];
+    const int N2 = N1 + Na[c];
+    const float* __restrict__ box = g_box + 18 * c;
+    const float* __restrict__ box_original = g_box_original + 9 * c;
+    const int* __restrict__ num_cell = g_num_cell + 3 * c;
     float x1 = x[n1];
     float y1 = y[n1];
     float z1 = z[n1];
@@ -302,8 +299,9 @@ void Dataset::find_neighbor(Parameters& para)
   GPU_Vector<float> rc_angular(para.rc_angular.size());
   rc_angular.copy_from_host(para.rc_angular.data());
 
-  gpu_find_neighbor_number<<<Nc, 256>>>(
+  gpu_find_neighbor_number<<<(N - 1) / 256 + 1, 256>>>(
     N,
+    batch_idx.data(),
     Na.data(),
     Na_sum.data(),
     type.data(),
@@ -362,12 +360,7 @@ void Dataset::print_summary(const Parameters& para) const
 }
 
 void Dataset::construct(
-  Parameters& para,
-  std::vector<Structure>& structures_input,
-  bool require_grad,
-  int n1,
-  int n2,
-  int device_id)
+  Parameters& para, std::vector<Structure>& structures_input, int n1, int n2, int device_id)
 {
   this->device_id = device_id;
   CHECK(cudaSetDevice(device_id));
@@ -379,15 +372,10 @@ void Dataset::construct(
   diff_gpu_e.resize(Nc);
   find_Na();
   initialize_gpu_data(para);
+  batch_idx.resize(N);
+  gpu_find_batch_idx<<<Nc, 256>>>(Na.data(), Na_sum.data(), batch_idx.data());
+  GPU_CHECK_KERNEL
   find_neighbor(para);
-  if (require_grad) {
-    batch_idx.resize(N);
-    const int block_size = 32;
-    const int grid_size = (N - 1) / block_size + 1;
-    gpu_find_batch_idx<<<grid_size, block_size>>>(
-      N, Nc, Na.data(), Na_sum.data(), batch_idx.data());
-    GPU_CHECK_KERNEL
-  }
 }
 
 static __global__ void gpu_sum_force_error(

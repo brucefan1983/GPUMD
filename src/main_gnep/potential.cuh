@@ -16,7 +16,6 @@
 #pragma once
 #include "gradients.cuh"
 #include "utilities/gpu_vector.cuh"
-#include <vector>
 class Dataset;
 class Parameters;
 
@@ -28,11 +27,9 @@ public:
     Parameters& para,
     const float* parameters,
     bool require_grad,
-    std::vector<Dataset>& dataset,
+    Dataset& shard,
     bool calculate_q_scaler,
     bool calculate_error,
-    int device_begin,
-    int device_count,
     int global_num_configurations,
     int global_num_atoms,
     int global_virial_components) = 0;

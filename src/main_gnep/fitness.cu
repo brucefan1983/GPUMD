@@ -18,20 +18,24 @@ Major contributors:
   Hongfu Huang: Initial implementation.
 ------------------------------------------------------------------------------*/
 
+#include "device_guard.cuh"
 #include "fitness.cuh"
 #include "gnep.cuh"
 #include "parameters.cuh"
 #include "structure.cuh"
 #include "utilities/error.cuh"
+#include "utilities/gpu_stream.cuh"
 #include "utilities/gpu_vector.cuh"
 #include "utilities/nep_io/nep_model_file.cuh"
 
 #include <algorithm>
 #include <chrono>
 #include <cmath>
+#include <condition_variable>
 #include <ctime>
 #include <iostream>
 #include <limits>
+#include <mutex>
 #include <random>
 #include <sstream>
 #include <thread>
@@ -53,11 +57,11 @@ static void write_diagnostic_values(const char* filename, const std::vector<floa
   write_diagnostic_values(filename, values.data(), static_cast<int>(values.size()));
 }
 
-static void write_diagnostic_values(const char* filename, const std::vector<double>& values)
+static void write_diagnostic_values(const char* filename, const GPU_Pinned_Vector<double>& values)
 {
   FILE* output = my_fopen(filename, "w");
-  for (const double value : values) {
-    fprintf(output, "%.17e\n", value);
+  for (size_t i = 0; i < values.size(); ++i) {
+    fprintf(output, "%.17e\n", values[i]);
   }
   fclose(output);
 }
@@ -67,7 +71,8 @@ static __global__ void reduce_configuration_gradients(
   const int num_configurations,
   const int num_variables,
   const double* configuration_gradients,
-  double* local_gradient)
+  double* local_gradient,
+  double* peer_gradient)
 {
   const int variable = threadIdx.x + blockIdx.x * blockDim.x;
   if (variable >= num_variables) {
@@ -78,6 +83,9 @@ static __global__ void reduce_configuration_gradients(
     sum += configuration_gradients[configuration * num_variables + variable];
   }
   local_gradient[variable] = sum;
+  if (peer_gradient) {
+    peer_gradient[variable] = sum;
+  }
 }
 
 Fitness::Fitness(Parameters& para, Adam* adam) : optimizer(adam)
@@ -122,9 +130,12 @@ Fitness::Fitness(Parameters& para, Adam* adam) : optimizer(adam)
     printf("Hello, I changed the batch_size from %d to %d.\n", batch_size_old, para.batch_size);
   }
 
+  const int max_devices = std::min(deviceCount, para.batch_size);
+  const int format_threads = std::min(4u, std::thread::hardware_concurrency());
+  output_threads_ = std::max(max_devices, format_threads);
   train_set.resize(num_batches);
   batch_indices.resize(num_batches);
-  std::vector<GNEPDeviceCapacity> capacities(deviceCount);
+  std::vector<GNEPDeviceCapacity> capacities(max_devices);
   int count = 0;
   for (int batch_id = 0; batch_id < num_batches; ++batch_id) {
     const int batch_size_minimal = structures_train.size() / num_batches;
@@ -140,6 +151,10 @@ Fitness::Fitness(Parameters& para, Adam* adam) : optimizer(adam)
     batch.configuration_order.resize(batch_size);
     std::vector<std::vector<int>> configuration_indices(active_devices);
     if (active_devices > 1) {
+      if (!para.prediction) {
+        // Keep each output batch intact so predictions stay in configuration order.
+        batch.output_device = batch_id % active_devices;
+      }
       batch.output_structures.assign(
         structures_train.begin() + batch_begin, structures_train.begin() + count);
     }
@@ -201,7 +216,7 @@ Fitness::Fitness(Parameters& para, Adam* adam) : optimizer(adam)
         shard_structures.push_back(structures_train[configuration_index]);
       }
       batch.shards[device_id].construct(
-        para, shard_structures, true, 0, shard_structures.size(), device_id);
+        para, shard_structures, 0, shard_structures.size(), device_id);
       const Dataset& shard = batch.shards[device_id];
       capacities[device_id].max_atoms = std::max(capacities[device_id].max_atoms, shard.N);
       capacities[device_id].max_training_atoms =
@@ -227,11 +242,12 @@ Fitness::Fitness(Parameters& para, Adam* adam) : optimizer(adam)
       batch_max_radial_neighbors = std::max(batch_max_radial_neighbors, shard.max_NN_radial);
       batch_max_angular_neighbors = std::max(batch_max_angular_neighbors, shard.max_NN_angular);
     }
-    capacities[0].max_atoms = std::max(capacities[0].max_atoms, batch.num_atoms);
-    capacities[0].max_radial_pairs =
-      std::max(capacities[0].max_radial_pairs, batch.num_atoms * batch_max_radial_neighbors);
-    capacities[0].max_angular_pairs =
-      std::max(capacities[0].max_angular_pairs, batch.num_atoms * batch_max_angular_neighbors);
+    auto& output_capacity = capacities[batch.output_device];
+    output_capacity.max_atoms = std::max(output_capacity.max_atoms, batch.num_atoms);
+    output_capacity.max_radial_pairs =
+      std::max(output_capacity.max_radial_pairs, batch.num_atoms * batch_max_radial_neighbors);
+    output_capacity.max_angular_pairs =
+      std::max(output_capacity.max_angular_pairs, batch.num_atoms * batch_max_angular_neighbors);
     batch_indices[batch_id] = batch_id;
   }
 
@@ -242,7 +258,7 @@ Fitness::Fitness(Parameters& para, Adam* adam) : optimizer(adam)
     print_line_1();
     printf("Constructing test_set on device 0.\n");
     CHECK(cudaSetDevice(0));
-    test_set[0].construct(para, structures_test, false, 0, structures_test.size(), 0);
+    test_set[0].construct(para, structures_test, 0, structures_test.size(), 0);
     capacities[0].max_atoms = std::max(capacities[0].max_atoms, test_set[0].N);
     capacities[0].max_radial_pairs =
       std::max(capacities[0].max_radial_pairs, test_set[0].N * test_set[0].max_NN_radial);
@@ -290,7 +306,8 @@ Fitness::Fitness(Parameters& para, Adam* adam) : optimizer(adam)
     }
   }
 
-  potential.reset(new GNEP(para, capacities));
+  potential.reset(
+    new GNEP(para, capacities, para.prediction ? nullptr : optimizer->device_parameters()));
 
   if (para.prediction == 0) {
     fid_loss_out = my_fopen("loss.out", "a");
@@ -407,34 +424,179 @@ static void read_gnep_model(Parameters& para, std::vector<float>& parameters)
   para.q_scaler_cpu = model.q_scaler;
 }
 
-void Fitness::evaluate_batch(
-  Parameters& para, float* parameters, GNEPTrainingBatch& batch, bool train)
+namespace
 {
-  auto evaluate = [&](int device_id) {
-    potential->find_force(
-      para,
-      parameters,
-      train,
-      batch.shards,
-#ifdef USE_FIXED_SCALER
-      false,
-#else
-      !train,
-#endif
-      true,
-      device_id,
-      1,
-      batch.num_configurations,
-      batch.num_atoms,
-      batch.virial_components);
-  };
-  std::vector<std::thread> workers;
-  for (int device_id = 1; device_id < static_cast<int>(batch.shards.size()); ++device_id) {
-    workers.emplace_back(evaluate, device_id);
+// Workers read parameters and write disjoint gradient rows on device zero.
+class PeerAccess
+{
+public:
+  bool enable(int devices)
+  {
+    for (int id = 1; id < devices; ++id) {
+      int accessible;
+      CHECK(gpuDeviceCanAccessPeer(&accessible, id, 0));
+      if (!accessible) {
+        return false;
+      }
+    }
+    for (int id = 1; id < devices; ++id) {
+      DeviceGuard guard(id);
+      const auto status = gpuDeviceEnablePeerAccess(0, 0);
+      if (status == cudaErrorPeerAccessAlreadyEnabled) {
+        gpuGetLastError();
+        continue;
+      }
+      if (status == cudaErrorTooManyPeers || status == cudaErrorPeerAccessUnsupported) {
+        gpuGetLastError();
+        return false;
+      }
+      CHECK(status);
+      enabled_.push_back(id);
+    }
+    return true;
   }
-  evaluate(0);
-  for (auto& worker : workers) {
-    worker.join();
+
+  ~PeerAccess()
+  {
+    for (int id : enabled_) {
+      DeviceGuard guard(id);
+      CHECK(cudaDeviceDisablePeerAccess(0));
+    }
+  }
+
+private:
+  std::vector<int> enabled_;
+};
+
+template <typename Evaluate>
+class BatchWorkers
+{
+public:
+  BatchWorkers(int devices, Evaluate evaluate) : evaluate_(evaluate)
+  {
+    for (int id = 1; id < devices; ++id) {
+      workers_.emplace_back([this, id] {
+        std::unique_lock<std::mutex> lock(mutex_);
+        size_t seen = 0;
+        while (true) {
+          ready_.wait(lock, [&] { return stop_ || seen != generation_; });
+          if (stop_) {
+            return;
+          }
+          seen = generation_;
+          if (id >= static_cast<int>(batch_->shards.size())) {
+            continue;
+          }
+          lock.unlock();
+          evaluate_(id, *batch_, train_);
+          lock.lock();
+          if (--remaining_ == 0) {
+            done_.notify_one();
+          }
+        }
+      });
+    }
+  }
+
+  ~BatchWorkers()
+  {
+    {
+      std::lock_guard<std::mutex> lock(mutex_);
+      stop_ = true;
+    }
+    ready_.notify_all();
+    for (auto& worker : workers_) {
+      worker.join();
+    }
+  }
+
+  void run(GNEPTrainingBatch& batch, bool train)
+  {
+    if (batch.shards.size() == 1) {
+      evaluate_(0, batch, train);
+      return;
+    }
+    {
+      std::lock_guard<std::mutex> lock(mutex_);
+      batch_ = &batch;
+      train_ = train;
+      remaining_ = batch.shards.size() - 1;
+      ++generation_;
+    }
+    // Each worker completes its gradient write before the ordered reduction.
+    ready_.notify_all();
+    evaluate_(0, batch, train);
+    std::unique_lock<std::mutex> lock(mutex_);
+    done_.wait(lock, [&] { return remaining_ == 0; });
+  }
+
+private:
+  Evaluate evaluate_;
+  std::vector<std::thread> workers_;
+  std::mutex mutex_;
+  std::condition_variable ready_, done_;
+  GNEPTrainingBatch* batch_ = nullptr;
+  size_t generation_ = 0;
+  int remaining_ = 0;
+  bool train_ = false;
+  bool stop_ = false;
+};
+} // namespace
+
+static bool needs_host_gradient(const GNEPTrainingBatch& batch, bool peer)
+{
+#ifdef GNEP_TEST_DIAGNOSTICS
+  constexpr bool diagnostics = true;
+#else
+  constexpr bool diagnostics = false;
+#endif
+  return diagnostics || (!peer && batch.shards.size() > 1);
+}
+
+void Fitness::evaluate_shard(
+  Parameters& para, float* parameters, GNEPTrainingBatch& batch, bool train, int device_id)
+{
+  potential->find_force(
+    para,
+    parameters,
+    train,
+    batch.shards[device_id],
+#ifdef USE_FIXED_SCALER
+    false,
+#else
+    !train,
+#endif
+    true,
+    batch.num_configurations,
+    batch.num_atoms,
+    batch.virial_components);
+  if (train) {
+    Dataset& shard = batch.shards[device_id];
+    Gradients& gradients = potential->getGradients(device_id);
+    auto* peer_sum = potential->getGradients(0).peer_sum.data();
+    double* target =
+      peer_sum && device_id ? peer_sum + size_t(device_id - 1) * number_of_variables : nullptr;
+    if (shard.Nc > 1 || target) {
+      const int reduction_block_size = 256;
+      const int reduction_grid_size =
+        (number_of_variables + reduction_block_size - 1) / reduction_block_size;
+      reduce_configuration_gradients<<<reduction_grid_size, reduction_block_size>>>(
+        shard.Nc,
+        number_of_variables,
+        gradients.grad_sum.data(),
+        gradients.local_sum.data(),
+        target);
+      GPU_CHECK_KERNEL
+    }
+    auto& local = shard.Nc == 1 ? gradients.grad_sum : gradients.local_sum;
+    if (batch.shards.size() == 1) {
+      optimizer->update_device(lr, local.data());
+    }
+    if (needs_host_gradient(batch, peer_sum != nullptr)) {
+      local.copy_to_host_async(gradients.host_sum.data(), number_of_variables, nullptr);
+    }
+    // The blocking error read on the same stream also completes the gradient transfer or update.
+    shard.collect_errors(para, true);
   }
 }
 
@@ -478,11 +640,31 @@ void Fitness::compute(Parameters& para)
     write_diagnostic_values(
       "gnep_diagnostic_initial_parameters.txt", parameters, number_of_variables);
 #endif
-    for (int n = 0; n < num_batches; ++n) {
-      GNEPTrainingBatch& batch = train_set[n];
-      evaluate_batch(para, parameters, batch, false);
+    const int devices = train_set.front().shards.size(); // Larger batches come first.
+    PeerAccess access;
+    GPU_Event updated;
+    auto& primary = potential->getGradients(0);
+    // A full batch already needs a host snapshot after every update.
+    const bool peer = devices > 1 && num_batches > 1 && access.enable(devices);
+    if (peer) {
+      primary.peer_sum.resize(size_t(devices - 1) * number_of_variables);
+      updated.create(0);
+    }
+    auto evaluate = [&](int device_id, GNEPTrainingBatch& batch, bool train) {
+      if (train && peer && device_id > 0) {
+        CHECK(gpuSetDevice(device_id));
+        CHECK(gpuStreamWaitEvent(nullptr, updated.get(), 0));
+      }
+      evaluate_shard(para, parameters, batch, train, device_id);
+    };
+    BatchWorkers<decltype(evaluate)> workers(devices, evaluate);
+    for (auto& batch : train_set) {
+      workers.run(batch, false);
     }
     para.reduce_and_broadcast_scaler();
+    if (peer) {
+      updated.record();
+    }
 #ifdef GNEP_TEST_DIAGNOSTICS
     write_diagnostic_values("gnep_diagnostic_scaler.txt", para.q_scaler_cpu);
 #endif
@@ -502,9 +684,15 @@ void Fitness::compute(Parameters& para)
       std::random_device rd;
       shuffle_rng.seed(rd());
     }
-    std::vector<double> reduced_gradient(number_of_variables);
-    std::vector<double> local_gradient(number_of_variables);
-    std::vector<float> global_gradient(number_of_variables);
+    // Keep pinned staging buffers only for host reduction and diagnostics.
+    if (needs_host_gradient(train_set.front(), peer)) {
+      for (int id = 0; id < devices; ++id) {
+        potential->getGradients(id).host_sum.resize(number_of_variables);
+      }
+    }
+    auto& reduced_gradient = primary.host_sum;
+    GPU_Pinned_Vector<float> global_gradient(
+      needs_host_gradient(train_set.front(), peer) ? number_of_variables : 0);
     std::thread writer;
     const char* failed_output = nullptr;
     auto finish_output = [&]() {
@@ -534,42 +722,44 @@ void Fitness::compute(Parameters& para)
         update_learning_rate_cos(lr, step, num_batches, para.lr_shoulder);
       }
       const auto step_begin = std::chrono::steady_clock::now();
-      evaluate_batch(para, parameters, batch, true);
+      workers.run(batch, true);
 
-      std::fill(reduced_gradient.begin(), reduced_gradient.end(), 0.0);
-      for (int device_id = 0; device_id < static_cast<int>(batch.shards.size()); ++device_id) {
-        Dataset& shard = batch.shards[device_id];
-        shard.collect_errors(para, true);
-
-        CHECK(cudaSetDevice(device_id));
-        Gradients& gradients = potential->getGradients(device_id);
-        const int reduction_block_size = 256;
-        const int reduction_grid_size =
-          (number_of_variables + reduction_block_size - 1) / reduction_block_size;
-        reduce_configuration_gradients<<<reduction_grid_size, reduction_block_size>>>(
-          shard.Nc, number_of_variables, gradients.grad_sum.data(), gradients.local_sum.data());
-        GPU_CHECK_KERNEL
-        gradients.local_sum.copy_to_host(local_gradient.data());
+      if (needs_host_gradient(batch, peer)) {
 #ifdef GNEP_TEST_DIAGNOSTICS
         if (step == 0) {
-          const std::string filename =
-            "gnep_diagnostic_gradient_device" + std::to_string(device_id) + ".txt";
-          write_diagnostic_values(filename.c_str(), local_gradient);
+          for (size_t id = 0; id < batch.shards.size(); ++id) {
+            const std::string filename =
+              "gnep_diagnostic_gradient_device" + std::to_string(id) + ".txt";
+            write_diagnostic_values(filename.c_str(), potential->getGradients(id).host_sum);
+          }
         }
 #endif
+        // Accumulate in device order in the first shard's buffer, rounding to float only once.
+        for (size_t id = 1; id < batch.shards.size(); ++id) {
+          const auto& local_gradient = potential->getGradients(id).host_sum;
+          for (int variable = 0; variable < number_of_variables; ++variable) {
+            reduced_gradient[variable] += local_gradient[variable];
+          }
+        }
         for (int variable = 0; variable < number_of_variables; ++variable) {
-          reduced_gradient[variable] += local_gradient[variable];
+          global_gradient[variable] = static_cast<float>(reduced_gradient[variable]);
+        }
+#ifdef GNEP_TEST_DIAGNOSTICS
+        if (step == 0) {
+          write_diagnostic_values(
+            "gnep_diagnostic_global_gradient.txt", global_gradient.data(), number_of_variables);
+        }
+#endif
+      }
+      if (batch.shards.size() > 1) {
+        if (peer) {
+          const auto& local = batch.shards[0].Nc == 1 ? primary.grad_sum : primary.local_sum;
+          optimizer->update_device(
+            lr, local.data(), primary.peer_sum.data(), batch.shards.size() - 1);
+        } else {
+          optimizer->update(lr, global_gradient);
         }
       }
-      for (int variable = 0; variable < number_of_variables; ++variable) {
-        global_gradient[variable] = static_cast<float>(reduced_gradient[variable]);
-      }
-#ifdef GNEP_TEST_DIAGNOSTICS
-      if (step == 0) {
-        write_diagnostic_values("gnep_diagnostic_global_gradient.txt", global_gradient);
-      }
-#endif
-
       // Reduce in the original batch order, independent of the load-balanced GPU shards.
       float energy_sum = 0.0f;
       float virial_sum = 0.0f;
@@ -618,11 +808,19 @@ void Fitness::compute(Parameters& para)
       count += Nc;
       count_force += batch.num_atoms * 3;
       count_virial += batch.virial_components;
-      optimizer->update(lr, global_gradient);
+      // Even a singleton tail must publish its update before the next shuffled batch.
+      if (peer) {
+        updated.record();
+      }
+      if ((devices > 1 && !peer) || (step + 1) % num_batches == 0) {
+        parameters = optimizer->get_parameters();
+      }
 #ifdef GNEP_TEST_DIAGNOSTICS
       if (step == 0) {
         write_diagnostic_values(
-          "gnep_diagnostic_updated_parameters.txt", parameters, number_of_variables);
+          "gnep_diagnostic_updated_parameters.txt",
+          optimizer->get_parameters(),
+          number_of_variables);
         std::vector<float> first_moment;
         std::vector<float> second_moment;
         optimizer->copy_moments_to_host(first_moment, second_moment);
@@ -916,11 +1114,9 @@ void Fitness::report_error(
       para,
       parameters,
       false,
-      test_set,
+      test_set[0],
       false,
       true,
-      0,
-      1,
       test_set[0].Nc,
       test_set[0].N,
       test_set[0].sum_virial_Nc * 6);
@@ -1007,11 +1203,14 @@ const char* Fitness::write_predictions(bool training)
   if (!failed && setvbuf(files[0], force_buffer_.data(), _IOFBF, force_buffer_.size()) != 0) {
     failed = names[0];
   }
+  if (!failed && !write_forces(files[0], training)) {
+    failed = names[0];
+  }
   for (int i = 0; !failed && i < (training ? num_batches : 1); ++i) {
-    Dataset& dataset = training ? train_set[i].prediction_set()[0] : test_set[0];
-    if (!update_energy_force_virial(files[1], files[0], files[2], files[3], dataset)) {
-      failed = names[0];
-    }
+    Dataset& dataset = training ? train_set[i].prediction() : test_set[0];
+    output(false, 1, files[1], dataset.energy_cpu.data(), dataset.energy_ref_cpu.data(), dataset);
+    output(false, 6, files[2], dataset.virial_cpu.data(), dataset.virial_ref_cpu.data(), dataset);
+    output(true, 6, files[3], dataset.virial_cpu.data(), dataset.virial_ref_cpu.data(), dataset);
   }
   for (int i : {1, 0, 2, 3}) {
     if (files[i]) {
@@ -1024,39 +1223,104 @@ const char* Fitness::write_predictions(bool training)
   return failed;
 }
 
-bool Fitness::update_energy_force_virial(
-  FILE* fid_energy, FILE* fid_force, FILE* fid_virial, FILE* fid_stress, Dataset& dataset)
+bool Fitness::write_forces(FILE* file, bool training)
 {
-  // Reference forces and their order are fixed for the lifetime of the dataset.
-  auto& text = dataset.force_reference_text;
-  if (text.empty()) {
-    text.resize(dataset.N);
-    for (int n = 0; n < dataset.N; ++n) {
-      const int length = snprintf(
-        text[n].data(),
-        text[n].size(),
-        "%g %g %g\n",
-        dataset.force_ref_cpu[n],
-        dataset.force_ref_cpu[n + dataset.N],
-        dataset.force_ref_cpu[n + dataset.N * 2]);
-      if (length < 0 || static_cast<size_t>(length) >= text[n].size()) {
+  const int batches = training ? num_batches : 1;
+  auto source = [&](int i) -> Dataset& {
+    return training ? train_set[i].prediction() : test_set[0];
+  };
+  std::vector<size_t> offsets(batches + 1);
+  for (int i = 0; i < batches; ++i) {
+    Dataset& dataset = source(i);
+    offsets[i + 1] = offsets[i] + dataset.N;
+    // Reference forces and their order are fixed for the lifetime of the dataset.
+    auto& text = dataset.force_reference_text;
+    if (text.empty()) {
+      text.resize(dataset.N);
+      for (int n = 0; n < dataset.N; ++n) {
+        const int length = snprintf(
+          text[n].data(),
+          text[n].size(),
+          "%g %g %g\n",
+          dataset.force_ref_cpu[n],
+          dataset.force_ref_cpu[n + dataset.N],
+          dataset.force_ref_cpu[n + dataset.N * 2]);
+        if (length < 0 || static_cast<size_t>(length) >= text[n].size()) {
+          return false;
+        }
+      }
+    }
+  }
+
+  // Split the whole file so even small batches can share the formatting work.
+  const size_t rows = offsets.back();
+  const int count = std::min<size_t>(output_threads_, rows / 8192);
+  if (count < 2) {
+    for (int i = 0; i < batches; ++i) {
+      const Dataset& dataset = source(i);
+      for (int n = 0; n < dataset.N; ++n) {
+        fprintf(
+          file,
+          "%g %g %g %s",
+          dataset.force_cpu[n],
+          dataset.force_cpu[n + dataset.N],
+          dataset.force_cpu[n + 2 * dataset.N],
+          dataset.force_reference_text[n].data());
+      }
+    }
+    return true;
+  }
+
+  // Bound temporary text per thread and publish contiguous ranges in file order.
+  std::vector<std::vector<char>> blocks(count);
+  const size_t capacity = size_t(count) * 32768;
+  for (size_t offset = 0; offset < rows; offset += capacity) {
+    const size_t size = std::min(capacity, rows - offset);
+    const int parts = std::min<size_t>(count, size);
+    auto format = [&](int part) {
+      const size_t first = offset + size * part / parts;
+      const size_t last = offset + size * (part + 1) / parts;
+      auto& block = blocks[part];
+      block.resize((last - first) * 2 * source(0).force_reference_text.front().size());
+      size_t used = 0;
+      int i = std::upper_bound(offsets.begin(), offsets.end(), first) - offsets.begin() - 1;
+      for (size_t row = first; row < last; ++i) {
+        const Dataset& dataset = source(i);
+        const size_t end = std::min(last, offsets[i + 1]);
+        for (; row < end; ++row) {
+          const size_t n = row - offsets[i];
+          const int written = snprintf(
+            block.data() + used,
+            block.size() - used,
+            "%g %g %g %s",
+            dataset.force_cpu[n],
+            dataset.force_cpu[n + dataset.N],
+            dataset.force_cpu[n + 2 * dataset.N],
+            dataset.force_reference_text[n].data());
+          if (written < 0 || static_cast<size_t>(written) >= block.size() - used) {
+            block.clear();
+            return;
+          }
+          used += written;
+        }
+      }
+      block.resize(used);
+    };
+    std::vector<std::thread> threads;
+    for (int i = 1; i < parts; ++i) {
+      threads.emplace_back(format, i);
+    }
+    format(0);
+    for (auto& thread : threads) {
+      thread.join();
+    }
+    for (int i = 0; i < parts; ++i) {
+      const auto& block = blocks[i];
+      if (block.empty() || fwrite(block.data(), 1, block.size(), file) != block.size()) {
         return false;
       }
     }
   }
-  for (int n = 0; n < dataset.N; ++n) {
-    fprintf(
-      fid_force,
-      "%g %g %g %s",
-      dataset.force_cpu[n],
-      dataset.force_cpu[n + dataset.N],
-      dataset.force_cpu[n + dataset.N * 2],
-      text[n].data());
-  }
-
-  output(false, 1, fid_energy, dataset.energy_cpu.data(), dataset.energy_ref_cpu.data(), dataset);
-  output(false, 6, fid_virial, dataset.virial_cpu.data(), dataset.virial_ref_cpu.data(), dataset);
-  output(true, 6, fid_stress, dataset.virial_cpu.data(), dataset.virial_ref_cpu.data(), dataset);
   return true;
 }
 
@@ -1080,28 +1344,42 @@ void Fitness::update_polarizability(FILE* fid_polarizability, Dataset& dataset)
 
 void Fitness::predict(Parameters& para, float* parameters)
 {
+  int devices = 1;
   for (auto& batch : train_set) {
-    // A single shard already has input order. Merge balanced shards once on device 0.
+    const int id = batch.output_device;
+    devices = std::max(devices, id + 1);
     if (!batch.output_structures.empty()) {
-      batch.merged = std::vector<Dataset>(1);
-      batch.merged[0].construct(
-        para, batch.output_structures, false, 0, batch.num_configurations, 0);
+      batch.merged.reset(new Dataset);
+      batch.merged->construct(para, batch.output_structures, 0, batch.num_configurations, id);
       batch.output_structures.clear();
     } else {
-      batch.prediction_set()[0].print_summary(para);
+      batch.prediction().print_summary(para);
     }
-    potential->find_force(
-      para,
-      parameters,
-      false,
-      batch.prediction_set(),
-      false,
-      false,
-      0,
-      1,
-      batch.num_configurations,
-      batch.num_atoms,
-      batch.virial_components);
-    copy_predictions(batch.prediction_set()[0]);
+  }
+  auto evaluate = [&](int id) {
+    for (auto& batch : train_set) {
+      if (batch.output_device != id) {
+        continue;
+      }
+      potential->find_force(
+        para,
+        parameters,
+        false,
+        batch.prediction(),
+        false,
+        false,
+        batch.num_configurations,
+        batch.num_atoms,
+        batch.virial_components);
+      copy_predictions(batch.prediction());
+    }
+  };
+  std::vector<std::thread> workers;
+  for (int id = 1; id < devices; ++id) {
+    workers.emplace_back(evaluate, id);
+  }
+  evaluate(0);
+  for (auto& worker : workers) {
+    worker.join();
   }
 }

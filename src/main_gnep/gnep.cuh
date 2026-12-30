@@ -19,14 +19,15 @@ Major contributors:
 ------------------------------------------------------------------------------*/
 
 #pragma once
+#include "dataset.cuh"
 #include "gradients.cuh"
 #include "potential.cuh"
 #include "utilities/common.cuh"
+#include "utilities/gpu_stream.cuh"
 #include "utilities/gpu_vector.cuh"
 #include <memory>
 #include <vector>
 class Parameters;
-class Dataset;
 
 // Recover the rounding error for each actual atomic update (TwoSum).
 // The correction is read only after all producers have finished.
@@ -50,20 +51,20 @@ struct GNEPForceSum {
 
 struct GNEP_Data {
   GPU_Vector<GNEPForceSum> force_sum;
-  GPU_Vector<int> NN_radial;  // radial neighbor number
-  GPU_Vector<int> NL_radial;  // radial neighbor list
-  GPU_Vector<int> NN_angular; // angular neighbor number
-  GPU_Vector<int> NL_angular; // angular neighbor list
-  GPU_Vector<float> x12_radial;
-  GPU_Vector<float> y12_radial;
-  GPU_Vector<float> z12_radial;
-  GPU_Vector<float> x12_angular;
-  GPU_Vector<float> y12_angular;
-  GPU_Vector<float> z12_angular;
+  GNEPNeighbors neighbors;
+  GPU_Stream capture;
+  GPU_Stream radial_stream;
+  GPU_Event loss_ready;
+  GPU_Event radial_ready;
+  GPU_Vector<double> radial_scratch;
+  size_t max_radial_terms = 0;
+  size_t cache_bytes = 0;
+  int sm_count = 0;
   GPU_Vector<float> descriptors; // descriptors
   GPU_Vector<float> Fp;          // gradient of descriptors
   GPU_Vector<float> sum_fxyz;    // Snlm
   GPU_Vector<float> hidden;      // tanh activations
+  GPU_Vector<double> hidden_delta;
   GPU_Vector<double> direction_s;
   GPU_Vector<double> direction_q;
   GPU_Vector<double> gradient_q;
@@ -129,19 +130,20 @@ public:
     Gradients gradients;
   };
 
-  GNEP(Parameters& para, const std::vector<GNEPDeviceCapacity>& capacities);
+  GNEP(
+    Parameters& para,
+    const std::vector<GNEPDeviceCapacity>& capacities,
+    const float* training_parameters);
   void find_force(
     Parameters& para,
     const float* parameters,
     bool require_grad,
-    std::vector<Dataset>& dataset,
+    Dataset& shard,
     bool calculate_q_scaler,
     bool calculate_error,
-    int device_begin,
-    int device_count,
     int global_num_configurations,
     int global_num_atoms,
-    int global_virial_components);
+    int global_virial_components) override;
 
   virtual Gradients& getGradients(int device_id) override
   {

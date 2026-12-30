@@ -22,17 +22,47 @@ Major contributors:
 #include "fitness.cuh"
 #include "parameters.cuh"
 #include "utilities/error.cuh"
-#include "utilities/main_common.cuh"
+#include "utilities/gpu_macro.cuh"
 #include <stdio.h>
 #include <stdlib.h>
 #include <time.h>
 
 void print_welcome_information(void);
 
+// Training enables peer access only for the devices that exchange gradients.
+static void print_gnep_gpu_information()
+{
+  print_line_1();
+  printf("GPU information:\n");
+  print_line_2();
+  int count;
+  CHECK(gpuGetDeviceCount(&count));
+  printf("number of GPUs = %d\n", count);
+  for (int id = 0; id < count; ++id) {
+    gpuDeviceProp prop;
+    CHECK(gpuGetDeviceProperties(&prop, id));
+    printf("Device id:                   %d\n", id);
+    printf("    Device name:             %s\n", prop.name);
+    printf("    Compute capability:      %d.%d\n", prop.major, prop.minor);
+    printf("    Amount of global memory: %g GB\n", prop.totalGlobalMem / (1024.0 * 1024 * 1024));
+    printf("    Number of SMs:           %d\n", prop.multiProcessorCount);
+  }
+  for (int id = 0; id < count; ++id) {
+    for (int peer = 0; peer < count; ++peer) {
+      if (id != peer) {
+        int accessible;
+        CHECK(gpuDeviceCanAccessPeer(&accessible, id, peer));
+        printf("GPU-%d %s access GPU-%d.\n", id, accessible ? "can" : "cannot", peer);
+      }
+    }
+  }
+  CHECK(gpuSetDevice(0));
+}
+
 int main()
 {
   print_welcome_information();
-  print_gpu_information();
+  print_gnep_gpu_information();
 
   print_line_1();
   printf("Started running gnep.\n");

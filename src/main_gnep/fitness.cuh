@@ -27,8 +27,9 @@ class Parameters;
 struct GNEPTrainingBatch {
   std::vector<Dataset> shards;
   std::vector<Structure> output_structures;
-  std::vector<Dataset> merged;
-  std::vector<Dataset>& prediction_set() { return shards.size() == 1 ? shards : merged; }
+  std::unique_ptr<Dataset> merged;
+  int output_device = 0;
+  Dataset& prediction() { return merged ? *merged : shards.front(); }
   struct Configuration {
     int device;
     int local;
@@ -77,8 +78,10 @@ protected:
   std::vector<int> batch_indices;
 
 private:
+  int output_threads_ = 1;
   std::vector<char> force_buffer_ = std::vector<char>(256 * 1024);
-  void evaluate_batch(Parameters& para, float* parameters, GNEPTrainingBatch& batch, bool train);
+  void evaluate_shard(
+    Parameters& para, float* parameters, GNEPTrainingBatch& batch, bool train, int device_id);
   void output(
     bool is_stress,
     int num_components,
@@ -94,8 +97,7 @@ private:
     int num_batches,
     Parameters& para); // Update learning rate with Cosine Annealing Warmup Restarts
   const char* write_predictions(bool training);
-  bool update_energy_force_virial(
-    FILE* fid_energy, FILE* fid_force, FILE* fid_virial, FILE* fid_stress, Dataset& dataset);
+  bool write_forces(FILE* file, bool training);
   void update_dipole(FILE* fid_dipole, Dataset& dataset);
   void update_polarizability(FILE* fid_polarizability, Dataset& dataset);
   void write_snapshot(Parameters& para, int epoch, float* parameters);

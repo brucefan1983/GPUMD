@@ -17,8 +17,24 @@
 #include "structure.cuh"
 #include "utilities/gpu_vector.cuh"
 #include <array>
+#include <memory>
 #include <vector>
 class Parameters;
+
+struct GNEPNeighbors {
+  GPU_Vector<int> NN_radial;  // radial neighbor number
+  GPU_Vector<int> NL_radial;  // radial neighbor list
+  GPU_Vector<int> NN_angular; // angular neighbor number
+  GPU_Vector<int> NL_angular; // angular neighbor list
+  GPU_Vector<float> x12_radial;
+  GPU_Vector<float> y12_radial;
+  GPU_Vector<float> z12_radial;
+  GPU_Vector<float> x12_angular;
+  GPU_Vector<float> y12_angular;
+  GPU_Vector<float> z12_angular;
+
+  void resize(size_t atoms, size_t radial, size_t angular);
+};
 
 class Dataset
 {
@@ -26,6 +42,8 @@ public:
   Dataset() = default;
   ~Dataset();
 
+  std::unique_ptr<GNEPNeighbors> neighbors;
+  cudaGraphExec_t training_graph = nullptr;
   int device_id = -1;
   int Nc;                      // number of configurations
   int N;                       // total number of atoms (sum of Na[])
@@ -40,7 +58,7 @@ public:
   GPU_Vector<int> Na_sum;      // prefix sum of Na
   std::vector<int> Na_cpu;     // number of atoms in each configuration
   std::vector<int> Na_sum_cpu; // prefix sum of Na_cpu
-  GPU_Vector<int> batch_idx;   // batch index for each configuration
+  GPU_Vector<int> batch_idx;   // configuration index for each atom
 
   GPU_Vector<int> type;           // atom type (0, 1, 2, 3, ...)
   GPU_Vector<int> type_sum;       // prefix sum of type
@@ -80,13 +98,8 @@ public:
   std::vector<Structure> structures;
 
   void print_summary(const Parameters& para) const;
-  void construct(
-    Parameters& para,
-    std::vector<Structure>& structures,
-    bool require_grad,
-    int n1,
-    int n2,
-    int device_id);
+  void
+  construct(Parameters& para, std::vector<Structure>& structures, int n1, int n2, int device_id);
   void collect_errors(const Parameters& para, bool use_weight);
   float energy_error(int n) const { return error_cpu[n]; }
   float virial_error(int n) const { return has_virial[n] ? error_cpu[Nc + n] : 0.0f; }
