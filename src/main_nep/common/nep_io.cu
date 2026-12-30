@@ -19,9 +19,10 @@ Major contributors:
   Paul Erhart: Model-file consistency checks.
 ------------------------------------------------------------------------------*/
 
-#include "nep_elements.cuh"
 #include "nep_io.cuh"
 #include "nep_parameters.cuh"
+#include "utilities/common.cuh"
+#include "utilities/elements.cuh"
 #include "utilities/error.cuh"
 #include "utilities/gpu_macro.cuh"
 #include "utilities/nep_io/nep_model_file.cuh"
@@ -355,11 +356,9 @@ static void compare_with_nep_txt_fine_tune(
   std::vector<std::string>& mismatches)
 {
   std::vector<std::string> elements_nep89;
-  for (int n = 0; n < NUM_ELEMENTS; ++n) {
-    if (
-      NEP_ELEMENTS[n] != "Po" && NEP_ELEMENTS[n] != "At" && NEP_ELEMENTS[n] != "Rn" &&
-      NEP_ELEMENTS[n] != "Fr" && NEP_ELEMENTS[n] != "Ra") {
-      elements_nep89.push_back(NEP_ELEMENTS[n]);
+  for (int z = 1; z <= NUM_ELEMENTS; ++z) {
+    if (z < 84 || z > 88) {
+      elements_nep89.push_back(element_symbol(z));
     }
   }
   if (header.num_types != int(elements_nep89.size()) || header.elements != elements_nep89) {

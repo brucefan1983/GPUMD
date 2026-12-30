@@ -14,7 +14,7 @@
 */
 
 #pragma once
-#include "utilities/common.cuh"
 #include <string>
 
-extern const std::string NEP_ELEMENTS[NUM_ELEMENTS];
+int find_atomic_number(const std::string& symbol);
+std::string element_symbol(int atomic_number);
