@@ -64,8 +64,6 @@ static double gamdev(const int ia, std::mt19937& rng)
   int j;
   double am, e, s, v1, v2, x, y;
 
-  if (ia < 1) {
-  };
   if (ia < 6) {
     x = 1.0;
     for (j = 1; j <= ia; j++)

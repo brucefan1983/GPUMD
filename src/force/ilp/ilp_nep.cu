@@ -742,7 +742,6 @@ static __device__ void calc_normal_cbn(
         }
       }
     }
-  } else {
   }
 }
 

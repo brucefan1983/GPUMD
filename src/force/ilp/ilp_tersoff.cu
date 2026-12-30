@@ -519,7 +519,6 @@ static __device__ void calc_normal(
         }
       }
     }
-  } else {
   }
 }
 
