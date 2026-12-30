@@ -5,14 +5,14 @@ GPUMD is a high-performance, general-purpose molecular dynamics package accelera
 
 .. toctree::
    :maxdepth: 2
-   :caption: Main
+   :caption: Getting started
 
    introduction
    installation
 
 .. toctree::
    :maxdepth: 2
-   :caption: Interface
+   :caption: Programs
 
    gpumd/index
    nep/index
@@ -20,7 +20,7 @@ GPUMD is a high-performance, general-purpose molecular dynamics package accelera
 
 .. toctree::
    :maxdepth: 2
-   :caption: Backmatter
+   :caption: Reference
 
    bibliography
    publications
