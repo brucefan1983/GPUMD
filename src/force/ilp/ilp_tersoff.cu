@@ -152,10 +152,10 @@ void ILP_TERSOFF::initialize_tersoff_1988(FILE* fid)
       &m,
       &alpha,
       &gamma);
-    if (count != 14) {
-      printf("Error: reading error for potential.in.\n");
-      exit(1);
-    }
+    PRINT_SCANF_ERROR(
+      count,
+      14,
+      "Expected 14 numeric parameters per Tersoff-1988 triplet in the second potential file.");
 
     int m_int = round(m);
     if (a < 0.0) {
