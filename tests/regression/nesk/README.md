@@ -10,9 +10,8 @@ The tests require Python 3.8+ and a GPU runtime compatible with the supplied
 executables. Each case runs both executables in separate directories with
 identical inputs, using the selected XYZ fixture as `train.xyz`.
 
-This suite runs independently of the GPUMD/NEP runner in the parent directory.
-Its 36 cases are separate from that runner's 258-case `full` suite. See the
-[regression overview](../README.md) for the other test collections.
+Run the NeSK suite separately from the
+[GPUMD/NEP `full` suite](../README.md#acceptance-contract).
 
 ## Cases
 
