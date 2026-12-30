@@ -43,7 +43,6 @@ public:
   bool is_dipole() const;
   bool is_polarizability() const;
 
-  const GPU_Vector<double>& compute(Box& box, const GPU_Vector<double>& position);
   void sum(Box& box, const GPU_Vector<double>& position, double* total);
 
 private:
@@ -54,14 +53,13 @@ private:
   ParaMB paramb_;
   ANN annmb_;
   NEP_Expanded_Box ebox_;
-  GPU_Vector<double> potential_per_atom_;
-  GPU_Vector<double> force_per_atom_;
-  GPU_Vector<double> virial_per_atom_;
+  GPU_Vector<double> response_per_atom_;
   GPU_Vector<double> sum_;
   int model_type_ = 0;
   int num_atoms_ = 0;
 
   void update_potential(float* parameters);
+  const GPU_Vector<double>& compute(Box& box, const GPU_Vector<double>& position);
   void compute_large_box(Box& box, const GPU_Vector<double>& position);
   void compute_small_box(Box& box, const GPU_Vector<double>& position);
 };

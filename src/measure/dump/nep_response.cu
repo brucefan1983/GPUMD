@@ -28,6 +28,59 @@ Major contributors:
 #include <cmath>
 #include <vector>
 
+static __device__ __forceinline__ void evaluate_response_ann(
+  const NEP_Response::ANN& annmb,
+  int type,
+  float* q,
+  bool is_polarizability,
+  size_t N,
+  float* g_Fp,
+  double* response)
+{
+  for (int d = 0; d < annmb.dim; ++d) {
+    q[d] *= annmb.q_scaler[d];
+  }
+
+  float F = 0.0f;
+  float Fp[MAX_DIM] = {0.0f};
+  if (is_polarizability) {
+    apply_ann_one_layer(
+      annmb.dim,
+      annmb.num_neurons1,
+      annmb.w0[type] + annmb.pol_offset,
+      annmb.b0[type] + annmb.pol_offset,
+      annmb.w1[type] + annmb.pol_offset,
+      annmb.b1 + annmb.pol_offset,
+      q,
+      F,
+      Fp);
+    response[3 * N] = 0.0;
+    response[4 * N] = 0.0;
+    response[5 * N] = 0.0;
+    for (int d = 0; d < annmb.dim; ++d) {
+      Fp[d] = 0.0f;
+    }
+  }
+  response[0] = F;
+  response[N] = F;
+  response[2 * N] = F;
+
+  F = 0.0f;
+  apply_ann_one_layer(
+    annmb.dim,
+    annmb.num_neurons1,
+    annmb.w0[type],
+    annmb.b0[type],
+    annmb.w1[type],
+    annmb.b1,
+    q,
+    F,
+    Fp);
+  for (int d = 0; d < annmb.dim; ++d) {
+    g_Fp[N * d] = Fp[d] * annmb.q_scaler[d];
+  }
+}
+
 #include "nep_response_small_box.cuh"
 
 NEP_Response::NEP_Response(const char* file_potential, const Atom& atom)
@@ -59,10 +112,8 @@ NEP_Response::NEP_Response(const char* file_potential, const Atom& atom)
   f12x_.resize(static_cast<size_t>(num_atoms_) * paramb_.MN_angular);
   f12y_.resize(static_cast<size_t>(num_atoms_) * paramb_.MN_angular);
   f12z_.resize(static_cast<size_t>(num_atoms_) * paramb_.MN_angular);
-  potential_per_atom_.resize(num_atoms_);
-  force_per_atom_.resize(static_cast<size_t>(num_atoms_) * 3);
-  virial_per_atom_.resize(static_cast<size_t>(num_atoms_) * 9);
   sum_.resize(is_dipole() ? 3 : 6);
+  response_per_atom_.resize(static_cast<size_t>(num_atoms_) * sum_.size());
 }
 
 bool NEP_Response::is_dipole() const { return model_type_ == 1; }
@@ -84,27 +135,6 @@ void NEP_Response::update_potential(float* parameters)
   annmb_.c_type_pair = pointer + 1 + annmb_.pol_offset;
 }
 
-static __global__ void initialize_properties(
-  int N, double* g_fx, double* g_fy, double* g_fz, double* g_pe, double* g_virial)
-{
-  int n1 = blockIdx.x * blockDim.x + threadIdx.x;
-  if (n1 < N) {
-    g_fx[n1] = 0.0;
-    g_fy[n1] = 0.0;
-    g_fz[n1] = 0.0;
-    g_pe[n1] = 0.0;
-    g_virial[n1 + 0 * N] = 0.0;
-    g_virial[n1 + 1 * N] = 0.0;
-    g_virial[n1 + 2 * N] = 0.0;
-    g_virial[n1 + 3 * N] = 0.0;
-    g_virial[n1 + 4 * N] = 0.0;
-    g_virial[n1 + 5 * N] = 0.0;
-    g_virial[n1 + 6 * N] = 0.0;
-    g_virial[n1 + 7 * N] = 0.0;
-    g_virial[n1 + 8 * N] = 0.0;
-  }
-}
-
 static __global__ void find_descriptor(
   NEP_Response::ParaMB paramb,
   NEP_Response::ANN annmb,
@@ -121,9 +151,8 @@ static __global__ void find_descriptor(
   const double* __restrict__ g_y,
   const double* __restrict__ g_z,
   const bool is_polarizability,
-  double* g_pe,
   float* g_Fp,
-  double* g_virial,
+  double* g_response,
   float* g_sum_fxyz)
 {
   int n1 = blockIdx.x * blockDim.x + threadIdx.x + N1;
@@ -204,44 +233,42 @@ static __global__ void find_descriptor(
       }
     }
 
-    for (int d = 0; d < annmb.dim; ++d) {
-      q[d] = q[d] * annmb.q_scaler[d];
-    }
-
-    float F = 0.0f, Fp[MAX_DIM] = {0.0f};
-
-    if (is_polarizability) {
-      apply_ann_one_layer(
-        annmb.dim,
-        annmb.num_neurons1,
-        annmb.w0[t1] + annmb.pol_offset,
-        annmb.b0[t1] + annmb.pol_offset,
-        annmb.w1[t1] + annmb.pol_offset,
-        annmb.b1 + annmb.pol_offset,
-        q,
-        F,
-        Fp);
-      g_virial[n1] = F;
-      g_virial[n1 + N * 1] = F;
-      g_virial[n1 + N * 2] = F;
-
-      F = 0.0f;
-      for (int d = 0; d < annmb.dim; ++d) {
-        Fp[d] = 0.0f;
-      }
-    }
-
-    apply_ann_one_layer(
-      annmb.dim, annmb.num_neurons1, annmb.w0[t1], annmb.b0[t1], annmb.w1[t1], annmb.b1, q, F, Fp);
-    g_pe[n1] += F;
-
-    for (int d = 0; d < annmb.dim; ++d) {
-      g_Fp[static_cast<size_t>(N) * d + n1] = Fp[d] * annmb.q_scaler[d];
-    }
+    evaluate_response_ann(annmb, t1, q, is_polarizability, N, g_Fp + n1, g_response + n1);
   }
 }
 
-static __global__ void find_force_radial(
+static __device__ __forceinline__ void
+accumulate_response(bool is_dipole, const float* r12, const float* f21, float* response)
+{
+  if (is_dipole) {
+    const float r12_square = r12[0] * r12[0] + r12[1] * r12[1] + r12[2] * r12[2];
+    response[0] -= r12_square * f21[0];
+    response[1] -= r12_square * f21[1];
+    response[2] -= r12_square * f21[2];
+  } else {
+    response[0] += r12[0] * f21[0];
+    response[1] += r12[1] * f21[1];
+    response[2] += r12[2] * f21[2];
+    response[3] += r12[0] * f21[1];
+    response[4] += r12[1] * f21[2];
+    response[5] += r12[2] * f21[0];
+  }
+}
+
+static __device__ __forceinline__ void
+add_response_large_box(bool is_dipole, const float* contribution, size_t N, double* response)
+{
+  response[0] += contribution[0];
+  response[N] += contribution[1];
+  response[2 * N] += contribution[2];
+  if (!is_dipole) {
+    response[3 * N] += contribution[3];
+    response[4 * N] += contribution[4];
+    response[5 * N] += contribution[5];
+  }
+}
+
+static __global__ void find_radial_response(
   NEP_Response::ParaMB paramb,
   NEP_Response::ANN annmb,
   const int N,
@@ -256,26 +283,12 @@ static __global__ void find_force_radial(
   const double* __restrict__ g_z,
   const float* __restrict__ g_Fp,
   const bool is_dipole,
-  double* g_fx,
-  double* g_fy,
-  double* g_fz,
-  double* g_virial)
+  double* g_response)
 {
   int n1 = blockIdx.x * blockDim.x + threadIdx.x + N1;
   if (n1 < N2) {
     int t1 = g_type[n1];
-    float s_fx = 0.0f;
-    float s_fy = 0.0f;
-    float s_fz = 0.0f;
-    float s_sxx = 0.0f;
-    float s_sxy = 0.0f;
-    float s_sxz = 0.0f;
-    float s_syx = 0.0f;
-    float s_syy = 0.0f;
-    float s_syz = 0.0f;
-    float s_szx = 0.0f;
-    float s_szy = 0.0f;
-    float s_szz = 0.0f;
+    float response[6] = {0.0f};
     double x1 = g_x[n1];
     double y1 = g_y[n1];
     double z1 = g_z[n1];
@@ -287,7 +300,6 @@ static __global__ void find_force_radial(
       float r12[3] = {x12, y12, z12};
       float d12 = sqrt(r12[0] * r12[0] + r12[1] * r12[1] + r12[2] * r12[2]);
       float d12inv = 1.0f / d12;
-      float f12[3] = {0.0f};
       float f21[3] = {0.0f};
       float fc12, fcp12;
       float rc = (paramb.rc_radial[t1] + paramb.rc_radial[t2]) * 0.5f;
@@ -297,55 +309,20 @@ static __global__ void find_force_radial(
       float fnp12[MAX_NUM_N];
       find_fn_and_fnp(paramb.basis_size_radial, rcinv, d12, fc12, fcp12, fn12, fnp12);
       for (int n = 0; n <= paramb.n_max_radial; ++n) {
-        float gnp12 = 0.0f;
         float gnp21 = 0.0f;
         for (int k = 0; k <= paramb.basis_size_radial; ++k) {
-          int c_index_12 = get_c_index(
-            t1 * paramb.num_types + t2, n, k, paramb.n_max_radial, paramb.basis_size_radial);
           int c_index_21 = get_c_index(
             t2 * paramb.num_types + t1, n, k, paramb.n_max_radial, paramb.basis_size_radial);
-          gnp12 += fnp12[k] * annmb.c_type_pair[c_index_12];
           gnp21 += fnp12[k] * annmb.c_type_pair[c_index_21];
         }
-        float tmp12 = g_Fp[static_cast<size_t>(N) * n + n1] * gnp12 * d12inv;
         float tmp21 = g_Fp[static_cast<size_t>(N) * n + n2] * gnp21 * d12inv;
         for (int d = 0; d < 3; ++d) {
-          f12[d] += tmp12 * r12[d];
           f21[d] -= tmp21 * r12[d];
         }
       }
-      s_fx += f12[0] - f21[0];
-      s_fy += f12[1] - f21[1];
-      s_fz += f12[2] - f21[2];
-      if (is_dipole) {
-        float r12_square = r12[0] * r12[0] + r12[1] * r12[1] + r12[2] * r12[2];
-        s_sxx -= r12_square * f21[0];
-        s_syy -= r12_square * f21[1];
-        s_szz -= r12_square * f21[2];
-      } else {
-        s_sxx += r12[0] * f21[0];
-        s_syy += r12[1] * f21[1];
-        s_szz += r12[2] * f21[2];
-      }
-      s_sxy += r12[0] * f21[1];
-      s_sxz += r12[0] * f21[2];
-      s_syx += r12[1] * f21[0];
-      s_syz += r12[1] * f21[2];
-      s_szx += r12[2] * f21[0];
-      s_szy += r12[2] * f21[1];
+      accumulate_response(is_dipole, r12, f21, response);
     }
-    g_fx[n1] += s_fx;
-    g_fy[n1] += s_fy;
-    g_fz[n1] += s_fz;
-    g_virial[n1 + 0 * N] += s_sxx;
-    g_virial[n1 + 1 * N] += s_syy;
-    g_virial[n1 + 2 * N] += s_szz;
-    g_virial[n1 + 3 * N] += s_sxy;
-    g_virial[n1 + 4 * N] += s_sxz;
-    g_virial[n1 + 5 * N] += s_syz;
-    g_virial[n1 + 6 * N] += s_syx;
-    g_virial[n1 + 7 * N] += s_szx;
-    g_virial[n1 + 8 * N] += s_szy;
+    add_response_large_box(is_dipole, response, N, g_response + n1);
   }
 }
 
@@ -444,7 +421,7 @@ static __global__ void find_partial_force_angular(
   }
 }
 
-static __global__ void find_properties_many_body_response(
+static __global__ void find_angular_response(
   const bool is_dipole,
   const int number_of_particles,
   const int N1,
@@ -458,27 +435,12 @@ static __global__ void find_properties_many_body_response(
   const double* __restrict__ g_x,
   const double* __restrict__ g_y,
   const double* __restrict__ g_z,
-  double* g_fx,
-  double* g_fy,
-  double* g_fz,
-  double* g_virial,
+  double* g_response,
   Neighbor_Error* error)
 {
   int n1 = blockIdx.x * blockDim.x + threadIdx.x + N1;
-  float s_fx = 0.0f;
-  float s_fy = 0.0f;
-  float s_fz = 0.0f;
-  float s_sxx = 0.0f;
-  float s_sxy = 0.0f;
-  float s_sxz = 0.0f;
-  float s_syx = 0.0f;
-  float s_syy = 0.0f;
-  float s_syz = 0.0f;
-  float s_szx = 0.0f;
-  float s_szy = 0.0f;
-  float s_szz = 0.0f;
-
   if (n1 >= N1 && n1 < N2) {
+    float response[6] = {0.0f};
     int neighbor_number = g_neighbor_number[n1];
     double x1 = g_x[n1];
     double y1 = g_y[n1];
@@ -497,50 +459,13 @@ static __global__ void find_properties_many_body_response(
       float x12, y12, z12;
       apply_mic_and_cast_to_float(box, g_x[n2] - x1, g_y[n2] - y1, g_z[n2] - z1, x12, y12, z12);
 
-      float f12x = g_f12x[index];
-      float f12y = g_f12y[index];
-      float f12z = g_f12z[index];
-
+      const float r12[3] = {x12, y12, z12};
       index = static_cast<size_t>(number_of_particles) * reverse + n2;
-      float f21x = g_f12x[index];
-      float f21y = g_f12y[index];
-      float f21z = g_f12z[index];
-
-      s_fx += f12x - f21x;
-      s_fy += f12y - f21y;
-      s_fz += f12z - f21z;
-
-      if (is_dipole) {
-        float r12_square = x12 * x12 + y12 * y12 + z12 * z12;
-        s_sxx -= r12_square * f21x;
-        s_syy -= r12_square * f21y;
-        s_szz -= r12_square * f21z;
-      } else {
-        s_sxx += x12 * f21x;
-        s_syy += y12 * f21y;
-        s_szz += z12 * f21z;
-      }
-      s_sxy += x12 * f21y;
-      s_sxz += x12 * f21z;
-      s_syx += y12 * f21x;
-      s_syz += y12 * f21z;
-      s_szx += z12 * f21x;
-      s_szy += z12 * f21y;
+      const float f21[3] = {g_f12x[index], g_f12y[index], g_f12z[index]};
+      accumulate_response(is_dipole, r12, f21, response);
     }
 
-    g_fx[n1] += s_fx;
-    g_fy[n1] += s_fy;
-    g_fz[n1] += s_fz;
-
-    g_virial[n1 + 0 * number_of_particles] += s_sxx;
-    g_virial[n1 + 1 * number_of_particles] += s_syy;
-    g_virial[n1 + 2 * number_of_particles] += s_szz;
-    g_virial[n1 + 3 * number_of_particles] += s_sxy;
-    g_virial[n1 + 4 * number_of_particles] += s_sxz;
-    g_virial[n1 + 5 * number_of_particles] += s_syz;
-    g_virial[n1 + 6 * number_of_particles] += s_syx;
-    g_virial[n1 + 7 * number_of_particles] += s_szx;
-    g_virial[n1 + 8 * number_of_particles] += s_szy;
+    add_response_large_box(is_dipole, response, number_of_particles, g_response + n1);
   }
 }
 
@@ -572,14 +497,13 @@ void NEP_Response::compute_large_box(Box& box, const GPU_Vector<double>& positio
     position.data() + N,
     position.data() + N * 2,
     is_polarizability_model,
-    potential_per_atom_.data(),
     Fp_.data(),
-    virial_per_atom_.data(),
+    response_per_atom_.data(),
     sum_fxyz_.data());
   GPU_CHECK_KERNEL
 
   const bool is_dipole_model = is_dipole();
-  find_force_radial<<<grid_size, BLOCK_SIZE>>>(
+  find_radial_response<<<grid_size, BLOCK_SIZE>>>(
     paramb_,
     annmb_,
     N,
@@ -594,10 +518,7 @@ void NEP_Response::compute_large_box(Box& box, const GPU_Vector<double>& positio
     position.data() + N * 2,
     Fp_.data(),
     is_dipole_model,
-    force_per_atom_.data(),
-    force_per_atom_.data() + N,
-    force_per_atom_.data() + N * 2,
-    virial_per_atom_.data());
+    response_per_atom_.data());
   GPU_CHECK_KERNEL
 
   find_partial_force_angular<<<grid_size, BLOCK_SIZE>>>(
@@ -620,7 +541,7 @@ void NEP_Response::compute_large_box(Box& box, const GPU_Vector<double>& positio
     f12z_.data());
   GPU_CHECK_KERNEL
 
-  find_properties_many_body_response<<<grid_size, BLOCK_SIZE>>>(
+  find_angular_response<<<grid_size, BLOCK_SIZE>>>(
     is_dipole_model,
     N,
     N1,
@@ -634,10 +555,7 @@ void NEP_Response::compute_large_box(Box& box, const GPU_Vector<double>& positio
     position.data(),
     position.data() + N,
     position.data() + N * 2,
-    force_per_atom_.data(),
-    force_per_atom_.data() + N,
-    force_per_atom_.data() + N * 2,
-    virial_per_atom_.data(),
+    response_per_atom_.data(),
     neighbor_error_buffer());
   GPU_CHECK_KERNEL
 }
@@ -674,14 +592,13 @@ void NEP_Response::compute_small_box(Box& box, const GPU_Vector<double>& positio
     small_box_data_.r12.data() + size_x12 * 4,
     small_box_data_.r12.data() + size_x12 * 5,
     is_polarizability_model,
-    potential_per_atom_.data(),
     Fp_.data(),
-    virial_per_atom_.data(),
+    response_per_atom_.data(),
     sum_fxyz_.data());
   GPU_CHECK_KERNEL
 
   const bool is_dipole_model = is_dipole();
-  find_force_radial_small_box<<<grid_size, BLOCK_SIZE>>>(
+  find_radial_response_small_box<<<grid_size, BLOCK_SIZE>>>(
     paramb_,
     annmb_,
     N,
@@ -695,13 +612,10 @@ void NEP_Response::compute_small_box(Box& box, const GPU_Vector<double>& positio
     small_box_data_.r12.data() + size_x12 * 2,
     Fp_.data(),
     is_dipole_model,
-    force_per_atom_.data(),
-    force_per_atom_.data() + N,
-    force_per_atom_.data() + N * 2,
-    virial_per_atom_.data());
+    response_per_atom_.data());
   GPU_CHECK_KERNEL
 
-  find_force_angular_small_box<<<grid_size, BLOCK_SIZE>>>(
+  find_angular_response_small_box<<<grid_size, BLOCK_SIZE>>>(
     paramb_,
     annmb_,
     N,
@@ -716,10 +630,7 @@ void NEP_Response::compute_small_box(Box& box, const GPU_Vector<double>& positio
     Fp_.data(),
     sum_fxyz_.data(),
     is_dipole_model,
-    force_per_atom_.data(),
-    force_per_atom_.data() + N,
-    force_per_atom_.data() + N * 2,
-    virial_per_atom_.data());
+    response_per_atom_.data());
   GPU_CHECK_KERNEL
 }
 
@@ -731,15 +642,6 @@ const GPU_Vector<double>& NEP_Response::compute(Box& box, const GPU_Vector<doubl
       "The number of atoms changed after initializing the dipole/polarizability NEP.");
   }
 
-  initialize_properties<<<(N - 1) / 128 + 1, 128>>>(
-    N,
-    force_per_atom_.data(),
-    force_per_atom_.data() + N,
-    force_per_atom_.data() + N * 2,
-    potential_per_atom_.data(),
-    virial_per_atom_.data());
-  GPU_CHECK_KERNEL
-
   const bool is_small_box = get_nep_expanded_box(N, paramb_.rc_radial_max, box, ebox_);
   if (is_small_box) {
     data_.neighbor.invalidate();
@@ -749,14 +651,13 @@ const GPU_Vector<double>& NEP_Response::compute(Box& box, const GPU_Vector<doubl
     compute_large_box(box, position);
   }
 
-  return virial_per_atom_;
+  return response_per_atom_;
 }
 
 static __global__ void sum_response(size_t n, const double* response, double* sum)
 {
-  const int components[6] = {0, 1, 2, 3, 5, 7};
   const int tid = threadIdx.x;
-  const size_t offset = components[blockIdx.x] * n;
+  const size_t offset = blockIdx.x * n;
   double value = 0.0;
   for (size_t i = tid; i < n; i += blockDim.x)
     value += response[offset + i];
