@@ -34,10 +34,6 @@ static __global__ void find_descriptor_small_box(
   const float* __restrict__ g_x12_angular,
   const float* __restrict__ g_y12_angular,
   const float* __restrict__ g_z12_angular,
-  double* g_pe,
-  float* g_Fp,
-  float* g_sum_fxyz,
-  bool need_B_projection,
   double* B_projection,
   int B_projection_size)
 {
@@ -106,44 +102,8 @@ static __global__ void find_descriptor_small_box(
         n,
         s,
         q + (paramb.n_max_radial + 1));
-      for (int abc = 0; abc < (paramb.L_max + 1) * (paramb.L_max + 1) - 1; ++abc) {
-        g_sum_fxyz[(n * ((paramb.L_max + 1) * (paramb.L_max + 1) - 1) + abc) * N + n1] = s[abc];
-      }
     }
 
-    for (int d = 0; d < annmb.dim; ++d) {
-      q[d] = q[d] * annmb.q_scaler[d];
-    }
-
-    float F = 0.0f, Fp[MAX_DIM] = {0.0f};
-
-    if (!need_B_projection)
-      apply_ann_one_layer(
-        annmb.dim,
-        annmb.num_neurons1,
-        annmb.w0[t1],
-        annmb.b0[t1],
-        annmb.w1[t1],
-        annmb.b1,
-        q,
-        F,
-        Fp);
-    else
-      apply_ann_one_layer(
-        annmb.dim,
-        annmb.num_neurons1,
-        annmb.w0[t1],
-        annmb.b0[t1],
-        annmb.w1[t1],
-        annmb.b1,
-        q,
-        F,
-        Fp,
-        B_projection + n1 * B_projection_size);
-    g_pe[n1] += F;
-
-    for (int d = 0; d < annmb.dim; ++d) {
-      g_Fp[d * N + n1] = Fp[d] * annmb.q_scaler[d];
-    }
+    compute_B_projection(annmb, t1, q, B_projection + n1 * B_projection_size);
   }
 }

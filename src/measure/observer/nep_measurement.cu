@@ -91,8 +91,4 @@ void NEP_Measurement_Data::initialize(
   NL_radial.resize(static_cast<size_t>(n) * params.MN_radial);
   NN_angular.resize(n);
   NL_angular.resize(static_cast<size_t>(n) * params.MN_angular);
-  Fp.resize(static_cast<size_t>(n) * model.layout.dim);
-  sum_fxyz.resize(
-    static_cast<size_t>(n) * (params.n_max_angular + 1) *
-    ((params.L_max + 1) * (params.L_max + 1) - 1));
 }

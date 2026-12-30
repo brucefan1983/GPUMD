@@ -49,6 +49,7 @@ public:
 private:
   NEP_Measurement_Data data_;
   NEP_Small_Box_Data small_box_data_;
+  GPU_Vector<float> Fp_, sum_fxyz_;
   GPU_Vector<float> f12x_, f12y_, f12z_;
   ParaMB paramb_;
   ANN annmb_;

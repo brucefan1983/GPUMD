@@ -52,6 +52,10 @@ NEP_Response::NEP_Response(const char* file_potential, const Atom& atom)
   update_potential(data_.parameters.data());
   annmb_.q_scaler = data_.parameters.data() + annmb_.num_para;
 
+  Fp_.resize(static_cast<size_t>(num_atoms_) * model.layout.dim);
+  sum_fxyz_.resize(
+    static_cast<size_t>(num_atoms_) * (paramb_.n_max_angular + 1) *
+    ((paramb_.L_max + 1) * (paramb_.L_max + 1) - 1));
   f12x_.resize(static_cast<size_t>(num_atoms_) * paramb_.MN_angular);
   f12y_.resize(static_cast<size_t>(num_atoms_) * paramb_.MN_angular);
   f12z_.resize(static_cast<size_t>(num_atoms_) * paramb_.MN_angular);
@@ -569,9 +573,9 @@ void NEP_Response::compute_large_box(Box& box, const GPU_Vector<double>& positio
     position.data() + N * 2,
     is_polarizability_model,
     potential_per_atom_.data(),
-    data_.Fp.data(),
+    Fp_.data(),
     virial_per_atom_.data(),
-    data_.sum_fxyz.data());
+    sum_fxyz_.data());
   GPU_CHECK_KERNEL
 
   const bool is_dipole_model = is_dipole();
@@ -588,7 +592,7 @@ void NEP_Response::compute_large_box(Box& box, const GPU_Vector<double>& positio
     position.data(),
     position.data() + N,
     position.data() + N * 2,
-    data_.Fp.data(),
+    Fp_.data(),
     is_dipole_model,
     force_per_atom_.data(),
     force_per_atom_.data() + N,
@@ -609,8 +613,8 @@ void NEP_Response::compute_large_box(Box& box, const GPU_Vector<double>& positio
     position.data(),
     position.data() + N,
     position.data() + N * 2,
-    data_.Fp.data(),
-    data_.sum_fxyz.data(),
+    Fp_.data(),
+    sum_fxyz_.data(),
     f12x_.data(),
     f12y_.data(),
     f12z_.data());
@@ -671,9 +675,9 @@ void NEP_Response::compute_small_box(Box& box, const GPU_Vector<double>& positio
     small_box_data_.r12.data() + size_x12 * 5,
     is_polarizability_model,
     potential_per_atom_.data(),
-    data_.Fp.data(),
+    Fp_.data(),
     virial_per_atom_.data(),
-    data_.sum_fxyz.data());
+    sum_fxyz_.data());
   GPU_CHECK_KERNEL
 
   const bool is_dipole_model = is_dipole();
@@ -689,7 +693,7 @@ void NEP_Response::compute_small_box(Box& box, const GPU_Vector<double>& positio
     small_box_data_.r12.data(),
     small_box_data_.r12.data() + size_x12,
     small_box_data_.r12.data() + size_x12 * 2,
-    data_.Fp.data(),
+    Fp_.data(),
     is_dipole_model,
     force_per_atom_.data(),
     force_per_atom_.data() + N,
@@ -709,8 +713,8 @@ void NEP_Response::compute_small_box(Box& box, const GPU_Vector<double>& positio
     small_box_data_.r12.data() + size_x12 * 3,
     small_box_data_.r12.data() + size_x12 * 4,
     small_box_data_.r12.data() + size_x12 * 5,
-    data_.Fp.data(),
-    data_.sum_fxyz.data(),
+    Fp_.data(),
+    sum_fxyz_.data(),
     is_dipole_model,
     force_per_atom_.data(),
     force_per_atom_.data() + N,
