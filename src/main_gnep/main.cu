@@ -77,7 +77,7 @@ void print_welcome_information(void)
   printf("*                 Welcome to use GNEP                         *\n");
   printf("*      (Gradient-optimized Neuroevolution Potentials)         *\n");
   printf("*             Potential extension for GPUMD                   *\n");
-  printf("*                   version 5.9.1                             *\n");
+  printf("*                   version %-34s*\n", GPUMD_VERSION);
   printf("***************************************************************\n");
   printf("\n");
 }
