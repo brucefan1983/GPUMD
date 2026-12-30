@@ -144,12 +144,19 @@ def attach_potential_pages(app, doctree):
         page.append(wrapper)
 
 
-def remove_latex_empty_chapters(app, doctree, docname):
+def prepare_latex(app, doctree, docname):
     if app.builder.format != 'latex':
         return
     for node in list(doctree.findall(addnodes.start_of_file)):
         if node['docname'] in ('bibliography', 'genindex'):
             node.parent.remove(node)
+    # Keep index entries with their headings when LaTeX starts a new page.
+    for index in list(doctree.findall(addnodes.index)):
+        section = index.next_node(lambda n: not isinstance(n, nodes.target),
+                                  descend=False, ascend=True)
+        if isinstance(section, nodes.section) and any(e[2] in section['ids'] for e in index['entries']):
+            index.parent.remove(index)
+            section.insert(1, index)
 
 
 def prepare_input_keywords(app, env):
@@ -219,6 +226,13 @@ class IndexCommandSections(SphinxTransform):
 
 def index_search_terms(app, doctree, docname):
     # Search by exact name without changing the labels in the alphabetical index.
+    aliases = {
+        'gpumd/input_files/model_xyz': ['pbc'],
+        'gpumd/input_parameters/ensemble_standard': ['NVT', 'NPT'],
+        'gpumd/input_parameters/dump_xyz': ['trajectory'],
+        'gpumd/input_parameters/potential_nep': ['qNEP'],
+        'nep/input_parameters/model': ['nep_spin', 'nep_temperature', 'qNEP'],
+    }.get(docname, [])
     for index in doctree.findall(addnodes.index):
         for i, (kind, label, target, _, key) in enumerate(index['entries']):
             name = label.rsplit('; ', 1)[-1].partition(' (')[0]
@@ -232,6 +246,10 @@ def index_search_terms(app, doctree, docname):
                 # Include the filename in the search snippet for a table row.
                 target = doctree.set_id(index.parent.parent)
             index['entries'][i] = (kind, name, target, 'main', key)
+            if keyword and docname.startswith('gpumd/input_parameters/ensemble_'):
+                aliases.append('ensemble ' + name)
+    if aliases:
+        doctree += addnodes.index(entries=[('single', name, '', 'main', None) for name in aliases])
 
 
 def highlight_input(app, doctree, docname):
@@ -284,5 +302,5 @@ def setup_html(app):
 def setup(app):
     app.connect('doctree-read', add_publication_counts, priority=400)
     app.connect('doctree-read', attach_potential_pages, priority=400)
-    app.connect('doctree-resolved', remove_latex_empty_chapters)
+    app.connect('doctree-resolved', prepare_latex)
     app.connect('builder-inited', setup_html)

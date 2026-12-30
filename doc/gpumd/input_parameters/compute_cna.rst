@@ -62,15 +62,4 @@ Use a fixed cutoff for FCC Cu (:math:`a_0 = 3.615` Å, :math:`r_c \approx 0.854\
 Notes
 -----
 
-Each bond signature gives the number of common neighbors, the number of bonds among them and the number of bonds in their largest connected set.
-The signatures for a center atom determine its class.
-
-* ``FCC`` — 12 × (4, 2, 1)
-* ``HCP`` — 6 × (4, 2, 1) and 6 × (4, 2, 2)
-* ``ICO`` — 12 × (5, 5, 5)
-* ``BCC`` — 8 × (6, 6, 6) and 6 × (4, 4, 4)
-* ``OTHER`` — unmatched, including many surface and defect sites
-
-With ``diamond``, GPUMD first checks whether all four nearest neighbors include the center among their own four nearest neighbors.
-A complete 12-atom second shell with FCC or HCP signatures gives ``CUBIC_DIAMOND`` or ``HEX_DIAMOND``, respectively.
-All remaining atoms undergo the usual adaptive test.
+``OTHER`` counts atoms with unclassified environments, including many surface and defect sites.

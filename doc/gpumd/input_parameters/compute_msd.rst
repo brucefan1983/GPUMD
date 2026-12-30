@@ -24,8 +24,8 @@ Parameters
 By default, the calculation covers all atoms.
 Use each option at most once, in any order.
 
-* ``group <group_method> <group>`` selects one group.
-* ``all_groups <group_method>`` selects every group separately.
+* ``group <grouping_method> <group_id>`` selects one :ref:`group <grouping_methods>`.
+* ``all_groups <grouping_method>`` selects every group separately.
   Choose either this option or ``group``.
 * ``save_every <interval>`` saves intermediate averages without resetting them.
   Choose a positive multiple of ``sample_interval`` in MD steps.

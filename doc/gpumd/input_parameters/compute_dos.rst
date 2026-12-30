@@ -12,7 +12,7 @@ Syntax
 
 ::
 
-  compute_dos <sample_interval> <Nc> <omega_max> [group <group_method> <group>] [num_dos_points <points>]
+  compute_dos <sample_interval> <Nc> <omega_max> [group <grouping_method> <group_id>] [num_dos_points <points>]
 
 Parameters
 ----------
@@ -21,7 +21,7 @@ Parameters
 * ``Nc`` sets the number of correlation points, from 1 to the number of samples.
 * ``omega_max`` is the maximum angular frequency in rad/ps.
   Use a fixed :ref:`time step <kw_time_step>`. For a velocity sampling interval :math:`\delta t` in ps, require :math:`0<\omega_{\max}\le\pi/\delta t`.
-* ``group`` selects one group (default all atoms).
+* ``group`` selects one :ref:`group <grouping_methods>` (default all atoms).
   Set the group ID to ``-1`` for separate results for every group, including group 0.
 * ``num_dos_points`` sets the positive number of frequency points (default ``Nc``).
 

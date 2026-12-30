@@ -56,5 +56,4 @@ With :ref:`separate magnetic weights <kw_lambda_m_parallel>`, four more columns 
   rmse_m_parallel_train rmse_m_perp_train rmse_m_parallel_test rmse_m_perp_test
 
 With :ref:`lambda_d <kw_lambda_d>`, the last two columns are ``rmse_ediff_train`` and ``rmse_ediff_test`` in eV.
-Each uses the sum of weighted squared errors divided by the number of :ref:`combinations <ediff_in>` before taking the square root.
-A batch or test set with no combinations gives zero.
+A batch or test set with no :ref:`combinations <ediff_in>` gives zero.

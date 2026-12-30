@@ -10,10 +10,7 @@ This file selects the model and controls NEP training or prediction.
 File format
 -----------
 
-Write one keyword per line::
-
-  keyword parameter_1 parameter_2 ...
-
+Write one keyword per line.
 Blank lines are ignored. Leave a space before ``#`` for an inline comment.
 Start with :ref:`type <kw_type>`, which must precede :ref:`cutoff <kw_cutoff>` and :ref:`spin_cutoff <kw_spin_cutoff>`.
 For ordinary NEP training, all other :ref:`keywords <nep_input_parameters>` have defaults.
@@ -28,7 +25,7 @@ For the :ref:`PbTe example in train.xyz <train_test_xyz>`, use a radial cutoff o
   cutoff  8 4
   neuron  30
 
-For a magnetic system, see the :ref:`NEP-spin example <spin_training_example>`.
+See the `complete PbTe training example <https://github.com/brucefan1983/GPUMD/tree/master/examples/nep_train>`_ or the :ref:`NEP-spin example <spin_training_example>`.
 
 .. _nep_optimization_procedure:
 .. _nep_loss_function:

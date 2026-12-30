@@ -12,14 +12,13 @@ Syntax
 
 ::
 
-  compute_cmass <sample_interval> [group <group_method> <group>]
+  compute_cmass <sample_interval> [group <grouping_method> <group_id>]
 
 Parameters
 ----------
 
 * ``sample_interval`` is a positive integer giving the number of MD steps between samples.
-* ``group <group_method> <group>`` selects one group by its zero-based grouping method and group ID.
-  Omit ``group`` to include all atoms.
+* ``group`` selects one :ref:`group <grouping_methods>` (default all atoms).
 
 .. _cmass_out:
 

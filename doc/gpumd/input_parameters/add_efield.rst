@@ -21,8 +21,9 @@ Parameters
 * Select a :ref:`group <grouping_methods>` and give Cartesian field components in V/Å.
 * For a periodic field, give the number of vectors :math:`N\geq2` on the first line of ``file`` and one ``Ex Ey Ez`` triplet on each of the next ``N`` lines.
   GPUMD uses vector 0 initially and vector :math:`n\bmod N` after step :math:`n`.
-* ``bec`` (default for qNEP) contracts the electric field with the predicted :term:`BEC` tensor. This mode requires qNEP.
-* ``charge`` multiplies the field by the predicted qNEP charge or by ``charge:R:1`` from :ref:`model.xyz <model_xyz>` for other models. It is the default for those models.
+* With qNEP, ``bec`` (default) contracts the electric field with the predicted :term:`BEC` tensor.
+* ``charge`` (default for all other models) multiplies the field by each atom's charge.
+  GPUMD uses predicted charges for qNEP, topology charges for :ref:`molecular force fields <molecular_potential>` or ``charge:R:1`` from :ref:`model.xyz <model_xyz>`.
 
 Output
 ------

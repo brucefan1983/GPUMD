@@ -14,6 +14,8 @@ Write one keyword per line. Blank lines are ignored. Leave a space before ``#`` 
 Keywords and element symbols are case-sensitive.
 For training, specify :ref:`type <kw_nesk_type>` exactly once. Other keywords have defaults.
 
+.. _nesk_in_example:
+
 Example
 -------
 

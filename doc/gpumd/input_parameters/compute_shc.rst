@@ -13,7 +13,7 @@ Syntax
 
 .. code::
 
-   compute_shc <sample_interval> <Nc> <transport_direction> <num_omega> <max_omega> [{<optional_arg>}]
+   compute_shc <sample_interval> <Nc> <transport_direction> <num_omega> <max_omega> [group <grouping_method> <group_id>]
 
 Parameters
 ----------
@@ -27,7 +27,7 @@ Parameters
 * ``max_omega`` is the positive maximum angular frequency in rad/ps.
   For a spectrum, the grid runs from ``max_omega / num_omega`` to ``max_omega`` in equal steps.
 
-By default, the sum includes all atoms. Use ``group <grouping_method> <group_id>`` to select a group in :ref:`model.xyz <model_xyz>`.
+By default, the sum includes all atoms. Use ``group`` to select a :ref:`group <grouping_methods>`.
 Set ``group_id`` to ``-1`` to calculate separate results for every group except group 0.
 
 Output

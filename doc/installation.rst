@@ -100,9 +100,13 @@ NEP training uses all visible GPUs, and :ref:`replica dynamics <kw_multi_replica
 
 On CUDA systems, select devices with ``CUDA_VISIBLE_DEVICES``.
 
-Run a small MD example on GPU 0::
+After a Make build on Linux, run the Si example on GPU 0 from the repository root.
 
-   CUDA_VISIBLE_DEVICES=0 gpumd
+::
+
+   (cd examples/gpumd_dynamic && CUDA_VISIBLE_DEVICES=0 ../../src/gpumd)
+
+This simulates Si at 300 K for 10 ps and writes :ref:`thermo.out <thermo_out>` in the example directory.
 
 Run a large MD simulation on GPUs 0 and 1::
 

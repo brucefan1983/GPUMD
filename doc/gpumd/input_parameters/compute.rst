@@ -51,6 +51,6 @@ For each group, the ``jp`` and ``jk`` heat currents are [Fan2015]_ [Gabourie2021
    \qquad
    \boldsymbol J^{\rm conv} = \sum_i \left(U_i + \tfrac12 m_i |\boldsymbol v_i|^2\right)\boldsymbol v_i.
 
-Here :math:`\mathbf W_i` is the :ref:`per-atom virial <kw_dump_xyz>`, :math:`U_i` the site energy,
+Here :math:`\mathbf W_i` is the :ref:`per-atom virial <per_atom_virial>`, :math:`U_i` the site energy,
 :math:`m_i` the mass and :math:`\boldsymbol v_i` the velocity.
 Add both vectors to obtain the total heat current. Divide by the volume to obtain the heat flux.

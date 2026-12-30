@@ -32,7 +32,8 @@ Equilibrate at 300 K for 10 ps, then run for 100 ps at constant energy::
   dump_restart 10000
   run 100000
 
-Repeat ``dump_thermo`` to record both stages. Only the production run writes trajectory and restart files.
+Repeat ``dump_thermo`` to write :ref:`thermo.out <thermo_out>` in both stages.
+The production run also writes :ref:`trajectory.xyz <dump_xyz>` and :ref:`restart.xyz <restart_xyz>`.
 
 .. _run_in_command_order:
 

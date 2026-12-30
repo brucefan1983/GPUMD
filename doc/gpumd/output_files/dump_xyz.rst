@@ -58,6 +58,8 @@ The following options use different field names:
 
 Positions are in Å, masses in amu, charges and BECs in e, magnetic moments in muB, magnetic forces in eV/muB and virials in eV.
 
+.. _per_atom_virial:
+
 For site energies :math:`U_j` and :math:`\boldsymbol r_{ij}=\boldsymbol r_j-\boldsymbol r_i`, the per-atom virial is [Fan2015]_ [Gabourie2021]_
 
 .. math::

@@ -37,7 +37,7 @@ Within each group, keep the atom order, species, positions and cell fixed.
 Provide at least three frames with distinct coordinates and vary at least one :ref:`active moment <kw_spin_type>`.
 Keep angular separations within each three-point stencil below :math:`\pi`.
 
-Assign each complete rotation path to either training or testing, with distinct group names for the two sets.
+Keep the group names and frames in ``response.xyz`` separate from those in ``test.xyz``.
 To include a response frame in the ordinary training loss, also put it in ``train.xyz``.
 
 Output

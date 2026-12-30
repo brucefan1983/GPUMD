@@ -12,15 +12,14 @@ Syntax
 
 ::
 
-  compute_sdc <sample_interval> <Nc> [group <group_method> <group>]
+  compute_sdc <sample_interval> <Nc> [group <grouping_method> <group_id>]
 
 Parameters
 ----------
 
-* ``sample_interval``: Positive integer giving the number of MD steps between velocity samples.
-* ``Nc``: Positive integer giving the number of correlation points, including zero correlation time.
-* ``group <group_method> <group>``: Optional selection of a group defined in :ref:`model.xyz <grouping_methods>`.
-  Without this option, all atoms are included.
+* ``sample_interval`` gives the positive number of MD steps between velocity samples.
+* ``Nc`` sets the positive number of correlation points, including zero lag.
+* ``group`` selects one :ref:`group <grouping_methods>` (default all atoms).
 
 .. _sdc_out:
 
