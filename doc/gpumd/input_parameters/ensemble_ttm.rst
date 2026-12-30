@@ -54,7 +54,7 @@ Output
 .. index::
    single: ttm_electron_temperature.out (output file)
 
-Each run overwrites ``ttm_electron_temperature.out`` with a ``#`` header and one snapshot every ``ttm_out_interval`` steps.
+Each run overwrites ``ttm_electron_temperature.out`` with a ``#`` header and snapshots at step 0 and every ``ttm_out_interval`` steps thereafter.
 Each snapshot begins with ``# step <step>`` followed by one row per grid cell, ``ix iy iz T_e``.
 Indices start at 1, with ``ix`` varying fastest, then ``iy`` and ``iz``.
 The electron temperature ``T_e`` is in K and is zero in inactive cells.

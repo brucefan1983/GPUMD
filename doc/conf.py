@@ -234,11 +234,15 @@ def index_search_terms(app, doctree, docname):
         'nep/input_parameters/model': ['nep_spin', 'nep_temperature', 'qNEP'],
     }.get(docname, [])
     for index in doctree.findall(addnodes.index):
-        for i, (kind, label, target, _, key) in enumerate(index['entries']):
+        for i, (kind, label, target, main, key) in enumerate(index['entries']):
+            # Secondary IDs render as empty spans. Use the element's own ID for the snippet.
+            if target in doctree.ids:
+                target = doctree.ids[target]['ids'][0]
             name = label.rsplit('; ', 1)[-1].partition(' (')[0]
             keyword = ' (keyword in ' in label
             filename = name.endswith(('.in', '.xyz')) or (name != label and '.' in name)
             if kind != 'single' or not (keyword or filename):
+                index['entries'][i] = (kind, label, target, main, key)
                 continue
             if isinstance(index.parent, nodes.document) or target == 'syntax':
                 target = ''
