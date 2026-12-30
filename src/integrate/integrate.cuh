@@ -73,11 +73,8 @@ public:
     const int number_of_atoms, const std::vector<Group>& group) const;
   int get_num_target_pressure_components() const;
   int get_number_of_beads() const;
-  void request_energy_transfer(Atom& atom, int interval)
-  {
-    ensemble_->request_energy_transfer(atom, interval);
-  }
-  const double* get_energy_transferred() const;
+  void request_energy_transfer(Atom& atom) { ensemble_->request_energy_transfer(atom); }
+  const double* read_energy_transferred(Atom& atom);
   const std::vector<double>& get_energy_transferred_n() const;
   const double* read_thermo(GPU_Vector<double>& thermo, int count = 8, int offset = 0);
   void find_thermo(

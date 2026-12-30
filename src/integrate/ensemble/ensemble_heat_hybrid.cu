@@ -171,6 +171,8 @@ void Ensemble_Heat_Hybrid::initialize_run(
   nhc_factors_.resize(nhc_labels.size());
   if (!nhc_labels.empty())
     initialize_baths(atom, nhc_labels);
+  if (has_lan_)
+    prepare_langevin_energy(atom, 2 * num_thermostats_, label_);
 }
 
 double Ensemble_Heat_Hybrid::target_temperature(int index) const

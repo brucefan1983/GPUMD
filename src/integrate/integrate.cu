@@ -83,7 +83,10 @@ int Integrate::get_num_target_pressure_components() const
 
 int Integrate::get_number_of_beads() const { return number_of_beads_; }
 
-const double* Integrate::get_energy_transferred() const { return ensemble_->energy_transferred; }
+const double* Integrate::read_energy_transferred(Atom& atom)
+{
+  return ensemble_->read_energy_transferred(atom);
+}
 
 const std::vector<double>& Integrate::get_energy_transferred_n() const
 {
