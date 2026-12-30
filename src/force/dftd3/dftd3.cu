@@ -37,6 +37,7 @@ Major contributors:
 #include "force/neighbor.cuh"
 #include "model/box.cuh"
 #include "utilities/common.cuh"
+#include "utilities/elements.cuh"
 #include "utilities/error.cuh"
 #include "utilities/gpu_macro.cuh"
 #include "utilities/run_input.cuh"
@@ -50,13 +51,6 @@ Major contributors:
 namespace
 {
 const int MN = 10000;
-const std::string ELEMENTS[NUM_ELEMENTS] = {
-  "H",  "He", "Li", "Be", "B",  "C",  "N",  "O",  "F",  "Ne", "Na", "Mg", "Al", "Si", "P",  "S",
-  "Cl", "Ar", "K",  "Ca", "Sc", "Ti", "V",  "Cr", "Mn", "Fe", "Co", "Ni", "Cu", "Zn", "Ga", "Ge",
-  "As", "Se", "Br", "Kr", "Rb", "Sr", "Y",  "Zr", "Nb", "Mo", "Tc", "Ru", "Rh", "Pd", "Ag", "Cd",
-  "In", "Sn", "Sb", "Te", "I",  "Xe", "Cs", "Ba", "La", "Ce", "Pr", "Nd", "Pm", "Sm", "Eu", "Gd",
-  "Tb", "Dy", "Ho", "Er", "Tm", "Yb", "Lu", "Hf", "Ta", "W",  "Re", "Os", "Ir", "Pt", "Au", "Hg",
-  "Tl", "Pb", "Bi", "Po", "At", "Rn", "Fr", "Ra", "Ac", "Th", "Pa", "U",  "Np", "Pu"};
 
 static __device__ __forceinline__ void find_cn_weights(
   const size_t N, const int n1, const int z1, const float cn1, float* g_cn_w, float* g_cn_dw)
@@ -1178,7 +1172,7 @@ void DFTD3::check_elements(const Force_Domain& domain)
     std::string msg = "dftd3 with zero damping has no parameters for element(s):";
     for (int z = 86; z < NUM_ELEMENTS; ++z) {
       if (bad[z]) {
-        msg += " " + ELEMENTS[z] + " (Z=" + std::to_string(z + 1) + ")";
+        msg += " " + element_symbol(z + 1) + " (Z=" + std::to_string(z + 1) + ")";
       }
     }
     msg += ". D3(0) is limited to Z <= 86 (H-Rn); use bj damping or remove these elements.";
