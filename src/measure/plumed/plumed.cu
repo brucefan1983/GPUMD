@@ -92,13 +92,12 @@ void PLUMED::pre_run(
   }
   cpu_b_vector_ = std::vector<double>(9);
   cpu_v_vector_ = std::vector<double>(9);
+  cpu_m_vector_ = std::vector<double>(n_atom_);
   if (uses_path_bias()) {
-    cpu_m_vector_ = std::vector<double>(n_atom_);
     for (int i = 0; i < n_atom_; ++i) {
       cpu_m_vector_[i] = atom.cpu_mass[i % physical_atoms_];
     }
   } else {
-    cpu_m_vector_ = std::vector<double>(3 * n_atom_);
     memcpy(cpu_m_vector_.data(), atom.cpu_mass.data(), n_atom_ * sizeof(double));
   }
   cpu_f_vector_ = std::vector<double>(3 * n_atom_);
