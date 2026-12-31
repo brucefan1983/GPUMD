@@ -20,11 +20,13 @@ References:
 
 Major contributors:
   Yongchao Wu: Initial implementation.
+  Zheyong Fan: Check variable-cell FIRE convergence after the final update.
 ------------------------------------------------------------------------------*/
 
 #include "force/force.cuh"
 #include "minimizer_fire_box_change.cuh"
 #include "model/atom.cuh"
+#include "utilities/error.cuh"
 #include <algorithm>
 #include <cmath>
 
@@ -63,13 +65,20 @@ void Minimizer_FIRE_Box_Change::compute(
 
   printf("\nEnergy minimization with changed box started.\n");
 
-  for (int step = 0; step < number_of_steps_; ++step) {
-    const auto values = evaluate(force, box, atom, position_per_atom, group, true);
+  for (int step = 0;; ++step) {
     const double volume = box.get_volume();
+    if (!(volume > 0.0) || !std::isfinite(volume))
+      PRINT_INPUT_ERROR("Variable-cell FIRE requires a positive finite volume.");
+    const auto values = evaluate(force, box, atom, position_per_atom, group, true);
+    bool finite = std::isfinite(values.energy) && std::isfinite(values.force_max);
     double stress[9];
-    for (int i = 0; i < 9; ++i)
+    for (int i = 0; i < 9; ++i) {
       stress[i] = values.virial[i] / volume * 160.2176621;
+      finite = finite && std::isfinite(stress[i]);
+    }
     const double pressure = (stress[0] + stress[1] + stress[2]) / 3.0;
+    if (!finite || !std::isfinite(pressure))
+      PRINT_INPUT_ERROR("Variable-cell FIRE encountered a non-finite value.");
     double max_stress_component = 0.0;
     if (hydrostatic_strain_ == 1) {
       max_stress_component = std::abs(pressure);
@@ -84,23 +93,24 @@ void Minimizer_FIRE_Box_Change::compute(
     }
     const bool converged =
       values.force_max < force_tolerance_ && max_stress_component < stress_tolerance_GPa;
-    if (step == 0 || (step + 1) % output_interval() == 0 || converged) {
+    const bool last = step == number_of_steps_;
+    if (step % output_interval() == 0 || last || converged) {
       printf(
         "    step %d: total_potential = %.10f eV, f_max_atom = %.10f eV/A, pressure = %.6f GPa.\n",
-        step == 0 ? 0 : (step + 1),
+        step,
         values.energy,
         values.force_max,
         pressure);
-      if (converged) {
-        printf(
-          "  Converged! f_max_atom = %.2e < %.2e AND max_stress = %.2e GPa < %.2e GPa\n",
-          values.force_max,
-          force_tolerance_,
-          max_stress_component,
-          stress_tolerance_GPa);
-        break;
-      }
     }
+    if (converged)
+      printf(
+        "  Converged! f_max_atom = %.2e < %.2e AND max_stress = %.2e GPa < %.2e GPa\n",
+        values.force_max,
+        force_tolerance_,
+        max_stress_component,
+        stress_tolerance_GPa);
+    if (converged || last)
+      break;
     advance(atom, position_per_atom, control, nullptr, &cell);
   }
   printf("Energy minimization finished.\n\n");

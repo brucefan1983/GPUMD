@@ -251,6 +251,38 @@ def test_sd_rejects_nonfinite_initial_state(tmp_path, gpumd_command):
     _assert_error(result, 'SD minimization encountered a non-finite value.')
 
 
+def _run_variable_cell_fire(tmp_path, gpumd_command, epsilon, hydrostatic, x2=3.12245):
+    (tmp_path / 'model.xyz').write_text(
+        '2\nLattice="16 0 0 0 16 0 0 0 16" pbc="T T T" Properties=species:S:1:pos:R:3\n'
+        f'Ar 2 2 2\nAr {x2} 2 2\n')
+    (tmp_path / 'potential.txt').write_text(f'lj 1 Ar\n{epsilon} 1 2\n')
+    run = POTENTIAL + f'minimize fire 0.02 1 1 {hydrostatic}\ntime_step 0\n' + NVE
+    run += 'dump_xyz 1 relaxed.xyz precision double\nrun 1\n'
+    return _execute(tmp_path, gpumd_command, run, {})
+
+
+@pytest.mark.parametrize('epsilon,hydrostatic,distance,converged', [
+    (18, 1, 1.122459, True),
+    (18, 0, 1.122459, False),
+    (24, 0, 1.122462, True),
+])
+def test_variable_cell_fire_last_update(tmp_path, gpumd_command, epsilon, hydrostatic, distance,
+                                        converged):
+    # At epsilon=18, one update puts the pressure below 1e-4 GPa while xx stress stays above it.
+    result = _run_variable_cell_fire(tmp_path, gpumd_command, epsilon, hydrostatic)
+    _assert_success(result)
+    assert 'step 1: total_potential =' in result.stdout, result.stdout
+    assert ('Converged!' in result.stdout) == converged, result.stdout
+    x = np.loadtxt(tmp_path / 'relaxed.xyz', skiprows=2, usecols=1)
+    assert x[1] - x[0] == pytest.approx(distance, abs=1e-6)
+
+
+@pytest.mark.parametrize('hydrostatic', [0, 1])
+def test_variable_cell_fire_rejects_nonfinite(tmp_path, gpumd_command, hydrostatic):
+    result = _run_variable_cell_fire(tmp_path, gpumd_command, 18, hydrostatic, x2=2)
+    _assert_error(result, 'Variable-cell FIRE encountered a non-finite value.')
+
+
 def test_deposition_initializes_only_the_first_subrun(tmp_path, gpumd_command):
     fixtures = REPO_ROOT / 'tests/regression/gpumd/fixtures'
     inputs = {

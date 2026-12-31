@@ -26,6 +26,8 @@ Parameters
 
 Cell relaxation also requires the largest absolute virial stress component (general strain) or the absolute hydrostatic pressure (isotropic scaling) to fall below :math:`10^{-4}` GPa.
 Only the virial contributes to this pressure.
+FIRE checks these conditions together with the force tolerance at the initial configuration and after every cell update, including the last allowed update.
+It stops with an error if the energy, a force component, or a stress component becomes non-finite.
 
 SD requires finite initial energy and forces.
 If a trial step produces a non-finite energy or force component, SD rejects the step and reduces the step size.
