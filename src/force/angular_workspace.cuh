@@ -21,7 +21,7 @@ template <typename T>
 struct Typed_Angular_Workspace {
   GPU_Vector<int> NN, NL;
   GPU_Vector<T> f12x, f12y, f12z;
-  GPU_Vector<double> b, bp;
+  GPU_Vector<T> b, bp;
 
   void
   prepare(const Force_Domain& domain, const Candidate_List& candidates, double rc, bool bond_order)
