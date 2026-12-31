@@ -397,7 +397,7 @@ void Run::perform_a_run(const int number_of_steps)
     measure_.pre_force(number_of_steps, step, time_step_, integrate_, group_, atom_, box_, force_);
     add_elapsed_time(start, measurement_time);
 
-    compute_force(sample.atoms ? Force::Evaluation::Step : evaluation);
+    compute_force(evaluation);
     add_elapsed_time(start, force_time);
 
     atoms.finish_force(box_);

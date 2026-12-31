@@ -95,7 +95,7 @@ public:
   enum class Result { Host, Root, All };
   void reduce_locals(
     GPU_Vector<double>* partial, std::vector<double>& values, size_t width, Result result);
-  enum class Integration { Single, Synchronized, HostThermo, Streams, ScaleAfterThermo };
+  enum class Integration { Single, Synchronized, Streams, ScaleAfterThermo };
   static bool supports_ensemble(const std::string& name, bool& scale, bool& mirror);
   void configure_integration(Integration mode);
   bool uses_partition_streams() const;
