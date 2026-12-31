@@ -226,6 +226,31 @@ def test_dump_cg_requires_nonempty_beads(tmp_path, gpumd_command):
     assert not (tmp_path / 'train.xyz').exists()
 
 
+@pytest.mark.parametrize('x2,tolerance,steps,expected_x', [
+    (5, -1, 1, [2, 5]),
+    (5, 0, 1, [2, 5]),
+    (2.2, 1e-8, 1, [2, 2.2]),
+    (2.2, 1e-8, 2, [2.02, 2.18]),
+])
+def test_sd_zero_force_and_rejected_trial(tmp_path, gpumd_command, x2, tolerance, steps, expected_x):
+    # At x2=5 the atoms are outside the cutoff. At x2=2.2 the first trial moves
+    # both atoms to 2.1, so SD must restore the pair or retry with a smaller step.
+    _write_grouped_atoms(tmp_path / 'model.xyz', ['Ar 2 2 2 0', f'Ar {x2} 2 2 0'], 1)
+    (tmp_path / 'potential.txt').write_text('lj 1 Ar\n1 0.14 2\n')
+    run = POTENTIAL + f'minimize sd {tolerance} {steps}\ntime_step 0\n' + NVE
+    run += 'dump_xyz 1 relaxed.xyz precision double\nrun 1\n'
+    _assert_success(_execute(tmp_path, gpumd_command, run, {}))
+    positions = np.loadtxt(tmp_path / 'relaxed.xyz', skiprows=2, usecols=(1, 2, 3))
+    np.testing.assert_allclose(positions, [[x, 2, 2] for x in expected_x], rtol=0, atol=1e-12)
+
+
+def test_sd_rejects_nonfinite_initial_state(tmp_path, gpumd_command):
+    _write_grouped_atoms(tmp_path / 'model.xyz', ['Ar 2 2 2 0'] * 2, 1)
+    (tmp_path / 'potential.txt').write_text('lj 1 Ar\n1 1 2\n')
+    result = _execute(tmp_path, gpumd_command, POTENTIAL + 'minimize sd 1e-5 1\n', {})
+    _assert_error(result, 'SD minimization encountered a non-finite value.')
+
+
 def test_deposition_initializes_only_the_first_subrun(tmp_path, gpumd_command):
     fixtures = REPO_ROOT / 'tests/regression/gpumd/fixtures'
     inputs = {

@@ -23,6 +23,7 @@ Major contributors:
 #include "model/atom.cuh"
 #include "model/atom_state.cuh"
 #include "model/local_atoms.cuh"
+#include "utilities/error.cuh"
 #include "utilities/gpu_macro.cuh"
 #include <cmath>
 
@@ -61,15 +62,22 @@ void Minimizer_SD::compute(
   const auto atoms = get_local_atoms(atom);
   const bool partitioned = atoms.size() > 1;
   auto current = evaluate(force, box, atom, position_per_atom, group);
+  if (!std::isfinite(current.energy) || !std::isfinite(current.force_max)) {
+    PRINT_INPUT_ERROR("SD minimization encountered a non-finite value.");
+  }
   Atom_State<double, true> saved_position, saved_force;
   bool retry = false;
   double position_step = 0.1;
   printf("\nEnergy minimization started.\n");
   for (int step = 0; step < number_of_steps_; ++step) {
     const double force_max = current.force_max;
-    if (force_max < force_tolerance_) {
+    if (force_max == 0.0 || force_max < force_tolerance_) {
       printf("    step %d: f_max = %g eV/A.\n", step, force_max);
       break;
+    }
+    if (step == 0) {
+      printf(
+        "    step 0: total_potential = %.10f eV, f_max = %.10f eV/A.\n", current.energy, force_max);
     }
 
     if (!retry) {
@@ -100,33 +108,25 @@ void Minimizer_SD::compute(
       GPU_CHECK_KERNEL
     }
     const auto next = evaluate(force, box, atom, position_per_atom, group);
-    retry = next.energy > current.energy;
+    retry =
+      !std::isfinite(next.energy) || !std::isfinite(next.force_max) || next.energy > current.energy;
     if (retry) {
       position_step *= decreasing_factor;
     } else {
       current = next;
       position_step *= increasing_factor;
     }
-    if (position_step < min_position_step) {
+    const bool stalled = position_step < min_position_step;
+    if (stalled || (step + 1) % output_interval() == 0) {
       printf(
         "    step %d: total_potential = %.10f eV, f_max = %.10f eV/A.\n",
         step + 1,
         current.energy,
-        force_max);
+        current.force_max);
+    }
+    if (stalled) {
       printf("    Position step is 0, SD minimizer can't find a better solution\n");
       break;
-    }
-
-    if (step == 0) {
-      printf(
-        "    step 0: total_potential = %.10f eV, f_max = %.10f eV/A.\n", current.energy, force_max);
-    }
-    if ((step + 1) % output_interval() == 0) {
-      printf(
-        "    step %d: total_potential = %.10f eV, f_max = %.10f eV/A.\n",
-        step + 1,
-        current.energy,
-        force_max);
     }
   }
 

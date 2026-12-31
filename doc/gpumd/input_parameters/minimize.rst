@@ -20,12 +20,15 @@ Parameters
 ----------
 
 * ``force_tolerance`` sets the convergence threshold for the largest absolute atomic force component (eV/Å).
-* ``maximal_number_of_steps`` is a positive integer limit. SD can also stop if the step size becomes too small.
+* ``maximal_number_of_steps`` is a positive integer limit. SD also stops if all force components are zero or the step size becomes too small.
 * For FIRE, set ``box_change`` to ``1`` to relax the cell, or ``0`` (default) to keep it fixed.
   With cell relaxation, ``hydrostatic_strain`` selects general strain (``0``, default) or isotropic scaling (``1``).
 
 Cell relaxation also requires the largest absolute virial stress component (general strain) or the absolute hydrostatic pressure (isotropic scaling) to fall below :math:`10^{-4}` GPa.
 Only the virial contributes to this pressure.
+
+SD requires finite initial energy and forces.
+If a trial step produces a non-finite energy or force component, SD rejects the step and reduces the step size.
 
 Output
 ------
