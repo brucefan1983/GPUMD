@@ -30,4 +30,5 @@ void velocity_verlet_free(
   GPU_Vector<double>& position,
   GPU_Vector<double>& velocity,
   const GPU_Vector<double>& force,
-  gpuStream_t stream);
+  gpuStream_t stream,
+  double position_fraction = 1.0);

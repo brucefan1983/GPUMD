@@ -221,9 +221,9 @@ protected:
     const double time_step,
     const std::vector<Group>& group,
     Atom& atom,
-    const gpuStream_t stream = nullptr);
+    const gpuStream_t stream = nullptr,
+    double position_fraction = 1.0);
 
-  void velocity_verlet_v(const double time_step, const std::vector<Group>& group, Atom& atom);
   void velocity_verlet_x(const double time_step, const std::vector<Group>& group, Atom& atom);
 
   void scale_positions_npt(Atom& atom, const double* factors);

@@ -924,7 +924,12 @@ void Ensemble_MTTK::compute1(
     nh_v_press(atom);
   }
 
-  velocity_verlet_v(dt_, group, atom);
+  if (!use_barostat_ && fixed_group == -1) {
+    velocity_verlet(true, dt_, group, atom);
+    return;
+  }
+
+  velocity_verlet(false, dt_, group, atom);
 
   if (use_barostat_)
     propagate_box(box, atom);
@@ -945,7 +950,7 @@ void Ensemble_MTTK::compute2(
   GPU_Vector<double>& thermo,
   Force&)
 {
-  velocity_verlet_v(dt_, group, atom);
+  velocity_verlet(false, dt_, group, atom);
 
   if (use_barostat_) {
     get_h_matrix_from_box(box);
