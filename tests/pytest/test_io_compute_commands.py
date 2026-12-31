@@ -252,6 +252,27 @@ def test_invalid_angular_rdf_options_are_rejected(
     assert expected_message in output, (
         f'compute_angular_rdf {options} did not report {expected_message!r}\n{output}')
 
+
+def test_cohesive_relaxed_lj_pairs(tmp_path, gpumd_command):
+    """Each scan point starts from two independent LJ pairs in the original cell."""
+    import subprocess
+
+    (tmp_path / 'model.xyz').write_text(
+        '4\nLattice="12 0 0 0 12 0 0 0 12" Properties=species:S:1:pos:R:3 pbc="T T T"\n'
+        'Ar 2 2 2\nAr 2.99 2 2\nAr 7 7 7\nAr 8.1705 7 7\n')
+    (tmp_path / 'potential.txt').write_text('lj 1 Ar\n0.1 1.0 1.17\n')
+    (tmp_path / 'run.in').write_text('potential potential.txt\ncompute_cohesive 0.999 1.001 0\n')
+    result = subprocess.run([gpumd_command], cwd=tmp_path, capture_output=True, text=True,
+                            timeout=60)
+    assert result.returncode == 0, result.stdout + result.stderr
+    # FIRE relaxes the compressed first pair to -epsilon at every scale. The second
+    # pair starts inside the cutoff only at 0.999, where it contributes another -epsilon.
+    curve = np.loadtxt(tmp_path / 'cohesive.out')
+    assert curve.shape == (3, 2)
+    np.testing.assert_array_equal(curve[:, 0], [0.999, 1.0, 1.001])
+    np.testing.assert_allclose(curve[:, 1], [-0.2, -0.1, -0.1], rtol=0, atol=1e-6)
+
+
 @pytest.mark.parametrize('scale, expected', [
     (1.0, [151.42453, 76.42211, 56.44935]),
     (0.99, [161.02470, 82.32904, 57.00303]),

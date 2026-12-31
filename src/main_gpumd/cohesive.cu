@@ -28,7 +28,6 @@ Major contributors:
 #include "cohesive.cuh"
 #include "force/force.cuh"
 #include "minimize/minimizer_fire.cuh"
-#include "minimize/minimizer_sd.cuh"
 #include "model/atom.cuh"
 #include "model/box.cuh"
 #include "model/group.cuh"
@@ -37,6 +36,9 @@ Major contributors:
 #include "utilities/gpu_macro.cuh"
 #include "utilities/read_file.cuh"
 #include <cmath>
+
+constexpr int max_relaxation_steps = 1000;
+constexpr double force_tolerance = 3.0e-5;
 
 static void __global__ deform_position(
   const int N,
@@ -181,14 +183,13 @@ void Cohesive::parse_elastic(const std::vector<std::string>& tokens)
 void Cohesive::compute_elastic(Box& box, Atom& atom, std::vector<Group>& group, Force& force)
 {
   constexpr int voigt[] = {0, 4, 8, 5, 6, 1};
-  constexpr double tolerance = 3.0e-5;
   const int N = atom.number_of_atoms;
   const double volume = box.get_volume();
   if (!std::isfinite(volume) || volume <= 0.0) {
     PRINT_INPUT_ERROR("compute_elastic requires a positive finite reference volume.");
   }
   const double scale = -PRESSURE_UNIT_CONVERSION / volume;
-  Minimizer_FIRE minimizer(N, 1000, tolerance);
+  Minimizer_FIRE minimizer(N, max_relaxation_steps, force_tolerance);
   GPU_Vector<double> reference(3 * size_t(N));
   reference.copy_from_device(atom.position_per_atom.data());
   double C[6][6] = {};
@@ -204,7 +205,7 @@ void Cohesive::compute_elastic(Box& box, Atom& atom, std::vector<Group>& group, 
     const auto result =
       minimizer.relax_fixed(force, new_box, atom, new_position_per_atom_, group, true);
     printf("    Elastic point %d: f_max = %.9g eV/A.\n", n, result.force_max);
-    if (!(result.force_max < tolerance) || !std::isfinite(result.energy)) {
+    if (!(result.force_max < force_tolerance) || !std::isfinite(result.energy)) {
       fprintf(
         stderr,
         "Elastic point %d (F_%c%c increment %g), f_max = %.9g eV/A.\n",
@@ -281,8 +282,8 @@ void Cohesive::compute(Box& box, Atom& atom, std::vector<Group>& group, Force& f
     return;
   }
 
-  std::vector<double> potential(N);
-  std::vector<double> energies(num_points_, 0.0);
+  Minimizer_FIRE minimizer(N, max_relaxation_steps, force_tolerance);
+  std::vector<double> energies(num_points_);
   for (int n = 0; n < num_points_; ++n) {
     const double factor = start_factor_ + n * delta_factor_;
     D deformation;
@@ -308,12 +309,18 @@ void Cohesive::compute(Box& box, Atom& atom, std::vector<Group>& group, Force& f
     }
     Box new_box;
     deform_box(N, deformation, box, new_box, atom.position_per_atom, old_box_inv_);
-    Minimizer_SD minimizer(-1, 0, N, 1000, 1.0e-5);
-    minimizer.compute(force, new_box, atom, new_position_per_atom_, group);
-    atom.potential_per_atom.copy_to_host(potential.data());
-    for (double energy : potential) {
-      energies[n] += energy;
+    const auto result =
+      minimizer.relax_fixed(force, new_box, atom, new_position_per_atom_, group, false);
+    if (!(result.force_max < force_tolerance)) {
+      fprintf(
+        stderr,
+        "Cohesive point %d (factor %.10g), f_max = %.9g eV/A.\n",
+        n,
+        factor,
+        result.force_max);
+      PRINT_INPUT_ERROR("compute_cohesive requires a converged fixed-cell FIRE relaxation.");
     }
+    energies[n] = result.energy;
   }
   FILE* fid = my_fopen("cohesive.out", "w");
   for (int n = 0; n < num_points_; ++n) {
