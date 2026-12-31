@@ -181,7 +181,7 @@ void Cohesive::parse_elastic(const std::vector<std::string>& tokens)
 void Cohesive::compute_elastic(Box& box, Atom& atom, std::vector<Group>& group, Force& force)
 {
   constexpr int voigt[] = {0, 4, 8, 5, 6, 1};
-  constexpr double tolerance = 1.0e-5;
+  constexpr double tolerance = 3.0e-5;
   const int N = atom.number_of_atoms;
   const double volume = box.get_volume();
   if (!std::isfinite(volume) || volume <= 0.0) {

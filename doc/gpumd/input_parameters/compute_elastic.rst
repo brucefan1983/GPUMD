@@ -20,6 +20,7 @@ Parameters
 ----------
 
 Use a dimensionless ``strain_value`` in :math:`[0.005, 0.1]`.
+We recommend a strain amplitude of 1% (``0.01``).
 Each deformation changes a single component of the identity deformation gradient by :math:`\pm` the specified value.
 For example, the :math:`xy` deformation changes :math:`F_{xy}` while keeping :math:`F_{yx}=0`.
 
@@ -50,6 +51,6 @@ Notes
 
 Load the :ref:`potential <kw_potential>` first and use a model that supplies the full static virial.
 GPUMD reports the largest absolute reference stress component in GPa.
-The maximum absolute Cartesian force component must fall below :math:`10^{-5}` eV/Å within 1000 FIRE updates at every point.
+The maximum absolute Cartesian force component must fall below :math:`3 \times 10^{-5}` eV/Å within 1000 FIRE updates at every point.
 If a relaxation fails, the calculation stops without writing a new matrix.
 Use a relaxed reference cell with negligible residual stress, and check convergence with respect to the strain magnitude.
