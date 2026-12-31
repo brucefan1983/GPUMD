@@ -29,31 +29,8 @@ Major contributors:
 #include "utilities/gpu_macro.cuh"
 #include <vector>
 
-#define LDG(a, n) __ldg(a + n)
 #define BLOCK_SIZE_FORCE 64
 #define EPSILON 1.0e-15
-
-#define A 0
-#define B 1
-#define LAMBDA 2
-#define MU 3
-#define BETA 4
-#define EN 5
-#define C 6
-#define D 7
-#define H 8
-#define R1 9
-#define R2 10
-#define M 11
-#define ALPHA 12
-#define GAMMA 13
-#define C2 14
-#define D2 15
-#define ONE_PLUS_C2OVERD2 16
-#define PI_FACTOR 17
-#define MINUS_HALF_OVER_N 18
-
-#define NUM_PARAMS 19
 
 Tersoff1988::Tersoff1988(FILE* fid, int num_of_types) : Potential("Tersoff1988")
 {
@@ -68,7 +45,7 @@ Tersoff1988::Tersoff1988(FILE* fid, int num_of_types) : Potential("Tersoff1988")
   printf("\n");
 
   int n_entries = num_types_ * num_types_ * num_types_;
-  std::vector<double> cpu_ters(n_entries * NUM_PARAMS);
+  std::vector<Tersoff1988_Parameters> cpu_ters(n_entries);
 
   char err[50] = "Error: Illegal Tersoff parameter.";
   rc = 0;
@@ -148,130 +125,67 @@ Tersoff1988::Tersoff1988(FILE* fid, int num_of_types) : Potential("Tersoff1988")
       exit(1);
     }
 
-    cpu_ters[i * NUM_PARAMS + A] = a;
-    cpu_ters[i * NUM_PARAMS + B] = b;
-    cpu_ters[i * NUM_PARAMS + LAMBDA] = lambda;
-    cpu_ters[i * NUM_PARAMS + MU] = mu;
-    cpu_ters[i * NUM_PARAMS + BETA] = beta;
-    cpu_ters[i * NUM_PARAMS + EN] = n;
-    cpu_ters[i * NUM_PARAMS + C] = c;
-    cpu_ters[i * NUM_PARAMS + D] = d;
-    cpu_ters[i * NUM_PARAMS + H] = h;
-    cpu_ters[i * NUM_PARAMS + R1] = r1;
-    cpu_ters[i * NUM_PARAMS + R2] = r2;
-    cpu_ters[i * NUM_PARAMS + M] = m_int;
-    if (alpha < EPSILON) {
-      cpu_ters[i * NUM_PARAMS + ALPHA] = 0.0;
-    } else {
-      cpu_ters[i * NUM_PARAMS + ALPHA] = alpha;
-    }
-    cpu_ters[i * NUM_PARAMS + GAMMA] = gamma;
-    cpu_ters[i * NUM_PARAMS + C2] = c * c;
-    cpu_ters[i * NUM_PARAMS + D2] = d * d;
-    cpu_ters[i * NUM_PARAMS + ONE_PLUS_C2OVERD2] =
-      1.0 + cpu_ters[i * NUM_PARAMS + C2] / cpu_ters[i * NUM_PARAMS + D2];
-    cpu_ters[i * NUM_PARAMS + PI_FACTOR] = PI / (r2 - r1);
-    cpu_ters[i * NUM_PARAMS + MINUS_HALF_OVER_N] = -0.5 / n;
+    auto& p = cpu_ters[i];
+    p.r1 = r1;
+    p.r2 = r2;
+    p.pi_factor = p.r2 > p.r1 ? PI / (static_cast<double>(p.r2) - p.r1) : 0.0;
+    p.lambda = lambda;
+    p.mu = mu;
+    p.a = a * exp(-lambda * p.r1);
+    p.b = b * exp(-mu * p.r1);
+    p.beta = beta;
+    p.n = n;
+    p.minus_half_over_n = n > 0.0 ? -0.5 / n : 0.0;
+    p.d2 = d * d;
+    p.h = h;
+    p.gamma = gamma;
+    p.gamma_c2_over_d2 = gamma * c * c / (d * d);
+    p.alpha = alpha < EPSILON ? 0.0 : alpha;
+    p.m = m_int;
     rc = r2 > rc ? r2 : rc;
   }
 
-  ters_.resize(n_entries * NUM_PARAMS);
+  ters_.resize(n_entries);
   ters_.copy_from_host(cpu_ters.data());
 }
 
 Tersoff1988::~Tersoff1988() = default;
 
-static __device__ void
-find_fr_and_frp(int i, const double* __restrict__ ters, double d12, double& fr, double& frp)
+static __device__ float find_fc(const Tersoff1988_Parameters& p, float r, float& fcp)
 {
-  fr = LDG(ters, i + A) * exp(-LDG(ters, i + LAMBDA) * d12);
-  frp = -LDG(ters, i + LAMBDA) * fr;
+  fcp = 0.0f;
+  if (r >= p.r2)
+    return 0.0f;
+  if (r <= p.r1)
+    return 1.0f;
+  const float lo = r - p.r1;
+  const float hi = p.r2 - r;
+  float s, c;
+  sincosf(0.5f * p.pi_factor * fminf(lo, hi), &s, &c);
+  fcp = -p.pi_factor * s * c;
+  return lo < hi ? c * c : s * s;
 }
 
-static __device__ void
-find_fa_and_fap(int i, const double* __restrict__ ters, double d12, double& fa, double& fap)
+static __device__ float find_g(const Tersoff1988_Parameters& p, float cosine, float& gp)
 {
-  fa = LDG(ters, i + B) * exp(-LDG(ters, i + MU) * d12);
-  fap = -LDG(ters, i + MU) * fa;
+  const float x = cosine - p.h;
+  const float x2 = x * x;
+  const float inv = 1.0f / (p.d2 + x2);
+  const float q = p.gamma_c2_over_d2 * inv;
+  gp = 2.0f * p.d2 * x * q * inv;
+  return p.gamma + q * x2;
 }
 
-static __device__ void find_fa(int i, const double* __restrict__ ters, double d12, double& fa)
+static __device__ float find_e(const Tersoff1988_Parameters& p, float delta, float& ep)
 {
-  fa = LDG(ters, i + B) * exp(-LDG(ters, i + MU) * d12);
-}
-
-static __device__ void
-find_fc_and_fcp(int i, const double* __restrict__ ters, double d12, double& fc, double& fcp)
-{
-  if (d12 < LDG(ters, i + R1)) {
-    fc = 1.0;
-    fcp = 0.0;
-  } else if (d12 < LDG(ters, i + R2)) {
-    fc = cos(LDG(ters, i + PI_FACTOR) * (d12 - LDG(ters, i + R1))) * 0.5 + 0.5;
-    fcp =
-      -sin(LDG(ters, i + PI_FACTOR) * (d12 - LDG(ters, i + R1))) * LDG(ters, i + PI_FACTOR) * 0.5;
-  } else {
-    fc = 0.0;
-    fcp = 0.0;
+  if (p.alpha == 0.0f) {
+    ep = 0.0f;
+    return 1.0f;
   }
-}
-
-static __device__ void find_fc(int i, const double* __restrict__ ters, double d12, double& fc)
-{
-  if (d12 < LDG(ters, i + R1)) {
-    fc = 1.0;
-  } else if (d12 < LDG(ters, i + R2)) {
-    fc = cos(LDG(ters, i + PI_FACTOR) * (d12 - LDG(ters, i + R1))) * 0.5 + 0.5;
-  } else {
-    fc = 0.0;
-  }
-}
-
-static __device__ void
-find_g_and_gp(int i, const double* __restrict__ ters, double cos, double& g, double& gp)
-{
-  double temp = LDG(ters, i + D2) + (cos - LDG(ters, i + H)) * (cos - LDG(ters, i + H));
-  g = LDG(ters, i + GAMMA) * (LDG(ters, i + ONE_PLUS_C2OVERD2) - LDG(ters, i + C2) / temp);
-  gp = LDG(ters, i + GAMMA) * (2.0 * LDG(ters, i + C2) * (cos - LDG(ters, i + H)) / (temp * temp));
-}
-
-static __device__ void find_g(int i, const double* __restrict__ ters, double cos, double& g)
-{
-  double temp = LDG(ters, i + D2) + (cos - LDG(ters, i + H)) * (cos - LDG(ters, i + H));
-  g = LDG(ters, i + GAMMA) * (LDG(ters, i + ONE_PLUS_C2OVERD2) - LDG(ters, i + C2) / temp);
-}
-
-static __device__ void
-find_e_and_ep(int i, const double* __restrict__ ters, double d12, double d13, double& e, double& ep)
-{
-  if (LDG(ters, i + ALPHA) < EPSILON) {
-    e = 1.0;
-    ep = 0.0;
-  } else {
-    double r = d12 - d13;
-    if (LDG(ters, i + M) > 2.0) {
-      e = exp(LDG(ters, i + ALPHA) * r * r * r);
-      ep = LDG(ters, i + ALPHA) * 3.0 * r * r * e;
-    } else {
-      e = exp(LDG(ters, i + ALPHA) * r);
-      ep = LDG(ters, i + ALPHA) * e;
-    }
-  }
-}
-
-static __device__ void
-find_e(int i, const double* __restrict__ ters, double d12, double d13, double& e)
-{
-  if (LDG(ters, i + ALPHA) < EPSILON) {
-    e = 1.0;
-  } else {
-    double r = d12 - d13;
-    if (LDG(ters, i + M) > 2.0) {
-      e = exp(LDG(ters, i + ALPHA) * r * r * r);
-    } else {
-      e = exp(LDG(ters, i + ALPHA) * r);
-    }
-  }
+  const float a = p.m == 3 ? p.alpha * delta * delta : p.alpha;
+  const float e = expf(a * delta);
+  ep = (p.m == 3 ? 3.0f * a : a) * e;
+  return e;
 }
 
 static __global__ void find_force_tersoff_step1(
@@ -281,62 +195,58 @@ static __global__ void find_force_tersoff_step1(
   const int* g_neighbor_number,
   const int* g_neighbor_list,
   const int* g_type,
-  const double* __restrict__ ters,
+  const Tersoff1988_Parameters* __restrict__ ters,
   const double* __restrict__ g_x,
   const double* __restrict__ g_y,
   const double* __restrict__ g_z,
-  double* g_b,
-  double* g_bp)
+  float* g_b,
+  float* g_bp)
 {
-  int num_types2 = num_types * num_types;
   int n1 = blockIdx.x * blockDim.x + threadIdx.x;
   if (n1 < number_of_particles) {
     int neighbor_number = g_neighbor_number[n1];
     int type1 = g_type[n1];
-    double x1 = LDG(g_x, n1);
-    double y1 = LDG(g_y, n1);
-    double z1 = LDG(g_z, n1);
+    double x1 = g_x[n1];
+    double y1 = g_y[n1];
+    double z1 = g_z[n1];
+    const int i = type1 * num_types * num_types;
+
     for (int i1 = 0; i1 < neighbor_number; ++i1) {
       int n2 = g_neighbor_list[n1 + number_of_particles * i1];
       int type2 = g_type[n2];
-      double x12 = g_x[n2] - x1;
-      double y12 = g_y[n2] - y1;
-      double z12 = g_z[n2] - z1;
-      apply_mic(box, x12, y12, z12);
-      double d12 = sqrt(x12 * x12 + y12 * y12 + z12 * z12);
-      double zeta = 0.0;
+      const int ij = i + type2 * num_types;
+      const auto& ijj = ters[ij + type2];
+      float x12, y12, z12;
+      apply_mic_and_cast_to_float(box, g_x[n2] - x1, g_y[n2] - y1, g_z[n2] - z1, x12, y12, z12);
+      const float d12 = sqrtf(x12 * x12 + y12 * y12 + z12 * z12);
+      float zeta = 0.0f;
       for (int i2 = 0; i2 < neighbor_number; ++i2) {
         int n3 = g_neighbor_list[n1 + number_of_particles * i2];
         if (n3 == n2) {
           continue;
         }
         int type3 = g_type[n3];
-        double x13 = g_x[n3] - x1;
-        double y13 = g_y[n3] - y1;
-        double z13 = g_z[n3] - z1;
-        apply_mic(box, x13, y13, z13);
-        double d13 = sqrt(x13 * x13 + y13 * y13 + z13 * z13);
-        double cos123 = (x12 * x13 + y12 * y13 + z12 * z13) / (d12 * d13);
-        double fc_ijk_13, g_ijk, e_ijk_12_13;
-        int ijk = type1 * num_types2 + type2 * num_types + type3;
-        if (d13 > LDG(ters, ijk * NUM_PARAMS + R2)) {
+        float x13, y13, z13;
+        apply_mic_and_cast_to_float(box, g_x[n3] - x1, g_y[n3] - y1, g_z[n3] - z1, x13, y13, z13);
+        const float d13 = sqrtf(x13 * x13 + y13 * y13 + z13 * z13);
+        const auto& ijk = ters[ij + type3];
+        if (d13 >= ijk.r2)
           continue;
-        }
-        find_fc(ijk * NUM_PARAMS, ters, d13, fc_ijk_13);
-        find_g(ijk * NUM_PARAMS, ters, cos123, g_ijk);
-        find_e(ijk * NUM_PARAMS, ters, d12, d13, e_ijk_12_13);
-        zeta += fc_ijk_13 * g_ijk * e_ijk_12_13;
+        const float inv = 1.0f / (d12 * d13);
+        const float cos123 = (x12 * x13 + y12 * y13 + z12 * z13) * inv;
+        float fcp, gp, ep;
+        const float fc13 = find_fc(ijk, d13, fcp);
+        zeta += fc13 * find_g(ijk, cos123, gp) * find_e(ijk, d12 - d13, ep);
       }
-      double bzn, b_ijj;
-      int ijj = type1 * num_types2 + type2 * num_types + type2;
-      bzn = pow(LDG(ters, ijj * NUM_PARAMS + BETA) * zeta, LDG(ters, ijj * NUM_PARAMS + EN));
-      b_ijj = pow(1.0 + bzn, LDG(ters, ijj * NUM_PARAMS + MINUS_HALF_OVER_N));
-      if (zeta < 1.0e-16) {
-        g_b[i1 * number_of_particles + n1] = 1.0;
-        g_bp[i1 * number_of_particles + n1] = 0.0;
+      const size_t index = i1 * number_of_particles + n1;
+      if (zeta < 1.0e-16f) {
+        g_b[index] = 1.0f;
+        g_bp[index] = 0.0f;
       } else {
-        g_b[i1 * number_of_particles + n1] = b_ijj;
-        g_bp[i1 * number_of_particles + n1] = -b_ijj * bzn * 0.5 / ((1.0 + bzn) * zeta);
+        const float bzn = powf(ijj.beta * zeta, ijj.n);
+        const float b12 = powf(1.0f + bzn, ijj.minus_half_over_n);
+        g_b[index] = b12;
+        g_bp[index] = -0.5f * b12 * bzn / ((1.0f + bzn) * zeta);
       }
     }
   }
@@ -345,62 +255,62 @@ static __global__ void find_force_tersoff_step1(
 static __global__ void find_force_tersoff_step2(
   const size_t number_of_particles,
   const int num_owned,
-  Box box,
+  const Box box,
   const int num_types,
   const int* g_neighbor_number,
   const int* g_neighbor_list,
   const int* g_type,
-  const double* __restrict__ ters,
-  const double* __restrict__ g_b,
-  const double* __restrict__ g_bp,
+  const Tersoff1988_Parameters* __restrict__ ters,
+  const float* __restrict__ g_b,
+  const float* __restrict__ g_bp,
   const double* __restrict__ g_x,
   const double* __restrict__ g_y,
   const double* __restrict__ g_z,
   double* g_potential,
-  double* g_f12x,
-  double* g_f12y,
-  double* g_f12z)
+  float* g_f12x,
+  float* g_f12y,
+  float* g_f12z)
 {
   int n1 = blockIdx.x * blockDim.x + threadIdx.x;
-  int num_types2 = num_types * num_types;
   if (n1 < number_of_particles) {
     int neighbor_number = g_neighbor_number[n1];
     int type1 = g_type[n1];
-    double x1 = LDG(g_x, n1);
-    double y1 = LDG(g_y, n1);
-    double z1 = LDG(g_z, n1);
-    double pot_energy = 0.0;
+    double x1 = g_x[n1];
+    double y1 = g_y[n1];
+    double z1 = g_z[n1];
+    const int i = type1 * num_types * num_types;
+    float potential_energy = 0.0f;
+
     for (int i1 = 0; i1 < neighbor_number; ++i1) {
       const size_t index = i1 * number_of_particles + n1;
       int n2 = g_neighbor_list[index];
       if (n1 >= num_owned && n2 >= num_owned)
         continue;
       int type2 = g_type[n2];
+      const int ij = i + type2 * num_types;
+      const auto& ijj = ters[ij + type2];
 
-      double x12 = g_x[n2] - x1;
-      double y12 = g_y[n2] - y1;
-      double z12 = g_z[n2] - z1;
-      apply_mic(box, x12, y12, z12);
-      double d12 = sqrt(x12 * x12 + y12 * y12 + z12 * z12);
-      double d12inv = 1.0 / d12;
-      double fc_ijj_12, fcp_ijj_12;
-      double fa_ijj_12, fap_ijj_12, fr_ijj_12, frp_ijj_12;
-      int ijj = type1 * num_types2 + type2 * num_types + type2;
-      find_fc_and_fcp(ijj * NUM_PARAMS, ters, d12, fc_ijj_12, fcp_ijj_12);
-      find_fa_and_fap(ijj * NUM_PARAMS, ters, d12, fa_ijj_12, fap_ijj_12);
-      find_fr_and_frp(ijj * NUM_PARAMS, ters, d12, fr_ijj_12, frp_ijj_12);
+      float x12, y12, z12;
+      apply_mic_and_cast_to_float(box, g_x[n2] - x1, g_y[n2] - y1, g_z[n2] - z1, x12, y12, z12);
+      const float d12 = sqrtf(x12 * x12 + y12 * y12 + z12 * z12);
+      const float d12inv = 1.0f / d12;
+      float fcp12;
+      const float fc12 = find_fc(ijj, d12, fcp12);
+      const float dr12 = d12 - ijj.r1;
+      const float fa12 = ijj.b * expf(-ijj.mu * dr12);
+      const float fr12 = ijj.a * expf(-ijj.lambda * dr12);
+      const float fap12 = -ijj.mu * fa12;
+      const float frp12 = -ijj.lambda * fr12;
 
-      double b12 = LDG(g_b, index);
-      double factor3 =
-        (fcp_ijj_12 * (fr_ijj_12 - b12 * fa_ijj_12) + fc_ijj_12 * (frp_ijj_12 - b12 * fap_ijj_12)) *
-        d12inv;
-      double f12x = x12 * factor3 * 0.5;
-      double f12y = y12 * factor3 * 0.5;
-      double f12z = z12 * factor3 * 0.5;
+      float b12 = g_b[index];
+      float factor3 = (fcp12 * (fr12 - b12 * fa12) + fc12 * (frp12 - b12 * fap12)) * d12inv;
+      float f12x = x12 * factor3 * 0.5f;
+      float f12y = y12 * factor3 * 0.5f;
+      float f12z = z12 * factor3 * 0.5f;
 
-      pot_energy += fc_ijj_12 * (fr_ijj_12 - b12 * fa_ijj_12) * 0.5;
+      potential_energy += fc12 * (fr12 - b12 * fa12) * 0.5f;
 
-      double bp12 = LDG(g_bp, index);
+      const float w12 = -fc12 * g_bp[index] * fa12;
       for (int i2 = 0; i2 < neighbor_number; ++i2) {
         const size_t index_2 = n1 + number_of_particles * i2;
         int n3 = g_neighbor_list[index_2];
@@ -408,55 +318,47 @@ static __global__ void find_force_tersoff_step2(
           continue;
         }
         int type3 = g_type[n3];
-        double x13 = g_x[n3] - x1;
-        double y13 = g_y[n3] - y1;
-        double z13 = g_z[n3] - z1;
-        apply_mic(box, x13, y13, z13);
-        double d13 = sqrt(x13 * x13 + y13 * y13 + z13 * z13);
-        double fc_ikk_13, fc_ijk_13, fa_ikk_13, fc_ikj_12, fcp_ikj_12;
-        int ikj = type1 * num_types2 + type3 * num_types + type2;
-        int ikk = type1 * num_types2 + type3 * num_types + type3;
-        int ijk = type1 * num_types2 + type2 * num_types + type3;
-        find_fc(ikk * NUM_PARAMS, ters, d13, fc_ikk_13);
-        find_fc(ijk * NUM_PARAMS, ters, d13, fc_ijk_13);
-        find_fa(ikk * NUM_PARAMS, ters, d13, fa_ikk_13);
-        find_fc_and_fcp(ikj * NUM_PARAMS, ters, d12, fc_ikj_12, fcp_ikj_12);
-        double bp13 = LDG(g_bp, index_2);
-        double one_over_d12d13 = 1.0 / (d12 * d13);
-        double cos123 = (x12 * x13 + y12 * y13 + z12 * z13) * one_over_d12d13;
-        double cos123_over_d12d12 = cos123 * d12inv * d12inv;
-        double g_ijk, gp_ijk;
-        find_g_and_gp(ijk * NUM_PARAMS, ters, cos123, g_ijk, gp_ijk);
+        float x13, y13, z13;
+        apply_mic_and_cast_to_float(box, g_x[n3] - x1, g_y[n3] - y1, g_z[n3] - z1, x13, y13, z13);
+        const float d13 = sqrtf(x13 * x13 + y13 * y13 + z13 * z13);
+        const int ik = i + type3 * num_types;
+        const auto& ijk = ters[ij + type3];
+        const auto& ikj = ters[ik + type2];
+        const auto& ikk = ters[ik + type3];
+        const float inv = 1.0f / (d12 * d13);
+        const float cos123 = (x12 * x13 + y12 * y13 + z12 * z13) * inv;
 
-        double g_ikj, gp_ikj;
-        find_g_and_gp(ikj * NUM_PARAMS, ters, cos123, g_ikj, gp_ikj);
+        float fcp, gp, ep;
+        const float fc_ijk = find_fc(ijk, d13, fcp);
+        const float g_ijk = find_g(ijk, cos123, gp);
+        const float e_ijk = find_e(ijk, d12 - d13, ep);
+        float dc = w12 * fc_ijk * gp * e_ijk;
+        float dr = w12 * fc_ijk * g_ijk * ep;
 
-        double e_ijk_12_13, ep_ijk_12_13;
-        find_e_and_ep(ijk * NUM_PARAMS, ters, d12, d13, e_ijk_12_13, ep_ijk_12_13);
+        const float fc13 = find_fc(ikk, d13, fcp);
+        const float fa13 = ikk.b * expf(-ikk.mu * (d13 - ikk.r1));
+        const float w13 = -fc13 * g_bp[index_2] * fa13;
+        const float fc_ikj = find_fc(ikj, d12, fcp);
+        const float g_ikj = find_g(ikj, cos123, gp);
+        const float e_ikj = find_e(ikj, d13 - d12, ep);
+        dc += w13 * fc_ikj * gp * e_ikj;
+        dr += w13 * g_ikj * (fcp * e_ikj - fc_ikj * ep);
+        dr *= d12inv;
 
-        double e_ikj_13_12, ep_ikj_13_12;
-        find_e_and_ep(ikj * NUM_PARAMS, ters, d13, d12, e_ikj_13_12, ep_ikj_13_12);
-
-        double dc = -fc_ijj_12 * bp12 * fa_ijj_12 * fc_ijk_13 * gp_ijk * e_ijk_12_13 +
-                    -fc_ikj_12 * bp13 * fa_ikk_13 * fc_ikk_13 * gp_ikj * e_ikj_13_12;
-        double dr = (-fc_ijj_12 * bp12 * fa_ijj_12 * fc_ijk_13 * g_ijk * ep_ijk_12_13 +
-                     (-fcp_ikj_12 * bp13 * fa_ikk_13 * g_ikj * e_ikj_13_12 +
-                      fc_ikj_12 * bp13 * fa_ikk_13 * g_ikj * ep_ikj_13_12) *
-                       fc_ikk_13) *
-                    d12inv;
-        double cos_d = x13 * one_over_d12d13 - x12 * cos123_over_d12d12;
-        f12x += (x12 * dr + dc * cos_d) * 0.5;
-        cos_d = y13 * one_over_d12d13 - y12 * cos123_over_d12d12;
-        f12y += (y12 * dr + dc * cos_d) * 0.5;
-        cos_d = z13 * one_over_d12d13 - z12 * cos123_over_d12d12;
-        f12z += (z12 * dr + dc * cos_d) * 0.5;
+        const float cos123_over_d12d12 = cos123 * d12inv * d12inv;
+        float cos_d = x13 * inv - x12 * cos123_over_d12d12;
+        f12x += (x12 * dr + dc * cos_d) * 0.5f;
+        cos_d = y13 * inv - y12 * cos123_over_d12d12;
+        f12y += (y12 * dr + dc * cos_d) * 0.5f;
+        cos_d = z13 * inv - z12 * cos123_over_d12d12;
+        f12z += (z12 * dr + dc * cos_d) * 0.5f;
       }
       g_f12x[index] = f12x;
       g_f12y[index] = f12y;
       g_f12z[index] = f12z;
     }
     if (n1 < num_owned) {
-      g_potential[n1] += pot_energy;
+      g_potential[n1] += potential_energy;
     }
   }
 }
