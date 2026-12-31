@@ -19,6 +19,13 @@
 #include "utilities/gpu_vector.cuh"
 #include <stdio.h>
 
+struct Tersoff1988_Parameters {
+  float a, b, lambda, mu, r1, r2, pi_factor;
+  float beta, n, minus_half_over_n;
+  float d2, h, gamma, gamma_c2_over_d2, alpha;
+  int m;
+};
+
 class Tersoff1988 : public Potential
 {
 public:
@@ -30,6 +37,6 @@ protected:
     const Force_Domain& domain, const Candidate_List& candidates, const Force_Context&) override;
 
   int num_types_;
-  GPU_Vector<double> ters_;
-  Angular_Workspace workspace_;
+  GPU_Vector<Tersoff1988_Parameters> ters_;
+  Typed_Angular_Workspace<float> workspace_;
 };

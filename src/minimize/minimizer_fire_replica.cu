@@ -26,8 +26,6 @@ Major contributors:
 #include "minimizer_fire_replica.cuh"
 #include "model/atom.cuh"
 #include "utilities/error.cuh"
-#include "utilities/gpu_macro.cuh"
-#include <cmath>
 
 Minimizer_FIRE_Replica::Minimizer_FIRE_Replica(
   const int number_of_atoms, const int number_of_steps, const double force_tolerance)
@@ -46,22 +44,18 @@ Minimizer_FIRE_Replica::Result Minimizer_FIRE_Replica::compute(
   reset_velocity(atom, stream);
   if (verbose)
     printf("\nEnergy minimization started.\n");
-  for (int step = 0; step < number_of_steps_; ++step) {
+  for (;;) {
     force.compute(box, atom, stream);
     const auto values = measure(atom, false, stream);
-    result.force_max = values.force_max;
-    result.total_potential = values.energy;
-    if (!std::isfinite(result.force_max) || !std::isfinite(result.total_potential))
-      PRINT_INPUT_ERROR("FIRE minimization encountered a non-finite value.");
-    if (step_fixed(values, step, verbose, atom, atom.position_per_atom, control, stream)) {
-      result.converged = true;
-      if (!(values.force_max < force_tolerance_))
-        result.force_max = 0.0;
+    result.converged = converged_fixed(values, result.steps, verbose);
+    if (result.converged || result.steps == number_of_steps_) {
+      result.force_max = values.force_max;
+      result.total_potential = values.energy;
       break;
     }
-    result.steps = step + 1;
+    advance(atom, atom.position_per_atom, control, stream);
+    ++result.steps;
   }
-  CHECK(gpuStreamSynchronize(stream));
   if (verbose)
     printf("Energy minimization finished.\n");
   return result;

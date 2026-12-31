@@ -16,8 +16,15 @@
 #pragma once
 #include "force/angular_workspace.cuh"
 #include "force/potential.cuh"
-#include "utilities/gpu_vector.cuh"
 #include <stdio.h>
+
+struct SW_Parameters {
+  static constexpr int max_types = 3;
+  static constexpr int num_pair_params = 7;
+  static constexpr int num_triplet_params = 2;
+  float pair[max_types * max_types][num_pair_params];
+  float triplet[max_types * max_types * max_types][num_triplet_params];
+};
 
 class SW : public Potential
 {
@@ -30,7 +37,6 @@ private:
     const Force_Domain& domain, const Candidate_List& candidates, const Force_Context&) override;
 
   int num_types_;
-  GPU_Vector<double> pair_params_;
-  GPU_Vector<double> triplet_params_;
-  Angular_Workspace workspace_;
+  SW_Parameters params_{};
+  Typed_Angular_Workspace<float> workspace_;
 };

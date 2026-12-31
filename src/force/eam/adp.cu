@@ -39,7 +39,7 @@ static void read_spline(
   std::vector<double> y;
   for (int i = 0; i < n; ++i) {
     double value;
-    if (!(input >> value) || !std::isfinite(value)) {
+    if (!(input >> value) || !std::isfinite(static_cast<float>(value))) {
       PRINT_INPUT_ERROR(
         ("Invalid ADP spline value at point " + std::to_string(i + 1) + " in " + filename).c_str());
     }
@@ -61,9 +61,19 @@ static void read_spline(
     const double dy = y[m + 1] - y[m];
     const double c2 = 3.0 * dy - 2.0 * s[m] - s[m + 1];
     const double c3 = s[m] + s[m + 1] - 2.0 * dy;
-    table.push_back({y[m], s[m] / dx, c2 / (dx * dx), c3 / (dx * dx * dx)});
+    table.push_back(
+      {static_cast<float>(y[m]),
+       static_cast<float>(s[m] / dx),
+       static_cast<float>(c2 / (dx * dx)),
+       static_cast<float>(c3 / (dx * dx * dx))});
+    const auto& spline = table.back();
+    if (
+      !std::isfinite(spline.c1) || !std::isfinite(2.0f * spline.c2) || !std::isfinite(spline.c3)) {
+      PRINT_INPUT_ERROR(
+        (std::string("ADP spline coefficient out of range in ") + filename).c_str());
+    }
   }
-  table.push_back({y[n - 1], 0.0, 0.0, 0.0});
+  table.push_back({static_cast<float>(y[n - 1]), 0.0f, 0.0f, 0.0f});
 }
 
 ADP::ADP(const char* file_potential) : Potential("ADP") { initialize(file_potential); }
@@ -101,6 +111,12 @@ void ADP::initialize(const char* filename)
     !(input >> nrho_ >> drho_ >> nr_ >> dr_ >> rc) || nrho_ < 2 || nr_ < 2 || drho_ <= 0.0 ||
     dr_ <= 0.0 || rc <= 0.0 || elements > INT_MAX / nrho_ || num_pairs > INT_MAX / nr_) {
     PRINT_INPUT_ERROR((std::string("Invalid ADP potential grid in ") + filename).c_str());
+  }
+
+  for (float value : {drho_, dr_, 1.0 / drho_, 1.0 / dr_}) {
+    if (!(value > 0.0f && std::isfinite(value))) {
+      PRINT_INPUT_ERROR((std::string("ADP grid spacing out of range in ") + filename).c_str());
+    }
   }
 
   std::vector<ADP_Data::Spline> F_rho, rho_r, phi_r, u_r, w_r;
@@ -141,17 +157,27 @@ void ADP::ensure_capacity(int number_of_atoms)
   }
 }
 
-static __device__ __forceinline__ void interpolate(
-  const ADP_Data::Spline* table, int index, double x_frac, double dx, double& y, double& yp)
+static __device__ __forceinline__ int
+radial_interval(float r, int nr, float dr, float inv_dr, float& t)
 {
-  const auto s = table[index];
-  const double t = x_frac * dx;
-  y = s.c0 + t * (s.c1 + t * (s.c2 + t * s.c3));
-  yp = s.c1 + t * (2.0 * s.c2 + 3.0 * t * s.c3);
+  const float pp = r * inv_dr + 1.0f;
+  int m = static_cast<int>(pp);
+  m = (m < 1) ? 1 : ((m > nr - 1) ? nr - 1 : m);
+  const float frac = (pp - m > 1.0f) ? 1.0f : (pp - m);
+  t = frac * dr;
+  return m - 1;
 }
 
-static __device__ __forceinline__ double
-interpolate_value(const ADP_Data::Spline* table, int index, double t)
+static __device__ __forceinline__ void
+interpolate(const ADP_Data::Spline* table, int index, float t, float& y, float& yp)
+{
+  const auto s = table[index];
+  y = s.c0 + t * (s.c1 + t * (s.c2 + t * s.c3));
+  yp = s.c1 + t * (2.0f * s.c2 + 3.0f * t * s.c3);
+}
+
+static __device__ __forceinline__ float
+interpolate_value(const ADP_Data::Spline* table, int index, float t)
 {
   const auto s = table[index];
   return s.c0 + t * (s.c1 + t * (s.c2 + t * s.c3));
@@ -170,11 +196,11 @@ static __global__ void find_force_adp_step1(
   const size_t candidate_stride,
   Neighbor_Error* error,
   const int nrho,
-  const double drho,
-  const double inv_drho,
+  const float drho,
+  const float inv_drho,
   const int nr,
-  const double dr,
-  const double inv_dr,
+  const float dr,
+  const float inv_dr,
   const double rc,
   const Box box,
   const int* __restrict__ g_NN,
@@ -189,9 +215,9 @@ static __global__ void find_force_adp_step1(
   const ADP_Data::Spline* __restrict__ rho_r,
   const ADP_Data::Spline* __restrict__ u_r,
   const ADP_Data::Spline* __restrict__ w_r,
-  double* __restrict__ g_Fp,
-  double* __restrict__ g_mu,
-  double* __restrict__ g_lambda,
+  float* __restrict__ g_Fp,
+  float* __restrict__ g_mu,
+  float* __restrict__ g_lambda,
   double* __restrict__ g_pe)
 {
   const int n1 = blockIdx.x * blockDim.x + threadIdx.x;
@@ -210,31 +236,27 @@ static __global__ void find_force_adp_step1(
   const double rc2 = rc * rc;
 
   int count = 0;
-  double rho = 0.0;
-  double mu_x = 0.0;
-  double mu_y = 0.0;
-  double mu_z = 0.0;
-  double lambda_xx = 0.0;
-  double lambda_yy = 0.0;
-  double lambda_zz = 0.0;
-  double lambda_xy = 0.0;
-  double lambda_xz = 0.0;
-  double lambda_yz = 0.0;
+  float rho = 0.0f;
+  float mu_x = 0.0f;
+  float mu_y = 0.0f;
+  float mu_z = 0.0f;
+  float lambda_xx = 0.0f;
+  float lambda_yy = 0.0f;
+  float lambda_zz = 0.0f;
+  float lambda_xy = 0.0f;
+  float lambda_xz = 0.0f;
+  float lambda_yz = 0.0f;
 
   for (int i1 = 0; i1 < NN; ++i1) {
     const int n2 = g_NL[i1 * candidate_stride + n1];
     const int type2 = g_type[n2];
-    const double x2 = g_x[n2];
-    const double y2 = g_y[n2];
-    const double z2 = g_z[n2];
+    double dx = x1 - g_x[n2];
+    double dy = y1 - g_y[n2];
+    double dz = z1 - g_z[n2];
 
-    double delx = x1 - x2;
-    double dely = y1 - y2;
-    double delz = z1 - z2;
+    apply_mic(box, dx, dy, dz);
 
-    apply_mic(box, delx, dely, delz);
-
-    const double d2 = delx * delx + dely * dely + delz * delz;
+    const double d2 = dx * dx + dy * dy + dz * dz;
     if (d2 >= rc2 || d2 <= 1.0e-24) {
       continue;
     }
@@ -242,29 +264,28 @@ static __global__ void find_force_adp_step1(
     if (count < MAX_EAM_NEIGHBORS)
       g_NL_local[count * stride + n1] = n2;
     ++count;
-    const double inv_r = rsqrt(d2);
-    const double d12 = d2 * inv_r;
-    const double pp = d12 * inv_dr + 1.0;
-    int m = static_cast<int>(pp);
-    m = (m < 1) ? 1 : ((m > nr - 1) ? nr - 1 : m);
-    const double frac = (pp - m > 1.0) ? 1.0 : (pp - m);
-    const int ir = m - 1;
-    const double interp_t = frac * dr;
+
+    const float delx = static_cast<float>(dx);
+    const float dely = static_cast<float>(dy);
+    const float delz = static_cast<float>(dz);
+    const float d12 = sqrtf(fmaf(delz, delz, fmaf(dely, dely, delx * delx)));
+    float interp_t;
+    const int ir = radial_interval(d12, nr, dr, inv_dr, interp_t);
 
     const int rho_offset = type2 * nr + ir;
     const int pair_offset = get_pair_index(type1, type2) * nr + ir;
 
     rho += interpolate_value(rho_r, rho_offset, interp_t);
-    const double u_val = interpolate_value(u_r, pair_offset, interp_t);
-    const double w_val = interpolate_value(w_r, pair_offset, interp_t);
+    const float u_val = interpolate_value(u_r, pair_offset, interp_t);
+    const float w_val = interpolate_value(w_r, pair_offset, interp_t);
 
     mu_x += u_val * delx;
     mu_y += u_val * dely;
     mu_z += u_val * delz;
 
-    const double delx2 = delx * delx;
-    const double dely2 = dely * dely;
-    const double delz2 = delz * delz;
+    const float delx2 = delx * delx;
+    const float dely2 = dely * dely;
+    const float delz2 = delz * delz;
     lambda_xx += w_val * delx2;
     lambda_yy += w_val * dely2;
     lambda_zz += w_val * delz2;
@@ -276,28 +297,28 @@ static __global__ void find_force_adp_step1(
   g_NN_local[n1] = checked_neighbor_count(n1, count, MAX_EAM_NEIGHBORS, Neighbor_Error::Eam, error);
 
   const int F_base = type1 * nrho;
-  const double pp = rho * inv_drho + 1.0;
+  const float pp = rho * inv_drho + 1.0f;
   int m = static_cast<int>(pp);
   m = (m < 1) ? 1 : ((m > nrho - 1) ? nrho - 1 : m);
-  const double frac = (pp - m > 1.0) ? 1.0 : (pp - m);
+  const float frac = (pp - m > 1.0f) ? 1.0f : (pp - m);
   const int irho = m - 1;
 
-  double F = 0.0;
-  double Fp = 0.0;
-  interpolate(F_rho, F_base + irho, frac, drho, F, Fp);
-  const double rho_max = (nrho - 1) * drho;
+  float F = 0.0f;
+  float Fp = 0.0f;
+  interpolate(F_rho, F_base + irho, frac * drho, F, Fp);
+  const float rho_max = (nrho - 1) * drho;
   if (rho > rho_max) {
     F += Fp * (rho - rho_max);
   }
 
-  const double mu_squared = mu_x * mu_x + mu_y * mu_y + mu_z * mu_z;
-  const double lambda_diagonal =
+  const float mu_squared = mu_x * mu_x + mu_y * mu_y + mu_z * mu_z;
+  const float lambda_diagonal =
     lambda_xx * lambda_xx + lambda_yy * lambda_yy + lambda_zz * lambda_zz;
-  const double lambda_offdiag =
+  const float lambda_offdiag =
     lambda_xy * lambda_xy + lambda_xz * lambda_xz + lambda_yz * lambda_yz;
-  const double nu = lambda_xx + lambda_yy + lambda_zz;
-  const double adp_energy =
-    0.5 * mu_squared + 0.5 * lambda_diagonal + lambda_offdiag - (nu * nu) / 6.0;
+  const float nu = lambda_xx + lambda_yy + lambda_zz;
+  const float adp_energy =
+    0.5f * mu_squared + 0.5f * lambda_diagonal + lambda_offdiag - (nu * nu) / 6.0f;
 
   if (n1 < owned) {
     g_pe[n1] += F + adp_energy;
@@ -320,15 +341,15 @@ static __global__ void find_force_adp_step2(
   const int N,
   const size_t stride,
   const int nr,
-  const double dr,
-  const double inv_dr,
+  const float dr,
+  const float inv_dr,
   const Box box,
   const int* __restrict__ g_NN,
   const int* __restrict__ g_NL,
   const int* __restrict__ g_type,
-  const double* __restrict__ g_Fp,
-  const double* __restrict__ g_mu,
-  const double* __restrict__ g_lambda,
+  const float* __restrict__ g_Fp,
+  const float* __restrict__ g_mu,
+  const float* __restrict__ g_lambda,
   const double* __restrict__ g_x,
   const double* __restrict__ g_y,
   const double* __restrict__ g_z,
@@ -355,127 +376,122 @@ static __global__ void find_force_adp_step2(
   const double y1 = g_y[n1];
   const double z1 = g_z[n1];
 
-  const double* mu_x = g_mu;
-  const double* mu_y = g_mu + stride;
-  const double* mu_z = g_mu + 2 * stride;
-  const double* lambda_xx = g_lambda;
-  const double* lambda_yy = g_lambda + stride;
-  const double* lambda_zz = g_lambda + 2 * stride;
-  const double* lambda_yz = g_lambda + 3 * stride;
-  const double* lambda_xz = g_lambda + 4 * stride;
-  const double* lambda_xy = g_lambda + 5 * stride;
+  const float* mu_x = g_mu;
+  const float* mu_y = g_mu + stride;
+  const float* mu_z = g_mu + 2 * stride;
+  const float* lambda_xx = g_lambda;
+  const float* lambda_yy = g_lambda + stride;
+  const float* lambda_zz = g_lambda + 2 * stride;
+  const float* lambda_yz = g_lambda + 3 * stride;
+  const float* lambda_xz = g_lambda + 4 * stride;
+  const float* lambda_xy = g_lambda + 5 * stride;
 
-  const double mu1_x = mu_x[n1];
-  const double mu1_y = mu_y[n1];
-  const double mu1_z = mu_z[n1];
-  const double lambda1_xx = lambda_xx[n1];
-  const double lambda1_yy = lambda_yy[n1];
-  const double lambda1_zz = lambda_zz[n1];
-  const double lambda1_yz = lambda_yz[n1];
-  const double lambda1_xz = lambda_xz[n1];
-  const double lambda1_xy = lambda_xy[n1];
+  const float mu1_x = mu_x[n1];
+  const float mu1_y = mu_y[n1];
+  const float mu1_z = mu_z[n1];
+  const float lambda1_xx = lambda_xx[n1];
+  const float lambda1_yy = lambda_yy[n1];
+  const float lambda1_zz = lambda_zz[n1];
+  const float lambda1_yz = lambda_yz[n1];
+  const float lambda1_xz = lambda_xz[n1];
+  const float lambda1_xy = lambda_xy[n1];
 
-  double fx = 0.0;
-  double fy = 0.0;
-  double fz = 0.0;
-  double pe = 0.0;
+  float fx = 0.0f;
+  float fy = 0.0f;
+  float fz = 0.0f;
+  float pe = 0.0f;
 
-  double s_sxx = 0.0;
-  double s_syy = 0.0;
-  double s_szz = 0.0;
-  double s_sxy = 0.0;
-  double s_sxz = 0.0;
-  double s_syz = 0.0;
-  double s_syx = 0.0;
-  double s_szx = 0.0;
-  double s_szy = 0.0;
+  float s_sxx = 0.0f;
+  float s_syy = 0.0f;
+  float s_szz = 0.0f;
+  float s_sxy = 0.0f;
+  float s_sxz = 0.0f;
+  float s_syz = 0.0f;
+  float s_syx = 0.0f;
+  float s_szx = 0.0f;
+  float s_szy = 0.0f;
 
-  const double Fp1 = g_Fp[n1];
+  const float Fp1 = g_Fp[n1];
   const int rho1_base = type1 * nr;
 
   for (int i1 = 0; i1 < NN; ++i1) {
     const int n2 = g_NL[i1 * stride + n1];
     const int type2 = g_type[n2];
-    const double x2 = g_x[n2];
-    const double y2 = g_y[n2];
-    const double z2 = g_z[n2];
+    double dx = x1 - g_x[n2];
+    double dy = y1 - g_y[n2];
+    double dz = z1 - g_z[n2];
 
-    double delx = x1 - x2;
-    double dely = y1 - y2;
-    double delz = z1 - z2;
+    apply_mic(box, dx, dy, dz);
 
-    apply_mic(box, delx, dely, delz);
-
-    const double d2 = delx * delx + dely * dely + delz * delz;
-    const double inv_r = rsqrt(d2);
-    const double d12 = d2 * inv_r;
-    const double pp = d12 * inv_dr + 1.0;
-    int m = static_cast<int>(pp);
-    m = (m < 1) ? 1 : ((m > nr - 1) ? nr - 1 : m);
-    const double frac = (pp - m > 1.0) ? 1.0 : (pp - m);
-    const int ir = m - 1;
+    const float delx = static_cast<float>(dx);
+    const float dely = static_cast<float>(dy);
+    const float delz = static_cast<float>(dz);
+    const float d12 = sqrtf(fmaf(delz, delz, fmaf(dely, dely, delx * delx)));
+    const float inv_r = 1.0f / d12;
+    float interp_t;
+    const int ir = radial_interval(d12, nr, dr, inv_dr, interp_t);
 
     const int rho2_base = type2 * nr;
     const int pair_offset = get_pair_index(type1, type2) * nr + ir;
 
-    double rho_unused, rho1_deriv, rho2_deriv;
-    interpolate(rho_r, rho2_base + ir, frac, dr, rho_unused, rho1_deriv);
-    interpolate(rho_r, rho1_base + ir, frac, dr, rho_unused, rho2_deriv);
+    float rho_unused, rho1_deriv, rho2_deriv;
+    interpolate(rho_r, rho2_base + ir, interp_t, rho_unused, rho1_deriv);
+    interpolate(rho_r, rho1_base + ir, interp_t, rho_unused, rho2_deriv);
 
-    double phi_rphi_val, phi_rphi_deriv, u_val, u_deriv, w_val, w_deriv;
-    interpolate(phi_r, pair_offset, frac, dr, phi_rphi_val, phi_rphi_deriv);
-    interpolate(u_r, pair_offset, frac, dr, u_val, u_deriv);
-    interpolate(w_r, pair_offset, frac, dr, w_val, w_deriv);
+    float phi_rphi_val, phi_rphi_deriv, u_val, u_deriv, w_val, w_deriv;
+    interpolate(phi_r, pair_offset, interp_t, phi_rphi_val, phi_rphi_deriv);
+    interpolate(u_r, pair_offset, interp_t, u_val, u_deriv);
+    interpolate(w_r, pair_offset, interp_t, w_val, w_deriv);
 
-    const double phi_val = phi_rphi_val * inv_r;
-    const double phi_deriv = phi_rphi_deriv * inv_r - phi_rphi_val * (inv_r * inv_r);
+    const float phi_val = phi_rphi_val * inv_r;
+    const float phi_deriv = phi_rphi_deriv * inv_r - phi_rphi_val * (inv_r * inv_r);
 
-    const double Fp2 = g_Fp[n2];
-    const double psip = Fp1 * rho1_deriv + Fp2 * rho2_deriv;
-    const double scalar = -(phi_deriv + psip);
+    const float Fp2 = g_Fp[n2];
+    const float psip = Fp1 * rho1_deriv + Fp2 * rho2_deriv;
+    const float scalar = -(phi_deriv + psip);
 
-    const double mu2_x = mu_x[n2];
-    const double mu2_y = mu_y[n2];
-    const double mu2_z = mu_z[n2];
+    const float mu2_x = mu_x[n2];
+    const float mu2_y = mu_y[n2];
+    const float mu2_z = mu_z[n2];
 
-    const double lambda2_xx = lambda_xx[n2];
-    const double lambda2_yy = lambda_yy[n2];
-    const double lambda2_zz = lambda_zz[n2];
-    const double lambda2_yz = lambda_yz[n2];
-    const double lambda2_xz = lambda_xz[n2];
-    const double lambda2_xy = lambda_xy[n2];
+    const float lambda2_xx = lambda_xx[n2];
+    const float lambda2_yy = lambda_yy[n2];
+    const float lambda2_zz = lambda_zz[n2];
+    const float lambda2_yz = lambda_yz[n2];
+    const float lambda2_xz = lambda_xz[n2];
+    const float lambda2_xy = lambda_xy[n2];
 
-    const double delmux = mu1_x - mu2_x;
-    const double delmuy = mu1_y - mu2_y;
-    const double delmuz = mu1_z - mu2_z;
-    const double trdelmu = delmux * delx + delmuy * dely + delmuz * delz;
+    const float delmux = mu1_x - mu2_x;
+    const float delmuy = mu1_y - mu2_y;
+    const float delmuz = mu1_z - mu2_z;
+    const float trdelmu = delmux * delx + delmuy * dely + delmuz * delz;
 
-    const double sumlamxx = lambda1_xx + lambda2_xx;
-    const double sumlamyy = lambda1_yy + lambda2_yy;
-    const double sumlamzz = lambda1_zz + lambda2_zz;
-    const double sumlamyz = lambda1_yz + lambda2_yz;
-    const double sumlamxz = lambda1_xz + lambda2_xz;
-    const double sumlamxy = lambda1_xy + lambda2_xy;
+    const float sumlamxx = lambda1_xx + lambda2_xx;
+    const float sumlamyy = lambda1_yy + lambda2_yy;
+    const float sumlamzz = lambda1_zz + lambda2_zz;
+    const float sumlamyz = lambda1_yz + lambda2_yz;
+    const float sumlamxz = lambda1_xz + lambda2_xz;
+    const float sumlamxy = lambda1_xy + lambda2_xy;
 
-    const double tradellam = sumlamxx * delx * delx + sumlamyy * dely * dely +
-                             sumlamzz * delz * delz + 2.0 * sumlamxy * delx * dely +
-                             2.0 * sumlamxz * delx * delz + 2.0 * sumlamyz * dely * delz;
-    const double nu = sumlamxx + sumlamyy + sumlamzz;
-    const double w_scale = w_deriv * d12 + 2.0 * w_val;
-    const double nu_w_third = (1.0 / 3.0) * nu * w_scale;
-    const double w_val_2 = 2.0 * w_val;
-    const double trdelmu_u_deriv_inv_r = trdelmu * u_deriv * inv_r;
-    const double w_deriv_inv_r_tradellam = w_deriv * inv_r * tradellam;
+    const float tradellam = sumlamxx * delx * delx + sumlamyy * dely * dely +
+                            sumlamzz * delz * delz + 2.0f * sumlamxy * delx * dely +
+                            2.0f * sumlamxz * delx * delz + 2.0f * sumlamyz * dely * delz;
+    const float nu = sumlamxx + sumlamyy + sumlamzz;
+    const float w_scale = w_deriv * d12 + 2.0f * w_val;
+    const float nu_w_third = (1.0f / 3.0f) * nu * w_scale;
+    const float w_val_2 = 2.0f * w_val;
+    const float trdelmu_u_deriv_inv_r = trdelmu * u_deriv * inv_r;
+    const float w_deriv_inv_r_tradellam = w_deriv * inv_r * tradellam;
 
-    const double force_total_x =
+    const float force_total_x =
       scalar * delx * inv_r - (delmux * u_val + trdelmu_u_deriv_inv_r * delx +
                                w_val_2 * (sumlamxx * delx + sumlamxy * dely + sumlamxz * delz) +
                                w_deriv_inv_r_tradellam * delx - nu_w_third * delx);
-    const double force_total_y =
+    const float force_total_y =
       scalar * dely * inv_r - (delmuy * u_val + trdelmu_u_deriv_inv_r * dely +
                                w_val_2 * (sumlamxy * delx + sumlamyy * dely + sumlamyz * delz) +
                                w_deriv_inv_r_tradellam * dely - nu_w_third * dely);
-    const double force_total_z =
+    const float force_total_z =
       scalar * delz * inv_r - (delmuz * u_val + trdelmu_u_deriv_inv_r * delz +
                                w_val_2 * (sumlamxz * delx + sumlamyz * dely + sumlamzz * delz) +
                                w_deriv_inv_r_tradellam * delz - nu_w_third * delz);
@@ -483,25 +499,22 @@ static __global__ void find_force_adp_step2(
     fx += force_total_x;
     fy += force_total_y;
     fz += force_total_z;
-    pe += 0.5 * phi_val;
+    pe += 0.5f * phi_val;
 
-    const double trmu2 = mu2_x * delx + mu2_y * dely + mu2_z * delz;
-    const double trlam2 = lambda2_xx * delx * delx + lambda2_yy * dely * dely +
-                          lambda2_zz * delz * delz + 2.0 * lambda2_xy * delx * dely +
-                          2.0 * lambda2_xz * delx * delz + 2.0 * lambda2_yz * dely * delz;
-    const double nu2 = lambda2_xx + lambda2_yy + lambda2_zz;
-    const double incoming_radial =
-      (-fma(0.5, phi_deriv, Fp2 * rho2_deriv) + trmu2 * u_deriv - w_deriv * trlam2) * inv_r +
-      (nu2 / 3.0) * w_scale;
-    const double incoming_fx =
-      incoming_radial * delx + u_val * mu2_x -
-      w_val_2 * (lambda2_xx * delx + lambda2_xy * dely + lambda2_xz * delz);
-    const double incoming_fy =
-      incoming_radial * dely + u_val * mu2_y -
-      w_val_2 * (lambda2_xy * delx + lambda2_yy * dely + lambda2_yz * delz);
-    const double incoming_fz =
-      incoming_radial * delz + u_val * mu2_z -
-      w_val_2 * (lambda2_xz * delx + lambda2_yz * dely + lambda2_zz * delz);
+    const float trmu2 = mu2_x * delx + mu2_y * dely + mu2_z * delz;
+    const float trlam2 = lambda2_xx * delx * delx + lambda2_yy * dely * dely +
+                         lambda2_zz * delz * delz + 2.0f * lambda2_xy * delx * dely +
+                         2.0f * lambda2_xz * delx * delz + 2.0f * lambda2_yz * dely * delz;
+    const float nu2 = lambda2_xx + lambda2_yy + lambda2_zz;
+    const float incoming_radial =
+      (-fmaf(0.5f, phi_deriv, Fp2 * rho2_deriv) + trmu2 * u_deriv - w_deriv * trlam2) * inv_r +
+      (nu2 / 3.0f) * w_scale;
+    const float incoming_fx = incoming_radial * delx + u_val * mu2_x -
+                              w_val_2 * (lambda2_xx * delx + lambda2_xy * dely + lambda2_xz * delz);
+    const float incoming_fy = incoming_radial * dely + u_val * mu2_y -
+                              w_val_2 * (lambda2_xy * delx + lambda2_yy * dely + lambda2_yz * delz);
+    const float incoming_fz = incoming_radial * delz + u_val * mu2_z -
+                              w_val_2 * (lambda2_xz * delx + lambda2_yz * dely + lambda2_zz * delz);
 
     s_sxx += delx * incoming_fx;
     s_syy += dely * incoming_fy;

@@ -6,7 +6,8 @@
 ========================
 
 Compute a cohesive energy curve.
-At each scaling factor, the atomic positions are relaxed in the fixed, scaled cell using steepest descent, with a force tolerance of :math:`10^{-5}` eV/Å and at most 1000 minimization steps.
+At each scaling factor, GPUMD relaxes the atomic positions while holding the scaled cell fixed.
+For each relaxation, the largest absolute force component must fall below :math:`3 \times 10^{-5}` eV/Å within 1000 steps.
 
 Syntax
 ------
@@ -25,7 +26,8 @@ For an axis-aligned orthogonal cell, these correspond to the x, y, z, xy, yz, zx
 Only ``direction=6`` scales the cell isotropically.
 
 The scaling factors are :math:`e_1+0.001n`, with :math:`n=0,\ldots,\operatorname{round}[1000(e_2-e_1)]`.
-Each point is generated from the cell and atomic positions present when the keyword is read, followed by relaxation at the fixed scaled cell.
+Each point starts from the cell and atomic positions present when the keyword is read.
+The scan leaves the original cell and positions unchanged.
 
 .. _cohesive_out:
 
@@ -35,7 +37,7 @@ Output
 .. index::
    single: cohesive.out (output file)
 
-Each calculation overwrites ``cohesive.out``.
+GPUMD overwrites ``cohesive.out`` only after all points have converged.
 Column 1 gives the scaling factor and column 2 gives the total potential energy in eV after relaxation at that scale.
 For the energy per atom, divide column 2 by the number of atoms.
 

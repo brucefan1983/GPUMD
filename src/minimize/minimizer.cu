@@ -37,8 +37,7 @@ static __global__ void reduce_properties(
   if (column == 0) {
     for (int i = t; i < 3 * n; i += 1024) {
       const double f = force[i];
-      if (f * f > sum)
-        sum = f * f;
+      sum = fmax(sum, isfinite(f) ? fabs(f) : INFINITY);
     }
   } else {
     const double* input = column == 1 ? energy : virial + (column - 2) * n;
@@ -127,7 +126,7 @@ Minimizer::Properties Minimizer::measure(Atom& atom, bool cell, gpuStream_t stre
   double result[width_max];
   combine(atom, width, result, stream, {0});
   Properties values = {};
-  values.force_max = std::sqrt(result[0]);
+  values.force_max = result[0];
   values.energy = result[1];
   if (cell)
     std::copy_n(result + 2, 9, values.virial);

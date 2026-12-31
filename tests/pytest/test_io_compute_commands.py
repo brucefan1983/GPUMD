@@ -252,7 +252,29 @@ def test_invalid_angular_rdf_options_are_rejected(
     assert expected_message in output, (
         f'compute_angular_rdf {options} did not report {expected_message!r}\n{output}')
 
-def test_elastic_cubic_symmetry(tmp_path, gpumd_command):
+
+def test_cohesive_relaxed_lj_pairs(tmp_path, gpumd_command):
+    import subprocess
+
+    (tmp_path / 'model.xyz').write_text(
+        '4\nLattice="12 0 0 0 12 0 0 0 12" Properties=species:S:1:pos:R:3 pbc="T T T"\n'
+        'Ar 2 2 2\nAr 2.99 2 2\nAr 7 7 7\nAr 8.1705 7 7\n')
+    (tmp_path / 'potential.txt').write_text('lj 1 Ar\n0.1 1.0 1.17\n')
+    (tmp_path / 'run.in').write_text('potential potential.txt\ncompute_cohesive 0.999 1.001 0\n')
+    result = subprocess.run([gpumd_command], cwd=tmp_path, capture_output=True, text=True,
+                            timeout=60)
+    assert result.returncode == 0, result.stdout + result.stderr
+    curve = np.loadtxt(tmp_path / 'cohesive.out')
+    assert curve.shape == (3, 2)
+    np.testing.assert_array_equal(curve[:, 0], [0.999, 1.0, 1.001])
+    np.testing.assert_allclose(curve[:, 1], [-0.2, -0.1, -0.1], rtol=0, atol=1e-6)
+
+
+@pytest.mark.parametrize('scale, expected', [
+    (1.0, [151.42453, 76.42211, 56.44935]),
+    (0.99, [161.02470, 82.32904, 57.00303]),
+])
+def test_elastic_cubic_symmetry(tmp_path, gpumd_command, scale, expected):
     """A relaxed cubic SW silicon crystal has three independent elastic constants."""
     from pathlib import Path
     import shutil
@@ -260,7 +282,13 @@ def test_elastic_cubic_symmetry(tmp_path, gpumd_command):
 
     root = Path(__file__).resolve().parents[2]
     fixture = root / 'tests/regression/gpumd/fixtures/systems/t10_si_elastic.xyz'
-    shutil.copyfile(fixture, tmp_path / 'model.xyz')
+    if scale == 1.0:
+        shutil.copyfile(fixture, tmp_path / 'model.xyz')
+    else:
+        from ase.io import read, write
+        atoms = read(fixture)
+        atoms.set_cell(atoms.cell * scale, scale_atoms=True)
+        write(tmp_path / 'model.xyz', atoms, format='extxyz')
     shutil.copyfile(root / 'potentials/sw/Si_Stillinger_1985.txt', tmp_path / 'potential.txt')
     (tmp_path / 'run.in').write_text('potential potential.txt\ncompute_elastic 0.01\n')
     result = subprocess.run([gpumd_command], cwd=tmp_path, capture_output=True, text=True,
@@ -279,3 +307,5 @@ def test_elastic_cubic_symmetry(tmp_path, gpumd_command):
     np.fill_diagonal(reference, [c11] * 3 + [c44] * 3)
     np.testing.assert_allclose(C, reference, rtol=0.02, atol=1.0)
     assert c11 > abs(c12) and c11 + 2 * c12 > 0 and c44 > 0
+    np.testing.assert_allclose([c11, c12, c44], expected, rtol=0, atol=0.05)
+    np.testing.assert_array_equal(C, C.T)

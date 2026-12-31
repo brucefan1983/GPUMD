@@ -124,7 +124,8 @@ struct Neighbor_Error {
     Pair,
     Eam,
     ThreeBody,
-    Mesh
+    Mesh,
+    Tersoff
   };
   int kind, atom, count, capacity;
 

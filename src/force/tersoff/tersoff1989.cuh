@@ -20,8 +20,8 @@
 #include <stdio.h>
 
 struct Tersoff1989_Parameters {
-  double a, b, lambda, mu, beta, n, c, d, c2, d2, h, r1, r2;
-  double pi_factor, one_plus_c2overd2, minus_half_over_n;
+  float a, b, lambda, mu, r1, r2, pi_factor;
+  float beta, n, d2, h, c2_over_d2, minus_half_over_n;
 };
 
 class Tersoff1989 : public Potential
@@ -34,8 +34,8 @@ protected:
   void compute_forces(
     const Force_Domain& domain, const Candidate_List& candidates, const Force_Context&) override;
 
-  Tersoff1989_Parameters ters0_;
-  Tersoff1989_Parameters ters1_;
-  Tersoff1989_Parameters ters2_;
-  Angular_Workspace workspace_;
+  Tersoff1989_Parameters ters0_{};
+  Tersoff1989_Parameters ters1_{};
+  Tersoff1989_Parameters ters2_{};
+  Typed_Angular_Workspace<float> workspace_;
 };

@@ -71,6 +71,7 @@ Stillinger-Weber
    sw <N> <symbols...>
    I J K epsilon sigma a lambda gamma costheta0 A B p q tol
 
+The SW potential supports up to three elements.
 After the header, use the 14-column `LAMMPS SW format <https://docs.lammps.org/pair_sw.html>`_ [Stillinger1985]_.
 Identify each triplet by its element symbols, with ``I`` at the center.
 Supply all :math:`N^3` triplets exactly once, in any order.
