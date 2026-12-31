@@ -28,8 +28,8 @@ Major contributors:
 #include "device_guard.cuh"
 #include "least_square.cuh"
 #include "parameters.cuh"
+#include "restart.cuh"
 #include "utilities/error.cuh"
-#include <chrono>
 
 static __global__ void initialize_curand_states(curandState* state, int N, int seed)
 {
@@ -115,8 +115,6 @@ Adam::Adam(Parameters& para)
 
   // initialize the CPU vectors
   parameters.resize(number_of_variables);
-  m.resize(number_of_variables, 0.0f);
-  v.resize(number_of_variables, 0.0f);
 
   // initialize the GPU vectors
   gpu_parameters.resize(number_of_variables);
@@ -172,32 +170,37 @@ static __global__ void gpu_create_paramters(
 void Adam::initialize_parameters(Parameters& para, const std::vector<Structure>& structures)
 {
   DeviceGuard guard(0);
-  FILE* fid_restart = fopen("gnep.restart", "r");
-  if (fid_restart == NULL) {
-    if (para.energy_shift) {
-      const auto shifts = fit_energy_shifts(structures, para.num_types);
-      para.energy_shift_gpu.copy_from_host(shifts.data());
-      for (int t = 0; t < para.num_types; ++t) {
-        printf("Energy shift for %s = %.9g eV/atom\n", para.elements[t].c_str(), shifts[t]);
-      }
+  if (para.energy_shift) {
+    const auto shifts = fit_energy_shifts(structures, para.num_types);
+    para.energy_shift_gpu.copy_from_host(shifts.data());
+    for (int t = 0; t < para.num_types; ++t) {
+      printf("Energy shift for %s = %.9g eV/atom\n", para.elements[t].c_str(), shifts[t]);
     }
-    gpu_create_paramters<<<(number_of_variables - 1) / 128 + 1, 128>>>(
-      para.dim,
-      para.num_types,
-      para.num_neurons1,
-      para.number_of_variables_ann,
-      para.number_of_variables,
-      para.energy_shift_gpu.data(),
-      curand_states.data(),
-      gpu_parameters.data());
-    GPU_CHECK_KERNEL
-  } else {
-    for (int n = 0; n < number_of_variables; ++n) {
-      int count = fscanf(fid_restart, "%f", &parameters[n]);
-      PRINT_SCANF_ERROR(count, 1, "Reading error for gnep.restart.");
+  }
+  gpu_create_paramters<<<(number_of_variables - 1) / 128 + 1, 128>>>(
+    para.dim,
+    para.num_types,
+    para.num_neurons1,
+    para.number_of_variables_ann,
+    para.number_of_variables,
+    para.energy_shift_gpu.data(),
+    curand_states.data(),
+    gpu_parameters.data());
+  GPU_CHECK_KERNEL
+}
+
+void Adam::restore(const GNEPRestart& state)
+{
+  DeviceGuard guard(0);
+  gpu_parameters.copy_from_host(state.parameters.data());
+  if (state.step > 0) {
+    if (state.beta1 != beta1 || state.beta2 != beta2 || state.eps != eps) {
+      PRINT_INPUT_ERROR("gnep.restart: incompatible Adam settings.");
     }
-    fclose(fid_restart);
-    gpu_parameters.copy_from_host(parameters.data());
+    step = state.step;
+    gpu_m.copy_from_host(state.m.data());
+    gpu_v.copy_from_host(state.v.data());
+    gpu_clipping.copy_from_host(&state.norm_average, 1);
   }
 }
 
@@ -244,17 +247,18 @@ void Adam::update_device(float lr, const double* local_gradient, const double* p
   step++;
 }
 
-bool Adam::output_parameters(const std::vector<float>& snapshot)
+void Adam::snapshot(GNEPRestart& state)
 {
-  FILE* fid = fopen("gnep.restart", "w");
-  if (fid == nullptr) {
-    return false;
-  }
-  for (float value : snapshot) {
-    fprintf(fid, "%15.7e\n", value);
-  }
-  const bool failed = ferror(fid);
-  return fclose(fid) == 0 && !failed;
+  DeviceGuard guard(0);
+  state.step = step;
+  state.beta1 = beta1;
+  state.beta2 = beta2;
+  state.eps = eps;
+  state.m.resize(number_of_variables);
+  state.v.resize(number_of_variables);
+  gpu_m.copy_to_host(state.m.data());
+  gpu_v.copy_to_host(state.v.data());
+  gpu_clipping.copy_to_host(&state.norm_average, 1);
 }
 
 float* Adam::get_parameters()
@@ -263,14 +267,3 @@ float* Adam::get_parameters()
   gpu_parameters.copy_to_host(parameters.data());
   return parameters.data();
 }
-
-#ifdef GNEP_TEST_DIAGNOSTICS
-void Adam::copy_moments_to_host(std::vector<float>& first, std::vector<float>& second)
-{
-  DeviceGuard guard(0);
-  first.resize(number_of_variables);
-  second.resize(number_of_variables);
-  gpu_m.copy_to_host(first.data());
-  gpu_v.copy_to_host(second.data());
-}
-#endif

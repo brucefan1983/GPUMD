@@ -88,6 +88,8 @@ static __global__ void reduce_configuration_gradients(
   }
 }
 
+static void read_gnep_model(Parameters& para, std::vector<float>& parameters);
+
 Fitness::Fitness(Parameters& para, Adam* adam) : optimizer(adam)
 {
   if (para.prediction == 0) {
@@ -117,10 +119,31 @@ Fitness::Fitness(Parameters& para, Adam* adam) : optimizer(adam)
   if (structures_train.empty()) {
     PRINT_INPUT_ERROR("train.xyz: expected at least one configuration.");
   }
-  if (para.prediction == 0) {
-    optimizer->initialize_parameters(para, structures_train);
-  }
+  std::vector<Structure> structures_test;
+  has_test_set = read_structures(false, para, structures_test);
   num_batches = (structures_train.size() - 1) / para.batch_size + 1;
+  if (para.prediction == 0) {
+    if (para.epoch > std::numeric_limits<int>::max() / num_batches) {
+      PRINT_INPUT_ERROR("gnep.in: too many optimizer updates.");
+    }
+    restart_.initialize(para, structures_train, structures_test, num_batches);
+    if (para.restart == 2 && restart_.parameters.empty()) {
+      restart_.parameters.resize(number_of_variables);
+      read_gnep_model(para, restart_.parameters);
+      for (float scale : para.q_scaler_cpu) {
+        if (!std::isfinite(scale) || scale <= 0.0f) {
+          PRINT_INPUT_ERROR("restart 2: invalid q_scaler in nep.txt.");
+        }
+      }
+      printf("Fine-tuning from nep.txt with saved q_scaler and a fresh optimizer.\n");
+    }
+    if (restart_.parameters.empty()) {
+      printf("Starting fresh GNEP training.\n");
+      optimizer->initialize_parameters(para, structures_train);
+    } else {
+      optimizer->restore(restart_);
+    }
+  }
   maximum_steps = num_batches * maximum_epochs;
   printf("Number of devices = %d\n", deviceCount);
   printf("Number of batches = %d\n", num_batches);
@@ -251,8 +274,6 @@ Fitness::Fitness(Parameters& para, Adam* adam) : optimizer(adam)
     batch_indices[batch_id] = batch_id;
   }
 
-  std::vector<Structure> structures_test;
-  has_test_set = read_structures(false, para, structures_test);
   if (has_test_set) {
     test_set = std::vector<Dataset>(1);
     print_line_1();
@@ -349,6 +370,9 @@ static void read_gnep_model(Parameters& para, std::vector<float>& parameters)
   }
   const auto header = get_tokens(input);
   if (!header.empty() && (header[0] == "nep5" || header[0] == "nep5_zbl")) {
+    if (!para.prediction) {
+      PRINT_INPUT_ERROR("restart 2 requires a format_version 1 nep.txt.");
+    }
     // Existing GNEP checkpoints store the training layout and an unused zero global bias.
     if (
       header.size() != para.elements.size() + 2 || header[1] != std::to_string(para.num_types) ||
@@ -674,11 +698,15 @@ void Fitness::compute(Parameters& para)
     int count = 0;
     int count_force = 0;
     int count_virial = 0;
-    int epoch = 0;
+    const int first_step = restart_.step;
+    int epoch = first_step / num_batches;
     std::chrono::steady_clock::time_point time_begin;
     float track_total_time = 0.0f;
     std::mt19937 shuffle_rng;
-    if (para.is_seed_set) {
+    if (first_step > 0) {
+      batch_indices = restart_.batch_indices;
+      shuffle_rng = restart_.shuffle_rng;
+    } else if (para.is_seed_set) {
       shuffle_rng.seed(static_cast<unsigned int>(para.seed));
     } else {
       std::random_device rd;
@@ -701,7 +729,7 @@ void Fitness::compute(Parameters& para)
       }
       check_output(failed_output);
     };
-    for (int step = 0; step < maximum_steps; ++step) {
+    for (int step = first_step; step < maximum_steps; ++step) {
       int batch_id = step % num_batches;
       if (batch_id == 0) {
         std::shuffle(batch_indices.begin(), batch_indices.end(), shuffle_rng);
@@ -726,7 +754,7 @@ void Fitness::compute(Parameters& para)
 
       if (needs_host_gradient(batch, peer)) {
 #ifdef GNEP_TEST_DIAGNOSTICS
-        if (step == 0) {
+        if (step == first_step) {
           for (size_t id = 0; id < batch.shards.size(); ++id) {
             const std::string filename =
               "gnep_diagnostic_gradient_device" + std::to_string(id) + ".txt";
@@ -745,7 +773,7 @@ void Fitness::compute(Parameters& para)
           global_gradient[variable] = static_cast<float>(reduced_gradient[variable]);
         }
 #ifdef GNEP_TEST_DIAGNOSTICS
-        if (step == 0) {
+        if (step == first_step) {
           write_diagnostic_values(
             "gnep_diagnostic_global_gradient.txt", global_gradient.data(), number_of_variables);
         }
@@ -776,7 +804,7 @@ void Fitness::compute(Parameters& para)
       const float mse_virial_train =
         batch.virial_components ? virial_sum / batch.virial_components : 0.0f;
 #ifdef GNEP_TEST_DIAGNOSTICS
-      if (step == 0) {
+      if (step == first_step) {
         const float mse_force_train = static_cast<float>(force_sum / (batch.num_atoms * 3.0));
         FILE* metrics = my_fopen("gnep_diagnostic_metrics.tsv", "w");
         fprintf(
@@ -816,16 +844,14 @@ void Fitness::compute(Parameters& para)
         parameters = optimizer->get_parameters();
       }
 #ifdef GNEP_TEST_DIAGNOSTICS
-      if (step == 0) {
+      if (step == first_step) {
         write_diagnostic_values(
           "gnep_diagnostic_updated_parameters.txt",
           optimizer->get_parameters(),
           number_of_variables);
-        std::vector<float> first_moment;
-        std::vector<float> second_moment;
-        optimizer->copy_moments_to_host(first_moment, second_moment);
-        write_diagnostic_values("gnep_diagnostic_first_moment.txt", first_moment);
-        write_diagnostic_values("gnep_diagnostic_second_moment.txt", second_moment);
+        optimizer->snapshot(restart_);
+        write_diagnostic_values("gnep_diagnostic_first_moment.txt", restart_.m);
+        write_diagnostic_values("gnep_diagnostic_second_moment.txt", restart_.v);
       }
 #endif
       const float step_seconds =
@@ -859,6 +885,7 @@ void Fitness::compute(Parameters& para)
         // Complete the previous checkpoint before publishing or reusing any host predictions.
         finish_output();
         if (!report) {
+          restart_.format_parameters(parameters, number_of_variables);
           write_snapshot(para, epoch, parameters);
           continue;
         }
@@ -877,18 +904,18 @@ void Fitness::compute(Parameters& para)
         if (training) {
           predict(para, parameters);
         }
-        // Only the host prediction arrays and this parameter snapshot belong to the writer.
-        auto save = [this,
-                     &failed_output,
-                     training,
-                     snapshot = std::vector<float>(parameters, parameters + number_of_variables)] {
+        // Freeze all state at the same update before the next epoch can change it.
+        optimizer->snapshot(restart_);
+        restart_.batch_indices = batch_indices;
+        restart_.shuffle_rng = shuffle_rng;
+        auto save = [this, &failed_output, &para, training, epoch, rate = lr] {
           if (has_test_set) {
             failed_output = write_predictions(false);
           }
           if (!failed_output && training) {
             failed_output = write_predictions(true);
           }
-          if (!failed_output && !Adam::output_parameters(snapshot)) {
+          if (!failed_output && !restart_.write(para.q_scaler_cpu, epoch, rate)) {
             failed_output = "gnep.restart";
           }
         };
@@ -1050,11 +1077,11 @@ void Fitness::write_gnep_txt(FILE* fid_gnep, Parameters& para, float* parameters
   fprintf(fid_gnep, "\n@ parameters %d\n", para.number_of_variables - para.num_types + 1);
   for (int t = 0; t < para.num_types; ++t) {
     for (int i = 0; i < stride - 1; ++i) {
-      fprintf(fid_gnep, "%.9g\n", parameters[t * stride + i]);
+      fputs(restart_.parameter_line(t * stride + i), fid_gnep);
     }
   }
   fprintf(fid_gnep, "0\n"); // Shared output bias.
-  visit_descriptor_indices(para, [&](int i) { fprintf(fid_gnep, "%.9g\n", parameters[i]); });
+  visit_descriptor_indices(para, [&](int i) { fputs(restart_.parameter_line(i), fid_gnep); });
 
   fprintf(fid_gnep, "@ q_scaler %d\n", para.dim);
   for (float scale : para.q_scaler_cpu) {
@@ -1120,6 +1147,10 @@ void Fitness::report_error(
       test_set[0].Nc,
       test_set[0].N,
       test_set[0].sum_virial_Nc * 6);
+  }
+  // Format the model while the GPU evaluates the test set.
+  restart_.format_parameters(parameters, number_of_variables);
+  if (has_test_set) {
     Dataset& test = test_set[0];
     test.collect_errors(para, false);
     float energy_sum = 0.0f;

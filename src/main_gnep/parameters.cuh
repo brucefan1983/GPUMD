@@ -61,6 +61,7 @@ public:
   float zbl_rc_inner; // inner cutoff for the universal ZBL potential
   float zbl_rc_outer; // outer cutoff for the universal ZBL potential
   int energy_shift;   // 1 for using energy shift for biased initialization of neural networks
+  int restart = -1;   // omitted: load an existing restart if present
   int prediction;     // 0=no, 1=yes
   bool use_typewise_cutoff_zbl;
   float typewise_cutoff_zbl_factor;

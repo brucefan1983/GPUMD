@@ -17,6 +17,7 @@
 #include "adam.cuh"
 #include "dataset.cuh"
 #include "potential.cuh"
+#include "restart.cuh"
 #include "utilities/gpu_vector.cuh"
 #include <memory>
 #include <stdio.h>
@@ -78,6 +79,7 @@ protected:
   std::vector<int> batch_indices;
 
 private:
+  GNEPRestart restart_;
   int output_threads_ = 1;
   std::vector<char> force_buffer_ = std::vector<char>(256 * 1024);
   void evaluate_shard(

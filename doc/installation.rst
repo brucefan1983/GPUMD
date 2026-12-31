@@ -194,7 +194,8 @@ predictions every 10 epochs. The reported training errors use predictions from
 the individual optimization steps. The prediction files use the parameters after
 the last update of the reported epoch. A single background writer finishes the
 prediction files and restart before the next report and before normal exit.
-Wait for the restart file to close before copying a complete set of outputs.
+The restart file is replaced atomically after the other outputs for that report
+have finished. An interrupted write leaves the previous restart available.
 
 Set ``output_interval N`` to a positive integer to report every ``N`` epochs
 and at the final epoch. Training predictions are written every ``10 N`` epochs.
@@ -224,7 +225,7 @@ Batch size and GPU partitioning do not change the objective.
 GNEP subtracts the output bias, so it initializes that bias around :math:`-e_t` and retains the random perturbation.
 The shifts do not modify labels or add a second offset when loading ``gnep.restart`` or predicting with ``nep.txt``.
 
-GNEP computes each descriptor's range over the entire training set, including all GPUs.
+For fresh training GNEP computes each descriptor's range over the entire training set, including all GPUs.
 It uses a scale of one for constant or numerically unresolved channels, which can occur for isolated atoms or symmetric cells.
 The threshold is 64 times single-precision machine epsilon times the larger of one and the maximum absolute descriptor value.
 All other channels use the reciprocal of their range.
@@ -234,7 +235,6 @@ Use ``potential nep.txt`` in ``run.in`` to run GPUMD directly with the trained m
 Training requires ``l_max`` from 2 to 8 and an angular cutoff of at least 3 Angstrom for each element.
 For ``prediction 1``, keep the same element order, descriptors, network size and ZBL settings as in training.
 GNEP can still read its older ``nep5`` and ``nep5_zbl`` files for prediction.
-The optimizer restart file ``gnep.restart`` retains its original layout.
 
 Run ``gnep`` from the directory containing the input files, using its full path or adding its directory to ``PATH``.
 GNEP uses all visible GPUs on one node. On CUDA systems, select them with ``CUDA_VISIBLE_DEVICES``, for example::
@@ -242,6 +242,67 @@ GNEP uses all visible GPUs on one node. On CUDA systems, select them with ``CUDA
   CUDA_VISIBLE_DEVICES=0 gnep
   CUDA_VISIBLE_DEVICES=0,1 gnep
   CUDA_VISIBLE_DEVICES=0,1,2,3 gnep
+
+Restarting GNEP training
+------------------------
+
+Use ``restart`` in ``gnep.in`` only for training. Use a separate working directory
+to keep the original outputs. Each run appends to ``loss.out`` and replaces
+the model, predictions and restart at the next report.
+
+* ``restart 0`` starts from scratch, ignoring an existing model or restart.
+* ``restart 1`` resumes the original training plan from the last complete
+  report in a version 2 ``gnep.restart``. Keep the same model, training and test
+  data (including order and labels), global batch, loss weights, optimizer,
+  learning-rate schedule and **original total** number of epochs.
+* ``restart 2`` starts a new training plan from a saved potential. It reads
+  the parameters and descriptor scales from a version 2 ``gnep.restart`` or,
+  if that file is absent, from a compatible ``format_version 1`` ``nep.txt``.
+  Keep the model and element order. You may change the data, seed, global
+  batch, losses, learning rates and number of epochs. Adam, clipping, batch
+  shuffling and the learning-rate schedule start over. Neither mode reapplies
+  ``energy_shift`` to a loaded potential.
+
+For example, if a run planned for 200 epochs stopped after saving epoch 100,
+keep the original settings and use the following lines to run epochs 101–200::
+
+  restart 1
+  epoch 200
+
+The next update uses the original schedule at the restored step. A run
+originally planned for 100 epochs has a different schedule and cannot be
+extended this way. After a completed run, use a new plan for fine-tuning,
+for example::
+
+  restart 2
+  epoch 100
+  start_lr 0.0001
+  stop_lr 1e-7
+
+This runs 100 new epochs with a new warmup and peak learning rate.
+A missing, corrupt or incompatible restart cannot silently start a fresh
+training run in either explicit loading mode.
+
+When ``restart`` is omitted, GNEP starts fresh if ``gnep.restart`` is absent,
+fine-tunes from a version 2 file if present, and accepts a legacy parameter-only
+file with the original behavior of recomputing descriptor scales. Recomputing
+scales can change the potential. Legacy files lack both scales and optimizer
+state. For fine-tuning an old model, use its matching ``nep.txt`` alone with
+``restart 2``.
+
+Version 2 keeps the original numeric parameter order, with enough digits to
+recover each single-precision value. Comment lines starting with ``#`` hold
+the version, model and plan settings, data fingerprints, descriptor scales,
+epoch, update count, last learning rate, Adam settings and moments, clipping
+average, batch permutation, shuffle generator state and a checksum. The saved
+permutation and generator take precedence over ``seed`` on exact resume.
+The GPU count can change. Floating-point reductions and differences between
+builds can affect bitwise reproducibility.
+
+The completed epoch in ``gnep.restart`` determines where training resumes.
+If a run stopped during output, ``loss.out`` can contain a row past that epoch.
+Use only the rows through the saved epoch when combining logs. Elapsed
+training time starts at zero in each process.
 
 Global batch size and multi-GPU efficiency
 ------------------------------------------

@@ -1486,6 +1486,10 @@ void GNEP::find_force(
       neighbors.z12_angular.data());
     GPU_CHECK_KERNEL
   }
+  if (calculate_q_scaler && para.restart > 0) {
+    // Keep the neighbor cache but use the descriptor scale from the loaded model.
+    return;
+  }
   // Stage the neighbor terms before the angular sums need this workspace.
   const int nr = paramb.n_max_radial + 1;
   const bool split_channels = grid_size <= data.sm_count;

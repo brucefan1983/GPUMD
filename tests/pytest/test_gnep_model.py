@@ -630,3 +630,103 @@ def test_gnep_prediction_write_failure(tmp_path, gnep):
     result = subprocess.run([gnep], cwd=tmp_path, capture_output=True, text=True, timeout=60)
     assert result.returncode == 1 and 'force_test.out' in result.stderr
     assert 'CUDA Error' not in result.stderr
+
+
+def _restart_run(gnep, folder, options='', *, success=True):
+    folder.mkdir(exist_ok=True)
+    structures = ''.join(
+        f'2\nLattice="16 0 0 0 16 0 0 0 16" energy={-0.1 * i} '
+        'Properties=species:S:1:pos:R:3:forces:R:3 '
+        + ('virial="1 0 0 0 2 0 0 0 3"' if i % 2 else '')
+        + f'\nGe 4 4 4 -1 0 0\nGe {6 + i / 10} 4 4 1 0 0\n'
+        for i in range(7)
+    )
+    if not (folder / 'train.xyz').exists():
+        (folder / 'train.xyz').write_text(structures)
+    (folder / 'test.xyz').write_text(structures)
+    (folder / 'gnep.in').write_text(
+        'type 1 Ge\ncutoff 5 4\nn_max 1 1\nbasis_size 1 1\nl_max 2\nneuron 3\n'
+        'batch 3\nepoch 13\nseed 42\nenergy_shift 1\n' + options
+    )
+    result = subprocess.run([gnep], cwd=folder, capture_output=True, text=True, timeout=60)
+    assert (result.returncode == 0) == success, result.stdout + result.stderr
+    return result.stdout + result.stderr
+
+
+@pytest.mark.parametrize('schedule', ['', 'lr_schedule shoulder\n', 'lr_cos_restart 1 1 3 2 0.8\n'])
+def test_gnep_exact_restart(gnep, tmp_path, schedule):
+    continuous, stopped, resumed = [tmp_path / name for name in ('full', 'stop', 'resume')]
+    _restart_run(gnep, continuous, schedule)
+    # An output error at epoch 10 leaves the preceding published state intact.
+    (stopped / 'force_train.out').mkdir(parents=True)
+    assert 'force_train.out' in _restart_run(gnep, stopped, schedule, success=False)
+    snapshot = (stopped / 'gnep.restart').read_bytes()
+    assert b'# progress 9 27 ' in snapshot
+    resumed.mkdir()
+    (resumed / 'gnep.restart').write_bytes(snapshot)
+    _restart_run(gnep, resumed, schedule + 'restart 1\n')
+    np.testing.assert_array_equal(
+        np.loadtxt(resumed / 'loss.out')[:, :9], np.loadtxt(continuous / 'loss.out')[9:, :9]
+    )
+    for name in ('gnep.restart', 'nep.txt', 'energy_test.out', 'force_test.out',
+                 'virial_test.out', 'force_train.out'):
+        assert (continuous / name).read_bytes() == (resumed / name).read_bytes()
+    assert 'already completed' in _restart_run(gnep, resumed, schedule + 'restart 1\n', success=False)
+
+
+def test_gnep_finetune(gnep, tmp_path):
+    trained = tmp_path / 'trained'
+    _restart_run(gnep, trained)
+    for source in ('gnep.restart', 'nep.txt'):
+        folder = tmp_path / source
+        folder.mkdir()
+        (folder / source).write_bytes((trained / source).read_bytes())
+        log = _restart_run(gnep, folder, 'restart 2\nstart_lr 0.0001\n')
+        assert 'Energy shift for' not in log
+        assert b'# progress 13 39 ' in (folder / 'gnep.restart').read_bytes()
+        assert np.loadtxt(folder / 'loss.out')[0, 8] == pytest.approx(0.0000667, abs=5e-8)
+        assert (folder / 'nep.txt').read_bytes().split(b'@ q_scaler')[1] == (
+            trained / 'nep.txt').read_bytes().split(b'@ q_scaler')[1]
+    for name in ('gnep.restart', 'nep.txt', 'force_test.out'):
+        assert (tmp_path / 'gnep.restart' / name).read_bytes() == (tmp_path / 'nep.txt' / name).read_bytes()
+
+
+def test_gnep_restart_validation(gnep, tmp_path):
+    restart = tmp_path / 'gnep.restart'
+    assert 'gnep.restart' in _restart_run(gnep, tmp_path, 'restart 1\n', success=False)
+    assert 'nep.txt' in _restart_run(gnep, tmp_path, 'restart 2\n', success=False)
+    restart.write_text('bad\n')
+    _restart_run(gnep, tmp_path, 'restart 0\n')
+    good = restart.read_bytes()
+    for source in (good[:-40], good.replace(b'# m ', b'# x '), good.split(b'#')[0]):
+        restart.write_bytes(source)
+        for mode in (1, 2):
+            assert 'gnep.restart' in _restart_run(gnep, tmp_path, f'restart {mode}\n', success=False)
+            assert restart.read_bytes() == source
+    restart.write_bytes(good)
+    for key in ('restart -1', 'restart 3', 'restart 1\nrestart 0', 'restart 2\nprediction 1',
+                'restart 1\nstart_lr 0.02', 'restart 2\nzbl 2.0'):
+        assert 'restart' in _restart_run(gnep, tmp_path, key + '\n', success=False)
+        assert restart.read_bytes() == good
+    with (tmp_path / 'train.xyz').open('a') as f:
+        f.write('1\nLattice="16 0 0 0 16 0 0 0 16" energy=0 '
+                'Properties=species:S:1:pos:R:3:forces:R:3\nGe 1 1 1 0 0 0\n')
+    assert 'train.xyz' in _restart_run(gnep, tmp_path, 'restart 1\n', success=False)
+    assert restart.read_bytes() == good
+    _restart_run(gnep, tmp_path, 'restart 2\n')
+
+
+def test_gnep_restart_compatibility(gnep, tmp_path):
+    _restart_run(gnep, tmp_path)
+    restart = tmp_path / 'gnep.restart'
+    saved = restart.read_bytes()
+    parameters = np.loadtxt(restart, dtype=np.float32)
+    assert parameters.ndim == 1 and np.isfinite(parameters).all()
+    assert 'Fine-tuning' in _restart_run(gnep, tmp_path)
+    tuned = restart.read_bytes()
+    restart.write_bytes(saved)
+    _restart_run(gnep, tmp_path, 'restart 2\n')
+    assert restart.read_bytes() == tuned
+    np.savetxt(restart, parameters, fmt='%15.7e')
+    assert 'Legacy gnep.restart' in _restart_run(gnep, tmp_path)
+    assert b'# gnep_restart_version 2\n' in restart.read_bytes()

@@ -48,6 +48,9 @@ Parameters::Parameters()
   if (is_lr_schedule_set && is_lr_cos_restart_set) {
     PRINT_INPUT_ERROR("lr_schedule and lr_cos_restart cannot be used together.");
   }
+  if (prediction && restart >= 0) {
+    PRINT_INPUT_ERROR("restart is only available for training.");
+  }
   if (is_zbl_set) {
     read_zbl_in();
   }
@@ -230,6 +233,13 @@ int Parameters::num_devices() const { return static_cast<int>(device_scalers.siz
 
 void Parameters::reduce_and_broadcast_scaler()
 {
+  if (restart > 0) {
+    for (int device_id = 0; device_id < num_devices(); ++device_id) {
+      DeviceGuard guard(device_id);
+      q_scaler_gpu(device_id).copy_from_host(q_scaler_cpu.data());
+    }
+    return;
+  }
 #ifndef USE_FIXED_SCALER
   std::vector<float> global_max(dim, -std::numeric_limits<float>::infinity());
   std::vector<float> global_min(dim, +std::numeric_limits<float>::infinity());
@@ -284,6 +294,9 @@ void Parameters::report_inputs()
   std::string calculation_mode_name = "train";
   if (prediction == 1) {
     calculation_mode_name = "predict";
+  }
+  if (restart >= 0) {
+    printf("    (input)   restart = %d.\n", restart);
   }
   if (is_prediction_set) {
     printf("    (input)   calculation mode = %s.\n", calculation_mode_name.c_str());
@@ -451,6 +464,12 @@ void Parameters::parse_one_keyword(std::vector<std::string>& tokens)
   }
   if (strcmp(param[0], "prediction") == 0) {
     parse_prediction(param, num_param);
+  } else if (strcmp(param[0], "restart") == 0) {
+    if (
+      restart >= 0 || num_param != 2 || !is_valid_int(param[1], &restart) || restart < 0 ||
+      restart > 2) {
+      PRINT_INPUT_ERROR("Specify restart once with 0 (fresh), 1 (resume), or 2 (fine-tune).");
+    }
   } else if (strcmp(param[0], "type") == 0) {
     parse_type(param, num_param);
   } else if (strcmp(param[0], "cutoff") == 0) {
