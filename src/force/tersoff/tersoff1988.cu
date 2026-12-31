@@ -27,6 +27,7 @@ Major contributors:
 #include "utilities/common.cuh"
 #include "utilities/error.cuh"
 #include "utilities/gpu_macro.cuh"
+#include <cmath>
 #include <vector>
 
 #define BLOCK_SIZE_FORCE 64
@@ -38,7 +39,7 @@ Tersoff1988::Tersoff1988(FILE* fid, int num_of_types) : Potential("Tersoff1988")
   printf("Use Tersoff-1988 (%d-element) potential with element(s):", num_types_);
   for (int n = 0; n < num_types_; ++n) {
     char atom_symbol[10];
-    int count = fscanf(fid, "%s", atom_symbol);
+    int count = fscanf(fid, "%9s", atom_symbol);
     PRINT_SCANF_ERROR(count, 1, "Reading error for Tersoff-1988 potential.");
     printf(" %s", atom_symbol);
   }
@@ -47,7 +48,6 @@ Tersoff1988::Tersoff1988(FILE* fid, int num_of_types) : Potential("Tersoff1988")
   int n_entries = num_types_ * num_types_ * num_types_;
   std::vector<Tersoff1988_Parameters> cpu_ters(n_entries);
 
-  char err[50] = "Error: Illegal Tersoff parameter.";
   rc = 0;
   int count;
   double a, b, lambda, mu, beta, n, c, d, h, r1, r2, m, alpha, gamma;
@@ -71,61 +71,23 @@ Tersoff1988::Tersoff1988(FILE* fid, int num_of_types) : Potential("Tersoff1988")
       &gamma);
     PRINT_SCANF_ERROR(count, 14, "Expected 14 numeric parameters per Tersoff-1988 triplet.");
 
-    int m_int = round(m);
-    if (a < 0.0) {
-      printf("%s A must be >= 0.\n", err);
-      exit(1);
-    }
-    if (b < 0.0) {
-      printf("%s B must be >= 0.\n", err);
-      exit(1);
-    }
-    if (lambda < 0.0) {
-      printf("%s Lambda must be >= 0.\n", err);
-      exit(1);
-    }
-    if (mu < 0.0) {
-      printf("%s Mu must be >= 0.\n", err);
-      exit(1);
-    }
-    if (beta < 0.0) {
-      printf("%s Beta must be >= 0.\n", err);
-      exit(1);
-    }
-    if (n < 0.0) {
-      printf("%s n must be >= 0.\n", err);
-      exit(1);
-    }
-    if (c < 0.0) {
-      printf("%s c must be >= 0.\n", err);
-      exit(1);
-    }
-    if (d < 0.0) {
-      printf("%s d must be >= 0.\n", err);
-      exit(1);
-    }
-    if (r1 < 0.0) {
-      printf("%s R must be >= 0.\n", err);
-      exit(1);
-    }
-    if (r2 < 0.0) {
-      printf("%s S must be >= 0.\n", err);
-      exit(1);
-    }
-    if (r2 < r1) {
-      printf("%s S-R must be >= 0.\n", err);
-      exit(1);
-    }
-    if (m_int != 3 && m_int != 1) {
-      printf("%s m must be 1 or 3.\n", err);
-      exit(1);
-    }
-    if (gamma < 0.0) {
-      printf("%s Gamma must be >= 0.\n", err);
-      exit(1);
-    }
-
+    const bool ijj = (i / num_types_) % num_types_ == i % num_types_;
     auto& p = cpu_ters[i];
+    p.n = n;
+    p.d2 = d * d;
+    if (!(a >= 0.0 && b >= 0.0 && lambda >= 0.0 && mu >= 0.0 && beta >= 0.0))
+      PRINT_INPUT_ERROR("Tersoff-1988 requires nonnegative A, B, lambda, mu and beta.");
+    if (n < 0.0 || (ijj && !(p.n > 0.0f)))
+      PRINT_INPUT_ERROR("Tersoff-1988 requires n > 0 for I J J and n >= 0 otherwise.");
+    if (!(c >= 0.0 && d > 0.0 && p.d2 > 0.0f && gamma >= 0.0))
+      PRINT_INPUT_ERROR("Tersoff-1988 requires c >= 0, d > 0 and gamma >= 0.");
+    if (!(r1 >= 0.0 && r2 >= r1))
+      PRINT_INPUT_ERROR("Tersoff-1988 requires 0 <= R <= S.");
+    if (!std::isfinite(alpha))
+      PRINT_INPUT_ERROR("Non-finite Tersoff-1988 alpha.");
+    if (m != 1.0 && m != 3.0)
+      PRINT_INPUT_ERROR("Tersoff-1988 requires m = 1 or 3.");
+
     p.r1 = r1;
     p.r2 = r2;
     p.pi_factor = p.r2 > p.r1 ? PI / (static_cast<double>(p.r2) - p.r1) : 0.0;
@@ -134,14 +96,20 @@ Tersoff1988::Tersoff1988(FILE* fid, int num_of_types) : Potential("Tersoff1988")
     p.a = a * exp(-lambda * p.r1);
     p.b = b * exp(-mu * p.r1);
     p.beta = beta;
-    p.n = n;
-    p.minus_half_over_n = n > 0.0 ? -0.5 / n : 0.0;
-    p.d2 = d * d;
+    p.minus_half_over_n = ijj ? -0.5 / n : 0.0;
     p.h = h;
     p.gamma = gamma;
     p.gamma_c2_over_d2 = gamma * c * c / (d * d);
     p.alpha = alpha < EPSILON ? 0.0 : alpha;
-    p.m = m_int;
+    p.m = static_cast<int>(m);
+    if (r2 > r1 && p.r2 == p.r1)
+      PRINT_INPUT_ERROR("Tersoff-1988 cutoff interval vanishes in single precision.");
+    for (float value : {p.a, p.b, p.lambda, p.mu, p.beta, p.n, p.minus_half_over_n})
+      if (!std::isfinite(value))
+        PRINT_INPUT_ERROR("Non-finite Tersoff-1988 pair parameter.");
+    for (float value : {p.d2, p.h, p.gamma, p.gamma_c2_over_d2, p.alpha, p.r2, p.pi_factor})
+      if (!std::isfinite(value))
+        PRINT_INPUT_ERROR("Non-finite Tersoff-1988 triplet parameter.");
     rc = r2 > rc ? r2 : rc;
   }
 
@@ -200,7 +168,8 @@ static __global__ void find_force_tersoff_step1(
   const double* __restrict__ g_y,
   const double* __restrict__ g_z,
   float* g_b,
-  float* g_bp)
+  float* g_bp,
+  Neighbor_Error* error)
 {
   int n1 = blockIdx.x * blockDim.x + threadIdx.x;
   if (n1 < number_of_particles) {
@@ -246,7 +215,10 @@ static __global__ void find_force_tersoff_step1(
         const float bzn = powf(ijj.beta * zeta, ijj.n);
         const float b12 = powf(1.0f + bzn, ijj.minus_half_over_n);
         g_b[index] = b12;
-        g_bp[index] = -0.5f * b12 * bzn / ((1.0f + bzn) * zeta);
+        const float denominator = (1.0f + bzn) * zeta;
+        if (!isfinite(denominator))
+          error->record(Neighbor_Error::Tersoff, n1, n2, 0);
+        g_bp[index] = -0.5f * b12 * bzn / denominator;
       }
     }
   }
@@ -269,7 +241,8 @@ static __global__ void find_force_tersoff_step2(
   double* g_potential,
   float* g_f12x,
   float* g_f12y,
-  float* g_f12z)
+  float* g_f12z,
+  Neighbor_Error* error)
 {
   int n1 = blockIdx.x * blockDim.x + threadIdx.x;
   if (n1 < number_of_particles) {
@@ -353,6 +326,8 @@ static __global__ void find_force_tersoff_step2(
         cos_d = z13 * inv - z12 * cos123_over_d12d12;
         f12z += (z12 * dr + dc * cos_d) * 0.5f;
       }
+      if (!isfinite(f12x) || !isfinite(f12y) || !isfinite(f12z))
+        error->record(Neighbor_Error::Tersoff, n1, n2, 0);
       g_f12x[index] = f12x;
       g_f12y[index] = f12y;
       g_f12z[index] = f12z;
@@ -369,6 +344,7 @@ void Tersoff1988::compute_forces(
   const size_t centers = domain.num_centers;
   const size_t stride = domain.position_stride;
   workspace_.prepare(domain, candidates, rc, true);
+  auto* error = neighbor_error_buffer(domain);
 
   const int grid_size = (domain.num_centers - 1) / BLOCK_SIZE_FORCE + 1;
   find_force_tersoff_step1<<<grid_size, BLOCK_SIZE_FORCE, 0, domain.stream>>>(
@@ -383,7 +359,8 @@ void Tersoff1988::compute_forces(
     domain.position + stride,
     domain.position + 2 * stride,
     workspace_.b.data(),
-    workspace_.bp.data());
+    workspace_.bp.data(),
+    error);
   GPU_CHECK_KERNEL
 
   find_force_tersoff_step2<<<grid_size, BLOCK_SIZE_FORCE, 0, domain.stream>>>(
@@ -403,7 +380,8 @@ void Tersoff1988::compute_forces(
     domain.potential,
     workspace_.f12x.data(),
     workspace_.f12y.data(),
-    workspace_.f12z.data());
+    workspace_.f12z.data(),
+    error);
   GPU_CHECK_KERNEL
 
   workspace_.sum_forces(domain);

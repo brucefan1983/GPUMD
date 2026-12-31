@@ -46,6 +46,9 @@ void Neighbor_Error::check() const
     snprintf(message, sizeof(message), "Missing reverse angular neighbor for atom %d.", atom);
   } else if (kind == Position) {
     snprintf(message, sizeof(message), "Non-finite position for atom %d.", atom);
+  } else if (kind == Tersoff) {
+    snprintf(
+      message, sizeof(message), "Tersoff numerical overflow for atoms %d and %d.", atom, count);
   } else if (kind == Mesh) {
     snprintf(message, sizeof(message), "Invalid PPPM mesh position for atom %d.", atom);
   } else if (kind == MissingBond) {
