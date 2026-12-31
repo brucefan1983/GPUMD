@@ -49,7 +49,7 @@ struct NEP_Measurement_Parameters {
 };
 
 struct NEP_Measurement_Data {
-  GPU_Vector<float> Fp, sum_fxyz, parameters;
+  GPU_Vector<float> parameters;
   GPU_Vector<int> NN_radial, NL_radial, NN_angular, NL_angular;
   GPU_Vector<int> type;
   GPU_Vector<NEP_Neighbor_Error> neighbor_error;

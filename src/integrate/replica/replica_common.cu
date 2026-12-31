@@ -58,7 +58,8 @@ std::string trim_left(const std::string& value)
   return first == std::string::npos ? std::string() : value.substr(first);
 }
 
-bool extract_quoted_value(const std::string& line, const std::string& key, std::string& value)
+static bool
+extract_quoted_value(const std::string& line, const std::string& key, std::string& value)
 {
   const std::string needle = key + "=\"";
   const size_t start = line.find(needle);
@@ -106,7 +107,7 @@ static void validate_xyz_pbc(const std::string& comment, const Box& reference, c
   }
 }
 
-void validate_xyz_box(const std::string& comment, const Box& reference, const char* mode)
+static void validate_xyz_box(const std::string& comment, const Box& reference, const char* mode)
 {
   validate_xyz_pbc(comment, reference, mode);
   std::string value, trailing;
@@ -134,13 +135,13 @@ void validate_xyz_box(const std::string& comment, const Box& reference, const ch
 
 const char RESTART_XYZ_PROPERTIES[] = "species:S:1:pos:R:3:mass:R:1:vel:R:3";
 
-bool parse_restart_xyz_properties(const std::string& properties, bool& natural_velocity)
+static bool parse_restart_xyz_properties(const std::string& properties, bool& natural_velocity)
 {
   natural_velocity = properties == "species:S:1:pos:R:3:mass:R:1:vel:R:3:vel_natural:R:3";
   return natural_velocity || properties == RESTART_XYZ_PROPERTIES;
 }
 
-bool read_restart_xyz_velocity(
+static bool read_restart_xyz_velocity(
   std::istream& input, const bool natural_velocity, std::vector<double>& velocity, const int atom)
 {
   const size_t n = velocity.size() / 3;

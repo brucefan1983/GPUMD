@@ -29,7 +29,6 @@ struct BlockPattern {
   std::vector<int> row_offsets;
   std::vector<int> columns;
 
-  size_t block_count() const { return columns.size(); }
   size_t value_count() const { return columns.size() * 9; }
 
   int find_block(const int row, const int column) const

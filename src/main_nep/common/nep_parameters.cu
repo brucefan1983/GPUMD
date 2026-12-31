@@ -22,10 +22,10 @@ Major contributors:
   Paul Erhart: Training on energy differences and combinations.
 ------------------------------------------------------------------------------*/
 
-#include "nep_elements.cuh"
 #include "nep_io.cuh"
 #include "nep_parameters.cuh"
 #include "utilities/common.cuh"
+#include "utilities/elements.cuh"
 #include "utilities/error.cuh"
 #include "utilities/gpu_macro.cuh"
 #include "utilities/nep_io/nep_file.cuh"
@@ -312,19 +312,11 @@ void NEP_Parameters::parse_type(const char** param, int num_param)
   }
   for (int n = 0; n < num_types; ++n) {
     elements.emplace_back(param[2 + n]);
-    bool is_valid_element = false;
-    int atomic_number = 0;
-    for (int m = 0; m < NUM_ELEMENTS; ++m) {
-      if (elements.back() == NEP_ELEMENTS[m]) {
-        is_valid_element = true;
-        atomic_number = m + 1;
-        break;
-      }
-    }
-    atomic_numbers.emplace_back(atomic_number);
-    if (!is_valid_element) {
+    const int atomic_number = find_atomic_number(elements.back());
+    if (atomic_number == 0 || atomic_number > NUM_ELEMENTS) {
       PRINT_INPUT_ERROR("Some element in nep.in is not in the periodic table.");
     }
+    atomic_numbers.emplace_back(atomic_number);
   }
 }
 

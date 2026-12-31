@@ -161,6 +161,14 @@ make_compact_model_file(const std::string& filename, const std::vector<std::stri
   return true;
 }
 
+static void remove_compact_nep_files()
+{
+  for (int n = 0; n < static_cast<int>(compact_files.size()); ++n) {
+    std::remove(compact_files[n].compact.c_str());
+  }
+  compact_files.clear();
+}
+
 void prepare_compact_nep_files(
   std::vector<std::string>& type_symbols,
   std::vector<int>& types,
@@ -268,12 +276,4 @@ std::string get_first_potential_filename(const RunInput& run_input)
     }
   }
   return "";
-}
-
-void remove_compact_nep_files()
-{
-  for (int n = 0; n < static_cast<int>(compact_files.size()); ++n) {
-    std::remove(compact_files[n].compact.c_str());
-  }
-  compact_files.clear();
 }

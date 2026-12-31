@@ -57,19 +57,17 @@ def test_same_seed_gives_the_same_model(tmp_path, nep_command):
         assert (first / name).read_text() == (second / name).read_text(), name
 
 
-def read_parameters(directory):
-    lines = (directory / 'nep.txt').read_text().splitlines()
-    return np.array([float(line) for line in lines if len(line.split()) == 1])
+def read_mu(directory):
+    return np.loadtxt(directory / 'nep.restart', skiprows=3, usecols=0)
 
 
 def test_seed_reaches_the_initial_mu(tmp_path, nep_command):
-    """After one generation with the smallest sigma0 the parameters lie within a few sigma0 of the
-    initial mu. Two seeds then give parameters far apart only if the initial mu takes the seed."""
-    keywords = {**KEYWORDS, 'generation': '1', 'sigma0': '0.01'}
+    """After one generation, the RMS difference for independent initial means is close to sqrt(2/3)."""
+    keywords = {**KEYWORDS, 'generation': '1'}
     first = train(tmp_path / 'first', nep_command, seed=1, keywords=keywords)
     second = train(tmp_path / 'second', nep_command, seed=2, keywords=keywords)
-    # the largest difference on this input is 2.8, or 0.06 with the initial mu from a fixed seed
-    assert np.max(np.abs(read_parameters(first) - read_parameters(second))) > 0.5
+    delta = read_mu(first) - read_mu(second)
+    assert np.sqrt(np.mean(delta ** 2)) > 0.5
 
 
 def test_seed_reaches_the_population_draws(tmp_path, nep_command):

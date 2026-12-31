@@ -38,9 +38,8 @@ static __global__ void find_descriptor_small_box(
   const float* __restrict__ g_y12_angular,
   const float* __restrict__ g_z12_angular,
   const bool is_polarizability,
-  double* g_pe,
   float* g_Fp,
-  double* g_virial,
+  double* g_response,
   float* g_sum_fxyz)
 {
   int n1 = blockIdx.x * blockDim.x + threadIdx.x + N1;
@@ -113,44 +112,29 @@ static __global__ void find_descriptor_small_box(
       }
     }
 
-    for (int d = 0; d < annmb.dim; ++d) {
-      q[d] = q[d] * annmb.q_scaler[d];
-    }
-
-    float F = 0.0f, Fp[MAX_DIM] = {0.0f};
-
-    if (is_polarizability) {
-      apply_ann_one_layer(
-        annmb.dim,
-        annmb.num_neurons1,
-        annmb.w0[t1] + annmb.pol_offset,
-        annmb.b0[t1] + annmb.pol_offset,
-        annmb.w1[t1] + annmb.pol_offset,
-        annmb.b1 + annmb.pol_offset,
-        q,
-        F,
-        Fp);
-      g_virial[n1] = F;
-      g_virial[n1 + N * 1] = F;
-      g_virial[n1 + N * 2] = F;
-
-      F = 0.0f;
-      for (int d = 0; d < annmb.dim; ++d) {
-        Fp[d] = 0.0f;
-      }
-    }
-
-    apply_ann_one_layer(
-      annmb.dim, annmb.num_neurons1, annmb.w0[t1], annmb.b0[t1], annmb.w1[t1], annmb.b1, q, F, Fp);
-    g_pe[n1] += F;
-
-    for (int d = 0; d < annmb.dim; ++d) {
-      g_Fp[d * N + n1] = Fp[d] * annmb.q_scaler[d];
-    }
+    evaluate_response_ann(annmb, t1, q, is_polarizability, N, g_Fp + n1, g_response + n1);
   }
 }
 
-static __global__ void find_force_radial_small_box(
+static __device__ __forceinline__ void add_response_small_box(
+  bool is_dipole, const float* r12, const float* f12, size_t N, double* response)
+{
+  if (is_dipole) {
+    const double r12_square = r12[0] * r12[0] + r12[1] * r12[1] + r12[2] * r12[2];
+    atomicAdd(response, -r12_square * f12[0]);
+    atomicAdd(response + N, -r12_square * f12[1]);
+    atomicAdd(response + 2 * N, -r12_square * f12[2]);
+  } else {
+    atomicAdd(response, -double(r12[0] * f12[0]));
+    atomicAdd(response + N, -double(r12[1] * f12[1]));
+    atomicAdd(response + 2 * N, -double(r12[2] * f12[2]));
+    atomicAdd(response + 3 * N, -double(r12[0] * f12[1]));
+    atomicAdd(response + 4 * N, -double(r12[1] * f12[2]));
+    atomicAdd(response + 5 * N, -double(r12[2] * f12[0]));
+  }
+}
+
+static __global__ void find_radial_response_small_box(
   NEP_Response::ParaMB paramb,
   NEP_Response::ANN annmb,
   const int N,
@@ -164,10 +148,7 @@ static __global__ void find_force_radial_small_box(
   const float* __restrict__ g_z12,
   const float* __restrict__ g_Fp,
   const bool is_dipole,
-  double* g_fx,
-  double* g_fy,
-  double* g_fz,
-  double* g_virial)
+  double* g_response)
 {
   int n1 = blockIdx.x * blockDim.x + threadIdx.x + N1;
   if (n1 < N2) {
@@ -200,52 +181,12 @@ static __global__ void find_force_radial_small_box(
           f12[d] += tmp12 * r12[d];
         }
       }
-      double s_sxx = 0.0;
-      double s_sxy = 0.0;
-      double s_sxz = 0.0;
-      double s_syx = 0.0;
-      double s_syy = 0.0;
-      double s_syz = 0.0;
-      double s_szx = 0.0;
-      double s_szy = 0.0;
-      double s_szz = 0.0;
-      if (is_dipole) {
-        double r12_square = r12[0] * r12[0] + r12[1] * r12[1] + r12[2] * r12[2];
-        s_sxx -= r12_square * f12[0];
-        s_syy -= r12_square * f12[1];
-        s_szz -= r12_square * f12[2];
-      } else {
-        s_sxx -= r12[0] * f12[0];
-        s_syy -= r12[1] * f12[1];
-        s_szz -= r12[2] * f12[2];
-      }
-      s_sxy -= r12[0] * f12[1];
-      s_sxz -= r12[0] * f12[2];
-      s_syz -= r12[1] * f12[2];
-      s_syx -= r12[1] * f12[0];
-      s_szx -= r12[2] * f12[0];
-      s_szy -= r12[2] * f12[1];
-
-      atomicAdd(&g_fx[n1], double(f12[0]));
-      atomicAdd(&g_fy[n1], double(f12[1]));
-      atomicAdd(&g_fz[n1], double(f12[2]));
-      atomicAdd(&g_fx[n2], double(-f12[0]));
-      atomicAdd(&g_fy[n2], double(-f12[1]));
-      atomicAdd(&g_fz[n2], double(-f12[2]));
-      atomicAdd(&g_virial[n2 + 0 * N], s_sxx);
-      atomicAdd(&g_virial[n2 + 1 * N], s_syy);
-      atomicAdd(&g_virial[n2 + 2 * N], s_szz);
-      atomicAdd(&g_virial[n2 + 3 * N], s_sxy);
-      atomicAdd(&g_virial[n2 + 4 * N], s_sxz);
-      atomicAdd(&g_virial[n2 + 5 * N], s_syz);
-      atomicAdd(&g_virial[n2 + 6 * N], s_syx);
-      atomicAdd(&g_virial[n2 + 7 * N], s_szx);
-      atomicAdd(&g_virial[n2 + 8 * N], s_szy);
+      add_response_small_box(is_dipole, r12, f12, N, g_response + n2);
     }
   }
 }
 
-static __global__ void find_force_angular_small_box(
+static __global__ void find_angular_response_small_box(
   NEP_Response::ParaMB paramb,
   NEP_Response::ANN annmb,
   const int N,
@@ -260,10 +201,7 @@ static __global__ void find_force_angular_small_box(
   const float* __restrict__ g_Fp,
   const float* __restrict__ g_sum_fxyz,
   const bool is_dipole,
-  double* g_fx,
-  double* g_fy,
-  double* g_fz,
-  double* g_virial)
+  double* g_response)
 {
   int n1 = blockIdx.x * blockDim.x + threadIdx.x + N1;
   if (n1 < N2) {
@@ -326,47 +264,7 @@ static __global__ void find_force_angular_small_box(
           sum_fxyz,
           f12);
       }
-      double s_sxx = 0.0;
-      double s_sxy = 0.0;
-      double s_sxz = 0.0;
-      double s_syx = 0.0;
-      double s_syy = 0.0;
-      double s_syz = 0.0;
-      double s_szx = 0.0;
-      double s_szy = 0.0;
-      double s_szz = 0.0;
-      if (is_dipole) {
-        double r12_square = r12[0] * r12[0] + r12[1] * r12[1] + r12[2] * r12[2];
-        s_sxx -= r12_square * f12[0];
-        s_syy -= r12_square * f12[1];
-        s_szz -= r12_square * f12[2];
-      } else {
-        s_sxx -= r12[0] * f12[0];
-        s_syy -= r12[1] * f12[1];
-        s_szz -= r12[2] * f12[2];
-      }
-      s_sxy -= r12[0] * f12[1];
-      s_sxz -= r12[0] * f12[2];
-      s_syz -= r12[1] * f12[2];
-      s_syx -= r12[1] * f12[0];
-      s_szx -= r12[2] * f12[0];
-      s_szy -= r12[2] * f12[1];
-
-      atomicAdd(&g_fx[n1], double(f12[0]));
-      atomicAdd(&g_fy[n1], double(f12[1]));
-      atomicAdd(&g_fz[n1], double(f12[2]));
-      atomicAdd(&g_fx[n2], double(-f12[0]));
-      atomicAdd(&g_fy[n2], double(-f12[1]));
-      atomicAdd(&g_fz[n2], double(-f12[2]));
-      atomicAdd(&g_virial[n2 + 0 * N], s_sxx);
-      atomicAdd(&g_virial[n2 + 1 * N], s_syy);
-      atomicAdd(&g_virial[n2 + 2 * N], s_szz);
-      atomicAdd(&g_virial[n2 + 3 * N], s_sxy);
-      atomicAdd(&g_virial[n2 + 4 * N], s_sxz);
-      atomicAdd(&g_virial[n2 + 5 * N], s_syz);
-      atomicAdd(&g_virial[n2 + 6 * N], s_syx);
-      atomicAdd(&g_virial[n2 + 7 * N], s_szx);
-      atomicAdd(&g_virial[n2 + 8 * N], s_szy);
+      add_response_small_box(is_dipole, r12, f12, N, g_response + n2);
     }
   }
 }

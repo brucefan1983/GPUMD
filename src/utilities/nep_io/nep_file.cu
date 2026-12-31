@@ -19,6 +19,8 @@ Major contributors:
 ------------------------------------------------------------------------------*/
 
 #include "nep_file.cuh"
+#include "utilities/common.cuh"
+#include "utilities/elements.cuh"
 #include <algorithm>
 #include <cmath>
 #include <iomanip>
@@ -74,22 +76,14 @@ static bool fail(std::string& error, const std::string& message, std::size_t lin
   return false;
 }
 
-static const char* const symbols[] = {
-  "H",  "He", "Li", "Be", "B",  "C",  "N",  "O",  "F",  "Ne", "Na", "Mg", "Al", "Si", "P",  "S",
-  "Cl", "Ar", "K",  "Ca", "Sc", "Ti", "V",  "Cr", "Mn", "Fe", "Co", "Ni", "Cu", "Zn", "Ga", "Ge",
-  "As", "Se", "Br", "Kr", "Rb", "Sr", "Y",  "Zr", "Nb", "Mo", "Tc", "Ru", "Rh", "Pd", "Ag", "Cd",
-  "In", "Sn", "Sb", "Te", "I",  "Xe", "Cs", "Ba", "La", "Ce", "Pr", "Nd", "Pm", "Sm", "Eu", "Gd",
-  "Tb", "Dy", "Ho", "Er", "Tm", "Yb", "Lu", "Hf", "Ta", "W",  "Re", "Os", "Ir", "Pt", "Au", "Hg",
-  "Tl", "Pb", "Bi", "Po", "At", "Rn", "Fr", "Ra", "Ac", "Th", "Pa", "U",  "Np", "Pu"};
-
 int NEP_File::atomic_number(const std::string& token)
 {
-  const auto name = lower(token);
-  for (size_t i = 0; i < sizeof(symbols) / sizeof(symbols[0]); ++i) {
-    if (lower(symbols[i]) == name)
-      return static_cast<int>(i + 1);
+  auto symbol = lower(token);
+  if (!symbol.empty() && symbol[0] >= 'a' && symbol[0] <= 'z') {
+    symbol[0] -= 'a' - 'A';
   }
-  return 0;
+  const int number = find_atomic_number(symbol);
+  return number <= NUM_ELEMENTS ? number : 0;
 }
 
 const char* NEP_File::angular_rank_error(int rank, int q123, int q233, int q134)
@@ -159,7 +153,7 @@ bool NEP_File::validate(std::string& error)
     if (!number) {
       return fail(error, "unknown element '" + element + "'.", 1);
     }
-    const std::string symbol = symbols[number - 1];
+    const std::string symbol = element_symbol(number);
     if (!seen_elements.insert(symbol).second) {
       return fail(error, "duplicate element '" + symbol + "'.", 1);
     }

@@ -21,6 +21,7 @@ Major contributors:
 
 #ifdef USE_NNAP
 #include "nnap.cuh"
+#include "utilities/elements.cuh"
 #include "utilities/error.cuh"
 #include "utilities/gpu_macro.cuh"
 #include "utilities/nep_utilities.cuh"
@@ -33,14 +34,6 @@ Major contributors:
 #include <string>
 
 #define BLOCK_SIZE_NNAP 256
-
-const std::string ELEMENTS[NUM_ELEMENTS] = {
-  "H",  "He", "Li", "Be", "B",  "C",  "N",  "O",  "F",  "Ne", "Na", "Mg", "Al", "Si", "P",  "S",
-  "Cl", "Ar", "K",  "Ca", "Sc", "Ti", "V",  "Cr", "Mn", "Fe", "Co", "Ni", "Cu", "Zn", "Ga", "Ge",
-  "As", "Se", "Br", "Kr", "Rb", "Sr", "Y",  "Zr", "Nb", "Mo", "Tc", "Ru", "Rh", "Pd", "Ag", "Cd",
-  "In", "Sn", "Sb", "Te", "I",  "Xe", "Cs", "Ba", "La", "Ce", "Pr", "Nd", "Pm", "Sm", "Eu", "Gd",
-  "Tb", "Dy", "Ho", "Er", "Tm", "Yb", "Lu", "Hf", "Ta", "W",  "Re", "Os", "Ir", "Pt", "Au", "Hg",
-  "Tl", "Pb", "Bi", "Po", "At", "Rn", "Fr", "Ra", "Ac", "Th", "Pa", "U",  "Np", "Pu"};
 
 #ifdef JVM_LIB_PATH
 #include <windows.h>
@@ -222,14 +215,8 @@ NNAP::NNAP(const char* setting_file, const char* nnap_file, int num_atoms)
       exit(1);
     }
     for (int n = 0; n < num_types_; ++n) {
-      int atomic_number = 0;
-      for (int m = 0; m < NUM_ELEMENTS; ++m) {
-        if (tokens[2 + n] == ELEMENTS[m]) {
-          atomic_number = m + 1;
-          break;
-        }
-      }
-      if (atomic_number == 0)
+      const int atomic_number = find_atomic_number(tokens[2 + n]);
+      if (atomic_number == 0 || atomic_number > NUM_ELEMENTS)
         PRINT_INPUT_ERROR("Unknown element in NNAP-ZBL.");
       zbl_.atomic_numbers[n] = atomic_number;
       printf("    type %d (%s with Z = %d).\n", n, tokens[2 + n].c_str(), zbl_.atomic_numbers[n]);

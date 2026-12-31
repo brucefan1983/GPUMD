@@ -42,14 +42,13 @@ Major contributors:
 #include "utilities/common.cuh"
 #include "utilities/error.cuh"
 #include "utilities/gpu_vector.cuh"
+#include "utilities/main_common.cuh"
 #include "utilities/read_file.cuh"
 #include <algorithm>
 #include <cmath>
 #include <cstdio>
 #include <cstring>
 #include <fstream>
-
-#define GPUMD_VERSION "5.6"
 
 #define ERRCODE 2
 #define ERR(e)                                                                                     \

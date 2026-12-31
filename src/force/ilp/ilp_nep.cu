@@ -37,14 +37,6 @@ Major contributors:
 #include <limits>
 #include <string>
 
-const std::string ELEMENTS[NUM_ELEMENTS] = {
-  "H",  "He", "Li", "Be", "B",  "C",  "N",  "O",  "F",  "Ne", "Na", "Mg", "Al", "Si", "P",  "S",
-  "Cl", "Ar", "K",  "Ca", "Sc", "Ti", "V",  "Cr", "Mn", "Fe", "Co", "Ni", "Cu", "Zn", "Ga", "Ge",
-  "As", "Se", "Br", "Kr", "Rb", "Sr", "Y",  "Zr", "Nb", "Mo", "Tc", "Ru", "Rh", "Pd", "Ag", "Cd",
-  "In", "Sn", "Sb", "Te", "I",  "Xe", "Cs", "Ba", "La", "Ce", "Pr", "Nd", "Pm", "Sm", "Eu", "Gd",
-  "Tb", "Dy", "Ho", "Er", "Tm", "Yb", "Lu", "Hf", "Ta", "W",  "Re", "Os", "Ir", "Pt", "Au", "Hg",
-  "Tl", "Pb", "Bi", "Po", "At", "Rn", "Fr", "Ra", "Ac", "Th", "Pa", "U",  "Np", "Pu"};
-
 static inline bool check_sublayer(const char* element)
 {
   return strcmp(element, "Mo") == 0 || strcmp(element, "S") == 0 || strcmp(element, "Se") == 0 ||
@@ -135,7 +127,6 @@ ILP_NEP::ILP_NEP(FILE* fid_ilp, FILE* fid_nep_map, int num_types, int num_atoms)
       ilp_para_.z0[n][m] = beta;
       ilp_para_.lambda[n][m] = alpha / beta;
       ilp_para_.delta2inv[n][m] = 1.0 / (delta * delta);
-      ilp_para_.S[n][m] = S;
       ilp_data_.set_cutoffs(n, m, rcut_ilp, rcut_global, rc);
       ilp_para_.rcut_global[n][m] = rcut_global;
       float meV = 1e-3 * S;
@@ -188,13 +179,7 @@ ILP_NEP::ILP_NEP(FILE* fid_ilp, FILE* fid_nep_map, int num_types, int num_atoms)
     }
 
     for (int n = 0; n < parambs_[i].num_types; ++n) {
-      int atomic_number = 0;
-      for (int m = 0; m < NUM_ELEMENTS; ++m) {
-        if (model.elements[n] == ELEMENTS[m]) {
-          atomic_number = m + 1;
-          break;
-        }
-      }
+      const int atomic_number = NEP_File::atomic_number(model.elements[n]);
       printf("    type %d (%s with Z = %d).\n", n, model.elements[n].c_str(), atomic_number);
 
       for (int m = 0; m < num_types; ++m) {
@@ -742,7 +727,6 @@ static __device__ void calc_normal_cbn(
         }
       }
     }
-  } else {
   }
 }
 

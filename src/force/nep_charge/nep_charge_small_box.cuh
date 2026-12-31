@@ -40,7 +40,6 @@ static __global__ void find_descriptor_small_box(
   float* g_Fp,
   float* g_charge,
   float* g_charge_derivative,
-  double* g_virial,
   float* g_sum_fxyz)
 {
   int n1 = blockIdx.x * blockDim.x + threadIdx.x;
@@ -149,7 +148,6 @@ static __global__ void find_descriptor_small_box(
 static __global__ void find_force_charge_real_space_small_box(
   const int N,
   const Charge_Para charge_para,
-  const Box box,
   const int* g_NN,
   const int* g_NL,
   const float* g_charge,

@@ -86,7 +86,7 @@ public:
     auto& model = models_[device];
     if (!model)
       model = std::make_unique<NEP_Model>(file, verbose);
-    append(std::make_unique<NEP>(*model, 1));
+    append(std::make_unique<NEP>(*model));
     CHECK(gpuStreamSynchronize(nullptr));
   }
 

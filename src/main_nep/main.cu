@@ -33,8 +33,6 @@ Major contributors:
 #include <time.h>
 #include <vector>
 
-void print_welcome_information(void);
-
 static void predict(Parameters& para, Potential& potential, Fitness& fitness)
 {
   print_line_1();
@@ -51,7 +49,7 @@ int main(int argc, char* argv[])
   (void)argc;
   (void)argv;
 
-  print_welcome_information();
+  print_welcome_banner("nep");
   print_gpu_information();
 
   print_line_1();
@@ -93,16 +91,4 @@ int main(int argc, char* argv[])
   print_line_2();
 
   return EXIT_SUCCESS;
-}
-
-void print_welcome_information(void)
-{
-  printf("\n");
-  printf("***************************************************************\n");
-  printf("*                 Welcome to use GPUMD                        *\n");
-  printf("*    (Graphics Processing Units Molecular Dynamics)           *\n");
-  printf("*                   version 5.9.1                             *\n");
-  printf("*              This is the nep executable                     *\n");
-  printf("***************************************************************\n");
-  printf("\n");
 }

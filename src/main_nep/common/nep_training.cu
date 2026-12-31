@@ -99,17 +99,13 @@ void NEP_Training::prepare_datasets(
   }
   printf("Number of devices = %d\n", deviceCount);
   printf("Number of batches = %d\n", num_batches);
-  int batch_size_old = para.batch_size;
-  para.batch_size = (structures_train.size() - 1) / num_batches + 1;
-  if (batch_size_old != para.batch_size) {
-    printf("Hello, I changed the batch_size from %d to %d.\n", batch_size_old, para.batch_size);
-  }
+
   std::vector<int> batch_sizes(num_batches);
   for (int batch_id = 0; batch_id < num_batches; ++batch_id) {
     batch_sizes[batch_id] = get_batch_size(batch_id, structures_train.size(), num_batches);
   }
 
-  reader.prepare_train(structures_train, batch_size_old, num_batches, batch_sizes);
+  reader.prepare_train(structures_train, para.batch_size, num_batches, batch_sizes);
 
   train_set.resize(num_batches);
   for (int batch_id = 0; batch_id < num_batches; ++batch_id) {

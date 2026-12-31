@@ -266,9 +266,6 @@ void Spin_Ensemble::compute2(
     if (!midpoint)
       prepare_pressure_virial(atom);
     lattice_->compute2(dt, step, steps, group, box, atom, thermo, force);
-    energy_transferred[0] = lattice_->energy_transferred[0];
-    energy_transferred[1] = lattice_->energy_transferred[1];
-    energy_transferred_n = lattice_->energy_transferred_n;
   } else {
     if (spin_lattice_enabled_) {
       velocity_verlet(false, dt, group, atom);

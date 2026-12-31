@@ -25,6 +25,7 @@ Major contributors:
 #include "measure/sample.cuh"
 #include "model/atom.cuh"
 #include "model/box.cuh"
+#include "utilities/elements.cuh"
 #include "utilities/error.cuh"
 #include "utilities/gpu_macro.cuh"
 #include "utilities/read_file.cuh"
@@ -89,12 +90,7 @@ inline std::vector<std::string> split_commas(const std::string& text)
 
 inline bool is_element_symbol(const std::string& symbol)
 {
-  static const std::vector<std::string> symbols = split_commas(
-    "H,He,Li,Be,B,C,N,O,F,Ne,Na,Mg,Al,Si,P,S,Cl,Ar,K,Ca,Sc,Ti,V,Cr,Mn,Fe,Co,Ni,Cu,Zn,Ga,Ge,As,Se,"
-    "Br,Kr,Rb,Sr,Y,Zr,Nb,Mo,Tc,Ru,Rh,Pd,Ag,Cd,In,Sn,Sb,Te,I,Xe,Cs,Ba,La,Ce,Pr,Nd,Pm,Sm,Eu,Gd,Tb,Dy,"
-    "Ho,Er,Tm,Yb,Lu,Hf,Ta,W,Re,Os,Ir,Pt,Au,Hg,Tl,Pb,Bi,Po,At,Rn,Fr,Ra,Ac,Th,Pa,U,Np,Pu,Am,Cm,Bk,Cf,"
-    "Es,Fm,Md,No,Lr,Rf,Db,Sg,Bh,Hs,Mt,Ds,Rg,Cn,Nh,Fl,Mc,Lv,Ts,Og,X");
-  return std::find(symbols.begin(), symbols.end(), symbol) != symbols.end();
+  return symbol == "X" || find_atomic_number(symbol) != 0;
 }
 
 inline bool parse_bool(const std::string& text, bool& value)

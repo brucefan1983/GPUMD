@@ -42,14 +42,6 @@ Major contributors:
 #include <string>
 #include <vector>
 
-const std::string ELEMENTS[NUM_ELEMENTS] = {
-  "H",  "He", "Li", "Be", "B",  "C",  "N",  "O",  "F",  "Ne", "Na", "Mg", "Al", "Si", "P",  "S",
-  "Cl", "Ar", "K",  "Ca", "Sc", "Ti", "V",  "Cr", "Mn", "Fe", "Co", "Ni", "Cu", "Zn", "Ga", "Ge",
-  "As", "Se", "Br", "Kr", "Rb", "Sr", "Y",  "Zr", "Nb", "Mo", "Tc", "Ru", "Rh", "Pd", "Ag", "Cd",
-  "In", "Sn", "Sb", "Te", "I",  "Xe", "Cs", "Ba", "La", "Ce", "Pr", "Nd", "Pm", "Sm", "Eu", "Gd",
-  "Tb", "Dy", "Ho", "Er", "Tm", "Yb", "Lu", "Hf", "Ta", "W",  "Re", "Os", "Ir", "Pt", "Au", "Hg",
-  "Tl", "Pb", "Bi", "Po", "At", "Rn", "Fr", "Ra", "Ac", "Th", "Pa", "U",  "Np", "Pu"};
-
 NEP_Charge_VDW_Model::NEP_Charge_VDW_Model(const char* file_potential, const RunInput& run_input)
 {
   for (const auto& line : run_input.lines()) {
@@ -80,13 +72,7 @@ NEP_Charge_VDW_Model::NEP_Charge_VDW_Model(const char* file_potential, const Run
     paramb_.num_types == 1 ? "" : "s");
 
   for (int n = 0; n < paramb_.num_types; ++n) {
-    int atomic_number = 0;
-    for (int m = 0; m < NUM_ELEMENTS; ++m) {
-      if (model.elements[n] == ELEMENTS[m]) {
-        atomic_number = m + 1;
-        break;
-      }
-    }
+    const int atomic_number = NEP_File::atomic_number(model.elements[n]);
     zbl_.atomic_numbers[n] = atomic_number;
     annmb_.c6_ref_sqrt[n] = c6_ref_sqrt[atomic_number - 1];
     printf("    type %d (%s with Z = %d).\n", n, model.elements[n].c_str(), atomic_number);

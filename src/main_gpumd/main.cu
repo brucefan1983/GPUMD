@@ -27,11 +27,9 @@ Major contributors:
 #include <cstdio>
 #include <cstdlib>
 
-void print_welcome_information();
-
 int main()
 {
-  print_welcome_information();
+  print_welcome_banner("gpumd");
   print_compile_information();
   print_gpu_information(false);
 
@@ -59,16 +57,4 @@ int main()
   print_line_2();
 
   return EXIT_SUCCESS;
-}
-
-void print_welcome_information()
-{
-  printf("\n");
-  printf("***************************************************************\n");
-  printf("*                 Welcome to use GPUMD                        *\n");
-  printf("*     (Graphics Processing Units Molecular Dynamics)          *\n");
-  printf("*                   version 5.9.1                             *\n");
-  printf("*              This is the gpumd executable                   *\n");
-  printf("***************************************************************\n");
-  printf("\n");
 }

@@ -578,7 +578,6 @@ static __device__ __forceinline__ void get_f12_4body(
 }
 
 static __device__ __forceinline__ void get_f12_5body(
-  const float d12,
   const float d12inv,
   const float fn,
   const float fnp,
@@ -1354,7 +1353,7 @@ static __device__ __forceinline__ void accumulate_f12(
         d12, d12inv, fn2, fnp2, Fp[(L_index++) * n_max_angular_plus_1 + n], s2, r12, f12);
     }
     if (has_q_1111) {
-      get_f12_5body(d12, d12inv, fn, fnp, Fp[(L_index++) * n_max_angular_plus_1 + n], s1, r12, f12);
+      get_f12_5body(d12inv, fn, fnp, Fp[(L_index++) * n_max_angular_plus_1 + n], s1, r12, f12);
     }
     if (has_q_112) {
       get_f12_4body_2(

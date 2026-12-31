@@ -61,9 +61,10 @@ NEP::NEP(const char* file_potential, int num_atoms, const RunInput& input)
   initialize(num_atoms);
 }
 
-NEP::NEP(const NEP_Model& model, int num_atoms, const RunInput* input) : model_(model)
+NEP::NEP(const NEP_Model& model) : model_(model) { rc = model_.paramb.rc_radial_max; }
+
+NEP::NEP(const NEP_Model& model, int num_atoms, const RunInput* input) : NEP(model)
 {
-  rc = model_.paramb.rc_radial_max;
   if (input)
     initialize_dftd3(*input);
   initialize(num_atoms);
@@ -800,7 +801,6 @@ void NEP_Model::compute_small_box_forces(
     small_box_data.r12.data() + size_x12 * 5,
     domain.potential,
     data.Fp.data(),
-    domain.virial,
     data.sum_fxyz.data());
   GPU_CHECK_KERNEL
 

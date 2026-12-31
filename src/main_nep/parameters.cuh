@@ -34,7 +34,7 @@ public:
   float lambda_1;
   float lambda_2;
   int prediction;
-  float sigma0;
+  static constexpr float sigma0 = 0.1f;
   bool is_prediction_set;
   bool is_lambda_1_set;
   bool is_lambda_2_set;
@@ -56,5 +56,4 @@ private:
   void parse_generation(const char** param, int num_param);
   void parse_save_potential(const char** param, int num_param);
   void parse_output_interval(const char** param, int num_param);
-  void parse_sigma0(const char** param, int num_param);
 };

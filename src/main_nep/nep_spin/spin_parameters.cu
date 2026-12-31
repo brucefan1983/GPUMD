@@ -82,7 +82,6 @@ void Spin_Parameters::report_model_inputs() const
     printf("    lambda_m = %g (Cartesian RMSE).\n", lambda_m);
   }
   printf("    lambda_tau = %g, lambda_spin_response = %g.\n", lambda_tau, lambda_spin_response);
-  printf("    sigma0 = %g.\n", sigma0);
   printf("    spin_cutoff:");
   for (int t = 0; t < num_types; ++t)
     printf(" %s=%g", elements[t].c_str(), spin_cutoff_by_type[t]);

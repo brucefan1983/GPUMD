@@ -155,7 +155,7 @@ void set_torsion(
 
 }
 
-bool parse_ffield_file(const std::string& filename, ForceFieldHost& ff, std::string& err)
+static bool parse_ffield_file(const std::string& filename, ForceFieldHost& ff, std::string& err)
 {
   std::ifstream in(filename);
   if (!in.is_open()) {
@@ -185,7 +185,6 @@ bool parse_ffield_file(const std::string& filename, ForceFieldHost& ff, std::str
           ": unsupported n_global = " + std::to_string(n_global);
     return false;
   }
-  ff.n_global = n_global;
   for (int i = 0; i < MAX_GLOBAL_PARAMS; ++i)
     ff.gp[i] = 0.0;
 

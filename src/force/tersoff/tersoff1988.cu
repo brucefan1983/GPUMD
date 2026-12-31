@@ -92,10 +92,7 @@ Tersoff1988::Tersoff1988(FILE* fid, int num_of_types) : Potential("Tersoff1988")
       &m,
       &alpha,
       &gamma);
-    if (count != 14) {
-      printf("Error: reading error for potential.in.\n");
-      exit(1);
-    }
+    PRINT_SCANF_ERROR(count, 14, "Expected 14 numeric parameters per Tersoff-1988 triplet.");
 
     int m_int = round(m);
     if (a < 0.0) {

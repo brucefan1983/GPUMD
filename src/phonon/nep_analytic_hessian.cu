@@ -832,7 +832,6 @@ static __device__ __forceinline__ void compute_radial_neighbor_derivatives(
   const NEP_Hessian_Model::ANN annmb,
   const int center_type,
   const int neighbor_type,
-  const float* r12,
   const float distance,
   float* radial_derivative)
 {
@@ -1285,7 +1284,6 @@ static __global__ void find_zbl_hessian_kernel(
 }
 
 static __global__ void compute_ann_hessian_kernel(
-  const NEP_Hessian_Model::ParaMB paramb,
   const NEP_Hessian_Model::ANN annmb,
   const int N,
   const int* g_type,
@@ -1659,7 +1657,7 @@ static __global__ void assemble_angular_radial_cross_kernel(
     const float d12 = sqrtf(r12[0] * r12[0] + r12[1] * r12[1] + r12[2] * r12[2]);
     const float d12inv = 1.0f / d12;
     compute_radial_neighbor_derivatives(
-      paramb, annmb, g_type[n1], g_type[radial_neighbor], r12, d12, radial_derivative);
+      paramb, annmb, g_type[n1], g_type[radial_neighbor], d12, radial_derivative);
     for (int n = 0; n <= n_max_radial; ++n)
       for (int axis = 0; axis < 3; ++axis)
         radial_center_gradient[n][axis] -= radial_derivative[n] * r12[axis] * d12inv;
@@ -1705,7 +1703,7 @@ static __global__ void assemble_angular_radial_cross_kernel(
       const float d12 = sqrtf(r12[0] * r12[0] + r12[1] * r12[1] + r12[2] * r12[2]);
       const float d12inv = 1.0f / d12;
       compute_radial_neighbor_derivatives(
-        paramb, annmb, g_type[n1], g_type[source_atom], r12, d12, radial_derivative);
+        paramb, annmb, g_type[n1], g_type[source_atom], d12, radial_derivative);
       for (int n = 0; n <= n_max_radial; ++n)
         for (int axis = 0; axis < 3; ++axis)
           radial_source_gradient[n][axis] = radial_derivative[n] * r12[axis] * d12inv;
@@ -2063,7 +2061,7 @@ bool compute_nep_analytic_hessian(
 
   GPU_Vector<float> hqq_gpu(N_total * dim * dim, 0.0f);
   compute_ann_hessian_kernel<<<(N_total - 1) / 64 + 1, 64>>>(
-    model.paramb, model.annmb, N_total, atom.type.data(), q_cache.data(), hqq_gpu.data());
+    model.annmb, N_total, atom.type.data(), q_cache.data(), hqq_gpu.data());
   GPU_CHECK_KERNEL
   int grid = (N_total - 1) / BLOCK_SIZE + 1;
   {

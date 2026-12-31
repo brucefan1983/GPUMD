@@ -105,7 +105,6 @@ ILP_TERSOFF::ILP_TERSOFF(FILE* fid_ilp, FILE* fid_tersoff, int num_types, int nu
       ilp_para_.z0[n][m] = beta;
       ilp_para_.lambda[n][m] = alpha / beta;
       ilp_para_.delta2inv[n][m] = 1.0 / (delta * delta);
-      ilp_para_.S[n][m] = S;
       ilp_data_.set_cutoffs(n, m, rcut_ilp, rcut_global, rc);
       ilp_para_.rcut_global[n][m] = rcut_global;
       float meV = 1e-3 * S;
@@ -152,10 +151,10 @@ void ILP_TERSOFF::initialize_tersoff_1988(FILE* fid)
       &m,
       &alpha,
       &gamma);
-    if (count != 14) {
-      printf("Error: reading error for potential.in.\n");
-      exit(1);
-    }
+    PRINT_SCANF_ERROR(
+      count,
+      14,
+      "Expected 14 numeric parameters per Tersoff-1988 triplet in the second potential file.");
 
     int m_int = round(m);
     if (a < 0.0) {
@@ -519,7 +518,6 @@ static __device__ void calc_normal(
         }
       }
     }
-  } else {
   }
 }
 

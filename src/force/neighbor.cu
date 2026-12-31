@@ -139,7 +139,7 @@ static void check_neighbor_array_sizes(
   }
 }
 
-int get_neighbor_sort_limit(int device)
+static int get_neighbor_sort_limit(int device = -1)
 {
   if (device < 0) {
     CHECK(gpuGetDevice(&device));
@@ -163,7 +163,7 @@ static int check_neighbor_capacity(size_t capacity, int limit)
   return static_cast<int>(capacity);
 }
 
-int grow_neighbor_capacity(int required, int limit)
+static int grow_neighbor_capacity(int required, int limit)
 {
   check_neighbor_capacity(required, limit);
   return required + std::min(required / 10, limit - required);

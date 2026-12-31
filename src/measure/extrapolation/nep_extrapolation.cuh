@@ -34,7 +34,6 @@ public:
     const float* w0[NUM_ELEMENTS];
     const float* b0[NUM_ELEMENTS];
     const float* w1[NUM_ELEMENTS];
-    const float* b1;
     const float* c_type_pair;
     const float* q_scaler;
   };
@@ -52,7 +51,6 @@ private:
   ParaMB paramb_;
   ANN annmb_;
   NEP_Expanded_Box ebox_;
-  GPU_Vector<double> potential_per_atom_;
   GPU_Vector<double> B_projection_;
   int num_atoms_ = 0;
   int B_size_per_atom_ = 0;

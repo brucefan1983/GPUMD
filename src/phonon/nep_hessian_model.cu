@@ -26,18 +26,6 @@ Major contributors:
 #include <fstream>
 #include <string>
 
-namespace
-{
-const std::string ELEMENTS[NUM_ELEMENTS] = {
-  "H",  "He", "Li", "Be", "B",  "C",  "N",  "O",  "F",  "Ne", "Na", "Mg", "Al", "Si", "P",  "S",
-  "Cl", "Ar", "K",  "Ca", "Sc", "Ti", "V",  "Cr", "Mn", "Fe", "Co", "Ni", "Cu", "Zn", "Ga", "Ge",
-  "As", "Se", "Br", "Kr", "Rb", "Sr", "Y",  "Zr", "Nb", "Mo", "Tc", "Ru", "Rh", "Pd", "Ag", "Cd",
-  "In", "Sn", "Sb", "Te", "I",  "Xe", "Cs", "Ba", "La", "Ce", "Pr", "Nd", "Pm", "Sm", "Eu", "Gd",
-  "Tb", "Dy", "Ho", "Er", "Tm", "Yb", "Lu", "Hf", "Ta", "W",  "Re", "Os", "Ir", "Pt", "Au", "Hg",
-  "Tl", "Pb", "Bi", "Po", "At", "Rn", "Fr", "Ra", "Ac", "Th", "Pa", "U",  "Np", "Pu"};
-
-}
-
 void NEP_Hessian_Model::initialize(const char* file_potential)
 {
   paramb = ParaMB{};
@@ -61,11 +49,11 @@ void NEP_Hessian_Model::initialize(const char* file_potential)
     paramb.rc_radial[t] = model.rc_radial[t];
     paramb.rc_angular[t] = model.rc_angular[t];
     paramb.rc_radial_max = std::max(paramb.rc_radial_max, model.rc_radial[t]);
-    const auto element = std::find(ELEMENTS, ELEMENTS + NUM_ELEMENTS, model.elements[t]);
-    if (element == ELEMENTS + NUM_ELEMENTS) {
+    const int atomic_number = NEP_File::atomic_number(model.elements[t]);
+    if (atomic_number == 0) {
       PRINT_INPUT_ERROR(("Unknown NEP element: " + model.elements[t]).c_str());
     }
-    zbl.atomic_numbers[t] = static_cast<int>(element - ELEMENTS) + 1;
+    zbl.atomic_numbers[t] = atomic_number;
   }
   paramb.MN_radial = model.max_radial;
   paramb.MN_angular = model.max_angular;
