@@ -181,13 +181,19 @@ static __global__ void find_force_tersoff_step1(
     const int i = type1 * num_types * num_types;
 
     for (int i1 = 0; i1 < neighbor_number; ++i1) {
-      int n2 = g_neighbor_list[n1 + number_of_particles * i1];
+      const size_t index = i1 * number_of_particles + n1;
+      int n2 = g_neighbor_list[index];
       int type2 = g_type[n2];
       const int ij = i + type2 * num_types;
       const auto& ijj = ters[ij + type2];
       float x12, y12, z12;
       apply_mic_and_cast_to_float(box, g_x[n2] - x1, g_y[n2] - y1, g_z[n2] - z1, x12, y12, z12);
       const float d12 = sqrtf(x12 * x12 + y12 * y12 + z12 * z12);
+      if (d12 >= ijj.r2 || ijj.b == 0.0f || ijj.beta == 0.0f) {
+        g_b[index] = 1.0f;
+        g_bp[index] = 0.0f;
+        continue;
+      }
       float zeta = 0.0f;
       for (int i2 = 0; i2 < neighbor_number; ++i2) {
         int n3 = g_neighbor_list[n1 + number_of_particles * i2];
@@ -199,7 +205,7 @@ static __global__ void find_force_tersoff_step1(
         apply_mic_and_cast_to_float(box, g_x[n3] - x1, g_y[n3] - y1, g_z[n3] - z1, x13, y13, z13);
         const float d13 = sqrtf(x13 * x13 + y13 * y13 + z13 * z13);
         const auto& ijk = ters[ij + type3];
-        if (d13 >= ijk.r2)
+        if (d13 >= ijk.r2 || ijk.gamma == 0.0f)
           continue;
         const float inv = 1.0f / (d12 * d13);
         const float cos123 = (x12 * x13 + y12 * y13 + z12 * z13) * inv;
@@ -207,7 +213,6 @@ static __global__ void find_force_tersoff_step1(
         const float fc13 = find_fc(ijk, d13, fcp);
         zeta += fc13 * find_g(ijk, cos123, gp) * find_e(ijk, d12 - d13, ep);
       }
-      const size_t index = i1 * number_of_particles + n1;
       if (zeta < 1.0e-16f) {
         g_b[index] = 1.0f;
         g_bp[index] = 0.0f;
@@ -302,20 +307,26 @@ static __global__ void find_force_tersoff_step2(
         const float cos123 = (x12 * x13 + y12 * y13 + z12 * z13) * inv;
 
         float fcp, gp, ep;
-        const float fc_ijk = find_fc(ijk, d13, fcp);
-        const float g_ijk = find_g(ijk, cos123, gp);
-        const float e_ijk = find_e(ijk, d12 - d13, ep);
-        float dc = w12 * fc_ijk * gp * e_ijk;
-        float dr = w12 * fc_ijk * g_ijk * ep;
+        float dc = 0.0f;
+        float dr = 0.0f;
+        if (w12 != 0.0f && d13 < ijk.r2 && ijk.gamma != 0.0f) {
+          const float fc_ijk = find_fc(ijk, d13, fcp);
+          const float g_ijk = find_g(ijk, cos123, gp);
+          const float e_ijk = find_e(ijk, d12 - d13, ep);
+          dc = w12 * fc_ijk * gp * e_ijk;
+          dr = w12 * fc_ijk * g_ijk * ep;
+        }
 
         const float fc13 = find_fc(ikk, d13, fcp);
         const float fa13 = ikk.b * expf(-ikk.mu * (d13 - ikk.r1));
         const float w13 = -fc13 * g_bp[index_2] * fa13;
-        const float fc_ikj = find_fc(ikj, d12, fcp);
-        const float g_ikj = find_g(ikj, cos123, gp);
-        const float e_ikj = find_e(ikj, d13 - d12, ep);
-        dc += w13 * fc_ikj * gp * e_ikj;
-        dr += w13 * g_ikj * (fcp * e_ikj - fc_ikj * ep);
+        if (w13 != 0.0f && d12 < ikj.r2 && ikj.gamma != 0.0f) {
+          const float fc_ikj = find_fc(ikj, d12, fcp);
+          const float g_ikj = find_g(ikj, cos123, gp);
+          const float e_ikj = find_e(ikj, d13 - d12, ep);
+          dc += w13 * fc_ikj * gp * e_ikj;
+          dr += w13 * g_ikj * (fcp * e_ikj - fc_ikj * ep);
+        }
         dr *= d12inv;
 
         const float cos123_over_d12d12 = cos123 * d12inv * d12inv;

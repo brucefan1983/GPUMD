@@ -39,7 +39,7 @@ static void read_spline(
   std::vector<double> y;
   for (int i = 0; i < n; ++i) {
     double value;
-    if (!(input >> value) || !std::isfinite(value)) {
+    if (!(input >> value) || !std::isfinite(static_cast<float>(value))) {
       PRINT_INPUT_ERROR(
         ("Invalid ADP spline value at point " + std::to_string(i + 1) + " in " + filename).c_str());
     }
@@ -66,6 +66,12 @@ static void read_spline(
        static_cast<float>(s[m] / dx),
        static_cast<float>(c2 / (dx * dx)),
        static_cast<float>(c3 / (dx * dx * dx))});
+    const auto& spline = table.back();
+    if (
+      !std::isfinite(spline.c1) || !std::isfinite(2.0f * spline.c2) || !std::isfinite(spline.c3)) {
+      PRINT_INPUT_ERROR(
+        (std::string("ADP spline coefficient out of range in ") + filename).c_str());
+    }
   }
   table.push_back({static_cast<float>(y[n - 1]), 0.0f, 0.0f, 0.0f});
 }
@@ -105,6 +111,12 @@ void ADP::initialize(const char* filename)
     !(input >> nrho_ >> drho_ >> nr_ >> dr_ >> rc) || nrho_ < 2 || nr_ < 2 || drho_ <= 0.0 ||
     dr_ <= 0.0 || rc <= 0.0 || elements > INT_MAX / nrho_ || num_pairs > INT_MAX / nr_) {
     PRINT_INPUT_ERROR((std::string("Invalid ADP potential grid in ") + filename).c_str());
+  }
+
+  for (float value : {drho_, dr_, 1.0 / drho_, 1.0 / dr_}) {
+    if (!(value > 0.0f && std::isfinite(value))) {
+      PRINT_INPUT_ERROR((std::string("ADP grid spacing out of range in ") + filename).c_str());
+    }
   }
 
   std::vector<ADP_Data::Spline> F_rho, rho_r, phi_r, u_r, w_r;
@@ -256,7 +268,7 @@ static __global__ void find_force_adp_step1(
     const float delx = static_cast<float>(dx);
     const float dely = static_cast<float>(dy);
     const float delz = static_cast<float>(dz);
-    const float d12 = sqrtf(delx * delx + dely * dely + delz * delz);
+    const float d12 = sqrtf(fmaf(delz, delz, fmaf(dely, dely, delx * delx)));
     float interp_t;
     const int ir = radial_interval(d12, nr, dr, inv_dr, interp_t);
 
@@ -414,7 +426,7 @@ static __global__ void find_force_adp_step2(
     const float delx = static_cast<float>(dx);
     const float dely = static_cast<float>(dy);
     const float delz = static_cast<float>(dz);
-    const float d12 = sqrtf(delx * delx + dely * dely + delz * delz);
+    const float d12 = sqrtf(fmaf(delz, delz, fmaf(dely, dely, delx * delx)));
     const float inv_r = 1.0f / d12;
     float interp_t;
     const int ir = radial_interval(d12, nr, dr, inv_dr, interp_t);

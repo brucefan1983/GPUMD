@@ -132,10 +132,10 @@ Tersoff1989::~Tersoff1989() = default;
 static __device__ float find_fc(const Tersoff1989_Parameters& p, float r, float& fcp)
 {
   fcp = 0.0f;
-  if (r <= p.r1)
-    return 1.0f;
   if (r >= p.r2)
     return 0.0f;
+  if (r <= p.r1)
+    return 1.0f;
   const float lo = r - p.r1;
   const float hi = p.r2 - r;
   float s, c;
@@ -180,10 +180,17 @@ static __global__ void find_force_tersoff_step1(
     const auto center = type1 == 0 ? ters0 : ters1;
 
     for (int i1 = 0; i1 < neighbor_number; ++i1) {
-      int n2 = g_neighbor_list[n1 + number_of_particles * i1];
+      const size_t index = i1 * number_of_particles + n1;
+      int n2 = g_neighbor_list[index];
       float x12, y12, z12;
       apply_mic_and_cast_to_float(box, g_x[n2] - x1, g_y[n2] - y1, g_z[n2] - z1, x12, y12, z12);
       const float d12 = sqrtf(x12 * x12 + y12 * y12 + z12 * z12);
+      const auto pair12 = type1 == g_type[n2] ? center : ters2;
+      if (d12 >= pair12.r2 || pair12.b == 0.0f || center.beta == 0.0f) {
+        g_b[index] = 1.0f;
+        g_bp[index] = 0.0f;
+        continue;
+      }
       float zeta = 0.0f;
       for (int i2 = 0; i2 < neighbor_number; ++i2) {
         int n3 = g_neighbor_list[n1 + number_of_particles * i2];
@@ -201,7 +208,6 @@ static __global__ void find_force_tersoff_step1(
         const float fc13 = find_fc(pair13, d13, fcp);
         zeta += fc13 * find_g(center, cos123, gp);
       }
-      const size_t index = i1 * number_of_particles + n1;
       if (zeta < 1.0e-16f) {
         g_b[index] = 1.0f;
         g_bp[index] = 0.0f;
