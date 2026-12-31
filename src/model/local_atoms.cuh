@@ -98,7 +98,7 @@ public:
   enum class Integration { Single, Synchronized, HostThermo, Streams, ScaleAfterThermo };
   static bool supports_ensemble(const std::string& name, bool& scale, bool& mirror);
   void configure_integration(Integration mode);
-  bool supports_stream_verlet() const { return integration_ == Integration::Streams; }
+  bool uses_partition_streams() const;
   void prepare_thermo(bool last_step = false, bool sample = false);
   void finish_updates(bool updated = true);
   void change_box(const Box& box, const double deformation_matrix[3][3]);
@@ -202,7 +202,6 @@ private:
     const State_Route* route, size_t bytes, void* const* target = nullptr, size_t planes = 1);
   std::vector<signed char> index_atoms(int* local = nullptr);
   bool same_periodicity(const Box& box) const;
-  bool uses_partition_streams() const;
   Integration integration_ = Integration::Single;
   bool publish_thermo_ = true;
   bool sample_thermo_ = false;

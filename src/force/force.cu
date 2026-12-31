@@ -466,9 +466,8 @@ void Force::initialize_partitions(const Box& box)
 
 Force::Evaluation Force::step_evaluation(bool updates) const
 {
-  if (
-    !multigpu_ || !multigpu_->supports_stream_verlet() || multigpu_->global_atom().has_spin ||
-    updates)
+  if (!multigpu_ || !multigpu_->uses_partition_streams() || multigpu_->global_atom().has_spin ||
+      updates)
     return Evaluation::Step;
   for (const auto& potential : partitioned_)
     if (!potential->stream_verlet)

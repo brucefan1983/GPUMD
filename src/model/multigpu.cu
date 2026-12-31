@@ -1052,6 +1052,17 @@ bool MultiGPU::needs_rebuild(const Box& box)
 
 void MultiGPU::wait_for_ghost_reads()
 {
+  // The thermostat waits for every nonempty receiver's stream before the next pack.
+  // Empty partitions may still receive ghosts but are skipped by the reduction.
+  if (integration_ == Integration::ScaleAfterThermo) {
+    for (int p = 0; p < number_of_partitions_; ++p) {
+      if (!partitions_[p].atom.number_of_atoms) {
+        synchronize();
+        break;
+      }
+    }
+    return;
+  }
   for (int p = 0; p < number_of_partitions_; ++p) {
     const auto& part = partitions_[p];
     for (const auto& block : part.exchange.ghosts) {
