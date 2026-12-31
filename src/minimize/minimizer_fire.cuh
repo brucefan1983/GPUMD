@@ -38,6 +38,14 @@ public:
     GPU_Vector<double>& position_per_atom,
     std::vector<Group>& group) override;
 
+  Properties relax_fixed(
+    Force& force,
+    Box& box,
+    Atom& atom,
+    GPU_Vector<double>& position_per_atom,
+    std::vector<Group>& group,
+    bool final_virial);
+
 protected:
   struct Cell {
     Box& box;

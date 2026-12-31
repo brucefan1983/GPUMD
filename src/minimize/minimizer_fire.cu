@@ -20,6 +20,7 @@ References:
 
 Major contributors:
   Shuning Pan: Initial implementation.
+  Zheyong Fan: Fixed-cell relaxation with final virial for elastic constants.
 ------------------------------------------------------------------------------*/
 
 #include "force/force.cuh"
@@ -207,14 +208,34 @@ void Minimizer_FIRE::compute(
   GPU_Vector<double>& position_per_atom,
   std::vector<Group>& group)
 {
-  initialize_fire();
+  relax_fixed(force, box, atom, position_per_atom, group, false);
+}
+
+Minimizer::Properties Minimizer_FIRE::relax_fixed(
+  Force& force,
+  Box& box,
+  Atom& atom,
+  GPU_Vector<double>& position_per_atom,
+  std::vector<Group>& group,
+  bool final_virial)
+{
+  initialize_fire(false, final_virial);
   reset_velocity(atom);
   Step control;
+  Properties values = {};
   printf("\nEnergy minimization started.\n");
-  for (int step = 0; step < number_of_steps_; ++step) {
-    const auto values = evaluate(force, box, atom, position_per_atom, group);
+  int step = 0;
+  for (; step < number_of_steps_; ++step) {
+    values = evaluate(force, box, atom, position_per_atom, group);
+    if (final_virial && (!std::isfinite(values.force_max) || !std::isfinite(values.energy)))
+      break;
     if (step_fixed(values, step, true, atom, position_per_atom, control))
       break;
   }
+  if (final_virial) {
+    values = step == number_of_steps_ ? evaluate(force, box, atom, position_per_atom, group, true)
+                                      : measure(atom, true);
+  }
   printf("Energy minimization finished.\n");
+  return values;
 }

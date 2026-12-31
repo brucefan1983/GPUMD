@@ -36,9 +36,7 @@ public:
 private:
   void parse_cohesive(const std::vector<std::string>& tokens);
   void parse_elastic(const std::vector<std::string>& tokens);
-  void allocate_memory(const int num_atoms);
-  void compute_D();
-  void output(Box& box);
+  void compute_elastic(Box& box, Atom& atom, std::vector<Group>& group, Force& force);
   void deform_box(
     const int N,
     const D& cpu_d,
@@ -46,17 +44,9 @@ private:
     Box& new_box,
     GPU_Vector<double>& position_per_atom,
     const GPU_Vector<double>& old_box_inv);
-  std::vector<double> cpu_potential_total_;
-  std::vector<double> cpu_potential_per_atom_;
-  std::vector<D> cpu_D_;
-  std::vector<std::vector<double>> M_;
-  std::vector<std::vector<double>> MTM_;
-  std::vector<double> MTE_;
-  std::vector<double> C81_;
   GPU_Vector<double> new_position_per_atom_;
   GPU_Vector<double> old_box_inv_;
   GPU_Vector<double> new_box_h_;
-  double C_[6][6];
   double strain_;
   double start_factor_;
   double end_factor_;
