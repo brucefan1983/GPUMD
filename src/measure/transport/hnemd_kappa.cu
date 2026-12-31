@@ -83,7 +83,7 @@ void HNEMD::end_of_step(
 
 HNEMD::HNEMD(const std::vector<std::string>& tokens)
 {
-  apply_every_step(1);
+  apply_every_step(1, Update::AfterForce, Sample::Local);
   parse(tokens);
   action_name = "compute_hnemd";
 }

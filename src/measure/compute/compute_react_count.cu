@@ -1074,6 +1074,7 @@ void ComputeReactCount::pre_run(
     return;
 
   sample_every(state_->cfg_.nfreq);
+  sync_after_end_of_step_ = false;
   std::printf("Compute transient-bond reaction statistics.\n");
   std::printf(
     "    interval %d steps, output base %s\n",

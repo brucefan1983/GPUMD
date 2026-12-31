@@ -33,7 +33,7 @@ class Measure
 {
 public:
   struct Step {
-    bool atoms = false;
+    bool sync_atoms = false;
     bool thermo = false;
     bool unwrapped = false;
   };

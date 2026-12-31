@@ -40,7 +40,7 @@ void Compute::pre_run(
   Box&,
   Force&)
 {
-  sample_every(sample_interval);
+  sample_every(sample_interval, Sample::Local);
   if (compute_temperature && steps / sample_interval >= output_interval)
     integrate.request_energy_transfer(atom);
   number_of_scalars_ = compute_temperature + compute_potential + 9 * compute_virial +
