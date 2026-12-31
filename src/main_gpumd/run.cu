@@ -354,8 +354,10 @@ void Run::perform_a_run(const int number_of_steps)
   measure_.pre_run(
     number_of_steps, time_step_, adaptive_time_step, integrate_, group_, atom_, box_, force_);
 
+  const bool unwrap_after_force = atom_.has_spin || measure_.needs_unwrapped_after_force();
   compute_force();
-  atoms.update_unwrapped_position(box_);
+  if (unwrap_after_force)
+    atoms.update_unwrapped_position(box_);
   measure_.setup_force(time_step_, integrate_, group_, atom_, box_, force_);
 
   const auto evaluation = force_.step_evaluation();
@@ -400,7 +402,8 @@ void Run::perform_a_run(const int number_of_steps)
     compute_force(evaluation);
     add_elapsed_time(start, force_time);
 
-    atoms.finish_force(box_);
+    if (unwrap_after_force)
+      atoms.update_unwrapped_position(box_);
     add_elapsed_time(start, integration_time);
 
     measure_.post_force(step, time_step_, integrate_, group_, atom_, box_, force_);

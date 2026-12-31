@@ -125,9 +125,9 @@ protected:
     sample_data_ = data;
   }
 
-  void sample_history(int interval)
+  void sample_history(int interval, Sample data = Sample::Atoms)
   {
-    sample_every(interval);
+    sample_every(interval, data);
     sync_after_end_of_step_ = false;
   }
 

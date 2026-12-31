@@ -37,7 +37,8 @@ void MSD::pre_run(
   Box& box,
   Force&)
 {
-  sample_history(sample_interval_);
+  // Keep the pre-sample check when writing intermediate results during the run.
+  sample_history(sample_interval_, save_output_every_ > 0 ? Sample::Atoms : Sample::Local);
 
   if (num_correlation_steps_ > number_of_steps / sample_interval_) {
     PRINT_INPUT_ERROR("MSD correlation times sampling interval should be <= number of MD steps.\n");

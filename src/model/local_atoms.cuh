@@ -196,6 +196,7 @@ public:
   };
 
 private:
+  void enqueue_unwrapped_position(const Box& box);
   void order_partition_streams(const State_Route* routes);
   void pack_state(int p, const void* field, size_t size, size_t bytes, size_t planes);
   void transfer_state(
@@ -297,11 +298,6 @@ public:
   int size() const { return multi_ ? multi_->number_of_partitions() : 1; }
   void gather(GPU_Vector<double> Atom::* field, std::vector<double>& values) const;
   void scatter(GPU_Vector<double> Atom::* field, const std::vector<double>& values) const;
-  void finish_force(const Box& box) const
-  {
-    if (!multi_ || global_.has_spin)
-      update_unwrapped_position(box);
-  }
   void scale_positions(
     int components,
     const double* factors,
