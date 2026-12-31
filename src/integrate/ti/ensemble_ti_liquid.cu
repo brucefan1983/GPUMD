@@ -1130,6 +1130,8 @@ void Ensemble_TI_Liquid::compute2(
   Ensemble_LAN::compute2(time_step, step, number_of_steps, group, box, atoms, thermo, force_object);
 
   if (need_output) {
+    if (!full_thermo)
+      find_thermo(box.get_volume(), group, atoms, thermo, nullptr, 2);
     gpu_store_ti_pe<<<1, 1>>>(thermo.data(), uf_values_.data());
     GPU_CHECK_KERNEL
   } else if (step + 1 != number_of_steps) {

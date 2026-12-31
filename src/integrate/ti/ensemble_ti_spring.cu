@@ -298,7 +298,7 @@ void Ensemble_TI_Spring::compute2(
   const bool need_output = find_lambda(step, box, atoms);
   add_spring_force(box, atoms);
   if (need_output) {
-    Ensemble::find_thermo(box.get_volume(), group, atoms, thermo, thermo_cpu_.data(), 2);
+    Ensemble::find_thermo(box.get_volume(), group, atoms, thermo, thermo_cpu_.data(), 2, nullptr, true);
     const double potential_energy = thermo_cpu_[1];
     const double spring_energy = get_espring_sum(atoms);
     fprintf(

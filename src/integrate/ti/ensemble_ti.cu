@@ -185,7 +185,7 @@ void Ensemble_TI_Base::set_spring_constants(const Atom& atom, bool zero)
 void Ensemble_TI::find_thermo(
   const Box& box, const std::vector<Group>& group, Atom& atom, GPU_Vector<double>& thermo)
 {
-  Ensemble::find_thermo(box.get_volume(), group, atom, thermo, thermo_cpu_.data(), 2);
+  Ensemble::find_thermo(box.get_volume(), group, atom, thermo, thermo_cpu_.data(), 2, nullptr, true);
   pe_ = thermo_cpu_[1];
   espring_ = get_espring_sum(atom);
 }

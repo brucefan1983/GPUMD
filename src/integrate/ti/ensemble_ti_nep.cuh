@@ -54,10 +54,8 @@ public:
     GPU_Vector<double>& thermo,
     Force& force) override;
 
-  void find_thermo(
-    const Box& box, const std::vector<Group>& group, const Atom& atom, GPU_Vector<double>& thermo);
-  void init(const int number_of_steps, Atom& atom, const GPU_Vector<double>& thermo);
-  void find_lambda(const int step, const int number_of_atoms);
+  void init(const int number_of_steps, Atom& atom);
+  bool find_lambda(const int step);
   double switch_func(double t);
   double dswitch_func(double t);
 
@@ -65,14 +63,12 @@ protected:
   FILE* output_file_ = nullptr;
   double lambda_ = 0, dlambda_ = 0;
   int t_equil_ = -1, t_switch_ = -1;
-  double pe_, pe_nep2_;
   double F_diff_ = 0;
   bool auto_switch_ = true;
   std::unique_ptr<Potential> nep2_;
   GPU_Vector<double> potential_nep2_;
   GPU_Vector<double> force_nep2_;
   GPU_Vector<double> virial_nep2_;
-  std::vector<double> thermo_cpu_;
 
 private:
   void close_output_file(const bool print_message);

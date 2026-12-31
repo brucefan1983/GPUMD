@@ -535,7 +535,6 @@ void Ensemble_LAN::compute2(
 {
   velocity_verlet(false, time_step, group, atom);
   apply_half(group, box, atom);
-  // TI subclasses use the default LAN constructor. ti_liquid reads the energy on return.
-  if (run_mode_ == RunMode::NONE)
+  if (run_mode_ == RunMode::NONE && full_thermo)
     find_thermo(box.get_volume(), group, atom, thermo);
 }

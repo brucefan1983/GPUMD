@@ -244,5 +244,6 @@ void Ensemble_NPT_QTB::compute2(
 
   nhc_press_integrate(atom);
 
-  find_thermo(group, box, atom, thermo);
+  if (full_thermo)
+    find_thermo(group, box, atom, thermo);
 }

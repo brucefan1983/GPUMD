@@ -191,7 +191,7 @@ void Ensemble_TI_RS::init(const int number_of_steps, const GPU_Vector<double>& t
 void Ensemble_TI_RS::find_ti_thermo(
   const Box& box, const std::vector<Group>& group, const Atom& atom, GPU_Vector<double>& thermo)
 {
-  Ensemble::find_thermo(box.get_volume(), group, atom, thermo, thermo_cpu_.data(), 2);
+  Ensemble::find_thermo(box.get_volume(), group, atom, thermo, thermo_cpu_.data(), 2, nullptr, true);
   pe_ = thermo_cpu_[1];
 }
 
