@@ -223,6 +223,19 @@ class ReplicaRegression(unittest.TestCase):
             f"distance {distance} quench 0.001 2000"
         )
 
+    def test_prd_quench_last_update(self):
+        # One FIRE update lowers the LJ cluster's maximum force from 2.731 to 2.471 eV/A.
+        options = "replicas 2 event 1 dephase 0 correlate 0 distance 1 quench"
+        potential = REGRESSION / "potentials/neighbor_alias_lj.txt"
+        directory = self.prepare_model("last", "t10_lj_modal", potential)
+        result = self.run_md(directory, "prd", 1, f"{options} 2.6 1", time_step=1e-5)
+        basin = next(line for line in result.stdout.splitlines() if "Initial basin:" in line)
+        self.assertAlmostEqual(float(basin.split()[4]), -5.9561, delta=0.001)
+        self.assertAlmostEqual(float(basin.split()[8]), 2.4712, delta=0.001)
+        directory = self.prepare_model("limit", "t10_lj_modal", potential)
+        self.run_md(directory, "prd", 1, f"{options} 2.3 1", time_step=1e-5,
+                    expected_error="PRD FIRE quench did not converge")
+
     def test_prd_initial_correlation_and_resume(self):
         directory = self.prepare("initial", free=True)
         options = self.prd_options(correlation=5, distance=1)

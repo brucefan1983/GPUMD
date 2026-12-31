@@ -63,15 +63,8 @@ protected:
 
   void initialize_fire(bool replica = false, bool cell = false);
   void reset_velocity(Atom& atom, gpuStream_t stream = nullptr);
-  bool step_fixed(
-    const Properties& values,
-    int step,
-    bool verbose,
-    Atom& atom,
-    GPU_Vector<double>& position,
-    Step& control,
-    gpuStream_t stream = nullptr);
-  bool advance(
+  bool converged_fixed(const Properties& values, int step, bool verbose) const;
+  void advance(
     Atom& atom,
     GPU_Vector<double>& position,
     Step& control,
@@ -79,5 +72,14 @@ protected:
     Cell* cell = nullptr);
 
 private:
+  void run_fixed(
+    Force& force,
+    Box& box,
+    Atom& atom,
+    GPU_Vector<double>& position_per_atom,
+    std::vector<Group>& group,
+    Properties* result,
+    bool final_virial);
+
   Atom_State<double, true> velocity_;
 };

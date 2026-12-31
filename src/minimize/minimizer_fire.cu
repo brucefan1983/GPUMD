@@ -20,12 +20,13 @@ References:
 
 Major contributors:
   Shuning Pan: Initial implementation.
-  Zheyong Fan: Fixed-cell relaxation with final virial for elastic constants.
+  Zheyong Fan: Fixed-cell relaxation and final properties for static calculations.
 ------------------------------------------------------------------------------*/
 
 #include "force/force.cuh"
 #include "minimizer_fire.cuh"
 #include "model/local_atoms.cuh"
+#include "utilities/error.cuh"
 #include "utilities/gpu_macro.cuh"
 #include <algorithm>
 #include <cmath>
@@ -128,7 +129,7 @@ void Minimizer_FIRE::reset_velocity(Atom& atom, gpuStream_t stream)
     velocity_.field(local_atoms).fill_async(0.0, local_atoms.stream);
 }
 
-bool Minimizer_FIRE::advance(
+void Minimizer_FIRE::advance(
   Atom& atom, GPU_Vector<double>& position, Step& control, gpuStream_t stream, Cell* cell)
 {
   bool include_cell = cell != nullptr;
@@ -179,26 +180,20 @@ bool Minimizer_FIRE::advance(
         <<<blocks, 128, 0, local_atoms.stream>>>(n, dt, factor, mix, reset, strain, f, v, r);
     GPU_CHECK_KERNEL
   }
-  return cell != nullptr || products[1] > 0.0;
 }
 
-bool Minimizer_FIRE::step_fixed(
-  const Properties& values,
-  int step,
-  bool verbose,
-  Atom& atom,
-  GPU_Vector<double>& position,
-  Step& control,
-  gpuStream_t stream)
+bool Minimizer_FIRE::converged_fixed(const Properties& values, int step, bool verbose) const
 {
+  if (!std::isfinite(values.force_max) || !std::isfinite(values.energy))
+    PRINT_INPUT_ERROR("FIRE minimization encountered a non-finite value.");
   const bool converged = values.force_max < force_tolerance_;
-  if (verbose && (step == 0 || (step + 1) % output_interval() == 0 || converged))
+  if (verbose && (step % output_interval() == 0 || step == number_of_steps_ || converged))
     printf(
       "    step %d: total_potential = %.10f eV, f_max = %.10f eV/A.\n",
-      step == 0 ? 0 : step + 1,
+      step,
       values.energy,
       values.force_max);
-  return converged || !advance(atom, position, control, stream);
+  return converged;
 }
 
 void Minimizer_FIRE::compute(
@@ -208,7 +203,7 @@ void Minimizer_FIRE::compute(
   GPU_Vector<double>& position_per_atom,
   std::vector<Group>& group)
 {
-  relax_fixed(force, box, atom, position_per_atom, group, false);
+  run_fixed(force, box, atom, position_per_atom, group, nullptr, false);
 }
 
 Minimizer::Properties Minimizer_FIRE::relax_fixed(
@@ -219,23 +214,35 @@ Minimizer::Properties Minimizer_FIRE::relax_fixed(
   std::vector<Group>& group,
   bool final_virial)
 {
+  Properties result;
+  run_fixed(force, box, atom, position_per_atom, group, &result, final_virial);
+  return result;
+}
+
+void Minimizer_FIRE::run_fixed(
+  Force& force,
+  Box& box,
+  Atom& atom,
+  GPU_Vector<double>& position_per_atom,
+  std::vector<Group>& group,
+  Properties* result,
+  bool final_virial)
+{
   initialize_fire(false, final_virial);
   reset_velocity(atom);
   Step control;
-  Properties values = {};
   printf("\nEnergy minimization started.\n");
-  int step = 0;
-  for (; step < number_of_steps_; ++step) {
-    values = evaluate(force, box, atom, position_per_atom, group);
-    if (final_virial && (!std::isfinite(values.force_max) || !std::isfinite(values.energy)))
+  for (int step = 0;; ++step) {
+    const bool last = step == number_of_steps_;
+    if (last && !result)
       break;
-    if (step_fixed(values, step, true, atom, position_per_atom, control))
+    const auto values = evaluate(force, box, atom, position_per_atom, group, last && final_virial);
+    if (converged_fixed(values, step, true) || last || values.force_max == 0.0) {
+      if (result)
+        *result = final_virial && !last ? measure(atom, true) : values;
       break;
-  }
-  if (final_virial) {
-    values = step == number_of_steps_ ? evaluate(force, box, atom, position_per_atom, group, true)
-                                      : measure(atom, true);
+    }
+    advance(atom, position_per_atom, control, nullptr);
   }
   printf("Energy minimization finished.\n");
-  return values;
 }
