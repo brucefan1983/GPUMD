@@ -83,11 +83,10 @@ void Ensemble_BAO::compute2(
   const int,
   const int,
   const std::vector<Group>& group,
-  Box& box,
+  Box&,
   Atom& atom,
-  GPU_Vector<double>& thermo,
+  GPU_Vector<double>&,
   Force&)
 {
   velocity_verlet_v(time_step, group, atom);
-  find_thermo(box.get_volume(), group, atom, thermo);
 }

@@ -234,13 +234,18 @@ void Integrate::compute2(
   Box& box,
   Atom& atom,
   GPU_Vector<double>& thermo,
-  Force& force)
+  Force& force,
+  bool sample_thermo)
 {
   Ensemble& ensemble = *ensemble_;
   set_target_temperature(step, number_of_steps);
 
+  const bool last_step = step + 1 == number_of_steps;
+  if (atom.partitions)
+    atom.partitions->prepare_thermo(last_step, sample_thermo);
+
   ensemble.compute2(time_step, step, number_of_steps, group, box, atom, thermo, force);
-  if (thermo_after_step_) {
+  if (thermo_after_step_ && (sample_thermo || last_step)) {
     ensemble.find_thermo(box.get_volume(), group, atom, thermo);
   }
 }
@@ -274,12 +279,12 @@ Ensemble_Entry find_ensemble(const std::string& name)
   using Entry = Ensemble_Entry;
   constexpr unsigned heat = Entry::ThermoAfterStep | Entry::EnsembleTemperature;
   static const Entry entries[] = {
-    {"nve", EnsembleType::NVE, Mode::Streams},
+    {"nve", EnsembleType::NVE, Mode::Streams, Entry::ThermoAfterStep},
     {"nvt_ber", EnsembleType::NVT_BER, Mode::ScaleAfterThermo},
     {"nvt_bdp", EnsembleType::NVT_BDP, Mode::ScaleAfterThermo},
     {"nvt_nhc", EnsembleType::NVT_NHC, Mode::ScaleAfterThermo},
-    {"nvt_lan", EnsembleType::NVT_LAN, Mode::Streams},
-    {"nvt_bao", EnsembleType::NVT_BAO, Mode::Streams},
+    {"nvt_lan", EnsembleType::NVT_LAN, Mode::Streams, Entry::ThermoAfterStep},
+    {"nvt_bao", EnsembleType::NVT_BAO, Mode::Streams, Entry::ThermoAfterStep},
     {"npt_ber", EnsembleType::NPT_BER, Mode::ScaleAfterThermo, Entry::Scale},
     {"npt_scr", EnsembleType::NPT_SCR, Mode::ScaleAfterThermo, Entry::Scale},
     {"nvt_mttk", EnsembleType::MTTK, Mode::HostThermo},

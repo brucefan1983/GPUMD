@@ -406,9 +406,8 @@ void Run::perform_a_run(const int number_of_steps)
     measure_.post_force(step, time_step_, integrate_, group_, atom_, box_, force_);
     add_elapsed_time(start, measurement_time);
 
-    if (multi)
-      multi->prepare_thermo(step + 1 == number_of_steps, sample.thermo);
-    integrate_.compute2(time_step_, step, number_of_steps, group_, box_, atom_, thermo_, force_);
+    integrate_.compute2(
+      time_step_, step, number_of_steps, group_, box_, atom_, thermo_, force_, sample.thermo);
     multigpu_.finish_integration(box_, sample.atoms, sample.unwrapped);
     add_elapsed_time(start, integration_time);
 

@@ -109,7 +109,8 @@ public:
     Box& box,
     Atom& atom,
     GPU_Vector<double>& thermo,
-    Force& force);
+    Force& force,
+    bool sample_thermo);
 
   void parse_ensemble(
     const std::vector<std::string>& tokens,
