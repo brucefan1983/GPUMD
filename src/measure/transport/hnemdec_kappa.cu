@@ -37,16 +37,19 @@ Major contributors:
 #define NUM_OF_HEAT_COMPONENTS 3
 
 void HNEMDEC::pre_run(
-  const int, const double, Integrate& integrate, std::vector<Group>&, Atom& atom, Box&, Force&)
+  const int number_of_steps,
+  const double,
+  Integrate& integrate,
+  std::vector<Group>&,
+  Atom& atom,
+  Box&,
+  Force&)
 {
   number_of_types = atom.type_symbols.size();
   if (compute > number_of_types) {
     PRINT_INPUT_ERROR("compute for HNEMDEC should be an integer between 0 and number_of_types.\n");
   }
 
-  NUM_OF_DIFFUSION_COMPONENTS = 3 * number_of_types;
-  onsager_.resize(NUM_OF_HEAT_COMPONENTS + NUM_OF_DIFFUSION_COMPONENTS);
-  currents_.initialize_heat(get_local_atoms(atom), onsager_.size() * output_interval);
   const int N = atom.number_of_atoms;
   cpu_mass_type.assign(number_of_types, 0.0);
 
@@ -62,12 +65,18 @@ void HNEMDEC::pre_run(
   if (find_mass_type != number_of_types) {
     PRINT_INPUT_ERROR("mass type and element type do not match.\n");
   }
-  mass_type.initialize(get_local_atoms(atom), number_of_types, cpu_mass_type.data());
+  const auto atoms = get_local_atoms(atom);
+  if (number_of_steps >= output_interval) {
+    NUM_OF_DIFFUSION_COMPONENTS = 3 * number_of_types;
+    onsager_.resize(NUM_OF_HEAT_COMPONENTS + NUM_OF_DIFFUSION_COMPONENTS);
+    currents_.initialize_heat(atoms, onsager_.size() * output_interval);
+    mass_type.initialize(atoms, number_of_types, cpu_mass_type.data());
+  }
 
   if (compute == 0) {
     std::vector<double> cpu_coefficient(number_of_types * 2);
-    tensor_per_atom_.resize(currents_.count());
-    tensor_sum_.initialize(get_local_atoms(atom), 9);
+    tensor_per_atom_.resize(atoms.size());
+    tensor_sum_.initialize(atoms, 9);
 
     const double temperature = integrate.get_temperature1();
     for (int i = 0; i < number_of_types; i++) {
@@ -75,7 +84,7 @@ void HNEMDEC::pre_run(
       cpu_coefficient[i * 2] = (c_hv - 1) / N;
       cpu_coefficient[i * 2 + 1] = K_B * temperature * c_hv;
     }
-    coefficient_.initialize(get_local_atoms(atom), cpu_coefficient.size(), cpu_coefficient.data());
+    coefficient_.initialize(atoms, cpu_coefficient.size(), cpu_coefficient.data());
     FACTOR = 1.0;
   } else {
     const int element_index = compute - 1;
@@ -101,7 +110,7 @@ void HNEMDEC::pre_run(
       }
     }
 
-    coefficient_.initialize(get_local_atoms(atom), cpu_coefficient.size(), cpu_coefficient.data());
+    coefficient_.initialize(atoms, cpu_coefficient.size(), cpu_coefficient.data());
 
     FACTOR = N * (1.0 / partial_mass + 1.0 / element_mass);
     FACTOR = 1.0 / FACTOR;

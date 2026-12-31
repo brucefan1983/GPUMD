@@ -55,7 +55,7 @@ public:
   {
     return sample_data_ == Sample::Thermo || sample_data_ == Sample::Both;
   }
-  bool needs_atom_sync() const
+  virtual bool needs_atom_sync(int) const
   {
     return sample_data_ == Sample::Atoms || sample_data_ == Sample::Both;
   }
@@ -125,9 +125,9 @@ protected:
     sample_data_ = data;
   }
 
-  void sample_history(int interval, Sample data = Sample::Local)
+  void sample_history(int interval)
   {
-    sample_every(interval, data);
+    sample_every(interval, Sample::Local);
     sync_after_end_of_step_ = false;
   }
 
