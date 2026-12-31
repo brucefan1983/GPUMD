@@ -14,12 +14,6 @@
 */
 
 /*----------------------------------------------------------------------------80
-For elasticity, differentiate the first Piola-Kirchhoff stress
-P = -W^T F^(-T) / V0 along the six selected entries of F. The virial W
-uses position as its first index. For F = I + d e_k e_l^T, only column
-k of W^T needs the correction from F^(-T). Shears use one off-diagonal
-entry of F, with no factor of two.
-
 Major contributors:
   Zheyong Fan: Initial implementation.
   Benrui Tang: Full elastic tensor and directional cohesive-energy scans.

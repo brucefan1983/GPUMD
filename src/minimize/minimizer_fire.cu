@@ -20,7 +20,6 @@ References:
 
 Major contributors:
   Shuning Pan: Initial implementation.
-  Zheyong Fan: Fixed-cell relaxation and final properties for static calculations.
 ------------------------------------------------------------------------------*/
 
 #include "force/force.cuh"

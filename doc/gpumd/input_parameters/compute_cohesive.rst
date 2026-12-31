@@ -6,8 +6,8 @@
 ========================
 
 Compute a cohesive energy curve.
-At each scaling factor, FIRE relaxes the atomic positions in the fixed, scaled cell.
-The maximum absolute Cartesian force component must fall below :math:`3 \times 10^{-5}` eV/Å within 1000 FIRE updates.
+At each scaling factor, GPUMD relaxes the atomic positions while holding the scaled cell fixed.
+For each relaxation, the largest absolute force component must fall below :math:`3 \times 10^{-5}` eV/Å within 1000 steps.
 
 Syntax
 ------
@@ -38,7 +38,6 @@ Output
    single: cohesive.out (output file)
 
 GPUMD overwrites ``cohesive.out`` only after all points have converged.
-If a relaxation fails, the calculation stops and any existing file is preserved.
 Column 1 gives the scaling factor and column 2 gives the total potential energy in eV after relaxation at that scale.
 For the energy per atom, divide column 2 by the number of atoms.
 

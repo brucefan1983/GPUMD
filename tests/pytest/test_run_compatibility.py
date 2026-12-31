@@ -233,8 +233,6 @@ def test_dump_cg_requires_nonempty_beads(tmp_path, gpumd_command):
     (2.2, 1e-8, 2, [2.02, 2.18]),
 ])
 def test_sd_zero_force_and_rejected_trial(tmp_path, gpumd_command, x2, tolerance, steps, expected_x):
-    # At x2=5 the atoms are outside the cutoff. At x2=2.2 the first trial moves
-    # both atoms to 2.1, so SD must restore the pair or retry with a smaller step.
     _write_grouped_atoms(tmp_path / 'model.xyz', ['Ar 2 2 2 0', f'Ar {x2} 2 2 0'], 1)
     (tmp_path / 'potential.txt').write_text('lj 1 Ar\n1 0.14 2\n')
     run = POTENTIAL + f'minimize sd {tolerance} {steps}\ntime_step 0\n' + NVE
@@ -287,7 +285,6 @@ def _run_variable_cell_fire(tmp_path, gpumd_command, epsilon, hydrostatic, x2=3.
 ])
 def test_variable_cell_fire_last_update(tmp_path, gpumd_command, epsilon, hydrostatic, distance,
                                         converged):
-    # At epsilon=18, one update puts the pressure below 1e-4 GPa while xx stress stays above it.
     result = _run_variable_cell_fire(tmp_path, gpumd_command, epsilon, hydrostatic)
     _assert_success(result)
     assert 'step 1: total_potential =' in result.stdout, result.stdout

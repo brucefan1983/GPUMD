@@ -224,7 +224,6 @@ class ReplicaRegression(unittest.TestCase):
         )
 
     def test_prd_quench_last_update(self):
-        # One FIRE update lowers the LJ cluster's maximum force from 2.731 to 2.471 eV/A.
         options = "replicas 2 event 1 dephase 0 correlate 0 distance 1 quench"
         potential = REGRESSION / "potentials/neighbor_alias_lj.txt"
         directory = self.prepare_model("last", "t10_lj_modal", potential)

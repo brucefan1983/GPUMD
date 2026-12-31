@@ -20,7 +20,6 @@ References:
 
 Major contributors:
   Yongchao Wu: Initial implementation.
-  Zheyong Fan: Check variable-cell FIRE convergence after the final update.
 ------------------------------------------------------------------------------*/
 
 #include "force/force.cuh"

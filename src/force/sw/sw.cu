@@ -14,19 +14,10 @@
 */
 
 /*----------------------------------------------------------------------------80
-Single-element SW uses the Cartesian moments S = sum w, V = sum w u and
-T = sum w u u^T of all neighbors, including those of halo centers. For
-each unit bond u, a = T u - c V and b = u dot a give the angular derivative
-through a - b u. The radial sum h excludes the self term w (1 - c)^2.
-Coordinates and minimum images use double precision. Single-element SW
-uses float for the local energy, partial forces and virial contractions.
-
-References:
+Reference:
 Frank H. Stillinger and Thomas A. Weber,
     Computer simulation of local order in condensed phases of silicon,
     Phys. Rev. B 31, 5262 (1985).
-Yaolong Zhang, Ce Hu and Bin Jiang, J. Phys. Chem. Lett. 10, 4962 (2019).
-    Cartesian expansion as in early GPUMD NEP (commit 0e112bf6).
 
 Major contributors:
   Zheyong Fan: Initial implementation.

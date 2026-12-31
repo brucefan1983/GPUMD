@@ -20,7 +20,6 @@ References:
 
 Major contributors:
   Wenhao Luo: Initial implementation.
-  Zheyong Fan: Check convergence after the last quench update.
 ------------------------------------------------------------------------------*/
 
 #include "force/replica/replica_force.cuh"

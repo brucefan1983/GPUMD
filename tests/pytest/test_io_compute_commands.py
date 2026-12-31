@@ -254,7 +254,6 @@ def test_invalid_angular_rdf_options_are_rejected(
 
 
 def test_cohesive_relaxed_lj_pairs(tmp_path, gpumd_command):
-    """Each scan point starts from two independent LJ pairs in the original cell."""
     import subprocess
 
     (tmp_path / 'model.xyz').write_text(
@@ -265,8 +264,6 @@ def test_cohesive_relaxed_lj_pairs(tmp_path, gpumd_command):
     result = subprocess.run([gpumd_command], cwd=tmp_path, capture_output=True, text=True,
                             timeout=60)
     assert result.returncode == 0, result.stdout + result.stderr
-    # FIRE relaxes the compressed first pair to -epsilon at every scale. The second
-    # pair starts inside the cutoff only at 0.999, where it contributes another -epsilon.
     curve = np.loadtxt(tmp_path / 'cohesive.out')
     assert curve.shape == (3, 2)
     np.testing.assert_array_equal(curve[:, 0], [0.999, 1.0, 1.001])
@@ -310,8 +307,5 @@ def test_elastic_cubic_symmetry(tmp_path, gpumd_command, scale, expected):
     np.fill_diagonal(reference, [c11] * 3 + [c44] * 3)
     np.testing.assert_allclose(C, reference, rtol=0.02, atol=1.0)
     assert c11 > abs(c12) and c11 + 2 * c12 > 0 and c44 > 0
-    # Relaxed energy Hessian in the reference volume, extrapolated from
-    # central differences at h=0.001 and 0.0005. Compression distinguishes
-    # the nominal stress derivative from the Cauchy stress derivative.
     np.testing.assert_allclose([c11, c12, c44], expected, rtol=0, atol=0.05)
     np.testing.assert_array_equal(C, C.T)

@@ -31,7 +31,6 @@ Major contributors:
 
 #define BLOCK_SIZE_FORCE 64
 
-// Mix the pair parameters in double precision before packing them for the GPU.
 struct Tersoff1989_Input {
   double a, b, lambda, mu, beta, n, c, d, h, r1, r2;
 };
@@ -69,7 +68,6 @@ static void set_pair(
   p.pi_factor = p.r2 > p.r1 ? PI / (static_cast<double>(p.r2) - p.r1) : 0.0;
   p.lambda = lambda;
   p.mu = mu;
-  // Use the same rounded origin on host and device for exp[-lambda (r - r1)].
   p.a = a * exp(-lambda * p.r1);
   p.b = b * exp(-mu * p.r1);
   for (float value : {p.a, p.b, p.lambda, p.mu, p.r2, p.pi_factor})
@@ -131,7 +129,6 @@ Tersoff1989::Tersoff1989(FILE* fid, int num_of_types) : Potential("Tersoff1989")
 
 Tersoff1989::~Tersoff1989() = default;
 
-// Use the nearer endpoint to avoid cancellation at the outer cutoff.
 static __device__ float find_fc(const Tersoff1989_Parameters& p, float r, float& fcp)
 {
   fcp = 0.0f;
@@ -147,7 +144,6 @@ static __device__ float find_fc(const Tersoff1989_Parameters& p, float r, float&
   return lo < hi ? c * c : s * s;
 }
 
-// g = 1 + (c/d)^2 x^2 / (d^2 + x^2). The derivative is with respect to cos(theta).
 static __device__ float find_g(const Tersoff1989_Parameters& p, float cosine, float& gp)
 {
   const float x = cosine - p.h;
