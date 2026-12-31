@@ -19,6 +19,7 @@ Major contributors:
 ------------------------------------------------------------------------------*/
 
 #include "force/long_range/pppm_kernels.cuh"
+#include "force/single_potential.cuh"
 #include "model/box.cuh"
 #include "model/multigpu.cuh"
 #include "model/read_xyz.cuh"
@@ -852,7 +853,10 @@ static __global__ void assemble_atoms(
   double* local_spin,
   int* local_id,
   int* local_type,
-  double* local_position)
+  double* local_position,
+  double* potential,
+  double* force,
+  double* virial)
 {
   const int i = first + blockIdx.x * blockDim.x + threadIdx.x;
   if (i < end) {
@@ -867,6 +871,9 @@ static __global__ void assemble_atoms(
       if (local_spin)
         local_spin[i + d * local] = i < owned ? src.spin[i + d * owned] : values[offset + d + 3];
     }
+    // Only the partition stream assembles owned atoms, using the post-migration stride.
+    if (i < owned)
+      clear_atom_properties(i, owned, potential, force, virial);
   }
 }
 
@@ -886,7 +893,10 @@ void MultiGPU::Partition::Exchange::assemble(
     part.local_spin.data(),
     rebuild ? part.local_id.data() : nullptr,
     part.local_type.data(),
-    part.local_position.data());
+    part.local_position.data(),
+    part.atom.potential_per_atom.data(),
+    part.atom.force_per_atom.data(),
+    part.atom.virial_per_atom.data());
   GPU_CHECK_KERNEL
 }
 
