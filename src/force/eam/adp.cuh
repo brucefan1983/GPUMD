@@ -20,11 +20,11 @@
 
 struct ADP_Data {
   struct alignas(16) Spline {
-    double c0, c1, c2, c3;
+    float c0, c1, c2, c3;
   };
 
   GPU_Vector<Spline> F_rho, rho_r, phi_r, u_r, w_r;
-  GPU_Vector<double> Fp, mu, lambda;
+  GPU_Vector<float> Fp, mu, lambda;
   GPU_Vector<int> NN, NL;
 };
 
