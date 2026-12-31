@@ -125,7 +125,7 @@ protected:
     sample_data_ = data;
   }
 
-  void sample_history(int interval, Sample data = Sample::Atoms)
+  void sample_history(int interval, Sample data = Sample::Local)
   {
     sample_every(interval, data);
     sync_after_end_of_step_ = false;

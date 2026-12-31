@@ -84,6 +84,7 @@ void Dump_CG::pre_run(
   Force&)
 {
   sample_every(dump_interval_, Sample::Both);
+  sync_after_end_of_step_ = false;
   if (number_of_steps < dump_interval_) {
     PRINT_INPUT_ERROR("dump_cg interval cannot exceed the number of steps.");
   }

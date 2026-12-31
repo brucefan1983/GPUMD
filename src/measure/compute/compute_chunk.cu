@@ -198,6 +198,7 @@ void ComputeChunk::pre_run(
   const int, const double, Integrate&, std::vector<Group>&, Atom&, Box&, Force&)
 {
   sample_every(sample_interval_);
+  sync_after_end_of_step_ = false;
   const size_t nvalues = nchunk_ * quantities_.size();
   work_.resize(local_count());
   cpu_count_.resize(nchunk_);

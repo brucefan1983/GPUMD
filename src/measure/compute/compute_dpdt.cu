@@ -87,6 +87,7 @@ void Compute_dpdt::pre_run(
   const int, const double time_step, Integrate&, std::vector<Group>&, Atom& atom, Box& box, Force&)
 {
   sample_every(sample_interval);
+  sync_after_end_of_step_ = false;
   fid_ = fopen("dpdt.out", "a");
   fprintf(fid_, "# compute_dpdt %d\n", sample_interval);
   fprintf(fid_, "# format_version 1\n");

@@ -36,7 +36,7 @@ void IC::pre_run(
   Box& box,
   Force&)
 {
-  sample_history(sample_interval_, Sample::Local);
+  sample_history(sample_interval_);
 
   if (num_correlation_steps_ > number_of_steps / sample_interval_) {
     PRINT_INPUT_ERROR("Correlation times sampling interval should be <= number of MD steps.\n");

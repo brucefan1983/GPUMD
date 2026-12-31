@@ -359,6 +359,7 @@ void DUMP_NETCDF::pre_run(
   const int, const double, Integrate&, std::vector<Group>& group, Atom& atom, Box&, Force&)
 {
   sample_every(interval_);
+  sync_after_end_of_step_ = false;
   if (std::find(active_files_.begin(), active_files_.end(), filename_) != active_files_.end()) {
     PRINT_INPUT_ERROR("dump_netcdf filenames must be unique within one run.");
   }
