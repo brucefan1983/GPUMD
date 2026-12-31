@@ -158,7 +158,7 @@ public:
   template <typename T>
   void scatter(
     GPU_Vector<T> Atom::* field, const std::vector<T>& values, GPU_Vector<T>* target = nullptr);
-  bool update_partitions(Box& box);
+  bool update_partitions(Box& box, bool update_image);
   double structure_cutoff = 0;
   double cutoff() const { return rc_; }
   void exchange_inner(float* const* field, size_t width = 1);
@@ -232,7 +232,7 @@ private:
   void stage_ghosts(size_t width);
   void transfer_to_current(
     int from, int to, const void* src, void* dst, size_t bytes, const GPU_Stream& stream);
-  bool needs_rebuild(const Box& box);
+  bool prepare_positions(const Box& box, bool update_image);
   void migrate(Box& box);
   void classify(const Box& box, bool ghosts);
   void build_neighbors(Box& box);

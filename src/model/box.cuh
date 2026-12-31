@@ -58,7 +58,7 @@ inline __device__ bool wrap_fractional(double& s, int periodic, int* image, int 
   return true;
 }
 
-inline __device__ void wrap_position(
+inline __device__ double3 wrap_position(
   const Box& box,
   int n,
   int N,
@@ -77,14 +77,17 @@ inline __device__ void wrap_position(
   const bool wrapped_y = wrap_fractional(sy, box.pbc_y, image, n + N);
   const bool wrapped_z = wrap_fractional(sz, box.pbc_z, image, n + 2 * N);
   if (transform_all || wrapped_x || wrapped_y || wrapped_z) {
-    output[n] = box.cpu_h[0] * sx + box.cpu_h[1] * sy + box.cpu_h[2] * sz;
-    output[n + N] = box.cpu_h[3] * sx + box.cpu_h[4] * sy + box.cpu_h[5] * sz;
-    output[n + 2 * N] = box.cpu_h[6] * sx + box.cpu_h[7] * sy + box.cpu_h[8] * sz;
+    double3 r;
+    output[n] = r.x = box.cpu_h[0] * sx + box.cpu_h[1] * sy + box.cpu_h[2] * sz;
+    output[n + N] = r.y = box.cpu_h[3] * sx + box.cpu_h[4] * sy + box.cpu_h[5] * sz;
+    output[n + 2 * N] = r.z = box.cpu_h[6] * sx + box.cpu_h[7] * sy + box.cpu_h[8] * sz;
+    return r;
   } else if (position != output) {
     output[n] = x;
     output[n + N] = y;
     output[n + 2 * N] = z;
   }
+  return {x, y, z};
 }
 
 inline __host__ __device__ void apply_mic(const Box& box, double& x12, double& y12, double& z12)

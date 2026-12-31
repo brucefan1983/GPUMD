@@ -503,17 +503,7 @@ void Force::compute_on_partition_streams(Box& box, Evaluation evaluation)
     multigpu.synchronize();
   multigpu.check_box(box);
 
-  for (auto local_atoms : make_atom_range(multigpu_)) {
-    auto& atom = local_atoms.atom;
-    if (atom.number_of_atoms)
-      apply_pbc(
-        box,
-        atom.position_per_atom,
-        atom.position_per_atom,
-        evaluation == Evaluation::Minimization ? nullptr : atom.position_image.data(),
-        local_atoms.stream);
-  }
-  const bool rebuilt = multigpu.update_partitions(box);
+  const bool rebuilt = multigpu.update_partitions(box, evaluation != Evaluation::Minimization);
   if (!rebuilt) {
     for (int p = 0; p < multigpu.number_of_partitions(); ++p) {
       auto& part = multigpu.partition(p);
