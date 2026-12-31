@@ -280,6 +280,4 @@ bool parse_wrapper_and_ffield(
   ForceFieldHost& ff,
   std::string& error_msg);
 
-bool parse_ffield_file(const std::string& filename, ForceFieldHost& ff, std::string& error_msg);
-
 }

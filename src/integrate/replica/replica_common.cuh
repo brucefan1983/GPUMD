@@ -70,14 +70,7 @@ struct Replica_Slot {
 bool values_match(double first, double second);
 bool file_has_content(const std::string& filename);
 std::string trim_left(const std::string& value);
-bool extract_quoted_value(const std::string& line, const std::string& key, std::string& value);
 bool extract_token_value(const std::string& line, const std::string& key, std::string& value);
-void validate_xyz_box(const std::string& comment, const Box& reference, const char* mode);
-
-extern const char RESTART_XYZ_PROPERTIES[];
-bool parse_restart_xyz_properties(const std::string& properties, bool& natural_velocity);
-bool read_restart_xyz_velocity(
-  std::istream& input, bool natural_velocity, std::vector<double>& velocity, int atom);
 
 template <typename T>
 bool parse_scalar(const std::string& text, T& value)

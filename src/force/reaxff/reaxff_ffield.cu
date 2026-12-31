@@ -155,7 +155,7 @@ void set_torsion(
 
 }
 
-bool parse_ffield_file(const std::string& filename, ForceFieldHost& ff, std::string& err)
+static bool parse_ffield_file(const std::string& filename, ForceFieldHost& ff, std::string& err)
 {
   std::ifstream in(filename);
   if (!in.is_open()) {
