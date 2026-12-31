@@ -322,7 +322,6 @@ void Dump_XYZ::end_of_step(
     number_of_atoms_to_dump = groups[grouping_method_].cpu_size[group_id_];
   }
 
-  const auto& mass = distributed() ? atom.cpu_mass : sample_->mass.get(atom, quantities_.has_mass_);
   const auto& charge = sample_->charge(atom, force, quantities_.has_charge_, is_nep_charge_);
   const auto& bec = sample_->bec(force, quantities_.has_bec_);
   const auto& position = sample_->position.get(atom, !use_unwrapped_position_);
@@ -362,7 +361,7 @@ void Dump_XYZ::end_of_step(
 
   xyz.add((use_unwrapped_position_ ? unwrapped : position).data(), 3);
   if (quantities_.has_mass_)
-    xyz.mass(mass.data());
+    xyz.mass(atom.cpu_mass.data());
   if (quantities_.has_charge_)
     xyz.add(charge.data());
   if (quantities_.has_bec_)

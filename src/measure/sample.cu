@@ -67,15 +67,6 @@ void Measure_Sample::gather(GPU_Vector<double> Atom::* source, std::vector<doubl
   gpu_->gather<double>(source, values, nullptr, &scratch_double_, true);
 }
 
-void Measure_Sample::copy_types(Atom& atom, std::vector<int>& values)
-{
-  if (gpu_) {
-    gpu_->gather<int>(&Atom::type, values, nullptr, nullptr, true);
-  } else {
-    atom.type.copy_to_host(values.data());
-  }
-}
-
 GPU_Vector<float>& Measure_Sample::charge_source(Atom& atom, Force& force) const
 {
   auto& model = force.get_potential(0).get_charge_reference();
