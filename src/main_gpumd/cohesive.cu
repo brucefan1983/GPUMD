@@ -167,7 +167,7 @@ void Cohesive::parse_elastic(const std::vector<std::string>& tokens)
     PRINT_INPUT_ERROR("compute_elastic should have 1 parameter.\n");
   }
 
-  if (!is_valid_real(tokens[1], &strain_) || !std::isfinite(strain_)) {
+  if (!is_valid_real(tokens[1], &strain_)) {
     PRINT_INPUT_ERROR("strain should be a number.\n");
   }
   if (strain_ < 0.005) {
@@ -205,7 +205,7 @@ void Cohesive::compute_elastic(Box& box, Atom& atom, std::vector<Group>& group, 
     const auto result =
       minimizer.relax_fixed(force, new_box, atom, new_position_per_atom_, group, true);
     printf("    Elastic point %d: f_max = %.9g eV/A.\n", n, result.force_max);
-    if (!(result.force_max < force_tolerance) || !std::isfinite(result.energy)) {
+    if (!(result.force_max < force_tolerance)) {
       fprintf(
         stderr,
         "Elastic point %d (F_%c%c increment %g), f_max = %.9g eV/A.\n",

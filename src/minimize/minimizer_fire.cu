@@ -203,7 +203,7 @@ void Minimizer_FIRE::compute(
   GPU_Vector<double>& position_per_atom,
   std::vector<Group>& group)
 {
-  run_fixed(force, box, atom, position_per_atom, group, nullptr, false);
+  relax_fixed(force, box, atom, position_per_atom, group, false);
 }
 
 Minimizer::Properties Minimizer_FIRE::relax_fixed(
@@ -214,35 +214,19 @@ Minimizer::Properties Minimizer_FIRE::relax_fixed(
   std::vector<Group>& group,
   bool final_virial)
 {
-  Properties result;
-  run_fixed(force, box, atom, position_per_atom, group, &result, final_virial);
-  return result;
-}
-
-void Minimizer_FIRE::run_fixed(
-  Force& force,
-  Box& box,
-  Atom& atom,
-  GPU_Vector<double>& position_per_atom,
-  std::vector<Group>& group,
-  Properties* result,
-  bool final_virial)
-{
   initialize_fire(false, final_virial);
   reset_velocity(atom);
   Step control;
   printf("\nEnergy minimization started.\n");
   for (int step = 0;; ++step) {
     const bool last = step == number_of_steps_;
-    if (last && !result)
-      break;
-    const auto values = evaluate(force, box, atom, position_per_atom, group, last && final_virial);
+    auto values = evaluate(force, box, atom, position_per_atom, group, last && final_virial);
     if (converged_fixed(values, step, true) || last || values.force_max == 0.0) {
-      if (result)
-        *result = final_virial && !last ? measure(atom, true) : values;
-      break;
+      if (final_virial && !last)
+        values = measure(atom, true);
+      printf("Energy minimization finished.\n");
+      return values;
     }
     advance(atom, position_per_atom, control, nullptr);
   }
-  printf("Energy minimization finished.\n");
 }

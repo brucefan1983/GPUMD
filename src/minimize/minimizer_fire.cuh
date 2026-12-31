@@ -72,14 +72,5 @@ protected:
     Cell* cell = nullptr);
 
 private:
-  void run_fixed(
-    Force& force,
-    Box& box,
-    Atom& atom,
-    GPU_Vector<double>& position_per_atom,
-    std::vector<Group>& group,
-    Properties* result,
-    bool final_virial);
-
   Atom_State<double, true> velocity_;
 };

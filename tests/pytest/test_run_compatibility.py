@@ -251,6 +251,25 @@ def test_sd_rejects_nonfinite_initial_state(tmp_path, gpumd_command):
     _assert_error(result, 'SD minimization encountered a non-finite value.')
 
 
+def test_fixed_cell_fire_last_update(tmp_path, gpumd_command):
+    _write_grouped_atoms(tmp_path / 'model.xyz', ['Ar 2 2 2 0', 'Ar 3 2 2 0'], 1)
+    (tmp_path / 'potential.txt').write_text('lj 1 Ar\n1 1 2\n')
+    result = _execute(tmp_path, gpumd_command, POTENTIAL + 'minimize fire 20 1\n', {})
+    _assert_success(result)
+    steps = [line.split() for line in result.stdout.splitlines() if 'step 1: total_potential =' in line]
+    assert len(steps) == 1, result.stdout
+    assert float(steps[0][4]) == pytest.approx(-0.35407347, abs=2e-6)
+    assert float(steps[0][8]) == pytest.approx(17.09851, abs=5e-5)
+
+
+def test_fixed_cell_fire_rejects_nonfinite_last_update(tmp_path, gpumd_command):
+    _write_grouped_atoms(tmp_path / 'model.xyz', ['Ar 2 2 2 0', 'Ar 3.25 2 2 0'], 1)
+    (tmp_path / 'potential.txt').write_text('lj 1 Ar\n721 1 2\n')
+    result = _execute(tmp_path, gpumd_command, POTENTIAL + 'minimize fire 1e-5 1\n', {})
+    _assert_error(result, 'FIRE minimization encountered a non-finite value.')
+    assert 'step 0: total_potential =' in result.stdout, result.stdout
+
+
 def _run_variable_cell_fire(tmp_path, gpumd_command, epsilon, hydrostatic, x2=3.12245):
     (tmp_path / 'model.xyz').write_text(
         '2\nLattice="16 0 0 0 16 0 0 0 16" pbc="T T T" Properties=species:S:1:pos:R:3\n'
