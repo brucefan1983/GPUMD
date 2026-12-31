@@ -47,7 +47,7 @@ void sum_components(
 }
 
 static __global__ void
-gpu_remove_mean_force(int n, double inverse_n, double* force, const double* sums)
+gpu_remove_mean_force(int n, double inverse_n, double* force, TransportSum<3> sums)
 {
   const int i = blockIdx.x * blockDim.x + threadIdx.x;
   if (i < n) {
@@ -57,7 +57,7 @@ gpu_remove_mean_force(int n, double inverse_n, double* force, const double* sums
   }
 }
 
-void remove_mean_force(int n, int total, double* force, const double* sums, gpuStream_t stream)
+void remove_mean_force(int n, int total, double* force, TransportSum<3> sums, gpuStream_t stream)
 {
   gpu_remove_mean_force<<<(n - 1) / 128 + 1, 128, 0, stream>>>(n, 1.0 / total, force, sums);
   GPU_CHECK_KERNEL

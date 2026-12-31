@@ -16,7 +16,7 @@
 #pragma once
 #include "integrate/langevin_state.cuh"
 #include "measure/action.cuh"
-#include "utilities/gpu_vector.cuh"
+#include "measure/transport/transport_buffer.cuh"
 #include <string>
 #include <vector>
 
@@ -47,7 +47,7 @@ public:
 private:
   Langevin_State curand_states_;
   Atom_State<double, true> random_force_;
-  std::vector<GPU_Vector<double>> sums_;
+  TransportBuffer sums_;
   int seed_;
   double force_variance_ = 0.0;
 

@@ -108,7 +108,7 @@ void apply_hnemd_force(
       force_sum[local_atoms.index],
       local_atoms.stream);
   }
-  force_sum.sum_to_all(atoms);
+  const auto total = force_sum.feedback<3>(atoms);
   for (const auto& local_atoms : atoms) {
     auto& atom_data = local_atoms.atom;
     if (atom_data.number_of_atoms)
@@ -116,7 +116,7 @@ void apply_hnemd_force(
         atom_data.number_of_atoms,
         atoms.number_of_atoms(),
         atom_data.force_per_atom.data(),
-        force_sum[local_atoms.index].data(),
+        total,
         local_atoms.stream);
   }
 }

@@ -1074,19 +1074,11 @@ bool MultiGPU::prepare_positions(const Box& box, bool update_image)
 
 void MultiGPU::wait_for_ghost_reads()
 {
-  // The thermostat waits for every nonempty receiver's stream before the next pack.
-  // Empty partitions may still receive ghosts but are skipped by the reduction.
-  if (integration_ == Integration::ScaleAfterThermo) {
-    for (int p = 0; p < number_of_partitions_; ++p) {
-      if (!partitions_[p].atom.number_of_atoms) {
-        synchronize();
-        break;
-      }
-    }
-    return;
-  }
   for (int p = 0; p < number_of_partitions_; ++p) {
     const auto& part = partitions_[p];
+    // The thermostat waits for every nonempty receiver's stream before the next pack.
+    if (integration_ == Integration::ScaleAfterThermo && part.atom.number_of_atoms)
+      continue;
     for (const auto& block : part.exchange.ghosts) {
       if (!block.first)
         continue;

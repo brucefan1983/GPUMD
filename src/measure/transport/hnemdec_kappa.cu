@@ -67,7 +67,7 @@ void HNEMDEC::pre_run(
   if (compute == 0) {
     std::vector<double> cpu_coefficient(number_of_types * 2);
     tensor_per_atom_.resize(currents_.count());
-    tensor_sum_.initialize_feedback(get_local_atoms(atom), 9);
+    tensor_sum_.initialize(get_local_atoms(atom), 9);
 
     const double temperature = integrate.get_temperature1();
     for (int i = 0; i < number_of_types; i++) {
@@ -162,7 +162,7 @@ static __global__ void gpu_add_heat_flow_driving_force(
   double* g_szx,
   double* g_szy,
   double* g_szz,
-  double* g_tensor_tot,
+  TransportSum<9> g_tensor_tot,
   double* g_fx,
   double* g_fy,
   double* g_fz)
@@ -250,6 +250,7 @@ static __global__ void gpu_sum_heat_and_diffusion(
 void HNEMDEC::post_force(
   const int, const double, Integrate&, std::vector<Group>&, Atom& atom, Box&, Force&)
 {
+  TransportSum<9> total = {};
   if (compute == 0) {
     for (const auto& local_atoms : get_local_atoms(atom)) {
       const int p = local_atoms.index;
@@ -282,7 +283,7 @@ void HNEMDEC::post_force(
 
       sum_components(N, 9, tensor.data(), tensor_sum_[p].data(), 1, local_atoms.stream);
     }
-    tensor_sum_.sum_to_all(get_local_atoms(atom));
+    total = tensor_sum_.feedback<9>(get_local_atoms(atom));
   }
 
   for (const auto& local_atoms : get_local_atoms(atom)) {
@@ -309,7 +310,7 @@ void HNEMDEC::post_force(
         tensor.data() + 7 * N,
         tensor.data() + 8 * N,
         tensor.data() + 2 * N,
-        tensor_sum_[p].data(),
+        total,
         atom_data.force_per_atom.data(),
         atom_data.force_per_atom.data() + N,
         atom_data.force_per_atom.data() + 2 * N);
@@ -331,7 +332,7 @@ void HNEMDEC::post_force(
 }
 
 void HNEMDEC::end_of_step(
-  const int,
+  const int number_of_steps,
   const int step,
   const double,
   Integrate& integrate,
@@ -341,6 +342,10 @@ void HNEMDEC::end_of_step(
   GPU_Vector<double>&,
   Force&)
 {
+  if (step >= number_of_steps - number_of_steps % output_interval) {
+    sync_after_end_of_step_ = false;
+    return;
+  }
   const int sample_step = step % output_interval;
   const bool output_flag = sample_step + 1 == output_interval;
   sync_after_end_of_step_ = !output_flag;
