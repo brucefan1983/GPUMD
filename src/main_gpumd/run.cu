@@ -358,7 +358,7 @@ void Run::perform_a_run(const int number_of_steps)
   atoms.update_unwrapped_position(box_);
   measure_.setup_force(time_step_, integrate_, group_, atom_, box_, force_);
 
-  const auto evaluation = force_.step_evaluation(type == EnsembleType::NVE, measure_.has_updates());
+  const auto evaluation = force_.step_evaluation(measure_.has_updates());
   const double initial_time_step = time_step_;
   const int progress_interval = std::max(1, number_of_steps / 10);
   if (adaptive_time_step && max_v2_.empty()) {

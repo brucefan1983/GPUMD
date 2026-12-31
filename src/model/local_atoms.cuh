@@ -98,6 +98,7 @@ public:
   enum class Integration { Single, Synchronized, HostThermo, Streams, ScaleAfterThermo };
   static bool supports_ensemble(const std::string& name, bool& scale, bool& mirror);
   void configure_integration(Integration mode);
+  bool supports_stream_verlet() const { return integration_ == Integration::Streams; }
   void prepare_thermo(bool last_step = false, bool sample = false);
   void finish_updates(bool updated = true);
   void change_box(const Box& box, const double deformation_matrix[3][3]);
