@@ -152,6 +152,7 @@ public:
     const int number_of_atoms, const std::vector<Group>& group) const;
 
   EnsembleType type = EnsembleType::UNKNOWN;
+  bool full_thermo = true;
   int source;
   int sink;
   int fixed_group = -1;

@@ -223,6 +223,8 @@ void Integrate::compute1(
 
   if (atom.partitions)
     atom.partitions->prepare_thermo();
+  else if (scale_after_thermo_)
+    ensemble.full_thermo = false;
   ensemble.compute1(time_step, step, number_of_steps, group, box, atom, thermo);
 }
 
@@ -243,6 +245,8 @@ void Integrate::compute2(
   const bool last_step = step + 1 == number_of_steps;
   if (atom.partitions)
     atom.partitions->prepare_thermo(last_step, sample_thermo);
+  else if (scale_after_thermo_)
+    ensemble.full_thermo = sample_thermo || last_step;
 
   ensemble.compute2(time_step, step, number_of_steps, group, box, atom, thermo, force);
   if (thermo_after_step_ && (sample_thermo || last_step)) {
@@ -446,8 +450,10 @@ void Integrate::parse_ensemble(
     PRINT_INPUT_ERROR("Invalid ensemble type.");
   }
 
+  const auto mode = spin ? Mode::Synchronized : entry.mode;
   if (atom.partitions)
-    atom.partitions->configure_integration(spin ? Mode::Synchronized : entry.mode);
+    atom.partitions->configure_integration(mode);
+  scale_after_thermo_ = mode == Mode::ScaleAfterThermo;
   thermo_after_step_ = entry.has(Ensemble_Entry::ThermoAfterStep);
   if (entry.has(Ensemble_Entry::EnsembleTemperature)) {
     temperature1_ = temperature2_ = ensemble_->temperature;

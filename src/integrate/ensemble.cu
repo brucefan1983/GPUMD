@@ -585,7 +585,7 @@ void Ensemble::find_thermo(
     atom.velocity_per_atom,
     virial ? *virial : atom.virial_per_atom,
     thermo,
-    feedback_only ? count : 8);
+    feedback_only || !full_thermo ? count : 8);
   if (host)
     thermo.copy_to_host(host, count);
 }
@@ -637,7 +637,7 @@ const double* Ensemble::temperature_for_scaling(
     find_thermo(volume, group, atom, thermo, host, count);
     return nullptr;
   }
-  find_thermo(volume, group, atom, thermo);
+  find_thermo(volume, group, atom, thermo, nullptr, count);
   if (count > 2)
     thermo.copy_to_host(host + 2, count - 2, 2);
   return thermo.data();

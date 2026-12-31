@@ -31,6 +31,7 @@ private:
   void set_target_temperature(int step, int number_of_steps);
   std::unique_ptr<Ensemble> ensemble_;
   bool thermo_after_step_ = false;
+  bool scale_after_thermo_ = false;
 
   EnsembleType type_ = EnsembleType::UNKNOWN;
   int fixed_group_ = -1;
