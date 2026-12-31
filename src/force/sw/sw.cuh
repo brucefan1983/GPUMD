@@ -19,6 +19,10 @@
 #include "utilities/gpu_vector.cuh"
 #include <stdio.h>
 
+struct SW_Parameters {
+  float eps_A, B, sigma, rc, sigma_gamma, p, q, lambda, cos0;
+};
+
 class SW : public Potential
 {
 public:
@@ -33,4 +37,6 @@ private:
   GPU_Vector<double> pair_params_;
   GPU_Vector<double> triplet_params_;
   Angular_Workspace workspace_;
+  SW_Parameters single_params_{};
+  Typed_Angular_Workspace<float> single_workspace_;
 };

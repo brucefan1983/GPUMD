@@ -14,10 +14,19 @@
 */
 
 /*----------------------------------------------------------------------------80
-Reference:
+Single-element SW uses the Cartesian moments S = sum w, V = sum w u and
+T = sum w u u^T of all neighbors, including those of halo centers. For
+each unit bond u, a = T u - c V and b = u dot a give the angular derivative
+through a - b u. The radial sum h excludes the self term w (1 - c)^2.
+Coordinates and minimum images use double precision. Single-element SW
+uses float for the local energy, partial forces and virial contractions.
+
+References:
 Frank H. Stillinger and Thomas A. Weber,
     Computer simulation of local order in condensed phases of silicon,
     Phys. Rev. B 31, 5262 (1985).
+Yaolong Zhang, Ce Hu and Bin Jiang, J. Phys. Chem. Lett. 10, 4962 (2019).
+    Cartesian expansion as in early GPUMD NEP (commit 0e112bf6).
 
 Major contributors:
   Zheyong Fan: Initial implementation.
@@ -261,6 +270,19 @@ SW::SW(FILE* fid, int num_of_types) : Potential("SW")
     PRINT_INPUT_ERROR("Cutoff radius for SW potential must be > 0.");
   }
 
+  if (num_types_ == 1) {
+    single_params_.eps_A = cpu_pair_params[PAIR_EPS_A];
+    single_params_.B = cpu_pair_params[PAIR_B];
+    single_params_.sigma = cpu_pair_params[PAIR_SIGMA];
+    single_params_.rc = cpu_pair_params[PAIR_RC];
+    single_params_.sigma_gamma = cpu_pair_params[PAIR_SIGMA_GAMMA];
+    single_params_.p = cpu_pair_params[PAIR_P];
+    single_params_.q = cpu_pair_params[PAIR_Q];
+    single_params_.lambda = cpu_triplet_params[TRIPLET_LAMBDA];
+    single_params_.cos0 = cpu_triplet_params[TRIPLET_COS0];
+    return;
+  }
+
   pair_params_.resize(num_types2 * NUM_PAIR_PARAMS);
   pair_params_.copy_from_host(cpu_pair_params.data());
   triplet_params_.resize(num_types3 * NUM_TRIPLET_PARAMS);
@@ -269,44 +291,45 @@ SW::SW(FILE* fid, int num_of_types) : Potential("SW")
 
 SW::~SW() = default;
 
+template <typename T>
 static __device__ void find_p2_and_f2(
-  const double eps_A,
-  const double B,
-  const double sigma,
-  const double rc,
-  const double p,
-  const double q,
-  const double d12,
-  const double d12inv,
-  double& p2,
-  double& f2)
+  const T eps_A,
+  const T B,
+  const T sigma,
+  const T rc,
+  const T p,
+  const T q,
+  const T d12,
+  const T d12inv,
+  T& p2,
+  T& f2)
 {
-  if (eps_A == 0.0) {
-    p2 = 0.0;
-    f2 = 0.0;
+  if (eps_A == 0.0f) {
+    p2 = 0.0f;
+    f2 = 0.0f;
     return;
   }
 
-  const double u = sigma * d12inv;
-  double u_p;
-  if (p == 4.0) {
-    const double u2 = u * u;
+  const T u = sigma * d12inv;
+  T u_p;
+  if (p == 4.0f) {
+    const T u2 = u * u;
     u_p = u2 * u2;
-  } else if (p == 0.0) {
-    u_p = 1.0;
+  } else if (p == 0.0f) {
+    u_p = 1.0f;
   } else {
     u_p = pow(u, p);
   }
 
-  double u_q;
-  if (q == 0.0) {
-    u_q = 1.0;
+  T u_q;
+  if (q == 0.0f) {
+    u_q = 1.0f;
   } else {
     u_q = pow(u, q);
   }
 
-  const double dr = d12 - rc;
-  const double exp_factor = eps_A * exp(sigma / dr);
+  const T dr = d12 - rc;
+  const T exp_factor = eps_A * exp(sigma / dr);
   p2 = exp_factor * (B * u_p - u_q);
   f2 = (-p2 * sigma / (dr * dr) + exp_factor * (q * u_q - p * B * u_p) * d12inv) * d12inv;
 }
@@ -442,14 +465,151 @@ static __global__ void gpu_find_force_sw_partial(
   }
 }
 
+static __global__ void
+#ifndef USE_HIP
+__launch_bounds__(BLOCK_SIZE_FORCE, 16)
+#endif
+  gpu_find_force_sw_moments(
+    const size_t num_centers,
+    const int num_owned,
+    const Box box,
+    const SW_Parameters par,
+    const int* __restrict__ NN,
+    const int* __restrict__ NL,
+    const double* __restrict__ g_x,
+    const double* __restrict__ g_y,
+    const double* __restrict__ g_z,
+    double* g_potential,
+    float* g_f12x,
+    float* g_f12y,
+    float* g_f12z)
+{
+  const int i = blockIdx.x * blockDim.x + threadIdx.x;
+  if (static_cast<size_t>(i) >= num_centers) {
+    return;
+  }
+  const int count = NN[i];
+  const double xi = LDG(g_x, i);
+  const double yi = LDG(g_y, i);
+  const double zi = LDG(g_z, i);
+  const float rc = par.rc;
+  const float sigma_gamma = par.sigma_gamma;
+  const float lambda = par.lambda;
+  const float c = par.cos0;
+
+  float s = 0.0f;
+  float vx = 0.0f, vy = 0.0f, vz = 0.0f;
+  float txx = 0.0f, tyy = 0.0f, tzz = 0.0f, txy = 0.0f, txz = 0.0f, tyz = 0.0f;
+  int active = 0;
+  if (count > 1 && lambda != 0.0f) {
+    for (int k = 0; k < count; ++k) {
+      const int j = NL[k * num_centers + i];
+      float x, y, z;
+      apply_mic_and_cast_to_float(
+        box, LDG(g_x, j) - xi, LDG(g_y, j) - yi, LDG(g_z, j) - zi, x, y, z);
+      const float r = sqrtf(x * x + y * y + z * z);
+      if (r >= rc) {
+        continue;
+      }
+      ++active;
+      const float rinv = 1.0f / r;
+      x *= rinv;
+      y *= rinv;
+      z *= rinv;
+      const float w = expf(sigma_gamma / (r - rc));
+      const float wx = w * x;
+      const float wy = w * y;
+      const float wz = w * z;
+      s += w;
+      vx += wx;
+      vy += wy;
+      vz += wz;
+      txx += wx * x;
+      tyy += wy * y;
+      tzz += wz * z;
+      txy += wx * y;
+      txz += wx * z;
+      tyz += wy * z;
+    }
+  }
+
+  float energy = 0.0f;
+  for (int k = 0; k < count; ++k) {
+    const size_t index = k * num_centers + i;
+    const int j = NL[index];
+    if (i >= num_owned && j >= num_owned) {
+      continue;
+    }
+    float x, y, z;
+    apply_mic_and_cast_to_float(box, LDG(g_x, j) - xi, LDG(g_y, j) - yi, LDG(g_z, j) - zi, x, y, z);
+    const float r = sqrtf(x * x + y * y + z * z);
+    if (r >= rc) {
+      g_f12x[index] = g_f12y[index] = g_f12z[index] = 0.0f;
+      continue;
+    }
+    const float rinv = 1.0f / r;
+    float p2, f2;
+    find_p2_and_f2(par.eps_A, par.B, par.sigma, rc, par.p, par.q, r, rinv, p2, f2);
+    energy += 0.5f * p2;
+    float fx = 0.5f * f2 * x;
+    float fy = 0.5f * f2 * y;
+    float fz = 0.5f * f2 * z;
+    if (active > 1) {
+      x *= rinv;
+      y *= rinv;
+      z *= rinv;
+      const float dr = r - rc;
+      const float w = expf(sigma_gamma / dr);
+      const float ax = txx * x + txy * y + txz * z - c * vx;
+      const float ay = txy * x + tyy * y + tyz * z - c * vy;
+      const float az = txz * x + tyz * y + tzz * z - c * vz;
+      const float b = x * ax + y * ay + z * az;
+      const float h = b - c * (x * vx + y * vy + z * vz - c * s) - w * (1.0f - c) * (1.0f - c);
+      const float e3 = lambda * w * h;
+      energy += 0.5f * e3;
+      const float angular = 2.0f * lambda * w * rinv;
+      const float radial = -e3 * sigma_gamma / (dr * dr) - angular * b;
+      fx += angular * ax + radial * x;
+      fy += angular * ay + radial * y;
+      fz += angular * az + radial * z;
+    }
+    g_f12x[index] = fx;
+    g_f12y[index] = fy;
+    g_f12z[index] = fz;
+  }
+  if (i < num_owned) {
+    g_potential[i] += energy;
+  }
+}
+
 void SW::compute_forces(
   const Force_Domain& domain, const Candidate_List& candidates, const Force_Context&)
 {
   const size_t centers = domain.num_centers;
   const size_t stride = domain.position_stride;
-  workspace_.prepare(domain, candidates, rc, false);
-
   const int grid_size = (domain.num_centers - 1) / BLOCK_SIZE_FORCE + 1;
+  if (num_types_ == 1) {
+    single_workspace_.prepare(domain, candidates, rc, false);
+    gpu_find_force_sw_moments<<<grid_size, BLOCK_SIZE_FORCE, 0, domain.stream>>>(
+      centers,
+      domain.num_owned,
+      domain.box,
+      single_params_,
+      single_workspace_.NN.data(),
+      single_workspace_.NL.data(),
+      domain.position,
+      domain.position + stride,
+      domain.position + 2 * stride,
+      domain.potential,
+      single_workspace_.f12x.data(),
+      single_workspace_.f12y.data(),
+      single_workspace_.f12z.data());
+    GPU_CHECK_KERNEL
+    single_workspace_.sum_forces(domain);
+    return;
+  }
+
+  workspace_.prepare(domain, candidates, rc, false);
   gpu_find_force_sw_partial<<<grid_size, BLOCK_SIZE_FORCE, 0, domain.stream>>>(
     centers,
     domain.num_owned,

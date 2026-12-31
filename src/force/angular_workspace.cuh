@@ -17,9 +17,10 @@
 #include "force/neighbor.cuh"
 #include "force/potential.cuh"
 
-struct Angular_Workspace {
+template <typename T>
+struct Typed_Angular_Workspace {
   GPU_Vector<int> NN, NL;
-  GPU_Vector<double> f12x, f12y, f12z;
+  GPU_Vector<T> f12x, f12y, f12z;
   GPU_Vector<double> b, bp;
 
   void
@@ -50,3 +51,5 @@ struct Angular_Workspace {
       domain, NN.data(), NL.data(), f12x.data(), f12y.data(), f12z.data());
   }
 };
+
+using Angular_Workspace = Typed_Angular_Workspace<double>;
