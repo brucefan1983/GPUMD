@@ -49,7 +49,6 @@ Parameters::Parameters()
   save_potential_format = 1;
   save_potential_restart = 0;
   output_interval = 100;
-  sigma0 = 0.1f;
   int deviceCount;
   CHECK(gpuGetDeviceCount(&deviceCount));
   int population_remainder = population_size % deviceCount;
@@ -81,8 +80,6 @@ bool Parameters::parse_keyword(const char** param, int num_param)
     parse_save_potential(param, num_param);
   } else if (strcmp(param[0], "output_interval") == 0) {
     parse_output_interval(param, num_param);
-  } else if (strcmp(param[0], "sigma0") == 0) {
-    parse_sigma0(param, num_param);
   } else {
     return false;
   }
@@ -271,22 +268,5 @@ void Parameters::parse_output_interval(const char** param, int num_param)
   }
   if (output_interval <= 0) {
     PRINT_INPUT_ERROR("output_interval should be > 0.");
-  }
-}
-
-void Parameters::parse_sigma0(const char** param, int num_param)
-{
-  if (num_param != 2) {
-    PRINT_INPUT_ERROR("sigma0 should have 1 parameter.\n");
-  }
-
-  double sigma0_tmp = 0.0;
-  if (!is_valid_real(param[1], &sigma0_tmp)) {
-    PRINT_INPUT_ERROR("sigma0 should be a number.\n");
-  }
-  sigma0 = sigma0_tmp;
-
-  if (sigma0 < 0.01f || sigma0 > 0.1f) {
-    PRINT_INPUT_ERROR("sigma0 should be within [0.01, 0.1].");
   }
 }
