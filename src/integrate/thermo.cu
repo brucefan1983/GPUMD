@@ -112,7 +112,7 @@ static __device__ __forceinline__ void
 finish_thermo(double sum, int quantity, int degrees_of_freedom, double volume, double* thermo)
 {
   if (quantity == 0)
-    thermo[0] = sum / (degrees_of_freedom * K_B);
+    thermo[0] = degrees_of_freedom ? sum / (degrees_of_freedom * K_B) : 0.0;
   else if (quantity == 1)
     thermo[1] = sum;
   else

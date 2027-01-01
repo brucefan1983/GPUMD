@@ -179,7 +179,7 @@ void Ensemble_NPHug::init_mttk(
 {
   matrix_scale(p_start_, 1 / PRESSURE_UNIT_CONVERSION, p_start_);
   matrix_scale(p_stop_, 1 / PRESSURE_UNIT_CONVERSION, p_stop_);
-  temperature_dof_ = atom.number_of_atoms * 3;
+  temperature_dof_ = get_temperature_dof(atom.number_of_atoms, group);
   dt2_ = dt_ / 2;
   dt4_ = dt_ / 4;
   dt8_ = dt_ / 8;
@@ -216,7 +216,7 @@ void Ensemble_NPHug::get_thermo(
 {
   const double pe = find_pressure_and_energy(group, box, atom, thermo);
   v_current = box.get_volume();
-  e_current = pe + 1.5 * atom.number_of_atoms * kB_ * t_current;
+  e_current = pe + 0.5 * temperature_dof_ * kB_ * t_current;
   if (uniaxial_compress >= 0)
     p_nphug_current = p_current_[uniaxial_compress][uniaxial_compress];
   else

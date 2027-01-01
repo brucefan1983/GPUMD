@@ -98,6 +98,7 @@ void Ensemble_NPT_SCR::compute2(
   double ek = cpu_thermo[0];
   const int ndeg = get_temperature_dof(number_of_atoms, group);
   ek *= ndeg * K_B * 0.5;
+  check_svr_kinetic_energy(ek);
   const auto noise = draw_resamplekin_noise(ndeg, rng_, default_svr_gaussian_cache());
   const double factor = svr_velocity_factor(ek, ndeg, temperature, temperature_coupling, noise);
   scale_velocity_global(factor, atom);

@@ -24,8 +24,16 @@ Adapted from Giovanni Bussi's stochastic velocity rescaling implementation:
 #pragma once
 #include "svr_state.cuh"
 #include "utilities/common.cuh"
+#include "utilities/error.cuh"
 #include "utilities/gpu_macro.cuh"
+#include <cmath>
 #include <random>
+
+static inline void check_svr_kinetic_energy(double energy)
+{
+  if (!(energy > 0.0) || !std::isfinite(energy))
+    PRINT_INPUT_ERROR("Stochastic velocity rescaling requires positive finite kinetic energy.");
+}
 
 static SVR_Gaussian_Cache& default_svr_gaussian_cache()
 {

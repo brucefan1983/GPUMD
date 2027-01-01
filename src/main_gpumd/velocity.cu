@@ -308,11 +308,11 @@ void Velocity::apply_ramp(
   }
 }
 
-void Velocity::correct_velocity(
+bool Velocity::correct_velocity(
   int step, const std::vector<Group>& group, const Local_Atom_Range& atoms)
 {
   if (!do_velocity_correction || step % velocity_correction_interval != 0)
-    return;
+    return false;
 
   const int method = velocity_correction_group_method;
   const int num_groups = method < 0 ? 1 : group[method].number;
@@ -350,6 +350,7 @@ void Velocity::correct_velocity(
       GPU_CHECK_KERNEL
     }
   }
+  return true;
 }
 
 void Velocity::initialize_cpu(const double initial_temperature, Atom& atom, bool use_seed, int seed)

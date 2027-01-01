@@ -34,6 +34,7 @@ private:
 
   EnsembleType type_ = EnsembleType::UNKNOWN;
   int fixed_group_ = -1;
+  int fixed_mask_ = 7;
   int move_group_ = -1;
   int fixed_grouping_method_ = 0;
   int move_grouping_method_ = 0;
@@ -63,12 +64,16 @@ public:
   double neighbor_cutoff() const { return ensemble_->neighbor_cutoff(); }
   EnsembleType get_type() const;
   int get_fixed_group() const;
+  int get_fixed_mask() const;
+  void project_velocity(Atom& atom, const std::vector<Group>& group) const;
   int get_move_group() const;
   int get_fixed_grouping_method() const;
   double get_temperature1() const;
   double get_temperature2() const;
   bool has_reference_temperature() const;
   double get_target_temperature_of_step() const;
+  Fixed_Components fixed_components(const std::vector<Group>& group) const;
+  Fixed_Components cpu_fixed_components(const std::vector<Group>& group) const;
   int get_temperature_dof(const int number_of_atoms, const std::vector<Group>& group) const;
   int get_num_target_pressure_components() const;
   int get_number_of_beads() const;

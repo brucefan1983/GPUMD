@@ -148,6 +148,8 @@ public:
     GPU_Vector<double>& thermo,
     int properties = 8);
 
+  Fixed_Components fixed_components(const std::vector<Group>& group) const;
+  Fixed_Components cpu_fixed_components(const std::vector<Group>& group) const;
   int get_temperature_dof(const int number_of_atoms, const std::vector<Group>& group) const;
 
   EnsembleType type = EnsembleType::UNKNOWN;
@@ -155,6 +157,7 @@ public:
   int source;
   int sink;
   int fixed_group = -1;
+  int fixed_mask = 7;
   int move_group = -1;
   int fixed_grouping_method = 0;
   int move_grouping_method = 0;

@@ -86,7 +86,7 @@ BASIC_SETUP_CASES = [
         run_in_lines=[('deform', ['xx', 1e-5])]),
     CommandIOCase(name='dftd3', run_in_lines=[('dftd3', ['pbe', 12, 6])]),
     CommandIOCase(
-        name='move', ensemble='nvt_ber', ensemble_params=(300, 300, 100), n_groups=2,
+        name='move', ensemble='nvt_ber', ensemble_params=(300, 300, 100),
         # GPUMD refuses a moving group with no fixed group ("It is not allowed to have moving
         # group but no fixed group"), so this pairs `move` on group 1 with `fix` on group 0.
         run_in_lines=[('fix', 0), ('move', [0, 1, 0.0001, 0, 0])]),
@@ -102,6 +102,8 @@ BASIC_SETUP_CASES = [
 
 
 def _resolve_case(case, structure):
+    if case.name == 'move':
+        return replace(case, groupings=[[[0], [1], list(range(2, len(structure)))]])
     if case.ensemble_params == _NPT_BER_PARAMS_SENTINEL:
         return replace(case, ensemble_params=_npt_ber_params(np.array(structure.cell)))
     return case
@@ -134,6 +136,8 @@ def test_command_io(tmp_path, structure, structure_name, model_path, model_type,
         case = replace(case, run_in_lines=[('change_box', [0, 0, 0, 0, 0, 0.01])])
     case = _resolve_case(case, structure)
     run_and_check(tmp_path, structure, model_path, model_type, gpumd_command, case)
+    if case.name == 'move':
+        assert np.isfinite(np.loadtxt(tmp_path / 'thermo.out')).all()
 
 
 # The legacy numeric deform form sets box lengths, which are defined only for an orthogonal box,

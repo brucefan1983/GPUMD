@@ -83,7 +83,7 @@ static __global__ void gpu_berendsen_temperature(
   double* g_vz)
 {
   int i = blockIdx.x * blockDim.x + threadIdx.x;
-  if (i < N) {
+  if (i < N && g_prop[0] > 0.0) {
     double factor = sqrt(1.0 + coupling * (temperature / g_prop[0] - 1.0));
     g_vx[i] *= factor;
     g_vy[i] *= factor;
@@ -125,8 +125,10 @@ void Ensemble_BER::compute2(
   if (temperature_coupling > 1.0e-5) {
     if (!device_temperature) {
       const double t = cpu_thermo[0];
-      const double factor = sqrt(1.0 + temperature_coupling * (temperature / t - 1.0));
-      scale_velocity_global(factor, atom);
+      if (t > 0.0) {
+        const double factor = sqrt(1.0 + temperature_coupling * (temperature / t - 1.0));
+        scale_velocity_global(factor, atom);
+      }
     } else {
       gpu_berendsen_temperature<<<(number_of_atoms - 1) / 128 + 1, 128>>>(
         number_of_atoms,

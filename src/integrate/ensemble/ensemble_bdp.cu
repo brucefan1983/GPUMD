@@ -110,6 +110,7 @@ void Ensemble_BDP::integrate_nvt_bdp_2(
 
   const int ndeg = get_temperature_dof(atom.number_of_atoms, group);
   const double kinetic_energy = current_temperature * (ndeg * K_B * 0.5);
+  check_svr_kinetic_energy(kinetic_energy);
   const auto noise = draw_resamplekin_noise(ndeg, rng_, default_svr_gaussian_cache());
   const double factor =
     svr_velocity_factor(kinetic_energy, ndeg, temperature, temperature_coupling, noise);

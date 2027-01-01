@@ -129,7 +129,7 @@ void Ensemble_NHC::initialize_run(
       vel_nhc1_,
       mas_nhc1_,
       K_B * temperature,
-      (double)DIM * atom.number_of_atoms,
+      get_temperature_dof(atom.number_of_atoms, group),
       tau);
     return;
   }
@@ -244,13 +244,13 @@ void Ensemble_NHC::integrate_nvt_nhc_half(
   const int number_of_atoms = atom.number_of_atoms;
 
   double kT = K_B * temperature;
-  double dN = (double)DIM * number_of_atoms;
+  const int dN = get_temperature_dof(number_of_atoms, group);
   double dt2 = time_step * 0.5;
 
   const int M = NOSE_HOOVER_CHAIN_LENGTH;
   double ek2;
   find_thermo(volume, group, atom, thermo, &ek2, 1);
-  ek2 *= DIM * number_of_atoms * K_B;
+  ek2 *= dN * K_B;
   double factor = nhc(M, pos_nhc1_, vel_nhc1_, mas_nhc1_, ek2, kT, dN, dt2);
   scale_velocity_global(factor, atom);
 }

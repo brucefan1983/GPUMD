@@ -213,6 +213,7 @@ void Ensemble::parse_pressure(const std::vector<std::string>& tokens, const Box&
 void Ensemble::initialize_lattice(Ensemble& lattice) const
 {
   lattice.fixed_group = fixed_group;
+  lattice.fixed_mask = fixed_mask;
   lattice.move_group = move_group;
   lattice.fixed_grouping_method = fixed_grouping_method;
   lattice.move_grouping_method = move_grouping_method;
@@ -479,11 +480,26 @@ void Ensemble::velocity_verlet(
   }
 }
 
+Fixed_Components Ensemble::fixed_components(const std::vector<Group>& group) const
+{
+  if (fixed_group < 0)
+    return {};
+  return {group[fixed_grouping_method].label.data(), fixed_group, fixed_mask, move_group};
+}
+
+Fixed_Components Ensemble::cpu_fixed_components(const std::vector<Group>& group) const
+{
+  if (fixed_group < 0)
+    return {};
+  return {group[fixed_grouping_method].cpu_label.data(), fixed_group, fixed_mask, move_group};
+}
+
 int Ensemble::get_temperature_dof(const int number_of_atoms, const std::vector<Group>& group) const
 {
   int degrees_of_freedom = 3 * number_of_atoms;
   if (fixed_group >= 0) {
-    degrees_of_freedom -= 3 * group[fixed_grouping_method].cpu_size[fixed_group];
+    degrees_of_freedom -=
+      fixed_dimensions(fixed_mask) * group[fixed_grouping_method].cpu_size[fixed_group];
   }
   if (move_group >= 0) {
     degrees_of_freedom -= 3 * group[move_grouping_method].cpu_size[move_group];

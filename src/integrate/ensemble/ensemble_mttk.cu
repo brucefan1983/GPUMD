@@ -348,7 +348,7 @@ void Ensemble_MTTK::init_mttk(
   printf("MTTK initializing...\n");
   matrix_scale(p_start_, 1 / PRESSURE_UNIT_CONVERSION, p_start_);
   matrix_scale(p_stop_, 1 / PRESSURE_UNIT_CONVERSION, p_stop_);
-  temperature_dof_ = atom.number_of_atoms * 3;
+  temperature_dof_ = get_temperature_dof(atom.number_of_atoms, group);
   dt2_ = dt_ / 2;
   dt4_ = dt_ / 4;
   dt8_ = dt_ / 8;
