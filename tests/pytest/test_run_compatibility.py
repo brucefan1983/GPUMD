@@ -344,6 +344,21 @@ def _write_moving_atoms(tmp_path, positions, masses, velocities, groups):
     (tmp_path / 'potential.txt').write_text('lj 1 Ar\n1 1 2\n')
 
 
+@pytest.mark.parametrize('fix,dof', [('', 12), ('fix 0\n', 6)])
+def test_nphug_temperature_correction(tmp_path, gpumd_command, fix, dof):
+    positions = [[x, 2, 2] for x in (2, 6, 10, 14)]
+    velocity = [[.002, 0, 0], [-.002, 0, 0]] * 2
+    _write_moving_atoms(tmp_path, positions, [40] * 4, velocity, [[0], [0], [1], [1]])
+    corrections = []
+    for e0 in (.06, .12):
+        run = POTENTIAL + fix + f'time_step .1\nensemble nphug iso 0 0 e0 {e0}\nrun 1\n'
+        result = _execute(tmp_path, gpumd_command, run, {})
+        _assert_success(result)
+        corrections.append(float(result.stdout.split('dHugoniot:')[1].split()[0]))
+    expected = .06 / (dof * 8.617333262e-5)
+    np.testing.assert_allclose(corrections[1] - corrections[0], expected, rtol=0, atol=2e-6)
+
+
 @pytest.mark.parametrize('axes,end,velocity,stretch', [
     ('yz', [8, 2, 2], [[.005, 0, 0], [.005, 0, 0]], False),
     ('xz', [6, 2, 2], [[0, .005, 0], [0, -.005, 0]], False),

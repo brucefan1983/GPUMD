@@ -204,7 +204,7 @@ void Ensemble_NPHug::get_target_temp(
     get_thermo(group, box, atom, thermo);
   t_current_from_thermo_ = true;
   dhugo = (0.5 * (p_nphug_current + p0) * (v0 - v_current)) + e0 - e_current;
-  dhugo /= 3 * atom.number_of_atoms * kB_;
+  dhugo /= temperature_dof_ * kB_;
   int output_interval = number_of_steps / 10;
   if (output_interval < 1)
     output_interval = 1;
