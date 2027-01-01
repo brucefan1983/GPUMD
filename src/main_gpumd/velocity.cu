@@ -174,11 +174,13 @@ static __device__ void add_free_center_sums(
   for (int d = 0; d < 3; ++d) {
     if (mask & (1 << d))
       continue;
+    const int p = (d + 1) % 3 * N;
+    const int q = (d + 2) % 3 * N;
     double* sums = values + 4 * d;
     sums[0] += mass;
     sums[1] += mass * (velocity[n + d * N] - velocity[reference + d * N]);
-    sums[2] += mass * position[n + (d + 1) % 3 * N];
-    sums[3] += mass * position[n + (d + 2) % 3 * N];
+    sums[2] += mass * (position[n + p] - position[reference + p]);
+    sums[3] += mass * (position[n + q] - position[reference + q]);
   }
 }
 
@@ -187,6 +189,7 @@ static __device__ void correct_free_motion(
   int n,
   int N,
   int mask,
+  int reference,
   double mass,
   const double* position,
   double* velocity,
@@ -203,11 +206,16 @@ static __device__ void correct_free_motion(
     }
     const int p = (d + 1) % 3;
     const int q = (d + 2) % 3;
-    const double y = position[n + p * N] - center[2];
-    const double z = position[n + q * N] - center[3];
-    const double v = velocity[i] - parameters[15 + d] - center[1];
+    const double y = position[n + p * N] - position[reference + p * N] - center[2];
+    const double z = position[n + q * N] - position[reference + q * N] - center[3];
+    const double dv = velocity[i] - parameters[15 + d];
+    const double v = dv - center[1];
     if (apply) {
-      velocity[i] = v - (parameters[12 + p] * z - parameters[12 + q] * y);
+      const double a = parameters[12 + p] * z;
+      const double b = parameters[12 + q] * y;
+      const double residual = v - (a - b);
+      const double scale = parameters[19] + fabs(dv) + fabs(center[1]) + fabs(a) + fabs(b);
+      velocity[i] = isfinite(scale) && fabs(residual) <= 64 * DBL_EPSILON * scale ? 0.0 : residual;
     } else {
       values[p] += mass * z * z;
       values[q] += mass * y * y;
@@ -218,7 +226,7 @@ static __device__ void correct_free_motion(
   }
 }
 
-static __device__ int solve_free_rotation(const double* values, double* omega)
+static __device__ int solve_free_rotation(const double* values, double* omega, double& pivot_ratio)
 {
   double a[3][4] = {
     {values[0], values[3], values[5], values[6]},
@@ -227,6 +235,7 @@ static __device__ int solve_free_rotation(const double* values, double* omega)
   const double tol = 64 * DBL_EPSILON * fmax(a[0][0], fmax(a[1][1], a[2][2]));
   int order[3] = {0, 1, 2};
   int rank = 0;
+  pivot_ratio = 1.0;
   for (; rank < 3; ++rank) {
     int pivot = rank;
     for (int i = rank + 1; i < 3; ++i)
@@ -235,6 +244,7 @@ static __device__ int solve_free_rotation(const double* values, double* omega)
     const int p = order[pivot];
     if (a[p][p] <= tol)
       break;
+    pivot_ratio = fmax(pivot_ratio, values[p] / a[p][p]);
     order[pivot] = order[rank];
     order[rank] = p;
     for (int i = rank + 1; i < 3; ++i) {
@@ -274,7 +284,8 @@ static __global__ void find_correction_sums(
     const int n = selection.ids ? selection.ids[k] : k;
     if (constrained) {
       if (rotation)
-        correct_free_motion<false>(n, N, fixed(n), mass[n], position, velocity, parameters, values);
+        correct_free_motion<false>(
+          n, N, fixed(n), reference, mass[n], position, velocity, parameters, values);
       else
         add_free_center_sums(n, N, fixed(n), reference, mass[n], position, velocity, values);
     } else if (rotation) {
@@ -321,9 +332,15 @@ reduce_correction(int num_blocks, const double* sums, double* parameters, int do
   sum_correction_components(values);
   if (threadIdx.x == 0) {
     if (rotation) {
-      const int rank = solve_free_rotation(values, parameters + (constrained ? 12 : 6));
-      if (constrained)
+      double* omega = parameters + (constrained ? 12 : 6);
+      double pivot_ratio;
+      const int rank = solve_free_rotation(values, omega, pivot_ratio);
+      if (constrained) {
         parameters[18] = rank == dof;
+        const double mass = parameters[0] + parameters[4] + parameters[8];
+        const double twice_ke = omega[0] * values[6] + omega[1] * values[7] + omega[2] * values[8];
+        parameters[19] = sqrt(fmax(0.0, twice_ke) / mass * pivot_ratio);
+      }
     } else if (constrained) {
       for (int i = 0; i < 12; i += 4) {
         parameters[i] = values[i];
@@ -345,14 +362,16 @@ static __global__ void apply_velocity_correction(
   const double* mass,
   const double* position,
   const double* parameters,
-  double* velocity)
+  double* velocity,
+  int reference)
 {
   for (int k = blockIdx.x * blockDim.x + threadIdx.x; k < selection.count;
        k += blockDim.x * gridDim.x) {
     const int n = selection.ids ? selection.ids[k] : k;
     if (constrained) {
       const int mask = parameters[18] ? 7 : fixed(n);
-      correct_free_motion<true>(n, N, mask, mass[n], position, velocity, parameters, nullptr);
+      correct_free_motion<true>(
+        n, N, mask, reference, mass[n], position, velocity, parameters, nullptr);
     } else
       subtract_motion(n, N, position, parameters, velocity);
   }
@@ -443,8 +462,8 @@ static void correct_group(
   reduce_correction<constrained, true>
     <<<1, CORRECTION_BLOCK_SIZE, 0, stream>>>(blocks, sums, parameters, dof);
   GPU_CHECK_KERNEL
-  apply_velocity_correction<constrained>
-    <<<blocks, CORRECTION_BLOCK_SIZE, 0, stream>>>(n, selection, fixed, mass, x, parameters, v);
+  apply_velocity_correction<constrained><<<blocks, CORRECTION_BLOCK_SIZE, 0, stream>>>(
+    n, selection, fixed, mass, x, parameters, v, reference);
   GPU_CHECK_KERNEL
 }
 
@@ -483,7 +502,7 @@ void Velocity::correct_velocity(
     const auto fixed = integrate.fixed_components(groups);
     const int max_blocks = std::min((n - 1) / CORRECTION_BLOCK_SIZE + 1, 1024);
     const int offset = (fixed.labels ? 12 : 9) * max_blocks;
-    const size_t required = offset + (fixed.labels ? 19 : 9);
+    const size_t required = offset + (fixed.labels ? 20 : 9);
     if (correction_sums_.size() < required)
       correction_sums_.resize(required);
     auto* sums = correction_sums_.data();

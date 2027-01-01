@@ -386,6 +386,31 @@ def test_fixed_axis_velocity_correction_rescaling(tmp_path, gpumd_command, axes,
             np.testing.assert_array_equal(state, 0)
 
 
+@pytest.mark.parametrize('axes,pos,mass,vy,expected', [
+    ('xz', [[1.4, 2, 2], [1.4, 6, 2]], [12, 12], [.005, -.005], [.005, -.005]),
+    ('xz', [[2, 2, 2], [6, 2, 2], [10, 2, 2]], [40] * 3, [-.005, 0, .005], [0] * 3),
+    ('xz', [[8, 2, 2], [4, 2, 2], [28, 2, 2]], [40, 50, 10], [0, -.007, .035], [0] * 3),
+    ('x', [[2, 2, 2], [6, 2, 2], [2, 6, 2], [2, 2, 6]], [40] * 4, [0, .005, 0, 0], [0] * 4),
+    ('xz', [[2, 2, 2], [6, 2, 2], [10, 2, 2]], [40] * 3,
+     [-.005 + 1e-12, -2e-12, .005 + 1e-12], [1e-12, -2e-12, 1e-12]),
+])
+def test_fixed_axis_velocity_correction_roundoff(tmp_path, gpumd_command, axes, pos, mass, vy, expected):
+    n = len(mass)
+    rigid = not any(expected)
+    _write_moving_atoms(tmp_path, pos, mass, [[0, v, 0] for v in vy], [[0]] * n)
+    run = POTENTIAL + f'fix 0 {axes}\ncorrect_velocity 10\ntime_step 1\n' + (NVT if rigid else NVE)
+    run += 'dump_thermo 1\ndump_xyz 1 state.xyz precision double velocity\nrun 2\n'
+    _assert_success(_execute(tmp_path, gpumd_command, run, {}))
+    lines = (tmp_path / 'state.xyz').read_text().splitlines()
+    assert len(lines) == 2 * (n + 2)
+    for i in (0, n + 2):
+        state = np.loadtxt(lines[i + 2:i + 2 + n], usecols=(4, 5, 6))
+        np.testing.assert_array_equal(state[:, [0, 2]], 0)
+        np.testing.assert_allclose(state[:, 1], expected, rtol=0, atol=0 if rigid else 2e-17)
+    if rigid:
+        np.testing.assert_array_equal(np.loadtxt(tmp_path / 'thermo.out', usecols=(0, 1)), 0)
+
+
 @pytest.mark.parametrize('fix', ['', 'fix 0 x\n'])
 def test_fixed_axis_velocity_correction_collinear_group(tmp_path, gpumd_command, fix):
     positions = [[2, 2, 2], [6, 2, 2], [10, 2, 2]]
