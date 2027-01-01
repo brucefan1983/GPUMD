@@ -404,8 +404,6 @@ void Ensemble_MTTK::initialize_before_first_step(
         p_freq_[i][j] = 1 / (p_period_[i][j] * dt_);
         if (p_freq_max_ < p_freq_[i][j])
           p_freq_max_ = p_freq_[i][j];
-        omega_mass_[i][j] =
-          (atom.number_of_atoms + 1) * kB_ * t_for_barostat_ / (p_freq_[i][j] * p_freq_[i][j]);
       }
     }
   }
