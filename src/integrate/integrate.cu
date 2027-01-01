@@ -576,11 +576,10 @@ void Integrate::parse_fix(const std::vector<std::string>& tokens, const std::vec
     PRINT_INPUT_ERROR("Fixed group ID should < number of groups.");
   }
 
-  printf(
-    "Group %d in grouping method %d will be fixed along %s.\n",
-    fixed_group_,
-    fixed_grouping_method_,
-    axes[fixed_mask_]);
+  printf("Group %d in grouping method %d will be fixed", fixed_group_, fixed_grouping_method_);
+  if (fixed_mask_ != 7)
+    printf(" along %s", axes[fixed_mask_]);
+  printf(".\n");
 }
 
 void Integrate::parse_move(const std::vector<std::string>& tokens, const std::vector<Group>& group)

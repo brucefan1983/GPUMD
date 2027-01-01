@@ -60,8 +60,14 @@ def verify_migration(initial, state, p, name):
     if p > 1:
         edges = [(i * bins // p) / bins for i in range(1, p)]
         exact(any(x / length < edge <= y / final_length < 1
-                  for x, y in zip(before, after) for edge in edges),
+                  for i, (x, y) in enumerate(zip(before, after))
+                  if name != 'migration_fixed_z' or initial['data']['group'][i] == 0
+                  for edge in edges),
               f'{name} no internal crossing for P={p}')
+
+
+def kinetic_energy(data):
+    return .5 * math.fsum(data['mass'][i // 3] * (v * 10.18051) ** 2 for i, v in enumerate(data['vel']))
 
 
 def verify_md(path, p, name, time, ensemble, steps):
@@ -76,20 +82,24 @@ def verify_md(path, p, name, time, ensemble, steps):
             start, end, tau = map(float, ensemble.split()[1:4])
             target = start + (end - start) * (steps - 1) / steps
             expected = row[1] + (ke_per_kelvin * target - row[1]) / tau
-            data = state['data']
-            ke = .5 * math.fsum(data['mass'][i // 3] * (v * 10.18051) ** 2 for i, v in enumerate(data['vel']))
+            ke = kinetic_energy(state['data'])
             close(ke, expected, f'{name} rescaled kinetic energy', 1e-8, 1e-8)
     restart, = frames(path / 'restart.xyz')
     for frame, schema in ((state, SCHEMA), (restart, RESTART_SCHEMA)):
         check_identity(frame, initial, range(initial['n']), dict(schema, group=initial['schema']['group']))
     for key in ('pos', 'vel'):
         exact(state['data'][key] == restart['data'][key], f'{path} restart {key}')
-    if name == 'migration_fixed_z':
-        frozen = [i for i, g in enumerate(initial['data']['group']) if g == 0]
-        exact(frozen and all(state['data']['vel'][3*i + 2] == 0 for i in frozen),
-              f'{name} nonzero constrained velocity')
+    if name in ('migration_fixed_z', 'fire_fixed_xy'):
+        axes = (2,) if name == 'migration_fixed_z' else (0, 1)
+        frozen = [3 * i + d for i, g in enumerate(initial['data']['group']) if g == 0 for d in axes]
+        data = state['data']
+        exact(frozen and all(data['vel'][j] == 0 for j in frozen), f'{name} constrained velocity')
+        exact(all(abs(data['unwrapped_position'][j] - initial['data']['pos'][j]) < 1e-10
+                  for j in frozen), f'{name} constrained displacement')
         dof = 3 * initial['n'] - len(frozen)
-        close(row[1], .5 * dof * 8.617343e-5 * row[0], f'{name} kinetic energy', 1e-8, 1e-8)
+        ke = kinetic_energy(data)
+        close(row[1], ke, f'{name} kinetic energy', 1e-8, 1e-8)
+        close(row[0], 2 * ke / (dof * 8.617343e-5), f'{name} temperature', 1e-8, 1e-8)
     if name in ('fixed_moving', 'group_method', 'wall_piston'):
         verify_motion(initial, state['data'], name, time)
     if name in ('wall_mirror', 'wall_harmonic'):

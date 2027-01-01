@@ -137,7 +137,9 @@ def test_command_io(tmp_path, structure, structure_name, model_path, model_type,
     case = _resolve_case(case, structure)
     run_and_check(tmp_path, structure, model_path, model_type, gpumd_command, case)
     if case.name == 'move':
-        assert np.isfinite(np.loadtxt(tmp_path / 'thermo.out')).all()
+        thermo = np.loadtxt(tmp_path / 'thermo.out')
+        assert thermo.shape == (5, 18)
+        assert np.isfinite(thermo).all()
 
 
 # The legacy numeric deform form sets box lengths, which are defined only for an orthogonal box,

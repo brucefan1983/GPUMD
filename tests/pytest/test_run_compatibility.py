@@ -341,11 +341,16 @@ def test_single_free_component_with_move(tmp_path, gpumd_command):
         'Properties=species:S:1:pos:R:3:mass:R:1:vel:R:3:group:I:1\n'
         'Ar 2 2 2 40 .2 .3 .004 0\nAr 8 2 2 40 .2 .3 .4 1\n')
     run = POTENTIAL + 'time_step 1\nfix 0 xy\nmove 1 .001 0 0\n'
-    run += 'ensemble nvt_bdp 300 300 100\ndump_thermo 1\nrun 1\n'
+    run += 'ensemble nvt_bdp 300 300 100\ndump_thermo 1\n'
+    run += 'dump_xyz 1 state.xyz precision double velocity\nrun 1\n'
     _assert_success(_execute(tmp_path, gpumd_command, run, {}))
     kinetic = 20 * (10.18051 * .004) ** 2
     thermo = np.loadtxt(tmp_path / 'thermo.out')
     np.testing.assert_allclose(thermo[:2], [2 * kinetic / 8.617343e-5, kinetic], rtol=1e-9)
+    state = np.loadtxt(tmp_path / 'state.xyz', skiprows=2, usecols=range(1, 7))
+    assert np.isfinite(state).all()
+    np.testing.assert_allclose(state[0, :5], [2, 2, 2.004, 0, 0], rtol=0, atol=1e-12)
+    np.testing.assert_allclose(state[1], [8.001, 2, 2, 0, 0, 0], rtol=0, atol=1e-12)
 
 
 def test_fixed_axis_dynamics_and_release(tmp_path, gpumd_command):
@@ -403,6 +408,20 @@ def test_fixed_axis_minimization(tmp_path, gpumd_command, minimizer, expected_y)
     positions = _minimize_fixed_atoms(tmp_path, gpumd_command, rows, commands, 2)
     np.testing.assert_allclose(positions[:, 0], [2, 2.8], rtol=0, atol=1e-12)
     np.testing.assert_allclose(positions[:, 1], expected_y, rtol=0, atol=1e-12)
+
+
+@pytest.mark.parametrize('hydrostatic', [0, 1])
+def test_fixed_axis_variable_cell_fire(tmp_path, gpumd_command, hydrostatic):
+    rows = ['Ar 2 2 2 0', 'Ar 2.8 2.6 2 0']
+    commands = f'fix 0 x\nminimize fire 1e-6 1 1 {hydrostatic}\n'
+    positions = _minimize_fixed_atoms(tmp_path, gpumd_command, rows, commands)
+    header = (tmp_path / 'relaxed.xyz').read_text().splitlines()[1]
+    cell = np.fromstring(header.split('Lattice="')[1].split('"')[0], sep=' ').reshape(3, 3)
+    initial = np.array([[2, 2, 2], [2.8, 2.6, 2]])
+    affine = initial @ cell / 30
+    assert affine[0, 0] > initial[0, 0]
+    np.testing.assert_allclose(positions[:, 0], affine[:, 0], rtol=0, atol=1e-10)
+    assert positions[0, 1] < affine[0, 1] and positions[1, 1] > affine[1, 1]
 
 
 def test_fire_excludes_fixed_force_from_mixing(tmp_path, gpumd_command):
