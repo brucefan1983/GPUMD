@@ -54,8 +54,7 @@ void Velocity::scale(
   }
 }
 
-static __host__ __device__ void
-get_angular_velocity(const double I[3][3], const double L[3], double w[3])
+static void get_angular_velocity(const double I[3][3], const double L[3], double w[3])
 {
   double inverse[3][3];
   inverse[0][0] = I[1][1] * I[2][2] - I[1][2] * I[2][1];
@@ -295,7 +294,7 @@ static __host__ __device__ void correction_center(const double* values, double* 
     parameters[d] = values[d + 1] / values[0];
 }
 
-static __host__ __device__ void correction_rotation(const double* values, double* parameters)
+static void correction_rotation(const double* values, double* parameters)
 {
   const double I[3][3] = {
     {values[0], values[3], values[5]},
@@ -314,19 +313,15 @@ static __global__ void reduce_correction(int num_blocks, const double* sums, dou
       values[d] += sums[d * num_blocks + k];
   sum_correction_components(values);
   if (threadIdx.x == 0) {
-    if (constrained) {
-      if (rotation) {
-        solve_free_rotation(values, parameters + 12);
-      } else {
-        for (int i = 0; i < 12; i += 4) {
-          parameters[i] = values[i];
-          if (values[i] > 0.0)
-            for (int j = 1; j < 4; ++j)
-              parameters[i + j] = values[i + j] / values[i];
-        }
+    if (rotation) {
+      solve_free_rotation(values, parameters + (constrained ? 12 : 6));
+    } else if (constrained) {
+      for (int i = 0; i < 12; i += 4) {
+        parameters[i] = values[i];
+        if (values[i] > 0.0)
+          for (int j = 1; j < 4; ++j)
+            parameters[i + j] = values[i + j] / values[i];
       }
-    } else if (rotation) {
-      correction_rotation(values, parameters);
     } else {
       correction_center(values, parameters);
     }

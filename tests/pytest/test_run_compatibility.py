@@ -344,6 +344,22 @@ def _write_moving_atoms(tmp_path, positions, masses, velocities, groups):
     (tmp_path / 'potential.txt').write_text('lj 1 Ar\n1 1 2\n')
 
 
+@pytest.mark.parametrize('fix', ['', 'fix 0 x\n'])
+def test_fixed_axis_velocity_correction_collinear_group(tmp_path, gpumd_command, fix):
+    positions = [[2, 2, 2], [6, 2, 2], [10, 2, 2]]
+    velocity = [[.002, .001, 0], [-.002, -.001, 0], [0, 0, 0]]
+    _write_moving_atoms(tmp_path, positions, [40] * 3, velocity, [[1], [1], [0]])
+    run = POTENTIAL + fix + 'correct_velocity 10 0\ntime_step 1\n' + NVE
+    run += 'dump_xyz 1 state.xyz precision double velocity\nrun 11\n'
+    _assert_success(_execute(tmp_path, gpumd_command, run, {}))
+    lines = (tmp_path / 'state.xyz').read_text().splitlines()
+    assert len(lines) == 11 * 5
+    expected = [[.002, 0, 0], [-.002, 0, 0], [0, 0, 0]]
+    for step in (0, 10):
+        actual = np.loadtxt(lines[5 * step + 2:5 * step + 5], usecols=(4, 5, 6))
+        np.testing.assert_allclose(actual, expected, rtol=0, atol=1e-14)
+
+
 @pytest.mark.parametrize('axes', ['x', 'yz'])
 def test_fixed_axis_velocity_correction(tmp_path, gpumd_command, axes):
     positions = 2 + 4 * np.indices((2, 2, 2)).reshape(3, -1).T
