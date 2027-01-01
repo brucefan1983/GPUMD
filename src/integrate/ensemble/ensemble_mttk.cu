@@ -829,6 +829,7 @@ void Ensemble_MTTK::scale_positions(Atom& atom)
 
 static __global__ void gpu_nh_v_press(
   int number_of_particles,
+  Fixed_Components fixed,
   double time_step,
   double* vx,
   double* vy,
@@ -855,9 +856,13 @@ static __global__ void gpu_nh_v_press(
     vy[i] *= factor_y;
     vz[i] *= factor_z;
 
-    vx[i] += -dt2 * (vy[i] * omega_dot_bx + vz[i] * omega_dot_cx);
-    vy[i] += -dt2 * (vx[i] * omega_dot_ay + vz[i] * omega_dot_cy);
-    vz[i] += -dt2 * (vx[i] * omega_dot_az + vy[i] * omega_dot_bz);
+    const int mask = fixed(i);
+    if (!(mask & 1))
+      vx[i] += -dt2 * (vy[i] * omega_dot_bx + vz[i] * omega_dot_cx);
+    if (!(mask & 2))
+      vy[i] += -dt2 * (vx[i] * omega_dot_ay + vz[i] * omega_dot_cy);
+    if (!(mask & 4))
+      vz[i] += -dt2 * (vx[i] * omega_dot_az + vy[i] * omega_dot_bz);
 
     vx[i] *= factor_x;
     vy[i] *= factor_y;
@@ -865,7 +870,7 @@ static __global__ void gpu_nh_v_press(
   }
 }
 
-void Ensemble_MTTK::nh_v_press(Atom& atom)
+void Ensemble_MTTK::nh_v_press(Atom& atom, const std::vector<Group>& group)
 {
   for (auto local_atoms : get_local_atoms(atom)) {
     if (!local_atoms.atom.number_of_atoms)
@@ -873,6 +878,7 @@ void Ensemble_MTTK::nh_v_press(Atom& atom)
     int n = local_atoms.atom.number_of_atoms;
     gpu_nh_v_press<<<(n - 1) / 128 + 1, 128, 0, local_atoms.stream>>>(
       n,
+      fixed_components(local_atoms.groups(group)),
       dt_,
       local_atoms.atom.velocity_per_atom.data(),
       local_atoms.atom.velocity_per_atom.data() + n,
@@ -924,7 +930,7 @@ void Ensemble_MTTK::compute1(
     get_h_matrix_from_box(box);
     get_target_pressure(step, number_of_steps, group, box, atom, thermo);
     nh_omega_dot(group, box, atom, thermo);
-    nh_v_press(atom);
+    nh_v_press(atom, group);
   }
 
   if (!use_barostat_ && fixed_group == -1) {
@@ -957,7 +963,7 @@ void Ensemble_MTTK::compute2(
 
   if (use_barostat_) {
     get_h_matrix_from_box(box);
-    nh_v_press(atom);
+    nh_v_press(atom, group);
     nh_omega_dot(group, box, atom, thermo);
   }
 

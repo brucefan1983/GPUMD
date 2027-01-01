@@ -104,7 +104,7 @@ protected:
   void propagate_box_off_diagonal();
   void propagate_box_diagonal();
   void scale_positions(Atom& atom);
-  void nh_v_press(Atom& atom);
+  void nh_v_press(Atom& atom, const std::vector<Group>& group);
   void couple();
 
   enum { NVT, NPT, NPH };

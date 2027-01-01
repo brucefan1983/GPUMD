@@ -329,12 +329,10 @@ void velocity_verlet_free(
 static __global__ void gpu_velocity_verlet_groups(
   const bool is_step1,
   const int number_of_particles,
-  const int fixed_group,
-  const int move_group,
+  Fixed_Components fixed,
   const double move_velocity_x,
   const double move_velocity_y,
   const double move_velocity_z,
-  const int* group_id,
   const double g_time_step,
   const double position_step,
   const double* g_mass,
@@ -352,47 +350,23 @@ static __global__ void gpu_velocity_verlet_groups(
   if (i < number_of_particles) {
     const double time_step = g_time_step;
     const double time_step_half = time_step * 0.5;
-    double vx = g_vx[i];
-    double vy = g_vy[i];
-    double vz = g_vz[i];
     const double mass_inv = 1.0 / g_mass[i];
-    if (group_id[i] == fixed_group) {
-      vx = 0.0;
-      vy = 0.0;
-      vz = 0.0;
-      g_vx[i] = 0.0;
-      g_vy[i] = 0.0;
-      g_vz[i] = 0.0;
-    } else if (group_id[i] == move_group) {
-      vx = move_velocity_x;
-      vy = move_velocity_y;
-      vz = move_velocity_z;
-      g_vx[i] = 0.0;
-      g_vy[i] = 0.0;
-      g_vz[i] = 0.0;
-    } else {
-      vx = verlet_velocity(vx, g_fx[i], mass_inv, time_step_half);
-      vy = verlet_velocity(vy, g_fy[i], mass_inv, time_step_half);
-      vz = verlet_velocity(vz, g_fz[i], mass_inv, time_step_half);
-      g_vx[i] = vx;
-      g_vy[i] = vy;
-      g_vz[i] = vz;
-    }
-
+    const int mask = fixed(i);
+    g_vx[i] = mask & 1 ? 0.0 : verlet_velocity(g_vx[i], g_fx[i], mass_inv, time_step_half);
+    g_vy[i] = mask & 2 ? 0.0 : verlet_velocity(g_vy[i], g_fy[i], mass_inv, time_step_half);
+    g_vz[i] = mask & 4 ? 0.0 : verlet_velocity(g_vz[i], g_fz[i], mass_inv, time_step_half);
     if (is_step1) {
-      g_x[i] += vx * position_step;
-      g_y[i] += vy * position_step;
-      g_z[i] += vz * position_step;
+      const bool moving = fixed.labels[i] == fixed.moving;
+      g_x[i] += (moving ? move_velocity_x : g_vx[i]) * position_step;
+      g_y[i] += (moving ? move_velocity_y : g_vy[i]) * position_step;
+      g_z[i] += (moving ? move_velocity_z : g_vz[i]) * position_step;
     }
   }
 }
 
 static __global__ void gpu_velocity_verlet_x(
   const int number_of_particles,
-  const bool has_group,
-  const int* group_id,
-  const int fixed_group,
-  const int move_group,
+  Fixed_Components fixed,
   const double move_velocity_x,
   const double move_velocity_y,
   const double move_velocity_z,
@@ -407,21 +381,10 @@ static __global__ void gpu_velocity_verlet_x(
   const int i = blockIdx.x * blockDim.x + threadIdx.x;
   if (i < number_of_particles) {
     const double time_step = g_time_step;
-    double vx = g_vx[i];
-    double vy = g_vy[i];
-    double vz = g_vz[i];
-    if (has_group) {
-      if (group_id[i] == fixed_group) {
-        return;
-      } else if (group_id[i] == move_group) {
-        vx = move_velocity_x;
-        vy = move_velocity_y;
-        vz = move_velocity_z;
-      }
-    }
-    g_x[i] += vx * time_step;
-    g_y[i] += vy * time_step;
-    g_z[i] += vz * time_step;
+    const bool moving = fixed.labels && fixed.labels[i] == fixed.moving;
+    g_x[i] += (moving ? move_velocity_x : g_vx[i]) * time_step;
+    g_y[i] += (moving ? move_velocity_y : g_vy[i]) * time_step;
+    g_z[i] += (moving ? move_velocity_z : g_vz[i]) * time_step;
   }
 }
 
@@ -434,13 +397,9 @@ void Ensemble::velocity_verlet_x(
       continue;
     const auto& group = local_atoms.groups(groups);
     int n = atom.number_of_atoms;
-    const int* group_pointer = group.empty() ? nullptr : group[fixed_grouping_method].label.data();
     gpu_velocity_verlet_x<<<(n - 1) / 128 + 1, 128, 0, local_atoms.stream>>>(
       n,
-      group.size(),
-      group_pointer,
-      fixed_group,
-      move_group,
+      fixed_components(group),
       move_velocity[0],
       move_velocity[1],
       move_velocity[2],
@@ -486,12 +445,10 @@ void Ensemble::velocity_verlet(
     gpu_velocity_verlet_groups<<<(number_of_atoms - 1) / 128 + 1, 128, 0, local_atoms.stream>>>(
       is_step1,
       number_of_atoms,
-      fixed_group,
-      move_group,
+      fixed_components(group),
       move_velocity[0],
       move_velocity[1],
       move_velocity[2],
-      group[fixed_grouping_method].label.data(),
       time_step,
       time_step * position_fraction,
       atom.mass.data(),
