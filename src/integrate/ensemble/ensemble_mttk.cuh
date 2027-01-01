@@ -105,14 +105,16 @@ protected:
   void propagate_box_diagonal();
   void scale_positions(Atom& atom);
   void nh_v_press(Atom& atom, const std::vector<Group>& group);
-  void couple();
+  void set_coupling(int coupling);
+  void couple(double tensor[3][3]) const;
+  double twice_cell_kinetic_energy() const;
 
   enum { NVT, NPT, NPH };
   int ensemble_type_ = -1;
   bool use_thermostat_ = false, use_barostat_ = false;
   bool t_current_from_thermo_ = false;
 
-  enum { NONE, XYZ, XY, YZ, XZ };
+  enum { NONE = 0, XY = 3, XZ = 5, YZ = 6, XYZ = 7 };
   int couple_type_ = NONE;
 
   int h0_reset_interval_ = 1000;
@@ -136,6 +138,7 @@ protected:
   double dt_, dt2_, dt4_, dt8_, dt16_;
 
   int temperature_dof_ = 0;
+  int cell_dof_ = 0;
   double t_freq_ = 0, t_period_ = 100;
   std::unique_ptr<double[]> Q_;
   std::unique_ptr<double[]> eta_dot_;

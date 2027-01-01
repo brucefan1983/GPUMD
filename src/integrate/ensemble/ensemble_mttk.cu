@@ -93,6 +93,13 @@ Ensemble_MTTK::Ensemble_MTTK(void)
   }
 }
 
+void Ensemble_MTTK::set_coupling(int coupling)
+{
+  if (couple_type_ != NONE && couple_type_ != coupling)
+    PRINT_INPUT_ERROR("Conflicting pressure coupling settings.");
+  couple_type_ = coupling;
+}
+
 Ensemble_MTTK::Ensemble_MTTK(const std::vector<std::string>& tokens) : Ensemble_MTTK()
 {
   const int num_params = tokens.size();
@@ -154,7 +161,7 @@ Ensemble_MTTK::Ensemble_MTTK(const std::vector<std::string>& tokens) : Ensemble_
       p_flag_[0][0] = p_flag_[1][1] = p_flag_[2][2] = true;
 
       if (tokens[i] == "iso")
-        couple_type_ = XYZ;
+        set_coupling(XYZ);
 
       if (tokens[i] == "tri") {
         for (int i = 0; i < 3; i++) {
@@ -173,13 +180,13 @@ Ensemble_MTTK::Ensemble_MTTK(const std::vector<std::string>& tokens) : Ensemble_
       if (i + 1 >= num_params)
         PRINT_INPUT_ERROR("Missing value for couple keyword.");
       if (tokens[i + 1] == "xyz")
-        couple_type_ = XYZ;
+        set_coupling(XYZ);
       else if (tokens[i + 1] == "xy")
-        couple_type_ = XY;
+        set_coupling(XY);
       else if (tokens[i + 1] == "yz")
-        couple_type_ = YZ;
+        set_coupling(YZ);
       else if (tokens[i + 1] == "xz")
-        couple_type_ = XZ;
+        set_coupling(XZ);
       else
         PRINT_INPUT_ERROR("Wrong inputs for couple keyword.");
       i += 2;
@@ -340,6 +347,24 @@ void Ensemble_MTTK::initialize_run(const double time_step, Atom&, Box&, const st
   if (time_step <= 0.0)
     PRINT_INPUT_ERROR("MTTK requires a positive time step.");
   dt_ = time_step;
+
+  cell_dof_ = 0;
+  int first = -1;
+  for (int i = 0; i < 3; i++) {
+    for (int j = i; j < 3; j++)
+      cell_dof_ += p_flag_[i][j];
+    if (!(couple_type_ & (1 << i)))
+      continue;
+    if (!p_flag_[i][i])
+      PRINT_INPUT_ERROR("All coupled axes must be pressure controlled.");
+    if (first < 0) {
+      first = i;
+    } else {
+      if (p_start_[i][i] != p_start_[first][first] || p_stop_[i][i] != p_stop_[first][first])
+        PRINT_INPUT_ERROR("Coupled axes must have matching initial and final pressures.");
+      cell_dof_--;
+    }
+  }
 }
 
 void Ensemble_MTTK::init_mttk(
@@ -461,18 +486,18 @@ void Ensemble_MTTK::get_deviatoric()
   matrix_multiply(tmp1_, tmp2_, f_deviatoric_);
 }
 
-void Ensemble_MTTK::couple()
+void Ensemble_MTTK::couple(double tensor[3][3]) const
 {
-  double xx = p_current_[0][0], yy = p_current_[1][1], zz = p_current_[2][2];
+  const double xx = tensor[0][0], yy = tensor[1][1], zz = tensor[2][2];
 
   if (couple_type_ == XYZ)
-    p_current_[0][0] = p_current_[1][1] = p_current_[2][2] = (xx + yy + zz) / 3;
+    tensor[0][0] = tensor[1][1] = tensor[2][2] = (xx + yy + zz) / 3;
   else if (couple_type_ == XY)
-    p_current_[0][0] = p_current_[1][1] = (xx + yy) / 2;
+    tensor[0][0] = tensor[1][1] = (xx + yy) / 2;
   else if (couple_type_ == YZ)
-    p_current_[1][1] = p_current_[2][2] = (yy + zz) / 2;
+    tensor[1][1] = tensor[2][2] = (yy + zz) / 2;
   else if (couple_type_ == XZ)
-    p_current_[0][0] = p_current_[2][2] = (xx + zz) / 2;
+    tensor[0][0] = tensor[2][2] = (xx + zz) / 2;
 }
 
 double Ensemble_MTTK::find_pressure_and_energy(
@@ -492,7 +517,7 @@ double Ensemble_MTTK::find_pressure_and_energy(
     p_current_[1][2] = p_current_[2][1] = t[7];
   }
   if (couple_type_ != NONE)
-    couple();
+    couple(p_current_);
   return t[1];
 }
 
@@ -502,8 +527,11 @@ void Ensemble_MTTK::nh_omega_dot(
   find_pressure_and_energy(group, box, atom, thermo);
   double f_omega, V;
   V = box.get_volume();
-  if (non_hydrostatic_)
+  if (non_hydrostatic_) {
     get_deviatoric();
+    if (couple_type_ != NONE)
+      couple(f_deviatoric_);
+  }
   for (int i = 0; i < 3; i++) {
     for (int j = 0; j < 3; j++) {
       if (p_flag_[i][j]) {
@@ -679,20 +707,22 @@ void Ensemble_MTTK::nhc_temp_integrate(
   }
 }
 
+double Ensemble_MTTK::twice_cell_kinetic_energy() const
+{
+  double sum = 0.0;
+  for (int i = 0; i < 3; i++) {
+    for (int j = i; j < 3; j++)
+      if (p_flag_[i][j])
+        sum += omega_mass_[i][j] * omega_dot_[i][j] * omega_dot_[i][j];
+  }
+  return sum;
+}
+
 void Ensemble_MTTK::nhc_press_integrate(const Atom& atom)
 {
-
-  int cell_dof;
   double expfac = 0;
-  double kT;
-  double ke_omega_current, ke_omega_target;
-
-  if (t_target < 1)
-    kT = kB_ * t_for_barostat_;
-  else
-    kT = kB_ * t_target;
-
-  double nkt = (atom.number_of_atoms + 1) * kT;
+  const double kT = kB_ * (t_target < 1 ? t_for_barostat_ : t_target);
+  const double nkt = (atom.number_of_atoms + 1) * kT;
   for (int i = 0; i < 3; i++) {
     for (int j = 0; j < 3; j++) {
       if (p_flag_[i][j])
@@ -700,27 +730,13 @@ void Ensemble_MTTK::nhc_press_integrate(const Atom& atom)
     }
   }
 
-  Q_p_[0] = kT / (p_freq_max_ * p_freq_max_);
-  for (int n = 1; n < pchain_; n++)
+  for (int n = 0; n < pchain_; n++)
     Q_p_[n] = kT / (p_freq_max_ * p_freq_max_);
   for (int n = 1; n < pchain_; n++)
     eta_p_dotdot_[n] = (Q_p_[n - 1] * eta_p_dot_[n - 1] * eta_p_dot_[n - 1] - kT) / Q_p_[n];
 
-  ke_omega_current = 0.0;
-  cell_dof = 0;
-  for (int i = 0; i < 3; i++) {
-    for (int j = 0; j < 3; j++)
-      if (i <= j && p_flag_[i][j]) {
-        ke_omega_current += omega_mass_[i][j] * omega_dot_[i][j] * omega_dot_[i][j];
-        cell_dof++;
-      }
-  }
-
-  if (couple_type_ == XYZ)
-    cell_dof = 1;
-
-  ke_omega_target = cell_dof * kT;
-  eta_p_dotdot_[0] = (ke_omega_current - ke_omega_target) / Q_p_[0];
+  const double ke_omega_target = cell_dof_ * kT;
+  eta_p_dotdot_[0] = (twice_cell_kinetic_energy() - ke_omega_target) / Q_p_[0];
 
   for (int n = pchain_ - 1; n >= 0; n--) {
     expfac = exp(-dt8_ * eta_p_dot_[n + 1]);
@@ -735,15 +751,7 @@ void Ensemble_MTTK::nhc_press_integrate(const Atom& atom)
     }
   }
 
-  ke_omega_current = 0.0;
-  for (int i = 0; i < 3; i++) {
-    for (int j = 0; j < 3; j++) {
-      if (i <= j && p_flag_[i][j])
-        ke_omega_current += omega_mass_[i][j] * omega_dot_[i][j] * omega_dot_[i][j];
-    }
-  }
-
-  eta_p_dotdot_[0] = (ke_omega_current - ke_omega_target) / Q_p_[0];
+  eta_p_dotdot_[0] = (twice_cell_kinetic_energy() - ke_omega_target) / Q_p_[0];
   eta_p_dot_[0] = (eta_p_dot_[0] * expfac + eta_p_dotdot_[0] * dt4_) * expfac;
 
   for (int n = 1; n < pchain_; n++) {
