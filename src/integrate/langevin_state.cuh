@@ -35,13 +35,12 @@ public:
   void remove_momentum(Local_Atom_Range atoms);
   void apply(Atom& atom, double c1, double c2);
   void apply_group(
-    Atom& atom,
+    const Local_Atoms& local_atoms,
     const Group& group,
     int label,
     double c1,
     double c2,
-    int p = 0,
-    gpuStream_t stream = nullptr);
+    Fixed_Components fixed);
   GPU_Vector<double>& workspace(int p, int size);
 
 private:

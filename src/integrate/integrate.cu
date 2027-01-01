@@ -58,7 +58,27 @@ EnsembleType Integrate::get_type() const { return type_; }
 
 int Integrate::get_fixed_group() const { return fixed_group_; }
 
+int Integrate::get_fixed_mask() const { return fixed_mask_; }
+
+Fixed_Components Integrate::fixed_components(const std::vector<Group>& group) const
+{
+  return ensemble_->fixed_components(group);
+}
+
+Fixed_Components Integrate::cpu_fixed_components(const std::vector<Group>& group) const
+{
+  return ensemble_->cpu_fixed_components(group);
+}
+
 int Integrate::get_move_group() const { return move_group_; }
+
+double Integrate::get_move_speed(const std::vector<Group>& group) const
+{
+  if (move_group_ < 0 || !group[move_grouping_method_].cpu_size[move_group_])
+    return 0.0;
+  const double* v = move_velocity_;
+  return sqrt(v[0] * v[0] + v[1] * v[1] + v[2] * v[2]);
+}
 
 int Integrate::get_fixed_grouping_method() const { return fixed_grouping_method_; }
 
@@ -70,10 +90,9 @@ bool Integrate::has_reference_temperature() const { return has_reference_tempera
 
 double Integrate::get_target_temperature_of_step() const { return ensemble_->temperature; }
 
-int Integrate::get_number_of_atoms_for_temperature(
-  const int number_of_atoms, const std::vector<Group>& group) const
+int Integrate::get_temperature_dof(const int number_of_atoms, const std::vector<Group>& group) const
 {
-  return ensemble_->get_number_of_atoms_for_temperature(number_of_atoms, group);
+  return ensemble_->get_temperature_dof(number_of_atoms, group);
 }
 
 int Integrate::get_num_target_pressure_components() const
@@ -129,13 +148,59 @@ void Integrate::set_deform(
   deform_yz_ = new_deform_yz;
 }
 
+static __global__ void gpu_project_velocity(int n, Fixed_Components fixed, double* v)
+{
+  const int i = blockIdx.x * blockDim.x + threadIdx.x;
+  if (i < n) {
+    const int mask = fixed(i);
+    if (mask & 1)
+      v[i] = 0.0;
+    if (mask & 2)
+      v[i + n] = 0.0;
+    if (mask & 4)
+      v[i + 2 * n] = 0.0;
+  }
+}
+
+void Integrate::project_velocity(Atom& atom, const std::vector<Group>& group) const
+{
+  if (fixed_group_ < 0)
+    return;
+  for (auto local_atoms : make_atom_range(atom)) {
+    const int n = local_atoms.atom.number_of_atoms;
+    if (!n)
+      continue;
+    gpu_project_velocity<<<(n + 127) / 128, 128, 0, local_atoms.stream>>>(
+      n, fixed_components(local_atoms.groups(group)), local_atoms.atom.velocity_per_atom.data());
+    GPU_CHECK_KERNEL
+  }
+}
+
 void Integrate::initialize(double time_step, Atom& atom, Box& box, const std::vector<Group>& group)
 {
+  if (!lattice_enabled()) {
+    if (move_group_ >= 0)
+      PRINT_INPUT_ERROR("move requires lattice dynamics.");
+    fixed_group_ = -1;
+  }
   if (is_pimd(type_) && fixed_group_ >= 0) {
     PRINT_INPUT_ERROR("fix is incompatible with PIMD, RPMD, and TRPMD within a run.");
   }
   if (fixed_group_ >= 0 && (type_ == EnsembleType::NVT_LAN || type_ == EnsembleType::NVT_BAO)) {
     PRINT_INPUT_ERROR("fix is incompatible with nvt_lan and nvt_bao within a run.");
+  }
+  if (fixed_group_ >= 0) {
+    if (
+      type_ == EnsembleType::WALL_PISTON || type_ == EnsembleType::WALL_MIRROR ||
+      type_ == EnsembleType::WALL_HARMONIC || type_ == EnsembleType::MSST ||
+      type_ == EnsembleType::NVT_QTB || type_ == EnsembleType::NPT_QTB ||
+      type_ == EnsembleType::TI || type_ == EnsembleType::TI_SPRING ||
+      type_ == EnsembleType::TI_LIQUID || type_ == EnsembleType::TI_NEP)
+      PRINT_INPUT_ERROR("fix is incompatible with this ensemble.");
+    if (
+      fixed_mask_ != 7 && (type_ == EnsembleType::TI_AS || type_ == EnsembleType::TI_RS ||
+                           type_ == EnsembleType::NPHUG))
+      PRINT_INPUT_ERROR("This ensemble only supports fixing all three directions.");
   }
   if (move_group_ >= 0) {
     if (fixed_group_ < 0) {
@@ -151,14 +216,14 @@ void Integrate::initialize(double time_step, Atom& atom, Box& box, const std::ve
       type_ != EnsembleType::NVT_BER && type_ != EnsembleType::NVT_NHC &&
       type_ != EnsembleType::NVT_BDP && type_ != EnsembleType::HEAT_LAN) {
       PRINT_INPUT_ERROR(
-        "It is only allowed to use nvt_ber, nvt_nhc, or nvt_bdp with a moving group.");
+        "It is only allowed to use nvt_ber, nvt_nhc, nvt_bdp, or heat_lan with a moving group.");
     }
   }
 
   Ensemble& ensemble = *ensemble_;
   ensemble.fixed_group = fixed_group_;
+  ensemble.fixed_mask = fixed_mask_;
   ensemble.fixed_grouping_method = fixed_grouping_method_;
-  ensemble.move_grouping_method = move_grouping_method_;
   ensemble.move_group = move_group_;
   if (move_group_ >= 0) {
     for (int i = 0; i < 3; ++i) {
@@ -171,6 +236,11 @@ void Integrate::initialize(double time_step, Atom& atom, Box& box, const std::ve
   ensemble.deform_xy = deform_xy_;
   ensemble.deform_xz = deform_xz_;
   ensemble.deform_yz = deform_yz_;
+  if (
+    fixed_group_ >= 0 && type_ != EnsembleType::NVE &&
+    get_temperature_dof(atom.number_of_atoms, group) <= 0)
+    PRINT_INPUT_ERROR("This ensemble requires at least one free degree of freedom.");
+  project_velocity(atom, group);
   ensemble.initialize_run(time_step, atom, box, group);
 }
 
@@ -182,6 +252,7 @@ void Integrate::finalize(const Atom& atom, const Box& box)
   ensemble_.reset();
   type_ = EnsembleType::UNKNOWN;
   fixed_group_ = -1;
+  fixed_mask_ = 7;
   move_group_ = -1;
   fixed_grouping_method_ = 0;
   move_grouping_method_ = 0;
@@ -467,9 +538,22 @@ void Integrate::parse_ensemble(
 
 void Integrate::parse_fix(const std::vector<std::string>& tokens, const std::vector<Group>& group)
 {
-  const int num_param = tokens.size();
+  const char* axes[] = {"", "x", "y", "xy", "z", "xz", "yz", "xyz"};
+  int num_param = tokens.size();
+  fixed_mask_ = 7;
+  if (num_param >= 3) {
+    int id;
+    if (num_param == 4 || !is_valid_int(tokens.back(), &id)) {
+      fixed_mask_ = 1;
+      while (fixed_mask_ <= 7 && tokens.back() != axes[fixed_mask_])
+        ++fixed_mask_;
+      if (fixed_mask_ > 7)
+        PRINT_INPUT_ERROR("Fixed directions must be x, y, z, xy, xz, yz or xyz.");
+      --num_param;
+    }
+  }
   if (num_param != 2 && num_param != 3) {
-    PRINT_INPUT_ERROR("Keyword 'fix' should have 1 or 2 parameters.");
+    PRINT_INPUT_ERROR("Expected fix [grouping_method] group_id [axes].");
   }
 
   if (group.size() < 1) {
@@ -504,7 +588,10 @@ void Integrate::parse_fix(const std::vector<std::string>& tokens, const std::vec
     PRINT_INPUT_ERROR("Fixed group ID should < number of groups.");
   }
 
-  printf("Group %d in grouping method %d will be fixed.\n", fixed_group_, fixed_grouping_method_);
+  printf("Group %d in grouping method %d will be fixed", fixed_group_, fixed_grouping_method_);
+  if (fixed_mask_ != 7)
+    printf(" along %s", axes[fixed_mask_]);
+  printf(".\n");
 }
 
 void Integrate::parse_move(const std::vector<std::string>& tokens, const std::vector<Group>& group)

@@ -346,6 +346,8 @@ void Run::perform_a_run(const int number_of_steps)
     (type == EnsembleType::NVT_QTB || type == EnsembleType::TI_AS || type == EnsembleType::TI_RS)) {
     PRINT_INPUT_ERROR("Adaptive time stepping is not supported by NVT-QTB, TI_AS, or TI_RS.");
   }
+  if (velocity_.do_velocity_correction && !integrate_.lattice_enabled())
+    PRINT_INPUT_ERROR("correct_velocity requires lattice dynamics.");
   force_.request_neighbors(integrate_.neighbor_cutoff());
   force_.initialize_partitions(box_);
   const auto atoms = make_atom_range(atom_);
@@ -361,7 +363,9 @@ void Run::perform_a_run(const int number_of_steps)
   measure_.setup_force(time_step_, integrate_, group_, atom_, box_, force_);
 
   const auto evaluation = force_.step_evaluation();
-  const double initial_time_step = time_step_;
+  const double move_speed = adaptive_time_step ? integrate_.get_move_speed(group_) : 0.0;
+  const double initial_time_step =
+    move_speed > 0.0 ? std::min(time_step_, max_distance_per_step_ / move_speed) : time_step_;
   const int progress_interval = std::max(1, number_of_steps / 10);
   if (adaptive_time_step && max_v2_.empty()) {
     max_v2_.resize(atoms.size());
@@ -378,7 +382,7 @@ void Run::perform_a_run(const int number_of_steps)
     const auto sample = measure_.plan(step);
     add_elapsed_time(start, measurement_time);
 
-    velocity_.correct_velocity(step, group_, atoms);
+    velocity_.correct_velocity(step, group_, atoms, integrate_);
 
     if (adaptive_time_step)
       time_step_ =
@@ -476,6 +480,7 @@ void Run::parse_one_keyword(const std::vector<std::string>& tokens, const RunInp
       tokens,
       integrate_.get_fixed_group(),
       integrate_.get_fixed_grouping_method(),
+      integrate_.get_fixed_mask(),
       force_,
       box_,
       atom_,

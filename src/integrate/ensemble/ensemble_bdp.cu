@@ -27,7 +27,6 @@ Major contributors:
 #include "utilities/error.cuh"
 #include "utilities/gpu_macro.cuh"
 #include <chrono>
-#define DIM 3
 
 void Ensemble_BDP::initialize_rng()
 {
@@ -87,12 +86,14 @@ double Ensemble_BDP::get_temperature1() const { return temperature1_; }
 
 double Ensemble_BDP::get_temperature2() const { return temperature2_; }
 
-void Ensemble_BDP::initialize_run(const double, Atom& atom, Box&, const std::vector<Group>&)
+void Ensemble_BDP::initialize_run(const double, Atom& atom, Box&, const std::vector<Group>& group)
 {
   initialize_rng();
+  default_svr_gaussian_cache() = {};
   if (type == EnsembleType::HEAT_BDP) {
     energy_transferred[0] = 0.0;
     energy_transferred[1] = 0.0;
+    bath_dof_ = {bath_dof(group, source, true), bath_dof(group, sink, true)};
     initialize_baths(atom, {source, sink});
   }
 }
@@ -108,8 +109,9 @@ void Ensemble_BDP::integrate_nvt_bdp_2(
   double current_temperature;
   find_thermo(volume, group, atom, thermo, &current_temperature, 1);
 
-  const int ndeg = 3 * get_number_of_atoms_for_temperature(atom.number_of_atoms, group);
+  const int ndeg = get_temperature_dof(atom.number_of_atoms, group);
   const double kinetic_energy = current_temperature * (ndeg * K_B * 0.5);
+  check_svr_kinetic_energy(kinetic_energy);
   const auto noise = draw_resamplekin_noise(ndeg, rng_, default_svr_gaussian_cache());
   const double factor =
     svr_velocity_factor(kinetic_energy, ndeg, temperature, temperature_coupling, noise);
@@ -119,27 +121,24 @@ void Ensemble_BDP::integrate_nvt_bdp_2(
 void Ensemble_BDP::integrate_heat_bdp_2(
   const double time_step, const std::vector<Group>& group, Atom& atom)
 {
-  double kT1 = K_B * (temperature + delta_temperature);
-  double kT2 = K_B * (temperature - delta_temperature);
-  double dN1 = (double)DIM * (group[0].cpu_size[source] - 1);
-  double dN2 = (double)DIM * (group[0].cpu_size[sink] - 1);
-  double sigma_1 = dN1 * kT1 * 0.5;
-  double sigma_2 = dN2 * kT2 * 0.5;
-
   velocity_verlet(false, time_step, group, atom);
-  const double* ek = find_bath_kinetic_energies(group, atom);
-  const double ek1 = 0.5 * ek[0];
-  const double ek2 = 0.5 * ek[1];
+  const double* ek2 = find_bath_kinetic_energies(group, atom);
+  const double ek[2] = {0.5 * ek2[0], 0.5 * ek2[1]};
+  check_svr_kinetic_energy(ek[0]);
+  check_svr_kinetic_energy(ek[1]);
 
-  double factor_1 = resamplekin(ek1, sigma_1, dN1, temperature_coupling, rng_);
-  double factor_2 = resamplekin(ek2, sigma_2, dN2, temperature_coupling, rng_);
-  factor_1 = sqrt(factor_1 / ek1);
-  factor_2 = sqrt(factor_2 / ek2);
-
-  energy_transferred[0] += ek1 * (1.0 - factor_1 * factor_1);
-  energy_transferred[1] += ek2 * (1.0 - factor_2 * factor_2);
-
-  scale_velocity_local(factor_1, factor_2, group, atom);
+  const double kT[2] = {
+    K_B * (temperature + delta_temperature), K_B * (temperature - delta_temperature)};
+  auto& cache = default_svr_gaussian_cache();
+  double factors[2];
+  for (int i = 0; i < 2; ++i) {
+    const int dN = bath_dof_[i];
+    const auto noise = draw_resamplekin_noise(dN, rng_, cache);
+    factors[i] =
+      resampled_velocity_factor(ek[i], dN * kT[i] * 0.5, dN, temperature_coupling, noise);
+    energy_transferred[i] += ek[i] * (1.0 - factors[i] * factors[i]);
+  }
+  scale_bath_groups(atom, group, factors);
 }
 
 void Ensemble_BDP::compute1(

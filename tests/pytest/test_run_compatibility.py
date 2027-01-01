@@ -332,3 +332,332 @@ def test_deposition_initializes_only_the_first_subrun(tmp_path, gpumd_command):
         lines = (tmp_path / f'deposited_{index}.xyz').read_text().splitlines()
         assert int(lines[0]) == 2 + index
         assert 'vel:R:3' in lines[1]
+
+
+def _write_moving_atoms(tmp_path, positions, masses, velocities, groups):
+    rows = ['Ar ' + ' '.join(map(str, (*r, m, *v, *g)))
+            for r, m, v, g in zip(positions, masses, velocities, groups)]
+    (tmp_path / 'model.xyz').write_text(
+        f'{len(rows)}\nLattice="30 0 0 0 30 0 0 0 30" pbc="T T T" '
+        f'Properties=species:S:1:pos:R:3:mass:R:1:vel:R:3:group:I:{len(groups[0])}\n'
+        + '\n'.join(rows) + '\n')
+    (tmp_path / 'potential.txt').write_text('lj 1 Ar\n1 1 2\n')
+
+
+@pytest.mark.parametrize('fix,dof', [('', 12), ('fix 0\n', 6)])
+def test_nphug_temperature_correction(tmp_path, gpumd_command, fix, dof):
+    positions = [[x, 2, 2] for x in (2, 6, 10, 14)]
+    velocity = [[.002, 0, 0], [-.002, 0, 0]] * 2
+    _write_moving_atoms(tmp_path, positions, [40] * 4, velocity, [[0], [0], [1], [1]])
+    corrections = []
+    for e0 in (.06, .12):
+        run = POTENTIAL + fix + f'time_step .1\nensemble nphug iso 0 0 e0 {e0}\nrun 1\n'
+        result = _execute(tmp_path, gpumd_command, run, {})
+        _assert_success(result)
+        corrections.append(float(result.stdout.split('dHugoniot:')[1].split()[0]))
+    expected = .06 / (dof * 8.617333262e-5)
+    np.testing.assert_allclose(corrections[1] - corrections[0], expected, rtol=0, atol=2e-6)
+
+
+@pytest.mark.parametrize('axes,end,velocity,stretch', [
+    ('yz', [8, 2, 2], [[.005, 0, 0], [.005, 0, 0]], False),
+    ('xz', [6, 2, 2], [[0, .005, 0], [0, -.005, 0]], False),
+    ('xz', [2, 6, 2], [[0, .005, 0], [0, -.005, 0]], True),
+])
+def test_fixed_axis_velocity_correction_rescaling(tmp_path, gpumd_command, axes, end, velocity, stretch):
+    _write_moving_atoms(tmp_path, [[2, 2, 2], end], [40, 40], velocity, [[0], [0]])
+    run = POTENTIAL + f'fix 0 {axes}\ncorrect_velocity 10\ntime_step 1\n' + NVT
+    run += 'dump_thermo 1\ndump_xyz 1 state.xyz precision double velocity\nrun 2\n'
+    _assert_success(_execute(tmp_path, gpumd_command, run, {}))
+    lines = (tmp_path / 'state.xyz').read_text().splitlines()
+    thermo = np.loadtxt(tmp_path / 'thermo.out', usecols=(0, 1))
+    assert len(lines) == 8 and thermo.shape == (2, 2)
+    kb = 8.617343e-5
+    temperature = 40 * (.005 * 10.18051) ** 2 / kb if stretch else 0
+    for i in range(2):
+        state = np.loadtxt(lines[4 * i + 2:4 * i + 4], usecols=(4, 5, 6))
+        if stretch:
+            np.testing.assert_allclose(thermo[i], [temperature, kb * temperature], rtol=1e-9)
+            temperature += (300 - temperature) / 100
+            speed = np.sqrt(kb * temperature / 40) / 10.18051
+            np.testing.assert_allclose(state, [[0, speed, 0], [0, -speed, 0]], rtol=1e-12)
+        else:
+            np.testing.assert_array_equal(thermo[i], 0)
+            np.testing.assert_array_equal(state, 0)
+
+
+@pytest.mark.parametrize('axes,pos,mass,vy,expected', [
+    ('xz', [[1.4, 2, 2], [1.4, 6, 2]], [12, 12], [.005, -.005], [.005, -.005]),
+    ('xz', [[2, 2, 2], [6, 2, 2], [10, 2, 2]], [40] * 3, [-.005, 0, .005], [0] * 3),
+    ('xz', [[8, 2, 2], [4, 2, 2], [28, 2, 2]], [40, 50, 10], [0, -.007, .035], [0] * 3),
+    ('x', [[2, 2, 2], [6, 2, 2], [2, 6, 2], [2, 2, 6]], [40] * 4, [0, .005, 0, 0], [0] * 4),
+    ('xz', [[2, 2, 2], [6, 2, 2], [10, 2, 2]], [40] * 3,
+     [-.005 + 1e-12, -2e-12, .005 + 1e-12], [1e-12, -2e-12, 1e-12]),
+])
+def test_fixed_axis_velocity_correction_roundoff(tmp_path, gpumd_command, axes, pos, mass, vy, expected):
+    n = len(mass)
+    rigid = not any(expected)
+    _write_moving_atoms(tmp_path, pos, mass, [[0, v, 0] for v in vy], [[0]] * n)
+    run = POTENTIAL + f'fix 0 {axes}\ncorrect_velocity 10\ntime_step 1\n' + (NVT if rigid else NVE)
+    run += 'dump_thermo 1\ndump_xyz 1 state.xyz precision double velocity\nrun 2\n'
+    _assert_success(_execute(tmp_path, gpumd_command, run, {}))
+    lines = (tmp_path / 'state.xyz').read_text().splitlines()
+    assert len(lines) == 2 * (n + 2)
+    for i in (0, n + 2):
+        state = np.loadtxt(lines[i + 2:i + 2 + n], usecols=(4, 5, 6))
+        np.testing.assert_array_equal(state[:, [0, 2]], 0)
+        np.testing.assert_allclose(state[:, 1], expected, rtol=0, atol=0 if rigid else 2e-17)
+    if rigid:
+        np.testing.assert_array_equal(np.loadtxt(tmp_path / 'thermo.out', usecols=(0, 1)), 0)
+
+
+@pytest.mark.parametrize('fix', ['', 'fix 0 x\n'])
+def test_fixed_axis_velocity_correction_collinear_group(tmp_path, gpumd_command, fix):
+    positions = [[2, 2, 2], [6, 2, 2], [10, 2, 2]]
+    velocity = [[.002, .001, 0], [-.002, -.001, 0], [0, 0, 0]]
+    _write_moving_atoms(tmp_path, positions, [40] * 3, velocity, [[1], [1], [0]])
+    run = POTENTIAL + fix + 'correct_velocity 10 0\ntime_step 1\n' + NVE
+    run += 'dump_xyz 1 state.xyz precision double velocity\nrun 11\n'
+    _assert_success(_execute(tmp_path, gpumd_command, run, {}))
+    lines = (tmp_path / 'state.xyz').read_text().splitlines()
+    assert len(lines) == 11 * 5
+    expected = [[.002, 0, 0], [-.002, 0, 0], [0, 0, 0]]
+    for step in (0, 10):
+        actual = np.loadtxt(lines[5 * step + 2:5 * step + 5], usecols=(4, 5, 6))
+        np.testing.assert_allclose(actual, expected, rtol=0, atol=1e-14)
+
+
+@pytest.mark.parametrize('axes', ['x', 'yz'])
+def test_fixed_axis_velocity_correction(tmp_path, gpumd_command, axes):
+    positions = 2 + 4 * np.indices((2, 2, 2)).reshape(3, -1).T
+    mass = np.arange(32, 40)
+    velocity = np.random.default_rng(42).normal(0, .003, positions.shape)
+    fixed = np.arange(8) % 2 if axes == 'x' else np.zeros(8, dtype=int)
+    groups = np.column_stack((np.arange(8) // 4, fixed))
+    _write_moving_atoms(tmp_path, positions, mass, velocity, groups)
+    run = POTENTIAL + f'fix 1 0 {axes}\ncorrect_velocity 10 0\ntime_step 1\n' + NVE
+    run += 'dump_xyz 1 state.xyz precision double velocity\nrun 1\n'
+    _assert_success(_execute(tmp_path, gpumd_command, run, {}))
+    actual = np.loadtxt(tmp_path / 'state.xyz', skiprows=2, usecols=(4, 5, 6))
+    free = np.ones_like(velocity, dtype=bool)
+    for axis in axes:
+        free[fixed == 0, 'xyz'.index(axis)] = False
+    expected = np.zeros_like(velocity)
+    for label in (0, 1):
+        i, d = np.nonzero(free & (groups[:, :1] == label))
+        unit = np.eye(3)[d]
+        weight = np.sqrt(mass[i])
+        modes = np.column_stack((unit, np.cross(positions[i], unit))) * weight[:, None]
+        w = velocity[i, d] * weight
+        expected[i, d] = (w - modes @ np.linalg.lstsq(modes, w, rcond=None)[0]) / weight
+    assert np.linalg.norm(expected) > 1e-4
+    np.testing.assert_allclose(actual, expected, rtol=0, atol=1e-13)
+
+
+def _heat_step(tmp_path, gpumd_command, ensemble, velocity, groups, error=None):
+    n = len(velocity)
+    positions = np.full((n, 3), 2)
+    positions[:, 0] += 3 * np.arange(n)
+    _write_moving_atoms(tmp_path, positions, [40] * n, velocity, groups)
+    run = POTENTIAL + f'time_step 1\nfix 1 0 yz\nensemble {ensemble} 0 1\n'
+    run += 'compute 0 1 1 temperature\ndump_xyz 1 state.xyz precision double velocity\nrun 1\n'
+    result = _execute(tmp_path, gpumd_command, run, {})
+    if error:
+        _assert_error(result, error)
+        return
+    _assert_success(result)
+    final = np.loadtxt(tmp_path / 'state.xyz', skiprows=2, usecols=(4, 5, 6))
+    np.testing.assert_array_equal(final[groups[:, 1] == 0, 1:], 0)
+    return final, np.loadtxt(tmp_path / 'compute.out')[-2:]
+
+
+@pytest.mark.parametrize('ensemble', ['heat_bdp', 'heat_nhc', 'heat_lan'])
+def test_fixed_axis_heat_baths(tmp_path, gpumd_command, ensemble):
+    labels = np.array([0] * 5 + [1, 1])
+    groups = np.column_stack((labels, labels))
+    velocity = np.tile([.00299, .003, -.002], (7, 1))
+    velocity[-1, 0] *= -1
+    if ensemble == 'heat_lan':
+        groups[[3, 5], 1] = [1, 0]
+    velocity[4, 0] += 1e-12 if ensemble == 'heat_bdp' else .001
+    final, heat = _heat_step(tmp_path, gpumd_command, f'{ensemble} 300 100 10', velocity, groups)
+    velocity[groups[:, 1] == 0, 1:] = 0
+    if ensemble != 'heat_lan':
+        np.testing.assert_allclose(final[:5].mean(axis=0), velocity[:5].mean(axis=0),
+                                   rtol=0, atol=1e-14)
+    change = 20 * 10.18051 ** 2 * np.sum(velocity ** 2 - final ** 2, axis=1)
+    np.testing.assert_allclose(heat, np.bincount(labels, change), rtol=1e-6, atol=1e-13)
+
+
+@pytest.mark.parametrize('ensemble', ['heat_nhc 300 10 20', 'heat_hybrid nhc nhc 300 10 10 20'])
+def test_fixed_axis_heat_nhc_target(tmp_path, gpumd_command, ensemble):
+    groups = np.array([[0, 0], [0, 0], [1, 1], [1, 1]])
+    velocity = np.zeros((4, 3))
+    speeds = np.sqrt(np.array([320, 3 * 280]) * 8.617343e-5 / (2 * 40)) / 10.18051
+    velocity[:, 0] = .002 + np.repeat(speeds, 2) * [1, -1, 1, -1]
+    final, heat = _heat_step(tmp_path, gpumd_command, ensemble, velocity, groups)
+    np.testing.assert_allclose(final, velocity, rtol=0, atol=1e-14)
+    np.testing.assert_allclose(heat, 0, rtol=0, atol=1e-13)
+
+
+def test_fixed_axis_heat_bdp_rejects_pure_drift(tmp_path, gpumd_command):
+    velocity = np.tile([.00299, .003, -.002], (7, 1))
+    velocity[-1, 0] *= -1
+    groups = np.array([[0, 0]] * 5 + [[1, 1]] * 2)
+    _heat_step(tmp_path, gpumd_command, 'heat_bdp 300 100 10', velocity, groups,
+               'requires positive finite kinetic energy')
+
+
+@pytest.mark.parametrize('hot, cold, exchange', [
+    (.2, .2, .1), (0, .2, 0), (.2, 0, 0), (.2, .04, .0396),
+])
+def test_fixed_axis_heat_power_balance(tmp_path, gpumd_command, hot, cold, exchange):
+    groups = np.array([[0, 0], [0, 0], [1, 1], [1, 1]])
+    velocity = np.zeros((4, 3))
+    speeds = np.sqrt(np.array([hot, cold]) / 40) / 10.18051
+    velocity[:, 0] = .002 + np.repeat(speeds, 2) * [1, -1, 1, -1]
+    final, heat = _heat_step(tmp_path, gpumd_command, 'heat_nhc_power 300 100 .1', velocity, groups)
+    relative = (final[::2] - final[1::2]) * .5
+    energy = 40 * 10.18051 ** 2 * np.sum(relative ** 2, axis=1)
+    np.testing.assert_allclose(energy, [hot + exchange, cold - exchange], rtol=0, atol=1e-13)
+    np.testing.assert_allclose(heat, [-exchange, exchange], rtol=0, atol=1e-13)
+
+
+@pytest.mark.parametrize('vx,mx,my,dt', [
+    (.001, .012, .016, .05), (.04, .012, .016, .025), (.001, 0, 0, 1),
+])
+def test_adaptive_time_step_with_move(tmp_path, gpumd_command, vx, mx, my, dt):
+    _write_moving_atoms(tmp_path, [[2, 2, 2], [8, 2, 2]], [40, 40],
+                        [[vx, .2, .3], [.2, .3, .4]], [[0], [1]])
+    run = POTENTIAL + f'time_step 1 .001\nfix 0 yz\nmove 1 {mx} {my} 0\n'
+    run += 'ensemble nvt_ber 300 300 1000000\ndump_thermo 1\n'
+    run += 'dump_xyz 1 state.xyz precision double velocity\nrun 3\n'
+    _assert_success(_execute(tmp_path, gpumd_command, run, {}))
+    lines = (tmp_path / 'state.xyz').read_text().splitlines()
+    assert len(lines) == 12
+    for i in range(3):
+        time = (i + 1) * dt
+        assert float(lines[4 * i + 1].split()[0].split('=')[1]) == pytest.approx(time)
+        state = np.loadtxt(lines[4 * i + 2:4 * i + 4], usecols=range(1, 7))
+        np.testing.assert_allclose(state, [
+            [2 + vx * time, 2, 2, vx, 0, 0], [8 + mx * time, 2 + my * time, 2, 0, 0, 0],
+        ], rtol=0, atol=1e-12)
+    kinetic = 20 * (10.18051 * vx) ** 2
+    thermo = np.loadtxt(tmp_path / 'thermo.out', usecols=(0, 1))
+    np.testing.assert_allclose(thermo, [[2 * kinetic / 8.617343e-5, kinetic]] * 3, rtol=1e-9)
+
+
+def test_single_free_component_with_move(tmp_path, gpumd_command):
+    (tmp_path / 'potential.txt').write_text('lj 1 Ar\n1 1 2\n')
+    (tmp_path / 'model.xyz').write_text(
+        '2\nLattice="30 0 0 0 30 0 0 0 30" pbc="T T T" '
+        'Properties=species:S:1:pos:R:3:mass:R:1:vel:R:3:group:I:1\n'
+        'Ar 2 2 2 40 .2 .3 .004 0\nAr 8 2 2 40 .2 .3 .4 1\n')
+    run = POTENTIAL + 'time_step 1\nfix 0 xy\nmove 1 .001 0 0\n'
+    run += 'ensemble nvt_bdp 300 300 100\ndump_thermo 1\n'
+    run += 'dump_xyz 1 state.xyz precision double velocity\nrun 1\n'
+    _assert_success(_execute(tmp_path, gpumd_command, run, {}))
+    kinetic = 20 * (10.18051 * .004) ** 2
+    thermo = np.loadtxt(tmp_path / 'thermo.out')
+    np.testing.assert_allclose(thermo[:2], [2 * kinetic / 8.617343e-5, kinetic], rtol=1e-9)
+    state = np.loadtxt(tmp_path / 'state.xyz', skiprows=2, usecols=range(1, 7))
+    assert np.isfinite(state).all()
+    np.testing.assert_allclose(state[0, :5], [2, 2, 2.004, 0, 0], rtol=0, atol=1e-12)
+    np.testing.assert_allclose(state[1], [8.001, 2, 2, 0, 0, 0], rtol=0, atol=1e-12)
+
+
+def test_fixed_axis_dynamics_and_release(tmp_path, gpumd_command):
+    (tmp_path / 'potential.txt').write_text('lj 1 Ar\n1 1 2\n')
+    (tmp_path / 'model.xyz').write_text(
+        '2\nLattice="30 0 0 0 30 0 0 0 30" pbc="T T T" '
+        'Properties=species:S:1:pos:R:3:mass:R:1:vel:R:3:group:I:1\n'
+        'Ar 2 2 2 40 .2 .003 .004 0\nAr 3 2 2 40 -.2 .003 .004 0\n')
+    run = POTENTIAL + 'time_step 1\nfix 0\n' + NVE + 'fix 0 x\n'
+    run += 'dump_xyz 1 fixed.xyz precision double velocity force\ndump_thermo 1\nrun 1\n'
+    run += NVE + 'dump_xyz 1 free.xyz precision double velocity\nrun 1\n'
+    _assert_success(_execute(tmp_path, gpumd_command, run, {}))
+    step = np.loadtxt(tmp_path / 'fixed.xyz', skiprows=2, usecols=range(1, 8))
+    np.testing.assert_allclose(step[:, :6], [
+        [2, 2.003, 2.004, 0, .003, .004], [3, 2.003, 2.004, 0, .003, .004],
+    ], rtol=0, atol=1e-12)
+    np.testing.assert_allclose(step[:, 6], [-24, 24], rtol=1e-6)
+    kinetic = 40 * 10.18051 ** 2 * (.003 ** 2 + .004 ** 2)
+    thermo = np.loadtxt(tmp_path / 'thermo.out')
+    np.testing.assert_allclose(thermo[:2], [2 * kinetic / (4 * 8.617343e-5), kinetic], rtol=1e-9)
+    x = np.loadtxt(tmp_path / 'free.xyz', skiprows=2, usecols=1)
+    assert x[0] < 2 and x[1] > 3
+
+
+@pytest.mark.parametrize('commands,message', [
+    ('fix 0 yx\n', 'Fixed directions must be'),
+    ('fix 0\nmove 1 .001 0 0\n' + NVT, 'requires at least one free degree of freedom'),
+    ('fix 1 0 z\nensemble heat_nhc 300 100 10 0 1\n', 'must have the same fixed directions'),
+])
+def test_invalid_fixed_directions(tmp_path, gpumd_command, commands, message):
+    _write_grouped_atoms(tmp_path / 'model.xyz', [
+        'Ar 2 2 2 0 0', 'Ar 5 2 2 0 1', 'Ar 8 2 2 1 0', 'Ar 11 2 2 1 1',
+    ], 2)
+    (tmp_path / 'potential.txt').write_text('lj 1 Ar\n1 1 2\n')
+    result = _execute(tmp_path, gpumd_command, POTENTIAL + commands + 'run 1\n', {})
+    _assert_error(result, message)
+
+
+def _minimize_fixed_atoms(tmp_path, gpumd_command, rows, commands, grouping_count=1):
+    _write_grouped_atoms(tmp_path / 'model.xyz', rows, grouping_count)
+    (tmp_path / 'potential.txt').write_text('lj 1 Ar\n1 1 2\n')
+    run = POTENTIAL + commands + 'time_step 0\n' + NVE
+    run += 'dump_xyz 1 relaxed.xyz precision double\nrun 1\n'
+    _assert_success(_execute(tmp_path, gpumd_command, run, {}))
+    return np.loadtxt(tmp_path / 'relaxed.xyz', skiprows=2, usecols=(1, 2, 3))
+
+
+@pytest.mark.parametrize('minimizer,expected_y', [
+    ('sd 1e-6 1', [1.9, 2.7]),
+    ('fire 16 1', [2.0, 2.6]),
+])
+def test_fixed_axis_minimization(tmp_path, gpumd_command, minimizer, expected_y):
+    rows = ['Ar 2 2 2 0 0', 'Ar 2.8 2.6 2 1 0']
+    commands = f'fix 1 0 x\nminimize {minimizer}\n'
+    positions = _minimize_fixed_atoms(tmp_path, gpumd_command, rows, commands, 2)
+    np.testing.assert_allclose(positions[:, 0], [2, 2.8], rtol=0, atol=1e-12)
+    np.testing.assert_allclose(positions[:, 1], expected_y, rtol=0, atol=1e-12)
+
+
+@pytest.mark.parametrize('hydrostatic', [0, 1])
+def test_fixed_axis_variable_cell_fire(tmp_path, gpumd_command, hydrostatic):
+    rows = ['Ar 2 2 2 0', 'Ar 2.8 2.6 2 0']
+    commands = f'fix 0 x\nminimize fire 1e-6 1 1 {hydrostatic}\n'
+    positions = _minimize_fixed_atoms(tmp_path, gpumd_command, rows, commands)
+    header = (tmp_path / 'relaxed.xyz').read_text().splitlines()[1]
+    cell = np.fromstring(header.split('Lattice="')[1].split('"')[0], sep=' ').reshape(3, 3)
+    initial = np.array([[2, 2, 2], [2.8, 2.6, 2]])
+    affine = initial @ cell / 30
+    assert affine[0, 0] > initial[0, 0]
+    np.testing.assert_allclose(positions[:, 0], affine[:, 0], rtol=0, atol=1e-10)
+    assert positions[0, 1] < affine[0, 1] and positions[1, 1] > affine[1, 1]
+
+
+def test_fire_excludes_fixed_force_from_mixing(tmp_path, gpumd_command):
+    results = []
+    for x in (11, 11.5):
+        workdir = tmp_path / str(x)
+        workdir.mkdir()
+        rows = ['Ar 2 2 2 0', 'Ar 2 3 2 0', 'Ar 10 2 2 0', f'Ar {x} 2 2 0']
+        commands = 'fix 0 x\nminimize fire 1e-6 3\n'
+        positions = _minimize_fixed_atoms(workdir, gpumd_command, rows, commands)
+        np.testing.assert_allclose(positions[2:, 0], [10, x], rtol=0, atol=1e-12)
+        assert positions[0, 1] < 2
+        results.append(positions[:2])
+    np.testing.assert_allclose(results[0], results[1], rtol=0, atol=1e-12)
+
+
+@pytest.mark.parametrize('hydrostatic', [0, 1])
+def test_fixed_group_variable_cell_fire(tmp_path, gpumd_command, hydrostatic):
+    rows = ['Ar 2 2 2 0', 'Ar 3 2 2 0', 'Ar 10 10 10 1']
+    commands = f'fix 0\nminimize fire 1e-6 1 1 {hydrostatic}\n'
+    positions = _minimize_fixed_atoms(tmp_path, gpumd_command, rows, commands)
+    header = (tmp_path / 'relaxed.xyz').read_text().splitlines()[1]
+    length = float(header.split('Lattice="')[1].split()[0])
+    assert length > 30
+    np.testing.assert_allclose(positions[:2, 0], np.array([2, 3]) * length / 30,
+                               rtol=0, atol=1e-10)

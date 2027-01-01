@@ -83,14 +83,21 @@ Ensemble_MTTK::Ensemble_MTTK(void)
 {
   for (int i = 0; i < 3; i++) {
     for (int j = 0; j < 3; j++) {
-      h_[i][j] = h_inv_[i][j] = h_old_[i][j] = h_old_inv_[i][j] = tmp1_[i][j] = tmp2_[i][j] =
-        sigma_[i][j] = f_deviatoric_[i][j] = p_start_[i][j] = p_stop_[i][j] = p_current_[i][j] =
-          p_target_[i][j] = p_hydro_[i][j] = p_freq_[i][j] = omega_dot_[i][j] = omega_mass_[i][j] =
-            p_flag_[i][j] = h_ref_inv_[i][j] = 0;
+      h_[i][j] = h_inv_[i][j] = tmp1_[i][j] = tmp2_[i][j] = sigma_[i][j] = f_deviatoric_[i][j] =
+        p_start_[i][j] = p_stop_[i][j] = p_current_[i][j] = p_target_[i][j] = p_hydro_[i][j] =
+          p_freq_[i][j] = omega_dot_[i][j] = omega_mass_[i][j] = p_flag_[i][j] = h_ref_inv_[i][j] =
+            0;
       p_period_[i][j] = 1000;
       need_scale_[i][j] = true;
     }
   }
+}
+
+void Ensemble_MTTK::set_coupling(int coupling)
+{
+  if (couple_type_ != NONE && couple_type_ != coupling)
+    PRINT_INPUT_ERROR("Conflicting pressure coupling settings.");
+  couple_type_ = coupling;
 }
 
 Ensemble_MTTK::Ensemble_MTTK(const std::vector<std::string>& tokens) : Ensemble_MTTK()
@@ -154,7 +161,7 @@ Ensemble_MTTK::Ensemble_MTTK(const std::vector<std::string>& tokens) : Ensemble_
       p_flag_[0][0] = p_flag_[1][1] = p_flag_[2][2] = true;
 
       if (tokens[i] == "iso")
-        couple_type_ = XYZ;
+        set_coupling(XYZ);
 
       if (tokens[i] == "tri") {
         for (int i = 0; i < 3; i++) {
@@ -173,13 +180,13 @@ Ensemble_MTTK::Ensemble_MTTK(const std::vector<std::string>& tokens) : Ensemble_
       if (i + 1 >= num_params)
         PRINT_INPUT_ERROR("Missing value for couple keyword.");
       if (tokens[i + 1] == "xyz")
-        couple_type_ = XYZ;
+        set_coupling(XYZ);
       else if (tokens[i + 1] == "xy")
-        couple_type_ = XY;
+        set_coupling(XY);
       else if (tokens[i + 1] == "yz")
-        couple_type_ = YZ;
+        set_coupling(YZ);
       else if (tokens[i + 1] == "xz")
-        couple_type_ = XZ;
+        set_coupling(XZ);
       else
         PRINT_INPUT_ERROR("Wrong inputs for couple keyword.");
       i += 2;
@@ -340,15 +347,46 @@ void Ensemble_MTTK::initialize_run(const double time_step, Atom&, Box&, const st
   if (time_step <= 0.0)
     PRINT_INPUT_ERROR("MTTK requires a positive time step.");
   dt_ = time_step;
+
+  cell_dof_ = 0;
+  int first = -1;
+  for (int i = 0; i < 3; i++) {
+    for (int j = i; j < 3; j++)
+      cell_dof_ += p_flag_[i][j];
+    if (!(couple_type_ & (1 << i)))
+      continue;
+    if (!p_flag_[i][i])
+      PRINT_INPUT_ERROR("All coupled axes must be pressure controlled.");
+    if (first < 0) {
+      first = i;
+    } else {
+      if (p_start_[i][i] != p_start_[first][first] || p_stop_[i][i] != p_stop_[first][first])
+        PRINT_INPUT_ERROR("Coupled axes must have matching initial and final pressures.");
+      cell_dof_--;
+    }
+  }
 }
 
-void Ensemble_MTTK::init_mttk(
+void Ensemble_MTTK::initialize_reference(
   const std::vector<Group>& group, const Box& box, const Atom& atom, GPU_Vector<double>& thermo)
 {
   printf("MTTK initializing...\n");
+  if (use_barostat_)
+    t_for_barostat_ =
+      t_target > 0.0 ? t_target : find_current_temperature(group, box, atom, thermo);
+}
+
+void Ensemble_MTTK::initialize_before_first_step(
+  const double,
+  const int,
+  const std::vector<Group>& group,
+  Box& box,
+  Atom& atom,
+  GPU_Vector<double>& thermo)
+{
   matrix_scale(p_start_, 1 / PRESSURE_UNIT_CONVERSION, p_start_);
   matrix_scale(p_stop_, 1 / PRESSURE_UNIT_CONVERSION, p_stop_);
-  temperature_dof_ = atom.number_of_atoms * 3;
+  temperature_dof_ = get_temperature_dof(atom.number_of_atoms, group);
   dt2_ = dt_ / 2;
   dt4_ = dt_ / 4;
   dt8_ = dt_ / 8;
@@ -356,19 +394,16 @@ void Ensemble_MTTK::init_mttk(
   t_freq_ = 1 / (t_period_ * dt_);
   initialize_nose_hoover_chains();
 
-  if (use_barostat_) {
-    t_for_barostat_ = t_start;
-    if (t_target < 1)
-      t_for_barostat_ = find_current_temperature(group, box, atom, thermo);
-  }
+  initialize_reference(group, box, atom, thermo);
+  if (use_barostat_ && (!std::isfinite(t_for_barostat_) || t_for_barostat_ <= 0.0))
+    PRINT_INPUT_ERROR("Barostat reference temperature must be finite and positive.");
+
   for (int i = 0; i < 3; i++) {
     for (int j = 0; j < 3; j++) {
       if (p_flag_[i][j]) {
         p_freq_[i][j] = 1 / (p_period_[i][j] * dt_);
         if (p_freq_max_ < p_freq_[i][j])
           p_freq_max_ = p_freq_[i][j];
-        omega_mass_[i][j] =
-          (atom.number_of_atoms + 1) * kB_ * t_for_barostat_ / (p_freq_[i][j] * p_freq_[i][j]);
       }
     }
   }
@@ -461,18 +496,18 @@ void Ensemble_MTTK::get_deviatoric()
   matrix_multiply(tmp1_, tmp2_, f_deviatoric_);
 }
 
-void Ensemble_MTTK::couple()
+void Ensemble_MTTK::couple(double tensor[3][3]) const
 {
-  double xx = p_current_[0][0], yy = p_current_[1][1], zz = p_current_[2][2];
+  const double xx = tensor[0][0], yy = tensor[1][1], zz = tensor[2][2];
 
   if (couple_type_ == XYZ)
-    p_current_[0][0] = p_current_[1][1] = p_current_[2][2] = (xx + yy + zz) / 3;
+    tensor[0][0] = tensor[1][1] = tensor[2][2] = (xx + yy + zz) / 3;
   else if (couple_type_ == XY)
-    p_current_[0][0] = p_current_[1][1] = (xx + yy) / 2;
+    tensor[0][0] = tensor[1][1] = (xx + yy) / 2;
   else if (couple_type_ == YZ)
-    p_current_[1][1] = p_current_[2][2] = (yy + zz) / 2;
+    tensor[1][1] = tensor[2][2] = (yy + zz) / 2;
   else if (couple_type_ == XZ)
-    p_current_[0][0] = p_current_[2][2] = (xx + zz) / 2;
+    tensor[0][0] = tensor[2][2] = (xx + zz) / 2;
 }
 
 double Ensemble_MTTK::find_pressure_and_energy(
@@ -492,7 +527,7 @@ double Ensemble_MTTK::find_pressure_and_energy(
     p_current_[1][2] = p_current_[2][1] = t[7];
   }
   if (couple_type_ != NONE)
-    couple();
+    couple(p_current_);
   return t[1];
 }
 
@@ -502,8 +537,11 @@ void Ensemble_MTTK::nh_omega_dot(
   find_pressure_and_energy(group, box, atom, thermo);
   double f_omega, V;
   V = box.get_volume();
-  if (non_hydrostatic_)
+  if (non_hydrostatic_) {
     get_deviatoric();
+    if (couple_type_ != NONE)
+      couple(f_deviatoric_);
+  }
   for (int i = 0; i < 3; i++) {
     for (int j = 0; j < 3; j++) {
       if (p_flag_[i][j]) {
@@ -520,8 +558,6 @@ void Ensemble_MTTK::nh_omega_dot(
 void Ensemble_MTTK::propagate_box(Box& box, Atom& atom)
 {
   get_h_matrix_from_box(box);
-  std::copy(&h_[0][0], &h_[0][0] + 9, &h_old_[0][0]);
-  std::copy(&h_inv_[0][0], &h_inv_[0][0] + 9, &h_old_inv_[0][0]);
   propagate_box_off_diagonal();
   propagate_box_diagonal();
   propagate_box_off_diagonal();
@@ -679,20 +715,22 @@ void Ensemble_MTTK::nhc_temp_integrate(
   }
 }
 
+double Ensemble_MTTK::twice_cell_kinetic_energy() const
+{
+  double sum = 0.0;
+  for (int i = 0; i < 3; i++) {
+    for (int j = 0; j < 3; j++)
+      if (p_flag_[i][j])
+        sum += omega_mass_[i][j] * omega_dot_[i][j] * omega_dot_[i][j];
+  }
+  return sum;
+}
+
 void Ensemble_MTTK::nhc_press_integrate(const Atom& atom)
 {
-
-  int cell_dof;
   double expfac = 0;
-  double kT;
-  double ke_omega_current, ke_omega_target;
-
-  if (t_target < 1)
-    kT = kB_ * t_for_barostat_;
-  else
-    kT = kB_ * t_target;
-
-  double nkt = (atom.number_of_atoms + 1) * kT;
+  const double kT = kB_ * (t_target > 0.0 ? t_target : t_for_barostat_);
+  const double nkt = (atom.number_of_atoms + 1) * kT;
   for (int i = 0; i < 3; i++) {
     for (int j = 0; j < 3; j++) {
       if (p_flag_[i][j])
@@ -700,27 +738,13 @@ void Ensemble_MTTK::nhc_press_integrate(const Atom& atom)
     }
   }
 
-  Q_p_[0] = kT / (p_freq_max_ * p_freq_max_);
-  for (int n = 1; n < pchain_; n++)
+  for (int n = 0; n < pchain_; n++)
     Q_p_[n] = kT / (p_freq_max_ * p_freq_max_);
   for (int n = 1; n < pchain_; n++)
     eta_p_dotdot_[n] = (Q_p_[n - 1] * eta_p_dot_[n - 1] * eta_p_dot_[n - 1] - kT) / Q_p_[n];
 
-  ke_omega_current = 0.0;
-  cell_dof = 0;
-  for (int i = 0; i < 3; i++) {
-    for (int j = 0; j < 3; j++)
-      if (i <= j && p_flag_[i][j]) {
-        ke_omega_current += omega_mass_[i][j] * omega_dot_[i][j] * omega_dot_[i][j];
-        cell_dof++;
-      }
-  }
-
-  if (couple_type_ == XYZ)
-    cell_dof = 1;
-
-  ke_omega_target = cell_dof * kT;
-  eta_p_dotdot_[0] = (ke_omega_current - ke_omega_target) / Q_p_[0];
+  const double ke_omega_target = cell_dof_ * kT;
+  eta_p_dotdot_[0] = (twice_cell_kinetic_energy() - ke_omega_target) / Q_p_[0];
 
   for (int n = pchain_ - 1; n >= 0; n--) {
     expfac = exp(-dt8_ * eta_p_dot_[n + 1]);
@@ -735,15 +759,7 @@ void Ensemble_MTTK::nhc_press_integrate(const Atom& atom)
     }
   }
 
-  ke_omega_current = 0.0;
-  for (int i = 0; i < 3; i++) {
-    for (int j = 0; j < 3; j++) {
-      if (i <= j && p_flag_[i][j])
-        ke_omega_current += omega_mass_[i][j] * omega_dot_[i][j] * omega_dot_[i][j];
-    }
-  }
-
-  eta_p_dotdot_[0] = (ke_omega_current - ke_omega_target) / Q_p_[0];
+  eta_p_dotdot_[0] = (twice_cell_kinetic_energy() - ke_omega_target) / Q_p_[0];
   eta_p_dot_[0] = (eta_p_dot_[0] * expfac + eta_p_dotdot_[0] * dt4_) * expfac;
 
   for (int n = 1; n < pchain_; n++) {
@@ -811,15 +827,15 @@ void Ensemble_MTTK::scale_positions(Atom& atom)
       h_[2][0],
       h_[2][1],
       h_[2][2],
-      h_old_inv_[0][0],
-      h_old_inv_[0][1],
-      h_old_inv_[0][2],
-      h_old_inv_[1][0],
-      h_old_inv_[1][1],
-      h_old_inv_[1][2],
-      h_old_inv_[2][0],
-      h_old_inv_[2][1],
-      h_old_inv_[2][2],
+      h_inv_[0][0],
+      h_inv_[0][1],
+      h_inv_[0][2],
+      h_inv_[1][0],
+      h_inv_[1][1],
+      h_inv_[1][2],
+      h_inv_[2][0],
+      h_inv_[2][1],
+      h_inv_[2][2],
       local_atoms.atom.position_per_atom.data(),
       local_atoms.atom.position_per_atom.data() + n,
       local_atoms.atom.position_per_atom.data() + 2 * n);
@@ -829,6 +845,7 @@ void Ensemble_MTTK::scale_positions(Atom& atom)
 
 static __global__ void gpu_nh_v_press(
   int number_of_particles,
+  Fixed_Components fixed,
   double time_step,
   double* vx,
   double* vy,
@@ -851,21 +868,29 @@ static __global__ void gpu_nh_v_press(
 
   const int i = blockIdx.x * blockDim.x + threadIdx.x;
   if (i < number_of_particles) {
-    vx[i] *= factor_x;
-    vy[i] *= factor_y;
-    vz[i] *= factor_z;
+    double x = vx[i] * factor_x;
+    double y = vy[i] * factor_y;
+    double z = vz[i] * factor_z;
 
-    vx[i] += -dt2 * (vy[i] * omega_dot_bx + vz[i] * omega_dot_cx);
-    vy[i] += -dt2 * (vx[i] * omega_dot_ay + vz[i] * omega_dot_cy);
-    vz[i] += -dt2 * (vx[i] * omega_dot_az + vy[i] * omega_dot_bz);
+    const int mask = fixed(i);
+    if (!(mask & 1))
+      x -= dt4 * (y * omega_dot_bx + z * omega_dot_cx);
+    if (!(mask & 2))
+      y -= dt4 * (x * omega_dot_ay + z * omega_dot_cy);
+    if (!(mask & 4))
+      z -= dt2 * (x * omega_dot_az + y * omega_dot_bz);
+    if (!(mask & 2))
+      y -= dt4 * (x * omega_dot_ay + z * omega_dot_cy);
+    if (!(mask & 1))
+      x -= dt4 * (y * omega_dot_bx + z * omega_dot_cx);
 
-    vx[i] *= factor_x;
-    vy[i] *= factor_y;
-    vz[i] *= factor_z;
+    vx[i] = x * factor_x;
+    vy[i] = y * factor_y;
+    vz[i] = z * factor_z;
   }
 }
 
-void Ensemble_MTTK::nh_v_press(Atom& atom)
+void Ensemble_MTTK::nh_v_press(Atom& atom, const std::vector<Group>& group)
 {
   for (auto local_atoms : get_local_atoms(atom)) {
     if (!local_atoms.atom.number_of_atoms)
@@ -873,6 +898,7 @@ void Ensemble_MTTK::nh_v_press(Atom& atom)
     int n = local_atoms.atom.number_of_atoms;
     gpu_nh_v_press<<<(n - 1) / 128 + 1, 128, 0, local_atoms.stream>>>(
       n,
+      fixed_components(local_atoms.groups(group)),
       dt_,
       local_atoms.atom.velocity_per_atom.data(),
       local_atoms.atom.velocity_per_atom.data() + n,
@@ -888,19 +914,6 @@ void Ensemble_MTTK::nh_v_press(Atom& atom)
       omega_dot_[2][2]);
     GPU_CHECK_KERNEL
   }
-}
-
-void Ensemble_MTTK::initialize_before_first_step(
-  const double,
-  const int,
-  const std::vector<Group>& group,
-  Box& box,
-  Atom& atom,
-  GPU_Vector<double>& thermo)
-{
-  init_mttk(group, box, atom, thermo);
-  if (use_barostat_ && (!std::isfinite(t_for_barostat_) || t_for_barostat_ <= 0.0))
-    PRINT_INPUT_ERROR("Barostat reference temperature must be finite and positive.");
 }
 
 void Ensemble_MTTK::compute1(
@@ -920,27 +933,19 @@ void Ensemble_MTTK::compute1(
     nhc_temp_integrate(group, box, atom, thermo);
   }
 
-  if (use_barostat_) {
-    get_h_matrix_from_box(box);
-    get_target_pressure(step, number_of_steps, group, box, atom, thermo);
-    nh_omega_dot(group, box, atom, thermo);
-    nh_v_press(atom);
-  }
-
-  if (!use_barostat_ && fixed_group == -1) {
+  if (!use_barostat_) {
     velocity_verlet(true, dt_, group, atom);
     return;
   }
 
+  get_h_matrix_from_box(box);
+  get_target_pressure(step, number_of_steps, group, box, atom, thermo);
+  nh_omega_dot(group, box, atom, thermo);
+  nh_v_press(atom, group);
   velocity_verlet(false, dt_, group, atom);
-
-  if (use_barostat_)
-    propagate_box(box, atom);
-
+  propagate_box(box, atom);
   velocity_verlet_x(dt_, group, atom);
-
-  if (use_barostat_)
-    propagate_box(box, atom);
+  propagate_box(box, atom);
 }
 
 void Ensemble_MTTK::compute2(
@@ -957,7 +962,7 @@ void Ensemble_MTTK::compute2(
 
   if (use_barostat_) {
     get_h_matrix_from_box(box);
-    nh_v_press(atom);
+    nh_v_press(atom, group);
     nh_omega_dot(group, box, atom, thermo);
   }
 

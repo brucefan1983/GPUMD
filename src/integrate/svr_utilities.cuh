@@ -24,8 +24,16 @@ Adapted from Giovanni Bussi's stochastic velocity rescaling implementation:
 #pragma once
 #include "svr_state.cuh"
 #include "utilities/common.cuh"
+#include "utilities/error.cuh"
 #include "utilities/gpu_macro.cuh"
+#include <cmath>
 #include <random>
+
+static inline void check_svr_kinetic_energy(double energy)
+{
+  if (!(energy > 0.0) || !std::isfinite(energy))
+    PRINT_INPUT_ERROR("Stochastic velocity rescaling requires positive finite kinetic energy.");
+}
 
 static SVR_Gaussian_Cache& default_svr_gaussian_cache()
 {
@@ -103,7 +111,8 @@ static double resamplekin_sumnoises(int nn, std::mt19937& rng, SVR_Gaussian_Cach
   }
 }
 
-static SVR_Noise draw_resamplekin_noise(int ndeg, std::mt19937& rng, SVR_Gaussian_Cache& cache)
+static inline SVR_Noise
+draw_resamplekin_noise(int ndeg, std::mt19937& rng, SVR_Gaussian_Cache& cache)
 {
   SVR_Noise noise;
   noise.gaussian = gasdev(rng, cache);
@@ -112,21 +121,24 @@ static SVR_Noise draw_resamplekin_noise(int ndeg, std::mt19937& rng, SVR_Gaussia
 }
 
 static __host__ __device__ inline double
-resampled_kinetic_energy(double kk, double sigma, int ndeg, double taut, SVR_Noise noise)
+resampled_velocity_factor(double kk, double sigma, int ndeg, double taut, SVR_Noise noise)
 {
   const double factor = taut > 0.1 ? exp(-1.0 / taut) : 0.0;
-  return kk +
-         (1.0 - factor) *
-           (sigma * (noise.sum_of_squares + noise.gaussian * noise.gaussian) / ndeg - kk) +
-         2.0 * noise.gaussian * sqrt(kk * sigma / ndeg * (1.0 - factor) * factor);
+  if (ndeg == 1)
+    return sqrt(factor) + noise.gaussian * sqrt((1.0 - factor) * sigma / kk);
+  const double energy =
+    kk +
+    (1.0 - factor) *
+      (sigma * (noise.sum_of_squares + noise.gaussian * noise.gaussian) / ndeg - kk) +
+    2.0 * noise.gaussian * sqrt(kk * sigma / ndeg * (1.0 - factor) * factor);
+  return sqrt(energy / kk);
 }
 
 static __host__ __device__ inline double svr_velocity_factor(
   double kinetic_energy, int ndeg, double temperature, double coupling, SVR_Noise noise)
 {
   const double target = ndeg * K_B * temperature * 0.5;
-  return sqrt(
-    resampled_kinetic_energy(kinetic_energy, target, ndeg, coupling, noise) / kinetic_energy);
+  return resampled_velocity_factor(kinetic_energy, target, ndeg, coupling, noise);
 }
 
 static __device__ __forceinline__ void svr_scale_velocity(
@@ -144,16 +156,4 @@ static __device__ __forceinline__ void svr_scale_velocity(
   vx *= factor;
   vy *= factor;
   vz *= factor;
-}
-
-static double resamplekin(
-  double kk, double sigma, int ndeg, double taut, std::mt19937& rng, SVR_Gaussian_Cache& cache)
-{
-  const SVR_Noise noise = draw_resamplekin_noise(ndeg, rng, cache);
-  return resampled_kinetic_energy(kk, sigma, ndeg, taut, noise);
-}
-
-static inline double resamplekin(double kk, double sigma, int ndeg, double taut, std::mt19937& rng)
-{
-  return resamplekin(kk, sigma, ndeg, taut, rng, default_svr_gaussian_cache());
 }

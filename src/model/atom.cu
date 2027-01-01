@@ -625,7 +625,7 @@ void MultiGPU::reduce_sum(
 }
 
 bool MultiGPU::find_thermo(
-  int effective_atoms,
+  int degrees_of_freedom,
   double volume,
   GPU_Vector<double>& thermo,
   const GPU_Vector<double>* virial,
@@ -649,7 +649,7 @@ bool MultiGPU::find_thermo(
       continue;
     gpu_detail::Device_Guard guard(part.device_id);
     part.thermo_calculator.compute(
-      effective_atoms,
+      degrees_of_freedom,
       volume,
       atom.mass,
       atom.potential_per_atom,

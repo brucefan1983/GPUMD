@@ -185,17 +185,6 @@ void Ensemble_NPT_QTB::initialize_before_first_step(
   bath_.initialize(get_local_atoms(atom), t_period_, dt_, qtb_f_max_, qtb_N_f_);
 }
 
-void Ensemble_NPT_QTB::get_target_temp(
-  const int step,
-  const int number_of_steps,
-  const std::vector<Group>&,
-  const Box&,
-  const Atom&,
-  GPU_Vector<double>&)
-{
-  t_target = t_start + (t_stop - t_start) * get_delta(step, number_of_steps);
-}
-
 void Ensemble_NPT_QTB::compute1(
   const double,
   const int step,
@@ -213,7 +202,7 @@ void Ensemble_NPT_QTB::compute1(
   get_h_matrix_from_box(box);
   get_target_pressure(step, number_of_steps, group, box, atom, thermo);
   nh_omega_dot(group, box, atom, thermo);
-  nh_v_press(atom);
+  nh_v_press(atom, group);
 
   velocity_verlet(false, dt_, group, atom);
 
@@ -237,7 +226,7 @@ void Ensemble_NPT_QTB::compute2(
   velocity_verlet(false, dt_, group, atom);
 
   get_h_matrix_from_box(box);
-  nh_v_press(atom);
+  nh_v_press(atom, group);
   nh_omega_dot(group, box, atom, thermo);
 
   bath_.compute2(get_local_atoms(atom));

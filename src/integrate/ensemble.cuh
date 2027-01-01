@@ -90,6 +90,7 @@ class Ensemble
 {
 public:
   virtual bool repeats_force() const { return false; }
+  virtual bool lattice_enabled() const { return true; }
   void set_force_actions(const std::vector<Action*>& actions) { force_actions_ = actions; }
   virtual double neighbor_cutoff() const { return 0.0; }
   Ensemble(void);
@@ -148,17 +149,18 @@ public:
     GPU_Vector<double>& thermo,
     int properties = 8);
 
-  int get_number_of_atoms_for_temperature(
-    const int number_of_atoms, const std::vector<Group>& group) const;
+  Fixed_Components fixed_components(const std::vector<Group>& group) const;
+  Fixed_Components cpu_fixed_components(const std::vector<Group>& group) const;
+  int get_temperature_dof(const int number_of_atoms, const std::vector<Group>& group) const;
 
   EnsembleType type = EnsembleType::UNKNOWN;
   bool full_thermo = true;
   int source;
   int sink;
   int fixed_group = -1;
+  int fixed_mask = 7;
   int move_group = -1;
   int fixed_grouping_method = 0;
-  int move_grouping_method = 0;
   double move_velocity[3] = {};
   double temperature;
   double delta_temperature;
@@ -195,7 +197,7 @@ protected:
   double* langevin_record(const Local_Atoms& local);
   void apply_langevin_groups(
     Atom& atom,
-    const Group& group,
+    const std::vector<Group>& group,
     int count,
     Langevin_State& states,
     const int* labels,
@@ -205,6 +207,8 @@ protected:
     const int* active = nullptr);
 
   void scale_bath_groups(Atom& atom, const std::vector<Group>& groups, const double* factors);
+  int bath_dof(const std::vector<Group>& group, int label, bool remove_com) const;
+  std::vector<int> bath_dof_;
   std::vector<int> bath_labels_;
   std::vector<GPU_Vector<int>> local_bath_labels_, langevin_labels_;
   std::vector<double> group_moments_;

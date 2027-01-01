@@ -21,18 +21,6 @@ Major contributors:
 #include "ensemble_nphug.cuh"
 #include "utilities/gpu_macro.cuh"
 
-namespace
-{
-void matrix_scale(double a[3][3], double b, double c[3][3])
-{
-  for (int i = 0; i < 3; i++) {
-    for (int j = 0; j < 3; j++) {
-      c[i][j] = a[i][j] * b;
-    }
-  }
-}
-}
-
 Ensemble_NPHug::Ensemble_NPHug() = default;
 
 Ensemble_NPHug::Ensemble_NPHug(const std::vector<std::string>& tokens)
@@ -45,13 +33,17 @@ Ensemble_NPHug::Ensemble_NPHug(const std::vector<std::string>& tokens)
       if (i + 1 >= num_params)
         PRINT_INPUT_ERROR("Missing value for tperiod keyword.");
       if (!is_valid_real(tokens[i + 1], &t_period_))
-        PRINT_INPUT_ERROR("Wrong inputs for p_period keyword.");
+        PRINT_INPUT_ERROR("Wrong inputs for tperiod keyword.");
+      if (t_period_ <= 0.0)
+        PRINT_INPUT_ERROR("tperiod must be positive.");
       i += 2;
     } else if (tokens[i] == "pperiod") {
       if (i + 1 >= num_params)
         PRINT_INPUT_ERROR("Missing value for pperiod keyword.");
       if (!is_valid_real(tokens[i + 1], &p_period_[0][0]))
-        PRINT_INPUT_ERROR("Wrong inputs for t_period keyword.");
+        PRINT_INPUT_ERROR("Wrong inputs for pperiod keyword.");
+      if (p_period_[0][0] <= 0.0)
+        PRINT_INPUT_ERROR("pperiod must be positive.");
       i += 2;
       for (int i = 0; i < 3; i++) {
         for (int j = 0; j < 3; j++) {
@@ -174,34 +166,11 @@ Ensemble_NPHug::Ensemble_NPHug(const std::vector<std::string>& tokens)
   }
 }
 
-void Ensemble_NPHug::init_mttk(
+void Ensemble_NPHug::initialize_reference(
   const std::vector<Group>& group, const Box& box, const Atom& atom, GPU_Vector<double>& thermo)
 {
-  matrix_scale(p_start_, 1 / PRESSURE_UNIT_CONVERSION, p_start_);
-  matrix_scale(p_stop_, 1 / PRESSURE_UNIT_CONVERSION, p_stop_);
-  temperature_dof_ = atom.number_of_atoms * 3;
-  dt2_ = dt_ / 2;
-  dt4_ = dt_ / 4;
-  dt8_ = dt_ / 8;
-  dt16_ = dt_ / 16;
-  t_freq_ = 1 / (t_period_ * dt_);
-  initialize_nose_hoover_chains();
-
   get_thermo(group, box, atom, thermo);
   t_for_barostat_ = t_current;
-
-  for (int i = 0; i < 3; i++) {
-    for (int j = 0; j < 3; j++) {
-      if (p_flag_[i][j]) {
-        p_freq_[i][j] = 1 / (p_period_[i][j] * dt_);
-        if (p_freq_max_ < p_freq_[i][j])
-          p_freq_max_ = p_freq_[i][j];
-        omega_mass_[i][j] =
-          (atom.number_of_atoms + 1) * kB_ * t_for_barostat_ / (p_freq_[i][j] * p_freq_[i][j]);
-      }
-    }
-  }
-
   if (!v0_given)
     v0 = v_current;
   if (!e0_given)
@@ -216,7 +185,7 @@ void Ensemble_NPHug::get_thermo(
 {
   const double pe = find_pressure_and_energy(group, box, atom, thermo);
   v_current = box.get_volume();
-  e_current = pe + 1.5 * atom.number_of_atoms * kB_ * t_current;
+  e_current = pe + 0.5 * temperature_dof_ * kB_ * t_current;
   if (uniaxial_compress >= 0)
     p_nphug_current = p_current_[uniaxial_compress][uniaxial_compress];
   else
@@ -231,10 +200,11 @@ void Ensemble_NPHug::get_target_temp(
   const Atom& atom,
   GPU_Vector<double>& thermo)
 {
-  get_thermo(group, box, atom, thermo);
+  if (step > 0)
+    get_thermo(group, box, atom, thermo);
   t_current_from_thermo_ = true;
   dhugo = (0.5 * (p_nphug_current + p0) * (v0 - v_current)) + e0 - e_current;
-  dhugo /= 3 * atom.number_of_atoms * kB_;
+  dhugo /= temperature_dof_ * kB_;
   int output_interval = number_of_steps / 10;
   if (output_interval < 1)
     output_interval = 1;

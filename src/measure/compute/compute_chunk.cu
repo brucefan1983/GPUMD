@@ -19,6 +19,7 @@ Major contributors:
 ------------------------------------------------------------------------------*/
 
 #include "compute_chunk.cuh"
+#include "integrate/integrate.cuh"
 #include "model/atom.cuh"
 #include "utilities/common.cuh"
 #include "utilities/error.cuh"
@@ -46,8 +47,15 @@ struct BinAxes {
 };
 }
 
-static __global__ void
-gpu_assign_bins(int N, const double* position, int dim, BinAxes grid, int* ichunk, int* count)
+static __global__ void gpu_assign_bins(
+  int N,
+  const double* position,
+  int dim,
+  BinAxes grid,
+  int* ichunk,
+  int* count,
+  int nchunk,
+  Fixed_Components fixed)
 {
   int n = blockIdx.x * blockDim.x + threadIdx.x;
   if (n >= N)
@@ -66,6 +74,9 @@ gpu_assign_bins(int N, const double* position, int dim, BinAxes grid, int* ichun
   if (ichunk)
     ichunk[n] = chunk;
   atomicAdd(&count[chunk], 1);
+  const int mask = fixed(n);
+  if (mask)
+    atomicAdd(&count[static_cast<size_t>(nchunk) + chunk], fixed_dimensions(mask));
 }
 
 static __global__ void gpu_sum_scalar_per_chunk(
@@ -187,16 +198,19 @@ ComputeChunk::ComputeChunk(const std::vector<std::string>& tokens, Box& box)
 }
 
 void ComputeChunk::pre_run(
-  const int, const double, Integrate&, std::vector<Group>&, Atom&, Box&, Force&)
+  const int, const double, Integrate& integrate, std::vector<Group>&, Atom&, Box&, Force&)
 {
   sample_every(sample_interval_);
   sync_after_end_of_step_ = false;
   const size_t nvalues = nchunk_ * quantities_.size();
   work_.resize(local_count());
-  cpu_count_.resize(nchunk_);
+  count_fixed_ =
+    integrate.get_fixed_group() >= 0 &&
+    std::find(quantities_.begin(), quantities_.end(), Temperature) != quantities_.end();
+  cpu_count_.resize(static_cast<size_t>(nchunk_) * (count_fixed_ ? 2 : 1));
   if (quantities_.size() != 1 || quantities_.front() != NumberDensity)
     cpu_values_.resize(nvalues);
-  count_sum_.assign(nchunk_, 0);
+  count_sum_.assign(cpu_count_.size(), 0);
   values_sum_.assign(nvalues, 0.0);
 
   volume_fraction_.assign(nchunk_, 1.0);
@@ -219,8 +233,8 @@ void ComputeChunk::end_of_step(
   const int,
   const int,
   const double,
-  Integrate&,
-  std::vector<Group>&,
+  Integrate& integrate,
+  std::vector<Group>& group,
   Atom& atom,
   Box& box,
   GPU_Vector<double>&,
@@ -229,9 +243,14 @@ void ComputeChunk::end_of_step(
   const double volume = box.get_volume();
   for (int d = 0; d < dim_; ++d)
     thickness_sum_[d] += volume / box.get_area(axis_[d]);
-  for (auto local_atoms : get_local_atoms(atom))
-    if (local_atoms.atom.number_of_atoms)
-      sample(local_atoms.atom, box, work_[local_atoms.index], local_atoms.stream);
+  for (auto local_atoms : get_local_atoms(atom)) {
+    if (!local_atoms.atom.number_of_atoms)
+      continue;
+    Fixed_Components fixed = {};
+    if (count_fixed_)
+      fixed = integrate.fixed_components(local_atoms.groups(group));
+    sample(local_atoms.atom, box, work_[local_atoms.index], local_atoms.stream, fixed);
+  }
   for (auto local_atoms : get_local_atoms(atom)) {
     if (!local_atoms.atom.number_of_atoms)
       continue;
@@ -250,10 +269,11 @@ void ComputeChunk::end_of_step(
 
 void ComputeChunk::post_run(const int, const double, Integrate&, Atom&, Box&) { fclose(fid_); }
 
-void ComputeChunk::sample(const Atom& atom, const Box& box, Workspace& work, gpuStream_t stream)
+void ComputeChunk::sample(
+  const Atom& atom, const Box& box, Workspace& work, gpuStream_t stream, Fixed_Components fixed)
 {
   if (work.count.size() == 0) {
-    work.count.resize(nchunk_);
+    work.count.resize(cpu_count_.size());
     work.values.resize(cpu_values_.size());
   }
   if (!cpu_values_.empty() && work.chunk.size() < static_cast<size_t>(atom.number_of_atoms)) {
@@ -273,7 +293,14 @@ void ComputeChunk::sample(const Atom& atom, const Box& box, Workspace& work, gpu
   }
   work.count.fill_async(0, stream);
   gpu_assign_bins<<<grid_size, block_size, 0, stream>>>(
-    N, atom.position_per_atom.data(), dim_, grid, work.chunk.data(), work.count.data());
+    N,
+    atom.position_per_atom.data(),
+    dim_,
+    grid,
+    work.chunk.data(),
+    work.count.data(),
+    nchunk_,
+    fixed);
   GPU_CHECK_KERNEL
   work.values.fill_async(0.0, stream);
 
@@ -315,8 +342,9 @@ void ComputeChunk::accumulate(Workspace& work, double volume)
   const int nvalues = quantities_.size();
   work.count.copy_to_host(cpu_count_.data());
   work.values.copy_to_host(cpu_values_.data());
+  for (size_t i = 0; i < cpu_count_.size(); ++i)
+    count_sum_[i] += cpu_count_[i];
   for (int c = 0; c < nchunk_; ++c) {
-    count_sum_[c] += cpu_count_[c];
     const double bin_volume = volume * volume_fraction_[c];
     for (int q = 0; q < nvalues; ++q) {
       const int i = c * nvalues + q;
@@ -344,6 +372,9 @@ void ComputeChunk::output_results()
       double value = values_sum_[c * quantities_.size() + q];
       if (quantity == NumberDensity || quantity == MassDensity) {
         value /= num_samples_;
+      } else if (quantity == Temperature && count_fixed_) {
+        const auto dof = DIM * count_sum_[c] - count_sum_[static_cast<size_t>(nchunk_) + c];
+        value = dof ? 2.0 * value / (K_B_CHUNK * dof) : 0.0;
       } else if (count > 0.0) {
         value /= count;
         if (quantity == Temperature)

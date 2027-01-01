@@ -40,7 +40,7 @@ public:
     GPU_Vector<double>& thermo) override;
   void get_thermo(
     const std::vector<Group>& group, const Box& box, const Atom& atom, GPU_Vector<double>& thermo);
-  void init_mttk(
+  void initialize_reference(
     const std::vector<Group>& group,
     const Box& box,
     const Atom& atom,

@@ -63,6 +63,7 @@ int Ensemble_NPT_SCR::get_num_target_pressure_components() const
 void Ensemble_NPT_SCR::initialize_run(const double, Atom&, Box&, const std::vector<Group>&)
 {
   initialize_rng();
+  default_svr_gaussian_cache() = {};
 }
 
 void Ensemble_NPT_SCR::compute1(
@@ -91,14 +92,14 @@ void Ensemble_NPT_SCR::compute2(
 
   velocity_verlet(false, time_step, group, atom);
 
-  int N_fixed = (fixed_group == -1) ? 0 : group[fixed_grouping_method].cpu_size[fixed_group];
   double cpu_thermo[8];
   find_thermo(
     box.get_volume(), group, atom, thermo, cpu_thermo, num_target_pressure_components == 6 ? 8 : 5);
 
   double ek = cpu_thermo[0];
-  int ndeg = 3 * (number_of_atoms - N_fixed);
+  const int ndeg = get_temperature_dof(number_of_atoms, group);
   ek *= ndeg * K_B * 0.5;
+  check_svr_kinetic_energy(ek);
   const auto noise = draw_resamplekin_noise(ndeg, rng_, default_svr_gaussian_cache());
   const double factor = svr_velocity_factor(ek, ndeg, temperature, temperature_coupling, noise);
   scale_velocity_global(factor, atom);

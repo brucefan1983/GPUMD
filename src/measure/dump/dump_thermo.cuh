@@ -25,7 +25,7 @@ void write_thermo_row(
   const double* thermo,
   const bool thermo_holds_kinetic_energy,
   const double temperature_target,
-  const int number_of_atoms_for_temperature,
+  const int degrees_of_freedom,
   const Box& box);
 
 class Dump_Thermo : public Action

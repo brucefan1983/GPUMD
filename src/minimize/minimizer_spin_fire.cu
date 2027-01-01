@@ -340,7 +340,7 @@ constexpr double EV_A3_TO_GPA = 160.2176621;
 
 Minimizer_Spin_FIRE::Minimizer_Spin_FIRE(
   const std::vector<std::string>& tokens, int fixed_group, const Atom& atom, const Box& box)
-  : Minimizer(-1, 0, atom.number_of_atoms, 0, 0.0)
+  : Minimizer(atom.number_of_atoms, 0, 0.0)
 {
   const int num_param = tokens.size();
   double tolerance;

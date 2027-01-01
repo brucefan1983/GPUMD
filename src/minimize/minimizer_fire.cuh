@@ -26,10 +26,7 @@ struct FIRE_Cell {
 class Minimizer_FIRE : public Minimizer
 {
 public:
-  Minimizer_FIRE(const int number_of_atoms, const int number_of_steps, const double force_tolerance)
-    : Minimizer(-1, 0, number_of_atoms, number_of_steps, force_tolerance)
-  {
-  }
+  using Minimizer::Minimizer;
 
   void compute(
     Force& force,

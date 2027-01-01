@@ -30,13 +30,16 @@ static __global__ void initialize_curand_states(
 }
 
 static __device__ __forceinline__ void apply_langevin(
-  gpurandState& rng, double c1, double c2, double mass, double& vx, double& vy, double& vz)
+  gpurandState& rng, double c1, double c2, double m, double& vx, double& vy, double& vz, int mask)
 {
   gpurandState state = rng;
-  const double c2m = c2 * sqrt(1.0 / mass);
-  vx = c1 * vx + c2m * CURAND_NORMAL(&state);
-  vy = c1 * vy + c2m * CURAND_NORMAL(&state);
-  vz = c1 * vz + c2m * CURAND_NORMAL(&state);
+  const double c2m = c2 * sqrt(1.0 / m);
+  const double x = c1 * vx + c2m * CURAND_NORMAL(&state);
+  const double y = c1 * vy + c2m * CURAND_NORMAL(&state);
+  const double z = c1 * vz + c2m * CURAND_NORMAL(&state);
+  vx = (mask & 1) ? 0.0 : x;
+  vy = (mask & 2) ? 0.0 : y;
+  vz = (mask & 4) ? 0.0 : z;
   rng = state;
 }
 
@@ -49,12 +52,13 @@ static __global__ void gpu_langevin(
   double* g_vx,
   double* g_vy,
   double* g_vz,
-  const int* ids = nullptr)
+  const int* ids = nullptr,
+  Fixed_Components fixed = {})
 {
   const int m = blockIdx.x * blockDim.x + threadIdx.x;
   if (m < N) {
     const int n = ids ? ids[m] : m;
-    apply_langevin(g_state[n], c1, c2, g_mass[n], g_vx[n], g_vy[n], g_vz[n]);
+    apply_langevin(g_state[n], c1, c2, g_mass[n], g_vx[n], g_vy[n], g_vz[n], fixed(n));
   }
 }
 
@@ -173,7 +177,8 @@ static __global__ void gpu_langevin_region(
   const double* g_mass,
   double* g_vx,
   double* g_vy,
-  double* g_vz)
+  double* g_vz,
+  Fixed_Components fixed)
 {
   int n = blockIdx.x * blockDim.x + threadIdx.x;
   if (n < N) {
@@ -189,7 +194,7 @@ static __global__ void gpu_langevin_region(
       return;
     }
 
-    apply_langevin(g_state[n], c1, c2, g_mass[n], g_vx[n], g_vy[n], g_vz[n]);
+    apply_langevin(g_state[n], c1, c2, g_mass[n], g_vx[n], g_vy[n], g_vz[n], fixed(n));
   }
 }
 

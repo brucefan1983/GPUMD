@@ -112,7 +112,7 @@ static __device__ __forceinline__ void
 finish_thermo(double sum, int quantity, int degrees_of_freedom, double volume, double* thermo)
 {
   if (quantity == 0)
-    thermo[0] = sum / (degrees_of_freedom * K_B);
+    thermo[0] = degrees_of_freedom ? sum / (degrees_of_freedom * K_B) : 0.0;
   else if (quantity == 1)
     thermo[1] = sum;
   else
@@ -151,7 +151,7 @@ gpu_find_thermo_partial(const int N, const Thermo_Inputs input, double* g_partia
 
 static __global__ void gpu_reduce_thermo_partial(
   const int number_of_partial_blocks,
-  const int N_temperature,
+  const int degrees_of_freedom,
   const double volume,
   const double* g_partial,
   double* g_thermo)
@@ -167,7 +167,7 @@ static __global__ void gpu_reduce_thermo_partial(
   __shared__ double s_data[1024];
   reduce_thermo(s_data, sum);
   if (tid == 0)
-    finish_thermo(s_data[0], quantity, 3 * N_temperature, volume, g_thermo);
+    finish_thermo(s_data[0], quantity, degrees_of_freedom, volume, g_thermo);
 }
 
 static void launch_thermo(
@@ -203,7 +203,7 @@ void Thermo::compute_batch(
 }
 
 void Thermo::compute(
-  const int number_of_atoms_for_temperature,
+  const int degrees_of_freedom,
   const double volume,
   const GPU_Vector<double>& mass,
   const GPU_Vector<double>& potential_per_atom,
@@ -229,7 +229,7 @@ void Thermo::compute(
     launch_thermo(
       1,
       number_of_atoms,
-      3 * number_of_atoms_for_temperature,
+      degrees_of_freedom,
       volume,
       input,
       thermo,
@@ -266,10 +266,6 @@ void Thermo::compute(
     reduction_block_size <<= 1;
   }
   gpu_reduce_thermo_partial<<<properties, reduction_block_size, 0, stream>>>(
-    number_of_partial_blocks,
-    number_of_atoms_for_temperature,
-    volume,
-    partial_.data(),
-    thermo.data());
+    number_of_partial_blocks, degrees_of_freedom, volume, partial_.data(), thermo.data());
   GPU_CHECK_KERNEL
 }

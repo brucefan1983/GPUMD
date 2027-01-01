@@ -41,6 +41,26 @@ public:
 
 void check_group_sizes(int method, const std::vector<int>& sizes);
 
+__host__ __device__ inline int fixed_dimensions(int mask)
+{
+  return (mask & 1) + ((mask >> 1) & 1) + ((mask >> 2) & 1);
+}
+
+struct Fixed_Components {
+  const int* labels;
+  int group;
+  int mask;
+  int moving = -1;
+
+  __host__ __device__ int operator()(int i) const
+  {
+    if (!labels)
+      return 0;
+    const int label = labels[i];
+    return label == group ? mask : (label == moving ? 7 : 0);
+  }
+};
+
 struct Group_Selection {
   int count;
   const int* ids;

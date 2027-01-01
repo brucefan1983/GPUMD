@@ -56,9 +56,9 @@ protected:
   Langevin_State local_states_;
 
   void integrate_nvt_lan_half(Atom& atom);
-  void initialize_heat_groups(Atom& atom, const Group& group);
+  void initialize_heat_groups(Atom& atom, const std::vector<Group>& group);
   void integrate_heat_lan_half(const std::vector<Group>& group, Atom& atom);
-  void integrate_heat_lan_region_half(const Box& box, Atom& atom);
+  void integrate_heat_lan_region_half(const std::vector<Group>& group, const Box& box, Atom& atom);
 
 private:
   enum class RunMode { NONE, NVT, HEAT_GROUP, HEAT_REGION };

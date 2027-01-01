@@ -414,20 +414,20 @@ void Measure::check_compatibility(
       has_variable_composition = mc.changes_composition();
       if (!has_variable_composition && integrate.get_fixed_group() >= 0) {
         const auto& fixed = group[integrate.get_fixed_grouping_method()];
-        bool has_fixed = false;
-        bool has_mobile = false;
+        int selection = -1;
         for (size_t n = 0; n < fixed.cpu_label.size(); ++n) {
           if (
             mc.get_grouping_method() >= 0 &&
             group[mc.get_grouping_method()].cpu_label[n] != mc.get_group_id()) {
             continue;
           }
-          if (fixed.cpu_label[n] == integrate.get_fixed_group()) {
-            has_fixed = true;
-          } else {
-            has_mobile = true;
-          }
-          if (has_fixed && has_mobile) {
+          const int label = fixed.cpu_label[n];
+          const int state = label == integrate.get_fixed_group()
+                              ? 1
+                              : (label == integrate.get_move_group() ? 2 : 0);
+          if (selection < 0)
+            selection = state;
+          if (selection != state) {
             PRINT_INPUT_ERROR("mc canonical cannot exchange fixed and mobile atoms within a run.");
           }
         }

@@ -56,5 +56,5 @@ Notes
 -----
 
 * Load the :ref:`potential <kw_potential>` first.
-* To hold a group fixed, use :ref:`fix <kw_fix>` before ``minimize sd``. Ordinary FIRE ignores fixed groups with either box setting.
+* Use :ref:`fix <kw_fix>` before ``minimize sd`` or ``minimize fire`` to constrain selected coordinates.
 * To relax magnetic moments, see :ref:`Spin FIRE <spin_fire_minimize>`.

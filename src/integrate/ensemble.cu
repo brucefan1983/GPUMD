@@ -26,6 +26,8 @@ Major contributors:
 #include "utilities/gpu_macro.cuh"
 #include "utilities/read_file.cuh"
 #include "verlet.cuh"
+#include <cfloat>
+#include <cmath>
 #include <cstring>
 #define DIM 3
 
@@ -213,9 +215,9 @@ void Ensemble::parse_pressure(const std::vector<std::string>& tokens, const Box&
 void Ensemble::initialize_lattice(Ensemble& lattice) const
 {
   lattice.fixed_group = fixed_group;
+  lattice.fixed_mask = fixed_mask;
   lattice.move_group = move_group;
   lattice.fixed_grouping_method = fixed_grouping_method;
-  lattice.move_grouping_method = move_grouping_method;
   if (move_group >= 0)
     for (int i = 0; i < 3; ++i)
       lattice.move_velocity[i] = move_velocity[i];
@@ -233,11 +235,43 @@ void Ensemble::update_unwrapped_position(Atom& atom, const Box& box)
   get_local_atoms(atom).update_unwrapped_position(box);
 }
 
+int Ensemble::bath_dof(const std::vector<Group>& group, int label, bool remove_com) const
+{
+  const auto& bath = group[0];
+  const int count = bath.cpu_size[label];
+  if (remove_com && count < 2)
+    PRINT_INPUT_ERROR(
+      "A heat bath with center-of-mass motion removed requires at least two atoms.");
+  int dof = 3 * count;
+  int mask = 0;
+  if (fixed_group >= 0 && count) {
+    const auto fixed = cpu_fixed_components(group);
+    const int* ids = bath.cpu_contents.data() + bath.cpu_size_sum[label];
+    mask = fixed(ids[0]);
+    if (fixed_grouping_method == 0) {
+      dof -= count * fixed_dimensions(mask);
+    } else {
+      for (int i = 0; i < count; ++i) {
+        const int current = fixed(ids[i]);
+        if (remove_com && current != mask)
+          PRINT_INPUT_ERROR(
+            "All atoms in a center-of-mass heat bath must have the same fixed directions.");
+        dof -= fixed_dimensions(current);
+      }
+    }
+  }
+  if (remove_com)
+    dof -= 3 - fixed_dimensions(mask);
+  if (dof <= 0)
+    PRINT_INPUT_ERROR("A heat bath has no free degrees of freedom.");
+  return dof;
+}
+
 void Ensemble::initialize_baths(Atom& atom, const std::vector<int>& labels)
 {
   bath_labels_ = labels;
   const auto atoms = get_local_atoms(atom);
-  group_moments_.resize((atoms.size() == 1 ? 4 : 5) * labels.size());
+  group_moments_.resize(8 * labels.size());
   local_moments_.resize(atoms.size());
   local_bath_labels_.resize(atoms.size());
   for (auto local_atoms : atoms) {
@@ -297,103 +331,45 @@ void velocity_verlet_free(
   GPU_CHECK_KERNEL
 }
 
+static __device__ __forceinline__ void verlet_drift(
+  int i, int n, Fixed_Components fixed, double3 move, double dt, double* x, const double* v)
+{
+  const bool moving = fixed.labels && fixed.labels[i] == fixed.moving;
+  x[i] += (moving ? move.x : v[i]) * dt;
+  x[i + n] += (moving ? move.y : v[i + n]) * dt;
+  x[i + 2 * n] += (moving ? move.z : v[i + 2 * n]) * dt;
+}
+
 static __global__ void gpu_velocity_verlet_groups(
-  const bool is_step1,
-  const int number_of_particles,
-  const int fixed_group,
-  const int move_group,
-  const double move_velocity_x,
-  const double move_velocity_y,
-  const double move_velocity_z,
-  const int* group_id,
-  const double g_time_step,
-  const double position_step,
-  const double* g_mass,
-  double* g_x,
-  double* g_y,
-  double* g_z,
-  double* g_vx,
-  double* g_vy,
-  double* g_vz,
-  const double* g_fx,
-  const double* g_fy,
-  const double* g_fz)
+  int n,
+  Fixed_Components fixed,
+  double3 move,
+  double dt,
+  double position_step,
+  const double* mass,
+  double* x,
+  double* v,
+  const double* force)
 {
   const int i = blockIdx.x * blockDim.x + threadIdx.x;
-  if (i < number_of_particles) {
-    const double time_step = g_time_step;
-    const double time_step_half = time_step * 0.5;
-    double vx = g_vx[i];
-    double vy = g_vy[i];
-    double vz = g_vz[i];
-    const double mass_inv = 1.0 / g_mass[i];
-    if (group_id[i] == fixed_group) {
-      vx = 0.0;
-      vy = 0.0;
-      vz = 0.0;
-      g_vx[i] = 0.0;
-      g_vy[i] = 0.0;
-      g_vz[i] = 0.0;
-    } else if (group_id[i] == move_group) {
-      vx = move_velocity_x;
-      vy = move_velocity_y;
-      vz = move_velocity_z;
-      g_vx[i] = 0.0;
-      g_vy[i] = 0.0;
-      g_vz[i] = 0.0;
-    } else {
-      vx = verlet_velocity(vx, g_fx[i], mass_inv, time_step_half);
-      vy = verlet_velocity(vy, g_fy[i], mass_inv, time_step_half);
-      vz = verlet_velocity(vz, g_fz[i], mass_inv, time_step_half);
-      g_vx[i] = vx;
-      g_vy[i] = vy;
-      g_vz[i] = vz;
+  if (i < n) {
+    const double mass_inv = 1.0 / mass[i];
+    const int mask = fixed(i);
+    for (int d = 0; d < 3; ++d) {
+      const int j = i + d * n;
+      v[j] = mask & (1 << d) ? 0.0 : verlet_velocity(v[j], force[j], mass_inv, dt * 0.5);
     }
-
-    if (is_step1) {
-      g_x[i] += vx * position_step;
-      g_y[i] += vy * position_step;
-      g_z[i] += vz * position_step;
-    }
+    if (x)
+      verlet_drift(i, n, fixed, move, position_step, x, v);
   }
 }
 
 static __global__ void gpu_velocity_verlet_x(
-  const int number_of_particles,
-  const bool has_group,
-  const int* group_id,
-  const int fixed_group,
-  const int move_group,
-  const double move_velocity_x,
-  const double move_velocity_y,
-  const double move_velocity_z,
-  const double g_time_step,
-  double* g_x,
-  double* g_y,
-  double* g_z,
-  double* g_vx,
-  double* g_vy,
-  double* g_vz)
+  int n, Fixed_Components fixed, double3 move, double dt, double* x, const double* v)
 {
   const int i = blockIdx.x * blockDim.x + threadIdx.x;
-  if (i < number_of_particles) {
-    const double time_step = g_time_step;
-    double vx = g_vx[i];
-    double vy = g_vy[i];
-    double vz = g_vz[i];
-    if (has_group) {
-      if (group_id[i] == fixed_group) {
-        return;
-      } else if (group_id[i] == move_group) {
-        vx = move_velocity_x;
-        vy = move_velocity_y;
-        vz = move_velocity_z;
-      }
-    }
-    g_x[i] += vx * time_step;
-    g_y[i] += vy * time_step;
-    g_z[i] += vz * time_step;
-  }
+  if (i < n)
+    verlet_drift(i, n, fixed, move, dt, x, v);
 }
 
 void Ensemble::velocity_verlet_x(
@@ -405,23 +381,13 @@ void Ensemble::velocity_verlet_x(
       continue;
     const auto& group = local_atoms.groups(groups);
     int n = atom.number_of_atoms;
-    const int* group_pointer = group.empty() ? nullptr : group[fixed_grouping_method].label.data();
     gpu_velocity_verlet_x<<<(n - 1) / 128 + 1, 128, 0, local_atoms.stream>>>(
       n,
-      group.size(),
-      group_pointer,
-      fixed_group,
-      move_group,
-      move_velocity[0],
-      move_velocity[1],
-      move_velocity[2],
+      fixed_components(group),
+      make_double3(move_velocity[0], move_velocity[1], move_velocity[2]),
       time_step,
       atom.position_per_atom.data(),
-      atom.position_per_atom.data() + n,
-      atom.position_per_atom.data() + 2 * n,
-      atom.velocity_per_atom.data(),
-      atom.velocity_per_atom.data() + n,
-      atom.velocity_per_atom.data() + 2 * n);
+      atom.velocity_per_atom.data());
     GPU_CHECK_KERNEL
   }
 }
@@ -455,41 +421,44 @@ void Ensemble::velocity_verlet(
       continue;
     }
     gpu_velocity_verlet_groups<<<(number_of_atoms - 1) / 128 + 1, 128, 0, local_atoms.stream>>>(
-      is_step1,
       number_of_atoms,
-      fixed_group,
-      move_group,
-      move_velocity[0],
-      move_velocity[1],
-      move_velocity[2],
-      group[fixed_grouping_method].label.data(),
+      fixed_components(group),
+      make_double3(move_velocity[0], move_velocity[1], move_velocity[2]),
       time_step,
       time_step * position_fraction,
       atom.mass.data(),
-      atom.position_per_atom.data(),
-      atom.position_per_atom.data() + number_of_atoms,
-      atom.position_per_atom.data() + number_of_atoms * 2,
+      is_step1 ? atom.position_per_atom.data() : nullptr,
       atom.velocity_per_atom.data(),
-      atom.velocity_per_atom.data() + number_of_atoms,
-      atom.velocity_per_atom.data() + 2 * number_of_atoms,
-      atom.force_per_atom.data(),
-      atom.force_per_atom.data() + number_of_atoms,
-      atom.force_per_atom.data() + 2 * number_of_atoms);
+      atom.force_per_atom.data());
     GPU_CHECK_KERNEL
   }
 }
 
-int Ensemble::get_number_of_atoms_for_temperature(
-  const int number_of_atoms, const std::vector<Group>& group) const
+Fixed_Components Ensemble::fixed_components(const std::vector<Group>& group) const
 {
-  int number_of_atoms_for_temperature = number_of_atoms;
+  if (fixed_group < 0)
+    return {};
+  return {group[fixed_grouping_method].label.data(), fixed_group, fixed_mask, move_group};
+}
+
+Fixed_Components Ensemble::cpu_fixed_components(const std::vector<Group>& group) const
+{
+  if (fixed_group < 0)
+    return {};
+  return {group[fixed_grouping_method].cpu_label.data(), fixed_group, fixed_mask, move_group};
+}
+
+int Ensemble::get_temperature_dof(const int number_of_atoms, const std::vector<Group>& group) const
+{
+  int degrees_of_freedom = 3 * number_of_atoms;
   if (fixed_group >= 0) {
-    number_of_atoms_for_temperature -= group[fixed_grouping_method].cpu_size[fixed_group];
+    degrees_of_freedom -=
+      fixed_dimensions(fixed_mask) * group[fixed_grouping_method].cpu_size[fixed_group];
   }
   if (move_group >= 0) {
-    number_of_atoms_for_temperature -= group[move_grouping_method].cpu_size[move_group];
+    degrees_of_freedom -= 3 * group[fixed_grouping_method].cpu_size[move_group];
   }
-  return number_of_atoms_for_temperature;
+  return degrees_of_freedom;
 }
 
 const double* Ensemble::read_thermo(const GPU_Vector<double>& thermo, int count, int offset)
@@ -513,9 +482,9 @@ void Ensemble::find_thermo(
 {
   if (atom.partitions) {
     invalidate_thermo();
-    const int n = get_number_of_atoms_for_temperature(atom.number_of_atoms, group);
+    const int dof = get_temperature_dof(atom.number_of_atoms, group);
     if (atom.partitions->find_thermo(
-          n, volume, thermo, virial, host, count, feedback_only, host_thermo_))
+          dof, volume, thermo, virial, host, count, feedback_only, host_thermo_))
       thermo_source_ = &thermo;
     return;
   }
@@ -545,7 +514,7 @@ void Ensemble::find_thermo(
   if (thermo_source_ == &thermo)
     invalidate_thermo();
   thermo_.compute(
-    get_number_of_atoms_for_temperature(mass.size(), group),
+    get_temperature_dof(mass.size(), group),
     volume,
     mass,
     potential_per_atom,
@@ -603,89 +572,121 @@ void Ensemble::scale_velocity_global(const double factor, Atom& atom)
   }
 }
 
+static constexpr int BATH_BLOCK_SIZE = 512;
+
 static __global__ void gpu_find_vc_and_ke(
+  const int n,
   const int* g_group_size,
   const int* g_group_size_sum,
   const int* g_group_contents,
-  const double* g_mass,
-  const double* g_vx,
-  const double* g_vy,
-  const double* g_vz,
-  double* g_vcx,
-  double* g_vcy,
-  double* g_vcz,
-  double* g_ke,
-  double* g_mass_sum,
-  const int* labels)
+  const double* mass,
+  const double* v,
+  const int* labels,
+  double* moments)
 {
-
-  int tid = threadIdx.x;
-  int bid = blockIdx.x;
-
+  const int tid = threadIdx.x;
+  const int bid = blockIdx.x;
+  const int ng = gridDim.x;
   const int label = labels[bid];
-  int group_size = g_group_size[label];
-  int offset = g_group_size_sum[label];
-  int number_of_batches = (group_size - 1) / 512 + 1;
-
-  __shared__ double s_mc[512];
-  __shared__ double s_vx[512];
-  __shared__ double s_vy[512];
-  __shared__ double s_vz[512];
-  __shared__ double s_ke[512];
-
-  s_mc[tid] = 0.0;
-  s_vx[tid] = 0.0;
-  s_vy[tid] = 0.0;
-  s_vz[tid] = 0.0;
-  s_ke[tid] = 0.0;
-
-  for (int batch = 0; batch < number_of_batches; ++batch) {
-    int n = tid + batch * 512;
-    if (n < group_size) {
-      int index = g_group_contents[offset + n];
-      double mass = g_mass[index];
-      double vx = g_vx[index];
-      double vy = g_vy[index];
-      double vz = g_vz[index];
-
-      s_mc[tid] += mass;
-      s_vx[tid] += mass * vx;
-      s_vy[tid] += mass * vy;
-      s_vz[tid] += mass * vz;
-      s_ke[tid] += (vx * vx + vy * vy + vz * vz) * mass;
-    }
+  const int count = g_group_size[label];
+  if (!count) {
+    if (tid < 8)
+      moments[tid * ng + bid] = 0.0;
+    return;
   }
-  __syncthreads();
+  const int* ids = g_group_contents + g_group_size_sum[label];
+  double reference[3];
+  for (int d = 0; d < 3; ++d)
+    reference[d] = v[ids[0] + d * n];
 
-  for (int offset = blockDim.x >> 1; offset > 0; offset >>= 1) {
-    if (tid < offset) {
-      s_mc[tid] += s_mc[tid + offset];
-      s_vx[tid] += s_vx[tid + offset];
-      s_vy[tid] += s_vy[tid + offset];
-      s_vz[tid] += s_vz[tid + offset];
-      s_ke[tid] += s_ke[tid + offset];
+  __shared__ double sums[5][BATH_BLOCK_SIZE];
+  for (int pass = 0; pass < 2; ++pass) {
+    double local[5] = {};
+    for (int j = tid; j < count; j += blockDim.x) {
+      const int i = ids[j];
+      const double m = mass[i];
+      double v2 = 0.0;
+      for (int d = 0; d < 3; ++d) {
+        const double dv = v[i + d * n] - reference[d];
+        local[d] += m * dv;
+        v2 += dv * dv;
+      }
+      local[3] += m * v2;
+      local[4] += m;
     }
+    for (int d = 0; d < 5; ++d)
+      sums[d][tid] = local[d];
+    __syncthreads();
+    for (int offset = blockDim.x >> 1; offset > 0; offset >>= 1) {
+      if (tid < offset)
+        for (int d = 0; d < 5; ++d)
+          sums[d][tid] += sums[d][tid + offset];
+      __syncthreads();
+    }
+
+    bool recenter = false;
+    if (!tid) {
+      const double m = sums[4][0];
+      double ke = sums[3][0];
+      for (int d = 0; d < 3; ++d) {
+        const double mean = sums[d][0] / m;
+        ke -= sums[d][0] * mean;
+        sums[d][0] = mean;
+      }
+      const int terms = 1 + (count - 1) / BATH_BLOCK_SIZE;
+      recenter = pass == 0 && fabs(ke) < terms * sqrt(DBL_EPSILON) * sums[3][0];
+      if (!recenter) {
+        for (int d = 0; d < 3; ++d) {
+          moments[d * ng + bid] = reference[d];
+          moments[(d + 3) * ng + bid] = sums[d][0];
+        }
+        moments[6 * ng + bid] = ke;
+        moments[7 * ng + bid] = m;
+      }
+    }
+    if (!__syncthreads_or(recenter))
+      return;
+    for (int d = 0; d < 3; ++d)
+      reference[d] += sums[d][0];
     __syncthreads();
   }
+}
 
-  if (tid == 0) {
-    double mc = s_mc[0];
-    if (g_mass_sum) {
-      g_mass_sum[bid] = mc;
-      g_vcx[bid] = s_vx[0];
-      g_vcy[bid] = s_vy[0];
-      g_vcz[bid] = s_vz[0];
-      g_ke[bid] = s_ke[0];
-      return;
+static void merge_bath_moments(int ng, int count, const double* partials, double* totals)
+{
+  for (int i = 0; i < ng; ++i) {
+    double reference[3] = {}, mean[3] = {};
+    double mass = 0.0, ke = 0.0;
+    for (int p = 0; p < count; ++p) {
+      const double* part = partials + p * 8 * ng + i;
+      const double m = part[7 * ng];
+      if (m == 0.0)
+        continue;
+      if (m < 0.0 || part[6 * ng] < 0.0)
+        PRINT_INPUT_ERROR("Invalid heat bath mass or relative kinetic energy.");
+      const double smaller = std::min(mass, m);
+      const double weight = smaller / (mass + m);
+      const double reduced_mass = smaller * (1.0 - weight);
+      ke += part[6 * ng];
+      for (int d = 0; d < 3; ++d) {
+        const double delta = (part[d * ng] - reference[d]) + (part[(d + 3) * ng] - mean[d]);
+        ke += reduced_mass * delta * delta;
+        if (m > mass) {
+          reference[d] = part[d * ng];
+          mean[d] = part[(d + 3) * ng] - weight * delta;
+        } else {
+          mean[d] += weight * delta;
+        }
+      }
+      mass += m;
     }
-    double vx = s_vx[0] / mc;
-    double vy = s_vy[0] / mc;
-    double vz = s_vz[0] / mc;
-    g_vcx[bid] = vx;
-    g_vcy[bid] = vy;
-    g_vcz[bid] = vz;
-
-    g_ke[bid] = (s_ke[0] - mc * (vx * vx + vy * vy + vz * vz));
+    if (!(mass > 0.0) || !std::isfinite(mass) || !std::isfinite(ke))
+      PRINT_INPUT_ERROR("Invalid heat bath mass or relative kinetic energy.");
+    for (int d = 0; d < 3; ++d) {
+      totals[d * ng + i] = reference[d];
+      totals[(d + 3) * ng + i] = mean[d];
+    }
+    totals[6 * ng + i] = ke;
   }
 }
 
@@ -693,50 +694,31 @@ const double* Ensemble::find_bath_kinetic_energies(const std::vector<Group>& gro
 {
   const int ng = bath_labels_.size();
   const auto atoms = get_local_atoms(atom);
-  const bool local = atoms.size() == 1;
   for (auto local_atoms : atoms) {
     const int n = local_atoms.atom.number_of_atoms;
     if (!n)
       continue;
     const auto& g = local_atoms.group(group, 0);
-    const auto& m = local_atoms.atom.mass;
-    const auto& v = local_atoms.atom.velocity_per_atom;
-    double* out = local_moments_[local_atoms.index].data();
-    gpu_find_vc_and_ke<<<ng, 512, 0, local_atoms.stream>>>(
+    gpu_find_vc_and_ke<<<ng, BATH_BLOCK_SIZE, 0, local_atoms.stream>>>(
+      n,
       g.size.data(),
       g.size_sum.data(),
       g.contents.data(),
-      m.data(),
-      v.data(),
-      v.data() + n,
-      v.data() + 2 * n,
-      out,
-      out + ng,
-      out + 2 * ng,
-      out + 3 * ng,
-      local ? nullptr : out + 4 * ng,
-      local_bath_labels_[local_atoms.index].data());
+      local_atoms.atom.mass.data(),
+      local_atoms.atom.velocity_per_atom.data(),
+      local_bath_labels_[local_atoms.index].data(),
+      local_moments_[local_atoms.index].data());
     GPU_CHECK_KERNEL
   }
   auto& totals = group_moments_;
-  atoms.reduce_sum(local_moments_.data(), totals.data(), totals.size());
-  if (!local) {
-    for (int i = 0; i < ng; ++i) {
-      const double m = totals[4 * ng + i];
-      if (m == 0.0)
-        continue;
-      double vx = totals[i] /= m;
-      double vy = totals[ng + i] /= m;
-      double vz = totals[2 * ng + i] /= m;
-      totals[3 * ng + i] -= m * (vx * vx + vy * vy + vz * vz);
-    }
-  }
-  return totals.data() + 3 * ng;
+  const auto* partials = atoms.read_partials(local_moments_.data(), totals.data(), totals.size());
+  merge_bath_moments(ng, atoms.size(), partials, totals.data());
+  return totals.data() + 6 * ng;
 }
 
 struct Bath_Scale {
   Group_Selection group;
-  double factor, vx, vy, vz;
+  double factor, reference[3], mean[3];
 };
 
 static __global__ void gpu_scale_baths(int n, Bath_Scale first, Bath_Scale second, double* v)
@@ -744,11 +726,12 @@ static __global__ void gpu_scale_baths(int n, Bath_Scale first, Bath_Scale secon
   const int i = blockDim.x * blockIdx.x + threadIdx.x;
   if (i < first.group.count + second.group.count) {
     const bool left = i < first.group.count;
-    const auto& bath = left ? first : second;
+    const auto bath = left ? first : second;
     const int j = bath.group.ids[left ? i : i - first.group.count];
-    v[j] = bath.vx + bath.factor * (v[j] - bath.vx);
-    v[j + n] = bath.vy + bath.factor * (v[j + n] - bath.vy);
-    v[j + 2 * n] = bath.vz + bath.factor * (v[j + 2 * n] - bath.vz);
+    for (int d = 0; d < 3; ++d) {
+      double& velocity = v[j + d * n];
+      velocity += (bath.factor - 1.0) * ((velocity - bath.reference[d]) - bath.mean[d]);
+    }
   }
 }
 
@@ -763,12 +746,13 @@ void Ensemble::scale_bath_groups(
     for (int start = 0; start < ng; start += 2) {
       Bath_Scale pair[2] = {};
       for (int i = start; i < ng && i < start + 2; ++i) {
-        pair[i - start] = {
-          select_group(n, local_atoms.groups(groups), 0, bath_labels_[i]),
-          factors[i],
-          group_moments_[i],
-          group_moments_[ng + i],
-          group_moments_[2 * ng + i]};
+        auto& bath = pair[i - start];
+        bath.group = select_group(n, local_atoms.groups(groups), 0, bath_labels_[i]);
+        bath.factor = factors[i];
+        for (int d = 0; d < 3; ++d) {
+          bath.reference[d] = group_moments_[d * ng + i];
+          bath.mean[d] = group_moments_[(d + 3) * ng + i];
+        }
       }
       const int count = pair[0].group.count + pair[1].group.count;
       if (!count)

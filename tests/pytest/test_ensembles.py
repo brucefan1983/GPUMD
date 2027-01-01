@@ -37,6 +37,16 @@ MD_SETUP = MD_PREFIX + 'time_step 0.2\n'
             id='invalid_mttk_couple',
         ),
         pytest.param(
+            POTENTIAL + 'ensemble nphug x 0 0 tperiod 0\n',
+            'tperiod must be positive.',
+            id='invalid_nphug_tperiod',
+        ),
+        pytest.param(
+            POTENTIAL + 'ensemble nphug x 0 0 pperiod -1\n',
+            'pperiod must be positive.',
+            id='invalid_nphug_pperiod',
+        ),
+        pytest.param(
             POTENTIAL + 'ensemble heat_nhc 300 20 20 0 0\n',
             'Source and sink cannot be the same group.',
             id='invalid_heat_same_group',
@@ -449,7 +459,7 @@ def test_nvt_tspin_lattice_off_only_integrates_spins(tmp_path):
     lines = (FIXTURE / "model_large_box.xyz").read_text().splitlines()
     lines[1] = lines[1].replace(
         "Properties=species:S:1:pos:R:3:spin:R:3",
-        "Properties=species:S:1:pos:R:3:vel:R:3:spin:R:3")
+        "Properties=species:S:1:pos:R:3:vel:R:3:spin:R:3:group:I:1")
     initial_position = []
     initial_velocity = []
     initial_spin = []
@@ -460,26 +470,28 @@ def test_nvt_tspin_lattice_off_only_integrates_spins(tmp_path):
         initial_velocity.append(velocity)
         initial_spin.append([float(value) for value in fields[4:7]])
         lines[index] = " ".join(
-            fields[:4] + [str(value) for value in velocity] + fields[4:])
+            fields[:4] + [str(value) for value in velocity] + fields[4:] + ["0"])
 
-    result = _prepare_tspin_case(
-        tmp_path / "spin_only",
-        "potential nep.txt\n"
-        "ensemble nvt_tspin 300 300 100 lattice off "
-        "mass_factor 0.001 seed 2468\n"
-        "time_step 0.01\n"
-        "dump_xyz 5 state.xyz velocity spin spin_velocity\n"
-        "run 5\n",
-        "\n".join(lines) + "\n")
-    assert result.returncode == 0, result.stdout + result.stderr
+    frames = []
+    for index, fix in enumerate(("", "fix 0\n", "fix 0 x\n")):
+        directory = tmp_path / str(index)
+        result = _prepare_tspin_case(
+            directory,
+            f"potential nep.txt\n{fix}"
+            "ensemble nvt_tspin 300 300 100 lattice off "
+            "mass_factor 0.001 seed 2468\n"
+            "time_step 0.01\n"
+            "dump_xyz 5 state.xyz precision double velocity spin spin_velocity\n"
+            "run 5\n",
+            "\n".join(lines) + "\n")
+        assert result.returncode == 0, result.stdout + result.stderr
+        frames.append(np.loadtxt(directory / "state.xyz", skiprows=2, usecols=range(1, 13)))
 
-    rows = np.array([
-        [float(value) for value in line.split()[1:]]
-        for line in (tmp_path / "spin_only" / "state.xyz").read_text().splitlines()
-        [-len(initial_position):]
-    ])
-    np.testing.assert_allclose(rows[:, 0:3], initial_position, rtol=0.0, atol=0.0)
-    np.testing.assert_allclose(rows[:, 3:6], initial_velocity, rtol=0.0, atol=0.0)
+    rows = frames[0]
+    for frame in frames[1:]:
+        np.testing.assert_array_equal(frame, rows)
+    np.testing.assert_allclose(rows[:, 0:3], initial_position, rtol=0.0, atol=1e-14)
+    np.testing.assert_allclose(rows[:, 3:6], initial_velocity, rtol=1e-14, atol=0.0)
     assert np.max(np.abs(rows[:, 6:9] - np.array(initial_spin))) > 1.0e-12
 
 def test_tspin_keeps_nonmagnetic_elements_masked(tmp_path):
@@ -874,3 +886,99 @@ def test_corrector_preserves_force_modifiers(tmp_path, ensemble, length):
     np.testing.assert_allclose(actual["potential"].ravel(), bias - actual["spin"] @ field, rtol=0, atol=1e-12)
     np.testing.assert_allclose(actual["virial"], reference["virial"], rtol=0, atol=1e-12)
     assert np.max(np.abs(actual["spin"] - reference["spin"])) > 1e-12
+
+
+@pytest.mark.parametrize('coupled, reference, axes', [
+    ('aniso 0 0 couple xy', 'x 0 0 z 0 0', [2, 2, 2]),
+    ('tri 0 0 couple xyz', 'aniso 0 0 xy 0 0', [0, 1, 2]),
+    ('tri 0 0 couple xy', 'aniso 0 0 xy 0 0 xz 0 0', [0, 1, 2]),
+])
+def test_mttk_cell_degrees_of_freedom(tmp_path, gpumd_command, coupled, reference, axes):
+    v = 0.005 * np.eye(3)[axes]
+    model = (
+        '6\nLattice="30 0 0 0 30 0 0 0 30" pbc="T T T" '
+        'Properties=species:S:1:pos:R:3:mass:R:1:vel:R:3\n'
+        + ''.join(f'Ar {2 + 4 * i} 2 2 40 {x} {y} {z}\n'
+                  for i, (x, y, z) in enumerate(np.vstack((v, -v)))))
+    cells = []
+    for name, pressure in [('coupled', coupled), ('reference', reference)]:
+        case = tmp_path / name
+        case.mkdir()
+        (case / 'model.xyz').write_text(model)
+        (case / 'potential.txt').write_text('lj 1 Ar\n1 1 2\n')
+        (case / 'run.in').write_text(
+            POTENTIAL + f'time_step 1\nensemble nph_mttk {pressure} pperiod 200\n'
+            'dump_thermo 1\nrun 20\n')
+        subprocess.run([gpumd_command], cwd=case, check=True, timeout=60)
+        cell = np.loadtxt(case / 'thermo.out')[:, 9:]
+        assert cell.shape == (20, 9) and np.isfinite(cell).all()
+        assert cell[-1, 8] > 30
+        cells.append(cell)
+    np.testing.assert_allclose(cells[0], cells[1], rtol=0, atol=1e-8)
+
+
+def _mttk_pair(case, gpumd_command, ensemble, vx, vy, axis='z', steps=60):
+    case.mkdir()
+    (case / 'model.xyz').write_text(
+        '2\nLattice="30 0 0 0 30 0 0 0 30" pbc="T T T" '
+        'Properties=species:S:1:pos:R:3:mass:R:1:vel:R:3:group:I:1\n'
+        f'Ar 2 2 2 40 {vx} {vy} 0 0\nAr 10 2 2 40 {-vx} {-vy} 0 0\n')
+    (case / 'potential.txt').write_text('lj 1 Ar\n1 1 2\n')
+    (case / 'run.in').write_text(
+        POTENTIAL + f'time_step 1\nfix 0 {axis}\nensemble {ensemble} pperiod 200\n'
+        f'dump_xyz {steps} state.xyz precision double velocity\ndump_thermo {steps}\nrun {steps}\n')
+    subprocess.run([gpumd_command], cwd=case, check=True, timeout=60)
+    v = frame(case / 'state.xyz')['vel']
+    thermo = np.loadtxt(case / 'thermo.out')
+    assert np.isfinite(thermo).all()
+    np.testing.assert_array_equal(v[:, 2], 0)
+    temperature = 40 * TIME_UNIT_CONVERSION**2 * np.sum(v**2) / (4 * K_B)
+    np.testing.assert_allclose(thermo[0], temperature, rtol=1e-10, atol=0)
+    return v, thermo[9:].reshape(3, 3)
+
+
+def test_mttk_shear_rotation(tmp_path, gpumd_command):
+    ensemble = 'nph_mttk x 0 0 y 0 0 xy 0 0'
+    u = .005
+    a = u / np.sqrt(2)
+    axis, _ = _mttk_pair(tmp_path / 'axis', gpumd_command, ensemble, u, 0)
+    rotated, cell = _mttk_pair(tmp_path / 'rotated', gpumd_command, ensemble, a, a)
+    assert abs(cell[0, 1]) > 1e-4
+    ratio = np.sum(axis ** 2) / (2 * u ** 2)
+    assert abs(ratio - 1) > 1e-4
+    assert abs(np.sum(rotated ** 2) / (2 * u ** 2) - ratio) < 1e-7
+    assert np.max(np.abs(rotated[:, 1] - rotated[:, 0])) / (np.sqrt(2) * u) < 1e-7
+
+
+def test_mttk_fixed_axis_shear(tmp_path, gpumd_command):
+    ensemble = 'nph_mttk xy 0.1 0.1'
+    u = .005
+    v, cell = _mttk_pair(tmp_path / 'fixed', gpumd_command, ensemble, u / 2, u, 'x', 1)
+    ref, ref_cell = _mttk_pair(tmp_path / 'zero', gpumd_command, ensemble, 0, u, 'x', 1)
+    assert min(abs(cell[0, 1]), abs(cell[1, 0])) > 1e-3
+    np.testing.assert_array_equal(v[:, 0], 0)
+    np.testing.assert_allclose(v[:, 1], [u, -u], rtol=0, atol=1e-13)
+    np.testing.assert_array_equal(v, ref)
+    np.testing.assert_array_equal(cell, ref_cell)
+
+
+def test_mttk_low_target(tmp_path, gpumd_command):
+    v, _ = _mttk_pair(tmp_path / 'zero', gpumd_command, 'npt_mttk temp 0.5 0.5 iso 0 0', 0, 0)
+    np.testing.assert_array_equal(v, 0)
+    low, cell = _mttk_pair(tmp_path / 'low', gpumd_command, 'npt_mttk temp 0.5 1.5 iso 0 0', .0001, 0)
+    high, reference = _mttk_pair(tmp_path / 'high', gpumd_command, 'npt_mttk temp 2 6 iso 0 0', .0002, 0)
+    np.testing.assert_allclose(2 * low, high, rtol=1e-10, atol=0)
+    np.testing.assert_allclose(cell, reference, rtol=0, atol=1e-8)
+
+
+@pytest.mark.parametrize('ensemble, message', [
+    ('nvt_mttk temp 300 300 couple xy', 'All coupled axes must be pressure controlled.'),
+    ('nph_mttk x 0 0 couple xy', 'All coupled axes must be pressure controlled.'),
+    ('nph_mttk x 0 1 z 0 2 couple xz', 'matching initial and final pressures'),
+    ('nph_mttk y 1 0 z 2 0 couple yz', 'matching initial and final pressures'),
+    ('nph_mttk iso 0 0 couple xy', 'Conflicting pressure coupling settings.'),
+    ('nph_mttk couple xy iso 0 0', 'Conflicting pressure coupling settings.'),
+])
+def test_mttk_pressure_coupling_errors(tmp_path, gpumd_command, ensemble, message):
+    run = MD_SETUP + f'ensemble {ensemble}\nrun 1\n'
+    assert_rejected_input(tmp_path, gpumd_command, run, message, CU_INPUTS)

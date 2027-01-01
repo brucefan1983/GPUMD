@@ -91,3 +91,29 @@ def test_chunk_deforming_box(tmp_path, gpumd_command):
             density = np.mean(1 / (lengths * 100 * width))
             expected.append([i, center * lengths.mean(), 1, density])
     np.testing.assert_allclose(data, expected, rtol=1e-9)
+
+
+def test_fixed_axis_group_and_chunk_temperatures(tmp_path, gpumd_command):
+    (tmp_path / 'lj.txt').write_text('lj 1 Ar\n1.0 1.0 0.8\n')
+    (tmp_path / 'model.xyz').write_text(
+        '3\nLattice="10 0 0 0 10 0 0 0 10" pbc="T T T" '
+        'Properties=species:S:1:pos:R:3:vel:R:3:mass:R:1:group:I:2\n'
+        'Ar 4.97 1 1 .02 0 .30 40 0 0\n'
+        'Ar 2 2 2 .01 0 .02 40 0 1\n'
+        'Ar 7 7 7 .03 0 .40 40 1 0\n'
+    )
+    (tmp_path / 'run.in').write_text(
+        'potential lj.txt\ntime_step 1\nensemble nve\nfix 1 0 z\n'
+        'compute 0 1 2 temperature\ncompute_chunk 1 2 bin/1d x lower 5 vx temperature\nrun 2\n'
+    )
+    result = subprocess.run([gpumd_command], cwd=tmp_path, capture_output=True, text=True)
+    assert result.returncode == 0, result.stdout + result.stderr
+    a, b, c = 40 * 10.18051 ** 2 * np.array([.02 ** 2, .01 ** 2 + .02 ** 2, .03 ** 2])
+    groups = np.loadtxt(tmp_path / 'compute.out')
+    np.testing.assert_allclose(groups[:2], np.array([(a + b) / 5, c / 2]) / 8.617343e-5, rtol=1e-6)
+    chunks = np.loadtxt(tmp_path / 'compute_chunk.out')
+    kb = 8.617333262e-5
+    np.testing.assert_allclose(chunks, [
+        [0, 2.5, 1.5, (.02 + 2 * .01) / 3, (a + 2 * b) / (8 * kb)],
+        [1, 7.5, 1.5, (.02 + 2 * .03) / 3, (a + 2 * c) / (6 * kb)],
+    ], rtol=1e-9)

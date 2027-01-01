@@ -62,7 +62,7 @@ public:
 
 protected:
   void initialize_nose_hoover_chains();
-  virtual void init_mttk(
+  virtual void initialize_reference(
     const std::vector<Group>& group, const Box& box, const Atom& atom, GPU_Vector<double>& thermo);
   void nhc_temp_integrate(
     const std::vector<Group>& group, const Box& box, Atom& atom, GPU_Vector<double>& thermo);
@@ -104,22 +104,22 @@ protected:
   void propagate_box_off_diagonal();
   void propagate_box_diagonal();
   void scale_positions(Atom& atom);
-  void nh_v_press(Atom& atom);
-  void couple();
+  void nh_v_press(Atom& atom, const std::vector<Group>& group);
+  void set_coupling(int coupling);
+  void couple(double tensor[3][3]) const;
+  double twice_cell_kinetic_energy() const;
 
   enum { NVT, NPT, NPH };
   int ensemble_type_ = -1;
   bool use_thermostat_ = false, use_barostat_ = false;
   bool t_current_from_thermo_ = false;
 
-  enum { NONE, XYZ, XY, YZ, XZ };
+  enum { NONE = 0, XY = 3, XZ = 5, YZ = 6, XYZ = 7 };
   int couple_type_ = NONE;
 
   int h0_reset_interval_ = 1000;
   double t_for_barostat_ = 0;
-  double h_[3][3], h_inv_[3][3], h_old_[3][3];
-
-  double h_old_inv_[3][3], h_ref_inv_[3][3];
+  double h_[3][3], h_inv_[3][3], h_ref_inv_[3][3];
   double vol_ref_ = 0;
 
   double tmp1_[3][3], tmp2_[3][3];
@@ -136,6 +136,7 @@ protected:
   double dt_, dt2_, dt4_, dt8_, dt16_;
 
   int temperature_dof_ = 0;
+  int cell_dof_ = 0;
   double t_freq_ = 0, t_period_ = 100;
   std::unique_ptr<double[]> Q_;
   std::unique_ptr<double[]> eta_dot_;
