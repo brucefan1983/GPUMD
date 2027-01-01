@@ -371,6 +371,49 @@ def test_fixed_axis_velocity_correction(tmp_path, gpumd_command, axes):
     np.testing.assert_allclose(actual, expected, rtol=0, atol=1e-13)
 
 
+def _heat_step(tmp_path, gpumd_command, ensemble, velocity, groups, error=None):
+    n = len(velocity)
+    positions = np.full((n, 3), 2)
+    positions[:, 0] += 3 * np.arange(n)
+    _write_moving_atoms(tmp_path, positions, [40] * n, velocity, groups)
+    run = POTENTIAL + f'time_step 1\nfix 1 0 yz\nensemble {ensemble} 0 1\n'
+    run += 'compute 0 1 1 temperature\ndump_xyz 1 state.xyz precision double velocity\nrun 1\n'
+    result = _execute(tmp_path, gpumd_command, run, {})
+    if error:
+        _assert_error(result, error)
+        return
+    _assert_success(result)
+    final = np.loadtxt(tmp_path / 'state.xyz', skiprows=2, usecols=(4, 5, 6))
+    np.testing.assert_array_equal(final[groups[:, 1] == 0, 1:], 0)
+    return final, np.loadtxt(tmp_path / 'compute.out')[-2:]
+
+
+@pytest.mark.parametrize('ensemble', ['heat_bdp', 'heat_nhc', 'heat_lan'])
+def test_fixed_axis_heat_baths(tmp_path, gpumd_command, ensemble):
+    labels = np.array([0] * 5 + [1, 1])
+    groups = np.column_stack((labels, labels))
+    velocity = np.tile([.00299, .003, -.002], (7, 1))
+    velocity[-1, 0] *= -1
+    if ensemble == 'heat_lan':
+        groups[[3, 5], 1] = [1, 0]
+    velocity[4, 0] += 1e-12 if ensemble == 'heat_bdp' else .001
+    final, heat = _heat_step(tmp_path, gpumd_command, f'{ensemble} 300 100 10', velocity, groups)
+    velocity[groups[:, 1] == 0, 1:] = 0
+    if ensemble != 'heat_lan':
+        np.testing.assert_allclose(final[:5].mean(axis=0), velocity[:5].mean(axis=0),
+                                   rtol=0, atol=1e-14)
+    change = 20 * 10.18051 ** 2 * np.sum(velocity ** 2 - final ** 2, axis=1)
+    np.testing.assert_allclose(heat, np.bincount(labels, change), rtol=1e-6, atol=1e-13)
+
+
+def test_fixed_axis_heat_bdp_rejects_pure_drift(tmp_path, gpumd_command):
+    velocity = np.tile([.00299, .003, -.002], (7, 1))
+    velocity[-1, 0] *= -1
+    groups = np.array([[0, 0]] * 5 + [[1, 1]] * 2)
+    _heat_step(tmp_path, gpumd_command, 'heat_bdp 300 100 10', velocity, groups,
+               'requires positive finite kinetic energy')
+
+
 def test_single_free_component_with_move(tmp_path, gpumd_command):
     (tmp_path / 'potential.txt').write_text('lj 1 Ar\n1 1 2\n')
     (tmp_path / 'model.xyz').write_text(
