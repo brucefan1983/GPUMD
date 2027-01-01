@@ -20,7 +20,7 @@ class Thermo
 {
 public:
   void compute(
-    const int number_of_atoms_for_temperature,
+    const int degrees_of_freedom,
     const double volume,
     const GPU_Vector<double>& mass,
     const GPU_Vector<double>& potential_per_atom,

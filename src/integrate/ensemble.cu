@@ -479,17 +479,16 @@ void Ensemble::velocity_verlet(
   }
 }
 
-int Ensemble::get_number_of_atoms_for_temperature(
-  const int number_of_atoms, const std::vector<Group>& group) const
+int Ensemble::get_temperature_dof(const int number_of_atoms, const std::vector<Group>& group) const
 {
-  int number_of_atoms_for_temperature = number_of_atoms;
+  int degrees_of_freedom = 3 * number_of_atoms;
   if (fixed_group >= 0) {
-    number_of_atoms_for_temperature -= group[fixed_grouping_method].cpu_size[fixed_group];
+    degrees_of_freedom -= 3 * group[fixed_grouping_method].cpu_size[fixed_group];
   }
   if (move_group >= 0) {
-    number_of_atoms_for_temperature -= group[move_grouping_method].cpu_size[move_group];
+    degrees_of_freedom -= 3 * group[move_grouping_method].cpu_size[move_group];
   }
-  return number_of_atoms_for_temperature;
+  return degrees_of_freedom;
 }
 
 const double* Ensemble::read_thermo(const GPU_Vector<double>& thermo, int count, int offset)
@@ -513,9 +512,9 @@ void Ensemble::find_thermo(
 {
   if (atom.partitions) {
     invalidate_thermo();
-    const int n = get_number_of_atoms_for_temperature(atom.number_of_atoms, group);
+    const int dof = get_temperature_dof(atom.number_of_atoms, group);
     if (atom.partitions->find_thermo(
-          n, volume, thermo, virial, host, count, feedback_only, host_thermo_))
+          dof, volume, thermo, virial, host, count, feedback_only, host_thermo_))
       thermo_source_ = &thermo;
     return;
   }
@@ -545,7 +544,7 @@ void Ensemble::find_thermo(
   if (thermo_source_ == &thermo)
     invalidate_thermo();
   thermo_.compute(
-    get_number_of_atoms_for_temperature(mass.size(), group),
+    get_temperature_dof(mass.size(), group),
     volume,
     mass,
     potential_per_atom,

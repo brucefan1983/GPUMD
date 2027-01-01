@@ -70,10 +70,9 @@ bool Integrate::has_reference_temperature() const { return has_reference_tempera
 
 double Integrate::get_target_temperature_of_step() const { return ensemble_->temperature; }
 
-int Integrate::get_number_of_atoms_for_temperature(
-  const int number_of_atoms, const std::vector<Group>& group) const
+int Integrate::get_temperature_dof(const int number_of_atoms, const std::vector<Group>& group) const
 {
-  return ensemble_->get_number_of_atoms_for_temperature(number_of_atoms, group);
+  return ensemble_->get_temperature_dof(number_of_atoms, group);
 }
 
 int Integrate::get_num_target_pressure_components() const

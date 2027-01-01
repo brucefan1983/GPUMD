@@ -69,8 +69,7 @@ public:
   double get_temperature2() const;
   bool has_reference_temperature() const;
   double get_target_temperature_of_step() const;
-  int get_number_of_atoms_for_temperature(
-    const int number_of_atoms, const std::vector<Group>& group) const;
+  int get_temperature_dof(const int number_of_atoms, const std::vector<Group>& group) const;
   int get_num_target_pressure_components() const;
   int get_number_of_beads() const;
   void request_energy_transfer(Atom& atom) { ensemble_->request_energy_transfer(atom); }

@@ -148,8 +148,7 @@ public:
     GPU_Vector<double>& thermo,
     int properties = 8);
 
-  int get_number_of_atoms_for_temperature(
-    const int number_of_atoms, const std::vector<Group>& group) const;
+  int get_temperature_dof(const int number_of_atoms, const std::vector<Group>& group) const;
 
   EnsembleType type = EnsembleType::UNKNOWN;
   bool full_thermo = true;

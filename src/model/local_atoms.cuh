@@ -105,7 +105,7 @@ public:
   void finish_integration(const Box& box, bool read_atoms, bool unwrapped);
   bool scale_ghosts_for_sampling(int components, const double* factors) const;
   bool find_thermo(
-    int effective_atoms,
+    int degrees_of_freedom,
     double volume,
     GPU_Vector<double>& thermo,
     const GPU_Vector<double>* virial,

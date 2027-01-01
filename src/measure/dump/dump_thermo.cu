@@ -55,7 +55,7 @@ void write_thermo_row(
   const double* thermo,
   const bool thermo_holds_kinetic_energy,
   const double temperature_target,
-  const int number_of_atoms_for_temperature,
+  const int degrees_of_freedom,
   const Box& box)
 {
   double energy_kin, temperature;
@@ -63,7 +63,7 @@ void write_thermo_row(
     energy_kin = thermo[0];
     temperature = temperature_target;
   } else {
-    energy_kin = 1.5 * number_of_atoms_for_temperature * K_B * thermo[0];
+    energy_kin = 0.5 * degrees_of_freedom * K_B * thermo[0];
     temperature = thermo[0];
   }
 
@@ -135,7 +135,7 @@ void Dump_Thermo::end_of_step(
     integrate.read_thermo(gpu_thermo),
     is_pimd(integrate.get_type()),
     integrate.get_target_temperature_of_step(),
-    integrate.get_number_of_atoms_for_temperature(atom.number_of_atoms, group),
+    integrate.get_temperature_dof(atom.number_of_atoms, group),
     box);
 }
 

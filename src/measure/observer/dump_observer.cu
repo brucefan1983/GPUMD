@@ -122,8 +122,7 @@ void Dump_Observer::end_of_step(
   const bool write_thermo_now = due(step, dump_interval_thermo_);
   const bool write_exyz_now = due(step, dump_interval_exyz_);
 
-  const int number_of_atoms_for_temperature =
-    integrate.get_number_of_atoms_for_temperature(atom.number_of_atoms, group);
+  const int degrees_of_freedom = integrate.get_temperature_dof(atom.number_of_atoms, group);
   const double temperature_target = integrate.get_target_temperature_of_step();
 
   const int number_of_potentials = 1 + auxiliary_potentials_.size();
@@ -146,7 +145,7 @@ void Dump_Observer::end_of_step(
         cpu_thermo,
         false,
         temperature_target,
-        number_of_atoms_for_temperature,
+        degrees_of_freedom,
         box);
     }
   }

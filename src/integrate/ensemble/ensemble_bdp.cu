@@ -108,7 +108,7 @@ void Ensemble_BDP::integrate_nvt_bdp_2(
   double current_temperature;
   find_thermo(volume, group, atom, thermo, &current_temperature, 1);
 
-  const int ndeg = 3 * get_number_of_atoms_for_temperature(atom.number_of_atoms, group);
+  const int ndeg = get_temperature_dof(atom.number_of_atoms, group);
   const double kinetic_energy = current_temperature * (ndeg * K_B * 0.5);
   const auto noise = draw_resamplekin_noise(ndeg, rng_, default_svr_gaussian_cache());
   const double factor =
