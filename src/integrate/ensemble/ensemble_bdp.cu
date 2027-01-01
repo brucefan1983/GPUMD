@@ -89,6 +89,7 @@ double Ensemble_BDP::get_temperature2() const { return temperature2_; }
 void Ensemble_BDP::initialize_run(const double, Atom& atom, Box&, const std::vector<Group>& group)
 {
   initialize_rng();
+  default_svr_gaussian_cache() = {};
   if (type == EnsembleType::HEAT_BDP) {
     energy_transferred[0] = 0.0;
     energy_transferred[1] = 0.0;

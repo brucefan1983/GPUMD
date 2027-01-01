@@ -63,6 +63,7 @@ int Ensemble_NPT_SCR::get_num_target_pressure_components() const
 void Ensemble_NPT_SCR::initialize_run(const double, Atom&, Box&, const std::vector<Group>&)
 {
   initialize_rng();
+  default_svr_gaussian_cache() = {};
 }
 
 void Ensemble_NPT_SCR::compute1(
