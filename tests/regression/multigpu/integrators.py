@@ -49,25 +49,56 @@ def verify_motion(initial, state, name, time):
     exact(all(counts), f'{name} missing fixed or moving atoms')
 
 
-def verify_migration(initial, state, p, name):
+def check_fixed(initial, data, axes, name):
+    frozen = [3 * i + d for i, g in enumerate(initial['data']['group']) if g == 0 for d in axes]
+    exact(frozen and all(data['vel'][j] == 0 for j in frozen), f'{name} constrained velocity')
+    exact(all(abs(data['unwrapped_position'][j] - initial['data']['pos'][j]) < 1e-10
+              for j in frozen), f'{name} constrained displacement')
+    return 3 * initial['n'] - len(frozen)
+
+
+def verify_migration(path, initial, state, p, name):
     length = lattice(initial)[0]
     final_length = lattice(state)[0]
     bins = math.floor(length / 3)
     exact(math.floor(final_length / 3) == bins, f'{name} changed the partition grid')
     before = initial['data']['pos'][::3]
     after = state['data']['unwrapped_position'][::3]
+    ids = range(initial['n'])
+    if name == 'migration_fixed_z':
+        rebuild, = frames(path / 'rebuild.xyz')
+        check_identity(rebuild, initial, ids, dict(RESTART_SCHEMA, unwrapped_position=('R', 3)))
+        close(float(rebuild['meta']['time']), 1.25, f'{name} rebuild time')
+        close(float(state['meta']['time']), 1.5, f'{name} final time')
+        data = rebuild['data']
+        check_fixed(initial, data, (2,), name)
+        groups = initial['data']['group']
+        rows = (path / 'compute.out').read_text().splitlines()
+        exact(len(rows) == 3, f'{name} group sample count')
+        temperatures = numbers(rows[-1].split(), 'compute.out')
+        for g in range(3):
+            members = [i for i in ids if groups[i] == g]
+            dof = len(members) * (2 if g == 0 else 3)
+            ke = kinetic_energy(data, members) + kinetic_energy(state['data'], members)
+            close(temperatures[g], ke / (dof * 8.617343e-5), f'{name} group {g} temperature')
+        x = data['unwrapped_position'][::3]
+        ids = [i for i in ids if groups[i] == 0
+               and .5 < x[i] - before[i] < .5 * length and after[i] > x[i]]
+        exact(ids, f'{name} no fixed atom exceeded half the skin before the final step')
+        after = x
     exact(any(x >= final_length for x in after), f'{name} no periodic crossing')
     if p > 1:
         edges = [(i * bins // p) / bins for i in range(1, p)]
-        exact(any(x / length < edge <= y / final_length < 1
-                  for i, (x, y) in enumerate(zip(before, after))
-                  if name != 'migration_fixed_z' or initial['data']['group'][i] == 0
-                  for edge in edges),
+        exact(any(before[i] / length < edge <= after[i] / final_length < 1
+                  for i in ids for edge in edges),
               f'{name} no internal crossing for P={p}')
 
 
-def kinetic_energy(data):
-    return .5 * math.fsum(data['mass'][i // 3] * (v * 10.18051) ** 2 for i, v in enumerate(data['vel']))
+def kinetic_energy(data, ids=None):
+    if ids is None:
+        ids = range(len(data['mass']))
+    return .5 * math.fsum(data['mass'][i] * (data['vel'][3 * i + d] * 10.18051) ** 2
+                          for i in ids for d in range(3))
 
 
 def verify_md(path, p, name, time, ensemble, steps):
@@ -91,13 +122,8 @@ def verify_md(path, p, name, time, ensemble, steps):
         exact(state['data'][key] == restart['data'][key], f'{path} restart {key}')
     if name in ('migration_fixed_z', 'fire_fixed_xy'):
         axes = (2,) if name == 'migration_fixed_z' else (0, 1)
-        frozen = [3 * i + d for i, g in enumerate(initial['data']['group']) if g == 0 for d in axes]
-        data = state['data']
-        exact(frozen and all(data['vel'][j] == 0 for j in frozen), f'{name} constrained velocity')
-        exact(all(abs(data['unwrapped_position'][j] - initial['data']['pos'][j]) < 1e-10
-                  for j in frozen), f'{name} constrained displacement')
-        dof = 3 * initial['n'] - len(frozen)
-        ke = kinetic_energy(data)
+        dof = check_fixed(initial, state['data'], axes, name)
+        ke = kinetic_energy(state['data'])
         close(row[1], ke, f'{name} kinetic energy', 1e-8, 1e-8)
         close(row[0], 2 * ke / (dof * 8.617343e-5), f'{name} temperature', 1e-8, 1e-8)
     if name in ('fixed_moving', 'group_method', 'wall_piston'):
@@ -112,7 +138,7 @@ def verify_md(path, p, name, time, ensemble, steps):
     if name == 'box':
         exact(lattice(initial) != lattice(state), f'{path} unchanged box')
     if name.startswith('migration_') or name == 'heat_lan_crossing':
-        verify_migration(initial, state, p, name)
+        verify_migration(path, initial, state, p, name)
 
 
 def verify_adaptive(path, p):
@@ -165,7 +191,7 @@ def integrators(potential):
         return Case(name, 'integrators', files, (STATE, 'restart.xyz', 'thermo.out') + outputs,
                     kind='fallback' if reason else 'distributed', reason=reason,
                     partitions=partitions, axis=axis, minimum=1, quick=quick, verify=verify, spec=spec, repeat=name == 'nvt_lan',
-                    limits={k: limits[k] for k in outputs})
+                    limits={k: limits[k] for k in outputs if not k.endswith('.xyz')})
 
     for e in ('nvt_ber', 'nvt_nhc', 'nvt_bdp', 'nvt_lan', 'nvt_bao'):
         yield md(e, e + ' 300 320 100', quick=e == 'nvt_nhc')
@@ -187,8 +213,15 @@ def integrators(potential):
              (GROUPS,), ('compute.out',))
     yield md('migration_heat', 'heat_lan 300 100 10 0 1', (GROUPS,), ('compute.out',),
              model=moving, steps=6, dt='.25', partitions=(2,), quick=True)
-    yield md('migration_fixed_z', actions=('fix 0 z', GROUPS), outputs=('compute.out',),
-             model=moving, steps=6, dt='.25', partitions=(2, 3))
+    lines = moving.splitlines()
+    for i in range(2, len(lines)):
+        fields = lines[i].split()
+        fields[5] = str(float(fields[5]) + .45)
+        lines[i] = ' '.join(fields)
+    rebuild = 'dump_xyz 5 rebuild.xyz precision double mass velocity group_labels unwrapped_position'
+    yield md('migration_fixed_z', actions=('fix 0 z', GROUPS, rebuild),
+             outputs=('compute.out', 'rebuild.xyz'), model='\n'.join(lines) + '\n',
+             steps=6, dt='.25', partitions=(2, 3))
     yield md('fixed_moving', NVT, ('fix 0', 'move 1 .0001 0 0'))
     yield md('group_method', NVT, ('fix 1 0', 'move 1 1 .0001 0 0', 'compute_cmass 1 group 1 2'),
              ('cmass.out',), model=additional_groups(bulk))
