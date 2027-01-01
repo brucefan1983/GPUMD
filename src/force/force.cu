@@ -65,7 +65,7 @@ void Force::parse_potential(
   return;
 #else
   if (tokens.size() < 2) {
-    PRINT_INPUT_ERROR("potential should have at leat one parameter.\n");
+    PRINT_INPUT_ERROR("potential should have at least one parameter.\n");
   }
 
   if (potential_mode_ != PotentialMode::Unspecified) {
@@ -73,6 +73,9 @@ void Force::parse_potential(
   }
   const auto definition = read_force_model(tokens[1], atom);
   const auto& model = definition.model;
+  if (!model.create && tokens.size() > 3) {
+    PRINT_INPUT_ERROR("potential should have 1 or 2 parameters.\n");
+  }
   const int index = get_number_of_potentials();
   if (multigpu_) {
     if (model.is_nep)
