@@ -83,10 +83,10 @@ Ensemble_MTTK::Ensemble_MTTK(void)
 {
   for (int i = 0; i < 3; i++) {
     for (int j = 0; j < 3; j++) {
-      h_[i][j] = h_inv_[i][j] = h_old_[i][j] = h_old_inv_[i][j] = tmp1_[i][j] = tmp2_[i][j] =
-        sigma_[i][j] = f_deviatoric_[i][j] = p_start_[i][j] = p_stop_[i][j] = p_current_[i][j] =
-          p_target_[i][j] = p_hydro_[i][j] = p_freq_[i][j] = omega_dot_[i][j] = omega_mass_[i][j] =
-            p_flag_[i][j] = h_ref_inv_[i][j] = 0;
+      h_[i][j] = h_inv_[i][j] = tmp1_[i][j] = tmp2_[i][j] = sigma_[i][j] = f_deviatoric_[i][j] =
+        p_start_[i][j] = p_stop_[i][j] = p_current_[i][j] = p_target_[i][j] = p_hydro_[i][j] =
+          p_freq_[i][j] = omega_dot_[i][j] = omega_mass_[i][j] = p_flag_[i][j] = h_ref_inv_[i][j] =
+            0;
       p_period_[i][j] = 1000;
       need_scale_[i][j] = true;
     }
@@ -560,8 +560,6 @@ void Ensemble_MTTK::nh_omega_dot(
 void Ensemble_MTTK::propagate_box(Box& box, Atom& atom)
 {
   get_h_matrix_from_box(box);
-  std::copy(&h_[0][0], &h_[0][0] + 9, &h_old_[0][0]);
-  std::copy(&h_inv_[0][0], &h_inv_[0][0] + 9, &h_old_inv_[0][0]);
   propagate_box_off_diagonal();
   propagate_box_diagonal();
   propagate_box_off_diagonal();
@@ -831,15 +829,15 @@ void Ensemble_MTTK::scale_positions(Atom& atom)
       h_[2][0],
       h_[2][1],
       h_[2][2],
-      h_old_inv_[0][0],
-      h_old_inv_[0][1],
-      h_old_inv_[0][2],
-      h_old_inv_[1][0],
-      h_old_inv_[1][1],
-      h_old_inv_[1][2],
-      h_old_inv_[2][0],
-      h_old_inv_[2][1],
-      h_old_inv_[2][2],
+      h_inv_[0][0],
+      h_inv_[0][1],
+      h_inv_[0][2],
+      h_inv_[1][0],
+      h_inv_[1][1],
+      h_inv_[1][2],
+      h_inv_[2][0],
+      h_inv_[2][1],
+      h_inv_[2][2],
       local_atoms.atom.position_per_atom.data(),
       local_atoms.atom.position_per_atom.data() + n,
       local_atoms.atom.position_per_atom.data() + 2 * n);

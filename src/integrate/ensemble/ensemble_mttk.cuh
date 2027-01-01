@@ -119,9 +119,7 @@ protected:
 
   int h0_reset_interval_ = 1000;
   double t_for_barostat_ = 0;
-  double h_[3][3], h_inv_[3][3], h_old_[3][3];
-
-  double h_old_inv_[3][3], h_ref_inv_[3][3];
+  double h_[3][3], h_inv_[3][3], h_ref_inv_[3][3];
   double vol_ref_ = 0;
 
   double tmp1_[3][3], tmp2_[3][3];

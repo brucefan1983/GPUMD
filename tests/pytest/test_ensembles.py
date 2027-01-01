@@ -917,7 +917,7 @@ def test_mttk_cell_degrees_of_freedom(tmp_path, gpumd_command, coupled, referenc
     np.testing.assert_allclose(cells[0], cells[1], rtol=0, atol=1e-8)
 
 
-def _mttk_pair(case, gpumd_command, ensemble, vx, vy):
+def _mttk_pair(case, gpumd_command, ensemble, vx, vy, axis='z', steps=60):
     case.mkdir()
     (case / 'model.xyz').write_text(
         '2\nLattice="30 0 0 0 30 0 0 0 30" pbc="T T T" '
@@ -925,13 +925,15 @@ def _mttk_pair(case, gpumd_command, ensemble, vx, vy):
         f'Ar 2 2 2 40 {vx} {vy} 0 0\nAr 10 2 2 40 {-vx} {-vy} 0 0\n')
     (case / 'potential.txt').write_text('lj 1 Ar\n1 1 2\n')
     (case / 'run.in').write_text(
-        POTENTIAL + f'time_step 1\nfix 0 z\nensemble {ensemble} pperiod 200\n'
-        'dump_xyz 60 state.xyz precision double velocity\ndump_thermo 60\nrun 60\n')
+        POTENTIAL + f'time_step 1\nfix 0 {axis}\nensemble {ensemble} pperiod 200\n'
+        f'dump_xyz {steps} state.xyz precision double velocity\ndump_thermo {steps}\nrun {steps}\n')
     subprocess.run([gpumd_command], cwd=case, check=True, timeout=60)
     v = frame(case / 'state.xyz')['vel']
     thermo = np.loadtxt(case / 'thermo.out')
     assert np.isfinite(thermo).all()
     np.testing.assert_array_equal(v[:, 2], 0)
+    temperature = 40 * TIME_UNIT_CONVERSION**2 * np.sum(v**2) / (4 * K_B)
+    np.testing.assert_allclose(thermo[0], temperature, rtol=1e-10, atol=0)
     return v, thermo[9:].reshape(3, 3)
 
 
@@ -946,6 +948,18 @@ def test_mttk_shear_rotation(tmp_path, gpumd_command):
     assert abs(ratio - 1) > 1e-4
     assert abs(np.sum(rotated ** 2) / (2 * u ** 2) - ratio) < 1e-7
     assert np.max(np.abs(rotated[:, 1] - rotated[:, 0])) / (np.sqrt(2) * u) < 1e-7
+
+
+def test_mttk_fixed_axis_shear(tmp_path, gpumd_command):
+    ensemble = 'nph_mttk xy 0.1 0.1'
+    u = .005
+    v, cell = _mttk_pair(tmp_path / 'fixed', gpumd_command, ensemble, u / 2, u, 'x', 1)
+    ref, ref_cell = _mttk_pair(tmp_path / 'zero', gpumd_command, ensemble, 0, u, 'x', 1)
+    assert min(abs(cell[0, 1]), abs(cell[1, 0])) > 1e-3
+    np.testing.assert_array_equal(v[:, 0], 0)
+    np.testing.assert_allclose(v[:, 1], [u, -u], rtol=0, atol=1e-13)
+    np.testing.assert_array_equal(v, ref)
+    np.testing.assert_array_equal(cell, ref_cell)
 
 
 def test_mttk_low_target(tmp_path, gpumd_command):
