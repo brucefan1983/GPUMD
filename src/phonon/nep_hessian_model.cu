@@ -18,6 +18,7 @@ Major contributors:
   Xi Wang: Initial implementation.
 ------------------------------------------------------------------------------*/
 
+#include "force/nep/nep_neighbor.cuh"
 #include "nep_hessian_model.cuh"
 #include "utilities/error.cuh"
 #include "utilities/nep_io/nep_model_file.cuh"
@@ -55,8 +56,7 @@ void NEP_Hessian_Model::initialize(const char* file_potential)
     }
     zbl.atomic_numbers[t] = atomic_number;
   }
-  paramb.MN_radial = model.max_radial;
-  paramb.MN_angular = model.max_angular;
+  set_nep_neighbor_limits(paramb, model);
   paramb.n_max_radial = model.n_max_radial;
   paramb.smooth_cutoff = model.smooth_cutoff;
   paramb.n_max_angular = model.n_max_angular;

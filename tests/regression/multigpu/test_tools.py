@@ -366,7 +366,7 @@ class ToolTests(unittest.TestCase):
     def test_partition_dispatch(self):
         catalogue = cli.catalogue()
         for name in ('overflow_radial', 'overflow_angular', 'qnep3_overflow', 'qnep3_vdw_overflow'):
-            self.assertEqual(catalogue[name].spec.get('neighbor_limit'), 1, name)
+            self.assertEqual(catalogue[name].spec.get('neighbor_limit'), 5, name)
         for reason, names in (
                 ('dftd3.', ('d3_bj', 'd3_zero', 'd3_box_limit', 'qnep_d3')),
                 ('kspace ewald.', ('qnep3_ewald', 'nep_vdw_ewald', 'qnep3_vdw_ewald')),

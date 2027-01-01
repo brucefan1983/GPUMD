@@ -1683,8 +1683,7 @@ void NEP_Spin::initialize_model(const NEP_Spin_Model_File& file)
   paramb_.has_q_134 = model_.body.has_q_134;
   paramb_.dim_angular = (model_.n_max_angular + 1) * model_.body.count();
   paramb_.num_c_radial = static_cast<int>(model_.radial_parameter_count);
-  paramb_.MN_radial = file.max_radial;
-  paramb_.MN_angular = file.max_angular;
+  set_nep_neighbor_limits(paramb_, file);
   for (int type = 0; type < model_.num_types; ++type) {
     paramb_.rc_radial[type] = model_.cutoff_radial;
     paramb_.rc_angular[type] = model_.cutoff_angular;

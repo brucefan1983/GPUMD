@@ -504,19 +504,21 @@ class ReplicaRegression(unittest.TestCase):
 
     def test_batch_neighbor_overflow(self):
         options = "replicas 2 exchange 20 temp 300 400"
+        # Five neighbors fill the minimum capacity. Only replica 1 gains a sixth on resume.
+        fixed = ("8 8 8", "5 8 8", "11 8 8", "8 5 8", "8 11 8", "8 8 5")
         for kind, limits in (("radial", "1 3"), ("angular", "3 1")):
             start = self.prepare(kind, free=True)
             model = start / "nep.txt"
             model.write_text(model.read_text().replace("cutoff 4 4 10 10", f"cutoff 4 4 {limits}"))
             (start / "model.xyz").write_text(
-                '4\nLattice="24 0 0 0 24 0 0 0 24" pbc="T T T" Properties=species:S:1:pos:R:3\n'
-                'C 2 2 2\nC 3.5 2 2\nC 2 7.5 2\nC 14 14 14\n')
+                '7\nLattice="24 0 0 0 24 0 0 0 24" pbc="T T T" Properties=species:S:1:pos:R:3\n'
+                + "".join(f"C {pos}\n" for pos in fixed) + "C 8 8 13.5\n")
             self.run_md(start, "remd", 1, options, coupling=1e20, batch=0)
             path = start / "remd_replica_1_restart.xyz"
             lines = path.read_text().splitlines()
             mass = lines[2].split()[4]
-            lines[2:] = [f"C 2 2 2 {mass} 0 0 0", f"C 3.5 2 2 {mass} 0 0 0",
-                         f"C 2 7.5 2 {mass} 0 -0.65 0", f"C 14 14 14 {mass} 0 0 0"]
+            lines[2:] = [f"C {pos} {mass} 0 0 0" for pos in fixed]
+            lines.append(f"C 8 8 13.5 {mass} 0 0 -0.65")
             path.write_text("\n".join(lines) + "\n")
             for batch in (0, 1):
                 with self.subTest(kind=kind, batch=batch):
@@ -524,7 +526,7 @@ class ReplicaRegression(unittest.TestCase):
                     result = self.run_md(run, "remd", 200, options, resume=True, coupling=1e20,
                                          batch=batch, expected_error=f"NEP {kind} neighbor count")
                     self.assertIn("batched integration: " + ("on" if batch else "off"), result.stdout)
-                    self.assertIn("is 2, exceeding the model limit of 1", result.stdout)
+                    self.assertIn("is 6, exceeding the model limit of 5", result.stdout)
                     self.assert_files_identical(start, run, self.restart_files(start, "remd"))
 
     def test_sw_batch_policy(self):
@@ -851,10 +853,12 @@ class ReplicaRegression(unittest.TestCase):
                         self.assertIn("cutoff 8 4 73 8", model)
                         (directory / "nep.txt").write_text(
                             model.replace("cutoff 8 4 73 8", f"cutoff 8 4 {limits}", 1))
+                        # All seven other corners lie within both cutoffs, even in the small box.
                         (directory / "model.xyz").write_text(
-                            f'4\nLattice="{length} 0 0 0 {length} 0 0 0 {length}" '
+                            f'8\nLattice="{length} 0 0 0 {length} 0 0 0 {length}" '
                             'pbc="T T T" Properties=species:S:1:pos:R:3\n'
-                            'Te 2 2 2\nPb 3.5 2 2\nTe 2 3.5 2\nPb 2 2 3.5\n')
+                            'Te 2 2 2\nPb 4 2 2\nPb 2 4 2\nTe 4 4 2\n'
+                            'Pb 2 2 4\nTe 4 2 4\nTe 2 4 4\nPb 4 4 4\n')
                         message = f"NEP {kind} neighbor count"
                         (directory / "run.in").write_text(
                             "potential nep.txt\nvelocity 300\ntime_step 0.5\nensemble nve\nrun 1\n")
@@ -862,10 +866,10 @@ class ReplicaRegression(unittest.TestCase):
                                              stdout=subprocess.PIPE, stderr=subprocess.STDOUT, timeout=120)
                         self.assertEqual(run.returncode, 1, run.stdout)
                         self.assertIn(message, run.stdout)
-                        self.assertIn("is 3, exceeding the model limit of 2", run.stdout)
+                        self.assertIn("is 7, exceeding the model limit of 6", run.stdout)
                         result = self.run_md(directory, "remd", 1, "replicas 2 exchange 10 temp 300 400",
                                              expected_error=message)
-                        self.assertIn("is 3, exceeding the model limit of 2", result.stdout)
+                        self.assertIn("is 7, exceeding the model limit of 6", result.stdout)
 
     def test_sw_prd_resume(self):
         directory = self.prepare_sw("sw")

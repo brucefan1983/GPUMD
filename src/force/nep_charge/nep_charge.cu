@@ -215,12 +215,7 @@ NEP_Charge_Model::NEP_Charge_Model(
   if (verbose)
     printf("    angular cutoff = %g A.\n", paramb_.rc_angular);
 
-  if (verbose) {
-    printf("    MN_radial = %d.\n", model.max_radial);
-    printf("    MN_angular = %d.\n", model.max_angular);
-  }
-  paramb_.MN_radial = model.max_radial;
-  paramb_.MN_angular = model.max_angular;
+  set_nep_neighbor_limits(paramb_, model, verbose);
 
   paramb_.n_max_radial = model.n_max_radial;
   paramb_.smooth_cutoff = model.smooth_cutoff;

@@ -108,8 +108,8 @@ cutoff <r1> <a1> <r2> <a2> ... <rT> <aT> <max_radial_neighbors> <max_angular_nei
 where `T` is the number of elements.
 
 For types `i` and `j`, the pair cutoffs are `(ri + rj) / 2` and `(ai + aj) / 2`. Cutoff distances are in angstroms.
-The final two integers set the radial and angular neighbor limits.
-`nep` writes the maximum counts across the training set and any test set.
+The final two integers give the maximum radial and angular neighbor counts across the training set and any test set.
+For each count `n`, `gpumd` sets the per-atom limit to `n + max(4, ceil(n / 10))` and stops with an error if the actual count exceeds this capacity.
 
 ### 3.3.1 `smooth_cutoff` (optional)
 

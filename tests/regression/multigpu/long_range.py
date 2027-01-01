@@ -277,14 +277,18 @@ def cases(repo, p):
 
     def overflow(name, model, kind, combined=False):
         commands = ['potential nep.txt']
-        files = {'model.xyz': interfaces(p), 'nep.txt': model}
+        # Only the central O has six neighbors within 4 A, one across the periodic boundary.
+        xyz = (f'7\npbc="T T T" Lattice="{35 * p} 0 0 0 20 0 0 0 20" Properties=species:S:1:pos:R:3\n'
+               f'O .5 10 10\nH {35 * p - 3} 10 10\nH 4 10 10\n'
+               'H .5 6.5 10\nH .5 13.5 10\nH .5 10 6.5\nH .5 10 13.5\n')
+        files = {'model.xyz': xyz, 'nep.txt': model}
         if combined:
             commands += ['potential aux.txt', 'potential_mode average']
             files['aux.txt'] = models['nep'].replace('100 80', '1 80', 1)
         commands += ['kspace pppm', 'time_step .05', 'ensemble nve', 'run 1']
         files['run.in'] = '\n'.join(commands) + '\n'
         return Case(name, 'long_range', files, (), (2,), kind='reject',
-                    reason=f'NEP {kind} neighbor count for atom', spec=dict(neighbor_limit=1))
+                    reason=f'NEP {kind} neighbor count for atom', spec=dict(neighbor_limit=5))
 
     for model, kind in (('qnep1', 'radial'), ('qnep2', 'angular'), ('qnep3', 'radial'),
                         ('qnep3_vdw', 'angular'), ('nep_vdw', 'radial')):

@@ -38,15 +38,15 @@ def _run(tmp_path, gpumd_command, xyz, commands, radial, angular, overflow):
         thermo = np.loadtxt(tmp_path / 'thermo.out')
         assert thermo.size and np.isfinite(thermo).all()
         return
-    limit = radial if overflow == 'radial' else angular
+    kind, count, limit = overflow
     assert result.returncode == 1 and 'Input Error:' in result.stderr, log
-    assert re.search(rf'NEP {overflow} neighbor count for atom \d+ is {limit + 1}, '
+    assert re.search(rf'NEP {kind} neighbor count for atom \d+ is {count}, '
                      rf'exceeding the model limit of {limit}\.', result.stderr), log
 
 
 @pytest.mark.parametrize('replicate', ['', 'replicate 4 4 4\n'], ids=['small', 'large'])
 @pytest.mark.parametrize('radial, angular, overflow', [
-    (46, 34, None), (45, 34, 'radial'), (46, 33, 'angular'),
+    (46, 34, None), (41, 30, None), (40, 30, ('radial', 46, 44)), (41, 29, ('angular', 34, 33)),
 ])
 def test_nep_neighbor_limits(tmp_path, gpumd_command, replicate, radial, angular, overflow):
     a = 3.567
@@ -60,40 +60,51 @@ def test_nep_neighbor_limits(tmp_path, gpumd_command, replicate, radial, angular
 
 
 def _check_radial_limit(tmp_path, gpumd_command, xyz, commands, radial):
-    _run(tmp_path, gpumd_command, xyz, commands, radial, 1, None)
+    # The four reserved slots count toward both the exact fit and the overflow.
+    _run(tmp_path, gpumd_command, xyz, commands, radial - 4, 1, None)
     overflow = tmp_path / 'overflow'
     overflow.mkdir()
-    _run(overflow, gpumd_command, xyz, commands, radial - 1, 1, 'radial')
+    _run(overflow, gpumd_command, xyz, commands, radial - 5, 1, ('radial', radial, radial - 1))
 
 
 @pytest.mark.parametrize('shift', [0, 96])
 def test_nep_small_box_translation(tmp_path, gpumd_command, shift):
-    xyz = ('3\nLattice="128 0 0 0 8 0 0 0 16" Properties=species:S:1:pos:R:3 pbc="T T T"\n'
+    xyz = ('3\nLattice="128 0 0 0 8 0 0 0 3.9" Properties=species:S:1:pos:R:3 pbc="T T T"\n'
            f'C {2.5 + shift} 3 3\nC {4.000002 + shift} 3 3\nC {8.2 + shift} 3 3\n')
     commands = POTENTIAL + 'velocity 300 seed 42\ntime_step 0\nensemble nve\ndump_thermo 1\nrun 1\n'
-    _check_radial_limit(tmp_path, gpumd_command, xyz, commands, 2)
+    _check_radial_limit(tmp_path, gpumd_command, xyz, commands, 6)
 
 
 def test_nep_mic_precision_across_box_sizes(tmp_path, gpumd_command):
-    xyz = ('4\nLattice="2048 0 0 0 4.125 0 1.5 0 20" pbc="T T F" '
+    xyz = ('4\nLattice="2048 0 0 0 2.0625 0 1.5 0 20" pbc="T T F" '
            'Properties=species:S:1:pos:R:3:vel:R:3\n'
-           'C 0.5 2 2 0 0 0\nC 2047.26544 2.1 2.25 0 0 0\n'
-           'C 100.5 2 12 0 0 0\nC 99.26544 2.1 12.25 0 0 0\n')
+           'C 0.5 1 2 0 0 0\nC 2047.26544 1.1 2.25 0 0 0\n'
+           'C 100.5 1 12 0 0 0\nC 99.26544 1.1 12.25 0 0 0\n')
     results = []
-    for copies in (1, 4):
+    for copies in (1, 8):
         path = tmp_path / str(copies)
         path.mkdir()
         replicate = '' if copies == 1 else f'replicate 1 {copies} 1\n'
         commands = (replicate + POTENTIAL + 'time_step 0\nensemble nve\ndump_thermo 1\n'
                     'dump_xyz 1 state.xyz force potential virial precision double\nrun 1\n')
-        _check_radial_limit(path, gpumd_command, xyz, commands, 3)
+        _check_radial_limit(path, gpumd_command, xyz, commands, 7)
         values = np.loadtxt(path / 'state.xyz', skiprows=2, usecols=range(4, 17))
         assert values.shape == (4 * copies, 13) and np.isfinite(values).all()
         pairs = values.reshape(copies, 4, 13)
         np.testing.assert_allclose(pairs[:, :2], pairs[:, 2:], rtol=0, atol=1e-5)
         results.append(values)
     small, large = results
-    np.testing.assert_allclose(large, np.tile(small, (4, 1)), rtol=1e-5, atol=3e-5)
+    np.testing.assert_allclose(large, np.tile(small, (8, 1)), rtol=1e-5, atol=3e-5)
+
+
+def _crossing_xyz(left, right, width=20):
+    # The central atom has five fixed neighbors, and a sixth approaches from +x.
+    y = width // 2
+    return (f'7\nLattice="20 0 0 0 {width} 0 0 0 20" pbc="T T T" '
+            'Properties=species:S:1:pos:R:3:vel:R:3:group:I:1\n'
+            f'C {left} {y} 10 0 0 0 0\nC 10 {y} 10 0 0 0 1\nC {right} {y} 10 -0.1 0 0 1\n'
+            f'C 10 {y-3} 10 0 0 0 1\nC 10 {y+3} 10 0 0 0 1\n'
+            f'C 10 {y} 7 0 0 0 1\nC 10 {y} 13 0 0 0 1\n')
 
 
 @pytest.mark.parametrize('kind, left, right, radial', [
@@ -101,24 +112,22 @@ def test_nep_mic_precision_across_box_sizes(tmp_path, gpumd_command):
     ('angular', 6.5, 13.75, 2),
 ])
 def test_nep_neighbor_overflow_with_reused_candidates(tmp_path, gpumd_command, kind, left, right, radial):
-    xyz = ('3\nLattice="20 0 0 0 20 0 0 0 20" Properties=species:S:1:pos:R:3:vel:R:3 pbc="T T T"\n'
-           f'C {left} 10 10 0 0 0\nC 10 10 10 0 0 0\nC {right} 10 10 -0.1 0 0\n')
+    xyz = _crossing_xyz(left, right)
     commands = (POTENTIAL + 'time_step 0\nensemble nve\ndump_thermo 1\nrun 1\n'
                 'time_step 1\nensemble nve\nrun 1\n')
-    _run(tmp_path, gpumd_command, xyz, commands, radial, 1, kind)
+    _run(tmp_path, gpumd_command, xyz, commands, radial, 1, (kind, 6, 5))
     assert np.loadtxt(tmp_path / 'thermo.out', ndmin=2).shape == (1, 18)
 
 
 @pytest.mark.parametrize('output', ['', 'dump_cg 1 0\ndump_thermo 1\n'], ids=['silent', 'sampled'])
 def test_nep_small_box_overflow_at_run_boundary(tmp_path, gpumd_command, output):
-    xyz = ('3\nLattice="20 0 0 0 8 0 0 0 20" pbc="T T T" Properties=species:S:1:pos:R:3:vel:R:3:group:I:1\n'
-           'C 6 4 10 0 0 0 0\nC 10 4 10 0 0 0 1\nC 14.25 4 10 -0.1 0 0 1\n')
+    xyz = _crossing_xyz(6, 14.25, width=8)
     if output:
-        (tmp_path / 'bead_name.txt').write_text('C\nC\nC\n')
+        (tmp_path / 'bead_name.txt').write_text('C\n' * 7)
     commands = (POTENTIAL + 'time_step 0\nensemble nve\ndump_thermo 1\nrun 1\n'
                 f'time_step 1\nensemble nve\n{output}run 1\n'
                 'ensemble nve\ndump_xyz 1 next.xyz\nrun 1\n')
-    _run(tmp_path, gpumd_command, xyz, commands, 1, 1, 'radial')
+    _run(tmp_path, gpumd_command, xyz, commands, 1, 1, ('radial', 6, 5))
     assert np.loadtxt(tmp_path / 'thermo.out', ndmin=2).shape == (1, 18)
     if output:
         assert not (tmp_path / 'train.xyz').read_bytes()
@@ -126,14 +135,14 @@ def test_nep_small_box_overflow_at_run_boundary(tmp_path, gpumd_command, output)
 
 
 @pytest.mark.parametrize('lattice', [
-    '5 5 0 5 5.0000001 0 0 0 5',
-    '1e-39 0 0 0 5 0 0 0 5',
+    '5 5 0 5 5.0000001 0 0 0 2.5',
+    '1e-39 0 0 0 5 0 0 0 2.5',
 ])
 def test_nep_expanded_box_double_precision(tmp_path, gpumd_command, lattice):
     xyz = (f'2\nLattice="{lattice}" pbc="F F T" Properties=species:S:1:pos:R:3:vel:R:3\n'
            'C 0 0 1 0 0 0\nC 0 0 2 0 0 0\n')
     commands = POTENTIAL + 'time_step 0\nensemble nve\ndump_thermo 1\nrun 1\n'
-    _check_radial_limit(tmp_path, gpumd_command, xyz, commands, 2)
+    _check_radial_limit(tmp_path, gpumd_command, xyz, commands, 6)
 
 
 @pytest.mark.parametrize('lattice, error', [
@@ -272,11 +281,10 @@ def test_nep_zbl_angular_cutoff(tmp_path, gpumd_command, zbl, mixed, invalid_pai
 @pytest.mark.parametrize('mode', ['sum', 'average'])
 @pytest.mark.parametrize('first', [False, True])
 def test_shared_nep_list_checks_each_model(tmp_path, gpumd_command, mode, first):
-    xyz = ('3\nLattice="24 0 0 0 24 0 0 0 24" pbc="T T T" Properties=species:S:1:pos:R:3\n'
-           'C 10 10 10\nC 11.5 10 10\nC 13 10 10\n')
+    xyz = _crossing_xyz(6.5, 13.5)
     (tmp_path / 'other.txt').write_bytes(CARBON.read_bytes())
     other = 'potential other.txt\n'
     commands = POTENTIAL + other if first else other + POTENTIAL
     commands += (f'potential_mode {mode}\nvelocity 300 seed 42\ntime_step 0\n'
                  'ensemble nve\ndump_thermo 1\nrun 1\n')
-    _run(tmp_path, gpumd_command, xyz, commands, 2, 1, 'angular')
+    _run(tmp_path, gpumd_command, xyz, commands, 2, 1, ('angular', 6, 5))

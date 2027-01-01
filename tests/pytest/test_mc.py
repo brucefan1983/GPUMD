@@ -539,9 +539,11 @@ def test_mc_neighbor_limit_after_type_change(tmp_path, gpumd_command):
     (tmp_path / 'nep.txt').write_text(
         potential.replace('cutoff 6 4 86 26', 'cutoff 3 3 5 3 3 3 1 1')
     )
-    atoms = Atoms('BaTiO2', positions=[[10, 10, 10], [2, 2, 2], [6.5, 10, 10],
-                                        [13.5, 10, 10]], cell=[20, 20, 20], pbc=True)
-    _write_atoms(tmp_path / 'model.xyz', atoms, [1, 0, 0, 0])
+    # The Ba -> Ti trial raises the radial cutoff for all six O atoms from 3 to 4.
+    oxygen = 10 + 3.5 * np.vstack((np.eye(3), -np.eye(3)))
+    atoms = Atoms('BaTiO6', positions=[[10, 10, 10], [2, 2, 2], *oxygen],
+                  cell=[20, 20, 20], pbc=True)
+    _write_atoms(tmp_path / 'model.xyz', atoms, [1] + [0] * 7)
     (tmp_path / 'run.in').write_text(
         'potential nep.txt\ntime_step 0.000001\nensemble nve\n'
         'mc sgc 1 1 300 300 2 Ba 0 Ti 0 group 0 1\nrun 1\n'
@@ -549,16 +551,17 @@ def test_mc_neighbor_limit_after_type_change(tmp_path, gpumd_command):
     result = subprocess.run([gpumd_command], cwd=tmp_path, capture_output=True, text=True)
     assert result.returncode != 0
     assert 'MC trial' in result.stderr and 'radial neighbor count' in result.stderr
-    assert 'is 2, exceeding the model limit of 1' in result.stderr
+    assert 'is 6, exceeding the model limit of 5' in result.stderr
 
 
 @pytest.mark.parametrize('option', ['', ' parallel'], ids=['serial', 'parallel'])
 def test_gcmc_insertion_neighbor_limit(tmp_path, gpumd_command, option):
+    # Each C starts with six angular neighbors. Every insertion adds a seventh to a nearby C.
     atoms = bulk('C', 'sc', a=3.1).repeat(4)
     _write_atoms(tmp_path / 'model.xyz', atoms)
     potential = (MODELS_DIR / 'nep_C.txt').read_text()
     (tmp_path / 'nep.txt').write_text(
-        potential.replace('cutoff 7 4 358 71', 'cutoff 4 3 64 1')
+        potential.replace('cutoff 7 4 358 71', 'cutoff 4 3.2 64 2')
     )
     (tmp_path / 'run.in').write_text(
         'potential nep.txt\ntime_step 0.000001\nensemble nve\n'
@@ -567,4 +570,4 @@ def test_gcmc_insertion_neighbor_limit(tmp_path, gpumd_command, option):
     result = subprocess.run([gpumd_command], cwd=tmp_path, capture_output=True, text=True)
     assert result.returncode != 0
     assert 'MC trial' in result.stderr and 'angular neighbor count' in result.stderr
-    assert 'exceeding the model limit of 1' in result.stderr
+    assert 'exceeding the model limit of 6' in result.stderr
