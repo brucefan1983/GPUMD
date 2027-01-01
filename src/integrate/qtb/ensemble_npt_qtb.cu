@@ -185,17 +185,6 @@ void Ensemble_NPT_QTB::initialize_before_first_step(
   bath_.initialize(get_local_atoms(atom), t_period_, dt_, qtb_f_max_, qtb_N_f_);
 }
 
-void Ensemble_NPT_QTB::get_target_temp(
-  const int step,
-  const int number_of_steps,
-  const std::vector<Group>&,
-  const Box&,
-  const Atom&,
-  GPU_Vector<double>&)
-{
-  t_target = t_start + (t_stop - t_start) * get_delta(step, number_of_steps);
-}
-
 void Ensemble_NPT_QTB::compute1(
   const double,
   const int step,

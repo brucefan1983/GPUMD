@@ -367,10 +367,23 @@ void Ensemble_MTTK::initialize_run(const double time_step, Atom&, Box&, const st
   }
 }
 
-void Ensemble_MTTK::init_mttk(
+void Ensemble_MTTK::initialize_reference(
   const std::vector<Group>& group, const Box& box, const Atom& atom, GPU_Vector<double>& thermo)
 {
   printf("MTTK initializing...\n");
+  if (use_barostat_)
+    t_for_barostat_ =
+      t_target > 0.0 ? t_target : find_current_temperature(group, box, atom, thermo);
+}
+
+void Ensemble_MTTK::initialize_before_first_step(
+  const double,
+  const int,
+  const std::vector<Group>& group,
+  Box& box,
+  Atom& atom,
+  GPU_Vector<double>& thermo)
+{
   matrix_scale(p_start_, 1 / PRESSURE_UNIT_CONVERSION, p_start_);
   matrix_scale(p_stop_, 1 / PRESSURE_UNIT_CONVERSION, p_stop_);
   temperature_dof_ = get_temperature_dof(atom.number_of_atoms, group);
@@ -381,9 +394,10 @@ void Ensemble_MTTK::init_mttk(
   t_freq_ = 1 / (t_period_ * dt_);
   initialize_nose_hoover_chains();
 
-  if (use_barostat_)
-    t_for_barostat_ =
-      t_target > 0.0 ? t_target : find_current_temperature(group, box, atom, thermo);
+  initialize_reference(group, box, atom, thermo);
+  if (use_barostat_ && (!std::isfinite(t_for_barostat_) || t_for_barostat_ <= 0.0))
+    PRINT_INPUT_ERROR("Barostat reference temperature must be finite and positive.");
+
   for (int i = 0; i < 3; i++) {
     for (int j = 0; j < 3; j++) {
       if (p_flag_[i][j]) {
@@ -904,19 +918,6 @@ void Ensemble_MTTK::nh_v_press(Atom& atom, const std::vector<Group>& group)
       omega_dot_[2][2]);
     GPU_CHECK_KERNEL
   }
-}
-
-void Ensemble_MTTK::initialize_before_first_step(
-  const double,
-  const int,
-  const std::vector<Group>& group,
-  Box& box,
-  Atom& atom,
-  GPU_Vector<double>& thermo)
-{
-  init_mttk(group, box, atom, thermo);
-  if (use_barostat_ && (!std::isfinite(t_for_barostat_) || t_for_barostat_ <= 0.0))
-    PRINT_INPUT_ERROR("Barostat reference temperature must be finite and positive.");
 }
 
 void Ensemble_MTTK::compute1(

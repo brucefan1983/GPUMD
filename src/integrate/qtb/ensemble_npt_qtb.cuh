@@ -53,11 +53,4 @@ protected:
   void initialize_before_first_step(
     double, int, const std::vector<Group>& group, Box& box, Atom& atom, GPU_Vector<double>& thermo)
     override;
-  void get_target_temp(
-    const int step,
-    const int number_of_steps,
-    const std::vector<Group>& group,
-    const Box& box,
-    const Atom& atom,
-    GPU_Vector<double>& thermo) override;
 };

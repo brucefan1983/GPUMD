@@ -62,7 +62,7 @@ public:
 
 protected:
   void initialize_nose_hoover_chains();
-  virtual void init_mttk(
+  virtual void initialize_reference(
     const std::vector<Group>& group, const Box& box, const Atom& atom, GPU_Vector<double>& thermo);
   void nhc_temp_integrate(
     const std::vector<Group>& group, const Box& box, Atom& atom, GPU_Vector<double>& thermo);
