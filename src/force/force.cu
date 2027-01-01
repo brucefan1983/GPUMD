@@ -64,9 +64,8 @@ void Force::parse_potential(
   potentials_.push_back(std::move(wpe_potential));
   return;
 #else
-  const int num_param = tokens.size();
-  if (num_param != 2 && num_param != 3) {
-    PRINT_INPUT_ERROR("potential should have 1 or 2 parameters.\n");
+  if (tokens.size() < 2) {
+    PRINT_INPUT_ERROR("potential should have at leat one parameter.\n");
   }
 
   if (potential_mode_ != PotentialMode::Unspecified) {

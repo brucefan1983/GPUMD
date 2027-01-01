@@ -13,42 +13,21 @@
     along with GPUMD.  If not, see <https://www.gnu.org/licenses/>.
 */
 
-#ifdef USE_NNAP
+#ifdef USE_JSE
 #pragma once
-#include "force/neighbor.cuh"
 #include "force/potential.cuh"
-#include "utilities/common.cuh"
 #include <jni.h>
 
-class NNAP : public Potential
+class JsePot : public Potential
 {
 public:
-  struct ZBL {
-    bool enabled = false;
-    float rc_inner = 1.0f;
-    float rc_outer = 2.0f;
-    int atomic_numbers[NUM_ELEMENTS];
-
-    bool use_typewise_cutoff = false;
-    float typewise_cutoff_factor = 0.0f;
-  };
-
-  NNAP(const char* setting_file, const char* nnap_file, int num_atoms);
-  virtual ~NNAP(void);
+  JsePot(const std::vector<std::string>& tokens);
+  virtual ~JsePot(void);
 
   void compute(const Force_Input& input) override;
 
 private:
-  ZBL zbl_;
-
   JNIEnv* mEnv_ = NULL;
   jobject mCore_ = NULL;
-  Neighbor neighbor_;
-  int nn_max_ = 256;
-  int num_types_ = 0;
-
-  GPU_Vector<float> nl_dx_;
-  GPU_Vector<float> nl_dy_;
-  GPU_Vector<float> nl_dz_;
 };
 #endif
