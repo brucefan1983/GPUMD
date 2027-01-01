@@ -130,16 +130,14 @@ void Ensemble_BDP::integrate_heat_bdp_2(
   const double kT[2] = {
     K_B * (temperature + delta_temperature), K_B * (temperature - delta_temperature)};
   auto& cache = default_svr_gaussian_cache();
-  double factors[2], factor_squared[2];
+  double factors[2];
   for (int i = 0; i < 2; ++i) {
     const int dN = bath_dof_[i];
     const auto noise = draw_resamplekin_noise(dN, rng_, cache);
     factors[i] =
       resampled_velocity_factor(ek[i], dN * kT[i] * 0.5, dN, temperature_coupling, noise);
-    factor_squared[i] = factors[i] * factors[i];
+    energy_transferred[i] += ek[i] * (1.0 - factors[i] * factors[i]);
   }
-  for (int i = 0; i < 2; ++i)
-    energy_transferred[i] += ek[i] * (1.0 - factor_squared[i]);
   scale_bath_groups(atom, group, factors);
 }
 
