@@ -46,8 +46,13 @@ Notes
 -----
 
 * For energy minimization, specify ``fix`` before :ref:`minimize sd <kw_minimize>` or ``minimize fire``.
+  Both fixed-cell and variable-cell FIRE respect the constraint.
+  The convergence check excludes force components along the fixed directions of the selected atoms.
   To constrain only the subsequent MD run, place ``fix`` after minimization.
-* The constraint remains active until the end of the next :ref:`run <kw_run>`.
+* A new ``fix`` command replaces the previous one.
+  The constraint remains active until the end of the next :ref:`run <kw_run>`.
+* The temperature in ``dump_thermo``, ``compute`` and ``compute_chunk`` excludes fixed velocity components.
+  The temperature profile in ``dump_shock_nemd`` still uses three components per atom.
 * With lattice dynamics disabled, spin ensembles ignore ``fix`` and reject ``move`` and ``correct_velocity``.
 * When used with :ref:`move <kw_move>`, the fixed and moving groups must be different and must use the same grouping method.
 * A group that is thermostatted relative to its center of mass must contain at least two atoms with the same free directions throughout the group.

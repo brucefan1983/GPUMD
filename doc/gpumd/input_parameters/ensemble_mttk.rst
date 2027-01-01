@@ -39,7 +39,6 @@ For ``pressure_control``, choose a hydrostatic target or specify individual comp
 
 Use ``couple`` followed by ``xyz``, ``xy``, ``yz`` or ``xz`` to average the measured normal pressures on the selected axes before applying pressure control.
 For example, ``couple xy`` averages the xx and yy pressures. ``iso`` couples all three.
-Coupled axes must all be pressure controlled and share the same initial and final target pressures.
 
 Output
 ------
