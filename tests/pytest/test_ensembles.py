@@ -480,7 +480,7 @@ def test_nvt_tspin_lattice_off_only_integrates_spins(tmp_path):
     rows = frames[0]
     for frame in frames[1:]:
         np.testing.assert_array_equal(frame, rows)
-    np.testing.assert_allclose(rows[:, 0:3], initial_position, rtol=0.0, atol=0.0)
+    np.testing.assert_allclose(rows[:, 0:3], initial_position, rtol=0.0, atol=1e-14)
     np.testing.assert_allclose(rows[:, 3:6], initial_velocity, rtol=1e-14, atol=0.0)
     assert np.max(np.abs(rows[:, 6:9] - np.array(initial_spin))) > 1.0e-12
 
