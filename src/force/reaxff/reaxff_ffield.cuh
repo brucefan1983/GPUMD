@@ -25,17 +25,15 @@
 namespace reaxff
 {
 
-// Host-side parsed force field stored in full double precision, plus precision choice.
 struct ForceFieldHost {
   int num_ff_types = 0;
   int num_gpumd_types = 0;
   int type_map[MAX_GPUMD_TYPES] = {0};
   std::vector<std::string> gpumd_symbols;
   std::string ffield_path;
-  bool use_double = false; // controlled by "precision single|double" in reaxff.txt
+  bool use_double = false;
 
   double gp[MAX_GLOBAL_PARAMS] = {0.0};
-  int n_global = 0;
   ControlParamsT<double> ctrl;
 
   std::vector<SingleBodyParamsT<double>> sbp;
@@ -220,14 +218,12 @@ inline ForceFieldTyped<real> convert_force_field(const ForceFieldHost& src)
     dst.hbp[i].p_hb3 = static_cast<real>(src.hbp[i].p_hb3);
   }
 
-  // Build 1D cubic Hermite lookup table for active GPUMD element pairs (computed in FP64)
   const int ntab = src.ctrl.tab_size;
   const int ngt = src.num_gpumd_types;
   const double rmin = src.ctrl.tab_rmin;
   const double rcut = src.ctrl.nonb_cut;
   if (ntab > 0 && ngt > 0 && rcut > rmin) {
     const double dr = (rcut - rmin) / static_cast<double>(ntab);
-    dst.ctrl.tab_dr = static_cast<real>(dr);
     dst.ctrl.tab_inv_dr = static_cast<real>(1.0 / dr);
     const size_t stride = static_cast<size_t>(ntab + 1);
     dst.lr_table.resize(static_cast<size_t>(ngt * ngt) * stride);
@@ -263,13 +259,19 @@ inline ForceFieldTyped<real> convert_force_field(const ForceFieldHost& src)
     }
   } else {
     dst.ctrl.tab_size = 0;
-    dst.ctrl.tab_dr = real(0.0);
     dst.ctrl.tab_inv_dr = real(0.0);
     dst.lr_table.clear();
   }
 
   return dst;
 }
+
+bool parse_wrapper(
+  FILE* fid,
+  int num_types,
+  const std::string& wrapper_dir,
+  ForceFieldHost& ff,
+  std::string& error_msg);
 
 bool parse_wrapper_and_ffield(
   FILE* fid,
@@ -278,6 +280,4 @@ bool parse_wrapper_and_ffield(
   ForceFieldHost& ff,
   std::string& error_msg);
 
-bool parse_ffield_file(const std::string& filename, ForceFieldHost& ff, std::string& error_msg);
-
-} // namespace reaxff
+}

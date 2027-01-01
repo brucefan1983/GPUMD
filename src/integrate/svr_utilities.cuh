@@ -14,15 +14,16 @@
 */
 
 /*----------------------------------------------------------------------------80
-// Adapted from the stochastic velocity rescaling implementation at
-// https://sites.google.com/site/giovannibussi/Research/algorithms
-// with C++ random-number generation and per-replica Gaussian caches.
-// Reference:
-[1] G. Bussi et al. J. Chem. Phys. 126, 014101 (2007).
+Reference:
+  G. Bussi et al., J. Chem. Phys. 126, 014101 (2007).
+
+Adapted from Giovanni Bussi's stochastic velocity rescaling implementation:
+  https://sites.google.com/site/giovannibussi/Research/algorithms
 ------------------------------------------------------------------------------*/
 
 #pragma once
 #include "svr_state.cuh"
+#include "utilities/common.cuh"
 #include "utilities/gpu_macro.cuh"
 #include <random>
 
@@ -63,8 +64,6 @@ static double gamdev(const int ia, std::mt19937& rng)
   int j;
   double am, e, s, v1, v2, x, y;
 
-  if (ia < 1) {
-  }; // FATAL ERROR
   if (ia < 6) {
     x = 1.0;
     for (j = 1; j <= ia; j++)
@@ -90,10 +89,6 @@ static double gamdev(const int ia, std::mt19937& rng)
 
 static double resamplekin_sumnoises(int nn, std::mt19937& rng, SVR_Gaussian_Cache& cache)
 {
-  /*
-    returns the sum of n independent gaussian noises squared
-     (i.e. equivalent to summing the square of the return values of nn calls to gasdev)
-  */
   double rr;
   if (nn == 0) {
     return 0.0;
@@ -108,11 +103,6 @@ static double resamplekin_sumnoises(int nn, std::mt19937& rng, SVR_Gaussian_Cach
   }
 }
 
-struct SVR_Noise {
-  double gaussian;
-  double sum_of_squares;
-};
-
 static SVR_Noise draw_resamplekin_noise(int ndeg, std::mt19937& rng, SVR_Gaussian_Cache& cache)
 {
   SVR_Noise noise;
@@ -121,26 +111,46 @@ static SVR_Noise draw_resamplekin_noise(int ndeg, std::mt19937& rng, SVR_Gaussia
   return noise;
 }
 
-static double resamplekin(
-  double kk, double sigma, int ndeg, double taut, std::mt19937& rng, SVR_Gaussian_Cache& cache)
+static __host__ __device__ inline double
+resampled_kinetic_energy(double kk, double sigma, int ndeg, double taut, SVR_Noise noise)
 {
-  /*
-    kk:    present value of the kinetic energy of the atoms to be thermalized (in arbitrary units)
-    sigma: target average value of the kinetic energy (ndeg k_b T/2)  (in the same units as kk)
-    ndeg:  number of degrees of freedom of the atoms to be thermalized
-    taut:  relaxation time of the thermostat, in units of 'how often this routine is called'
-  */
-  double factor;
-  if (taut > 0.1) {
-    factor = exp(-1.0 / taut);
-  } else {
-    factor = 0.0;
-  }
-  const SVR_Noise noise = draw_resamplekin_noise(ndeg, rng, cache);
+  const double factor = taut > 0.1 ? exp(-1.0 / taut) : 0.0;
   return kk +
          (1.0 - factor) *
            (sigma * (noise.sum_of_squares + noise.gaussian * noise.gaussian) / ndeg - kk) +
          2.0 * noise.gaussian * sqrt(kk * sigma / ndeg * (1.0 - factor) * factor);
+}
+
+static __host__ __device__ inline double svr_velocity_factor(
+  double kinetic_energy, int ndeg, double temperature, double coupling, SVR_Noise noise)
+{
+  const double target = ndeg * K_B * temperature * 0.5;
+  return sqrt(
+    resampled_kinetic_energy(kinetic_energy, target, ndeg, coupling, noise) / kinetic_energy);
+}
+
+static __device__ __forceinline__ void svr_scale_velocity(
+  double current_temperature,
+  int ndeg,
+  double temperature,
+  double coupling,
+  SVR_Noise noise,
+  double& vx,
+  double& vy,
+  double& vz)
+{
+  const double kinetic_energy = current_temperature * ndeg * K_B * 0.5;
+  const double factor = svr_velocity_factor(kinetic_energy, ndeg, temperature, coupling, noise);
+  vx *= factor;
+  vy *= factor;
+  vz *= factor;
+}
+
+static double resamplekin(
+  double kk, double sigma, int ndeg, double taut, std::mt19937& rng, SVR_Gaussian_Cache& cache)
+{
+  const SVR_Noise noise = draw_resamplekin_noise(ndeg, rng, cache);
+  return resampled_kinetic_energy(kk, sigma, ndeg, taut, noise);
 }
 
 static inline double resamplekin(double kk, double sigma, int ndeg, double taut, std::mt19937& rng)

@@ -13,22 +13,14 @@
     along with GPUMD.  If not, see <https://www.gnu.org/licenses/>.
 */
 
-/*----------------------------------------------------------------------------80
-NEP-spin potential interface, model parameters, and GPU workspaces.
-
-References:
-Zheyong Fan et al., Neuroevolution machine learning potentials:
-Combining high accuracy and low cost in atomistic simulations and application to
-heat transport, Phys. Rev. B. 104, 104309 (2021).
-------------------------------------------------------------------------------*/
-
 #pragma once
 #include "utilities/nep_spin/spin_wall.cuh"
 
+#include "force/neighbor.cuh"
 #include "force/nep/nep_neighbor.cuh"
 #include "force/potential.cuh"
 #include "utilities/common.cuh"
-#include "utilities/gpu_scan.cuh"
+#include "utilities/gpu_stream.cuh"
 #include "utilities/gpu_vector.cuh"
 #include "utilities/nep_spin/spin_storage.cuh"
 #include <cstddef>
@@ -36,53 +28,22 @@ heat transport, Phys. Rev. B. 104, 104309 (2021).
 #include <string>
 #include <vector>
 
-struct Spin_Force_Snapshot {
-  GPU_Vector<double> force, mforce, energy, virial;
-};
+class RunInput;
+struct NEP_Spin_Model_File;
 
-class Spin_Potential : public Potential
+class NEP_Spin : public Potential
 {
 public:
-  virtual const std::vector<int>& spin_types() const = 0;
-  void request_force_snapshot(Spin_Force_Snapshot& target) { snapshot_ = &target; }
-
-protected:
-  void save_force_snapshot(
-    const GPU_Vector<double>& force,
-    const GPU_Vector<double>& mforce,
-    const GPU_Vector<double>& energy,
-    const GPU_Vector<double>& virial)
-  {
-    if (snapshot_) {
-      snapshot_->force.copy_from_device(force.data());
-      snapshot_->mforce.copy_from_device(mforce.data());
-      snapshot_->energy.copy_from_device(energy.data());
-      snapshot_->virial.copy_from_device(virial.data());
-      snapshot_ = nullptr;
-    }
-  }
-
-private:
-  Spin_Force_Snapshot* snapshot_ = nullptr;
-};
-
-class NEP_Spin : public Spin_Potential
-{
-public:
-  // Model-specific parameter types passed by value to CUDA kernels.
   struct ParaMB {
     bool use_typewise_cutoff_zbl = false;
     float typewise_cutoff_zbl_factor = 0.0f;
-    int model_type = 0; // 0=potential, 3=temperature-dependent free energy
-    float rc_radial_max = 0.0f;
-    float rc_radial_max_inv = 0.0f;
-    float rc_radial[NUM_ELEMENTS];  // radial cutoff
-    float rc_angular[NUM_ELEMENTS]; // angular cutoff
+    float rc_radial[NUM_ELEMENTS];
+    float rc_angular[NUM_ELEMENTS];
     int MN_radial = 200;
     int MN_angular = 100;
-    int n_max_radial = 0;  // n_radial = 0, 1, 2, ..., n_max_radial
-    int n_max_angular = 0; // n_angular = 0, 1, 2, ..., n_max_angular
-    int L_max = 0;         // l = 0, 1, 2, ..., L_max
+    int n_max_radial = 0;
+    int n_max_angular = 0;
+    int L_max = 0;
     int dim_angular;
     int has_q_222 = 0;
     int has_q_1111 = 0;
@@ -93,33 +54,19 @@ public:
     int num_L;
     int basis_size_radial = 8;
     int basis_size_angular = 8;
-    int num_types_sq = 0;
     int num_c_radial = 0;
     int num_types = 0;
   };
 
-  struct ANN {
-    int dim = 0;                   // dimension of the descriptor
-    int num_neurons1 = 0;          // number of neurons in the 1st hidden layer
-    int num_para = 0;              // number of parameters
-    int num_para_ann = 0;          // number of parameters for the ANN part
-    const float* w0[NUM_ELEMENTS]; // weight from the input layer to the hidden layer
-    const float* b0[NUM_ELEMENTS]; // bias for the hidden layer
-    const float* w1[NUM_ELEMENTS]; // weight from the hidden layer to the output layer
-    const float* b1;               // bias for the output layer
-    const float* c_type_pair;
-    const float* q_scaler;
-    const double* energy_reference = nullptr;
-  };
-
   struct ZBL {
     bool enabled = false;
-    bool flexible = false;
     float rc_inner = 1.0f;
     float rc_outer = 2.0f;
-    float para[550];
     int atomic_numbers[NUM_ELEMENTS];
-    int num_types;
+  };
+
+  struct NeighborStatus : NEP_Neighbor_Error {
+    int max_spin;
   };
 
   struct ExpandedBox {
@@ -207,123 +154,78 @@ private:
   };
 
 public:
-  NEP_Spin(const char* file_potential, const int num_atoms);
-  virtual ~NEP_Spin(void);
+  static NEP_Spin_Model_File read_model(const char* filename, const RunInput& input);
+  NEP_Spin(const char* filename, int num_atoms, const RunInput& input);
+  NEP_Spin(const NEP_Spin_Model_File& file, int num_atoms, bool print_model);
+  ~NEP_Spin() override;
 
-  void compute(
-    const int N,
-    Box& box,
-    const GPU_Vector<int>& type,
-    const GPU_Vector<double>& position,
-    GPU_Vector<double>& potential,
-    GPU_Vector<double>& force,
-    GPU_Vector<double>& virial,
-    const std::vector<Group>&,
-    const float) override;
-
-  void compute(
-    const int N,
-    Box& box,
-    const GPU_Vector<int>& type,
-    const GPU_Vector<double>& position,
-    const GPU_Vector<double>& spin,
-    GPU_Vector<double>& potential,
-    GPU_Vector<double>& force,
-    GPU_Vector<double>& virial,
-    GPU_Vector<double>& mforce);
-
-  void resize_domain(int num_atoms);
-  void invalidate_neighbors() { neighbor_.invalidate(); }
-
-  const std::vector<int>& spin_types() const override { return model_.spin_type_active; }
+  void initialize_atoms(Atom& atom) override;
+  void compute(const Force_Input& input) override;
+  double domain_cutoff() const override { return rc; }
+  void reset_state() override { neighbors_.invalidate(); }
 
 private:
+  void compute_forces(
+    const Force_Domain& domain,
+    const Candidate_List& candidates,
+    const Force_Context& context) override;
+  void compute_small_box(const Force_Domain& domain, const double* spin, double* mforce);
+  void compute_large_box(
+    const Force_Domain& domain,
+    const Candidate_List& candidates,
+    const double* spin,
+    double* mforce);
+
+  NeighborManager neighbors_;
   Model model_;
   Data data_;
-  class Neighbors
-  {
-  public:
-    GPU_Vector<int> NN, NL;
-    void initialize(double rc, int atoms, int capacity);
-    void invalidate() { valid_ = false; }
-    // The local spin list is a subset of this buffered list until its next rebuild.
-    int occupied_slots() const { return max_neighbors_; }
-    void find_neighbor_global(const int n, double rc, Box& box, const GPU_Vector<double>& position);
-
-  private:
-    int capacity_ = 0;
-    int max_neighbors_ = 0;
-    bool valid_ = false;
-    double box_[9] = {};
-    GPU_Exclusive_Scan cell_scan_;
-    GPU_Vector<int> cell_count_, cell_sum_, cell_contents_, flag_;
-    GPU_Vector<double> reference_;
-  };
-  Neighbors neighbor_;
   NEP_Spin::ParaMB paramb_;
-  NEP_Spin::ANN ann_;
+  const float* c_type_pair_ = nullptr;
   NEP_Spin::ZBL zbl_;
   int num_atoms_ = 0;
-  GPU_Vector<NEP_Neighbor_Error> neighbor_error_;
-  gpuStream_t structural_descriptor_stream_ = nullptr;
-  gpuStream_t spin_descriptor_stream_ = nullptr;
+  GPU_Vector<NeighborStatus> neighbor_status_;
+  int max_spin_neighbors_ = 0;
+  GPU_Stream spin_descriptor_stream_;
+  GPU_Event spin_descriptor_done_;
   bool small_box_initialized_ = false;
   int small_box_capacity_ = 0;
   NEP_Spin::ExpandedBox expanded_box_;
 
   template <int atoms_per_warp, int edge_lanes, bool l4_q222_only>
   void launch_force_angular_warp(
-    const int N,
-    const NEP_Spin::ParaMB& paramb,
-    const NEP_Spin::ANN& ann,
-    const Box& box,
-    const GPU_Vector<int>& type,
-    const GPU_Vector<double>& position,
-    const Data& data,
-    GPU_Vector<double>& force,
-    GPU_Vector<double>& virial,
-    const int grid_size,
-    const int block_size,
-    const std::size_t shared_size);
+    const Force_Domain& domain, int grid_size, int block_size, std::size_t shared_size);
 
+  template <bool DefaultAngular>
+  void launch_structural_kernel(
+    const Force_Domain& domain, const double* radial_edges, const double* angular_edges, int plane);
   void launch_structural_descriptors(
-    const int n,
-    const Box& box,
-    const GPU_Vector<int>& type,
-    const GPU_Vector<double>& position,
-    Data& data,
-    const double* radial_edges,
-    const double* angular_edges,
-    int plane,
-    gpuStream_t stream = nullptr);
+    const Force_Domain& domain, const double* radial_edges, const double* angular_edges, int plane);
+
+  struct SpinDescriptors;
+  struct SpinForces;
 
   void launch_spin_descriptors(
-    const int N,
-    const Model& model,
-    const Box& box,
-    const GPU_Vector<int>& type,
-    const GPU_Vector<double>& position,
-    const GPU_Vector<double>& spin,
-    Data& data,
-    const double* slot_r12 = nullptr,
-    int r12_plane_size = 0,
-    gpuStream_t stream = nullptr);
+    const Force_Domain& domain,
+    const double* spin,
+    const double* slot_r12,
+    int r12_plane_size,
+    gpuStream_t stream);
 
   void launch_spin_forces(
-    const int N,
-    const Model& model,
-    const Box& box,
-    const GPU_Vector<int>& type,
-    const GPU_Vector<double>& position,
-    const GPU_Vector<double>& spin,
-    Data& data,
-    GPU_Vector<double>& force,
-    GPU_Vector<double>& mforce,
-    GPU_Vector<double>& virial,
+    const Force_Domain& domain,
+    const double* spin,
+    double* mforce,
     const double* slot_r12 = nullptr,
     int r12_plane_size = 0);
 
-  void read_model(const char* file_potential);
+  template <class Real, int Capacity>
+  void launch_potential_kernel(const Force_Domain& domain);
+  void launch_potential(const Force_Domain& domain);
+  void finish_compute(const Force_Domain& domain, const double* spin, double* mforce);
+
+  void initialize_model(const NEP_Spin_Model_File& file);
+  void resize_domain(int num_atoms);
+  void check_neighbors(gpuStream_t stream);
   void initialize_small_box(const Box& box);
   void resize_small_box_storage(int capacity);
 };

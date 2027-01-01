@@ -17,29 +17,27 @@ Syntax
 Parameters
 ----------
 
-* ``interval`` is a positive integer giving the output interval in MD steps.
-* ``has_velocity`` is an integer flag: 0 omits velocities, and a nonzero value includes them.
-* ``has_force`` is an integer flag: 0 omits forces, and a nonzero value includes them.
+Set ``interval`` to a positive number of MD steps.
+For each integer flag, use zero to omit and a nonzero value to include the corresponding quantity.
 
-Positions are always included. All three parameters are required.
+.. _beads_output:
 
 Output
 ------
 
-Write some data (positions and optionally velocities and forces) into `beads_dump_<k>.xyz` in `extended XYZ format <https://github.com/libAtoms/extxyz>`_, where `<k>` runs from 0 to `number_of_beads - 1` as set in a run related to path-integral molecular dynamics (:term:`PIMD`).
-Each file thus contains the data for one bead.
-The comment line of each frame carries the time, the periodic boundary flags, and the cell.
+Append one frame per bead to the corresponding ``beads_dump_<k>.xyz`` file in `extended XYZ format <https://github.com/libAtoms/extxyz>`_.
+Bead indices run from 0 to ``num_beads - 1``.
+The header gives the time (fs), periodic boundary flags and cell (Å).
+Each atom row gives the species and position (Å), optionally followed by velocity (Å/fs) and force (eV/Å).
 
 Examples
 --------
 
-To write positions and velocities for every bead every 100 steps, use::
+Write positions and velocities every 100 steps::
 
    dump_beads 100 1 0
 
 Notes
 -----
 
-* The centroid data (the average over all the beads) for the ring polymer in PIMD-related runs are still output by the :ref:`dump_xyz keyword <kw_dump_xyz>`.
-
-* This keyword should not be used in a run not related to PIMD.
+Use :ref:`dump_xyz <kw_dump_xyz>` for centroids in :ref:`path integral runs <kw_ensemble_pimd>`.

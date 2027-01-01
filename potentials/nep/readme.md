@@ -11,6 +11,8 @@ The files here are provided for examples and tutorials.
 | [Song-2024-UNEP-v1-AgAlAuCrCuMgMoNiPbPdPtTaTiVWZr.txt](Song-2024-UNEP-v1-AgAlAuCrCuMgMoNiPbPdPtTaTiVWZr.txt) | 16 elemental metals and their alloys. | [Song et al. (2024)](https://doi.org/10.1038/s41467-024-54554-x). |
 | [NEP89 (20250409)](nep89_20250409/) | Inorganic and organic materials across 89 elements. | [Liang et al. (2026)](https://doi.org/10.1038/s43588-026-01009-6). |
 
+To fine-tune NEP89 on PbTe, copy the three files in [nep89_20250409](nep89_20250409/) and [train.xyz](../../examples/nep_train/train.xyz) to a new directory and run `nep` there.
+
 See the [model format](nep_model_format.md) and [legacy model converter](nep_model_converter.py).
 For supported conversion types and restart options, run from this directory:
 

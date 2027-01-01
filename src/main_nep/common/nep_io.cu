@@ -19,9 +19,10 @@ Major contributors:
   Paul Erhart: Model-file consistency checks.
 ------------------------------------------------------------------------------*/
 
-#include "nep_elements.cuh"
 #include "nep_io.cuh"
 #include "nep_parameters.cuh"
+#include "utilities/common.cuh"
+#include "utilities/elements.cuh"
 #include "utilities/error.cuh"
 #include "utilities/gpu_macro.cuh"
 #include "utilities/nep_io/nep_model_file.cuh"
@@ -227,6 +228,9 @@ void write_nep_header(FILE* file, const NEP_Parameters& para, int max_radial, in
     fprintf(file, " %.9g %.9g", para.rc_radial[t], para.rc_angular[t]);
   }
   fprintf(file, " %d %d\n", max_radial, max_angular);
+  if (para.smooth_cutoff > 1) {
+    fprintf(file, "smooth_cutoff %d\n", para.smooth_cutoff);
+  }
   fprintf(file, "n_max %d %d\n", para.n_max_radial, para.n_max_angular);
   fprintf(file, "basis_size %d %d\n", para.basis_size_radial, para.basis_size_angular);
   fprintf(
@@ -345,18 +349,13 @@ static void compare_float(
   }
 }
 
-static void compare_with_nep_txt_fine_tune(
-  const NEP_Parameters& para,
-  const NEP_Model_File& header,
-  const std::string& filename,
-  std::vector<std::string>& mismatches)
+static std::vector<int> compare_foundation_types(
+  const NEP_Parameters& para, const NEP_Model_File& header, std::vector<std::string>& mismatches)
 {
   std::vector<std::string> elements_nep89;
-  for (int n = 0; n < NUM_ELEMENTS; ++n) {
-    if (
-      NEP_ELEMENTS[n] != "Po" && NEP_ELEMENTS[n] != "At" && NEP_ELEMENTS[n] != "Rn" &&
-      NEP_ELEMENTS[n] != "Fr" && NEP_ELEMENTS[n] != "Ra") {
-      elements_nep89.push_back(NEP_ELEMENTS[n]);
+  for (int z = 1; z <= NUM_ELEMENTS; ++z) {
+    if (z < 84 || z > 88) {
+      elements_nep89.push_back(element_symbol(z));
     }
   }
   if (header.num_types != int(elements_nep89.size()) || header.elements != elements_nep89) {
@@ -375,11 +374,52 @@ static void compare_with_nep_txt_fine_tune(
       foundation_type_index[n] = int(it - header.elements.begin());
     }
   }
+  return foundation_type_index;
+}
 
+static void compare_model_types(
+  const NEP_Parameters& para,
+  const NEP_Model_File& header,
+  const std::string& filename,
+  std::vector<std::string>& mismatches)
+{
+  compare_int(
+    "type (number of types)",
+    para.num_types,
+    para.is_type_set,
+    header.num_types,
+    filename,
+    mismatches);
+  if (para.num_types == header.num_types && para.elements != header.elements) {
+    std::string from_nep_in, from_file;
+    for (int n = 0; n < para.num_types; ++n) {
+      from_nep_in += (n == 0 ? "" : " ") + para.elements[n];
+      from_file += (n == 0 ? "" : " ") + header.elements[n];
+    }
+    mismatches.push_back(
+      "type (elements and their order): nep.in gives " + from_nep_in + ", " + filename + " gives " +
+      from_file + ".");
+  }
+}
+
+static void compare_with_nep_txt(
+  const NEP_Parameters& para,
+  const NEP_Model_File& header,
+  const std::string& filename,
+  bool fine_tune,
+  std::vector<std::string>& mismatches)
+{
+  std::vector<int> foundation_type_index;
+  if (fine_tune) {
+    foundation_type_index = compare_foundation_types(para, header, mismatches);
+  }
   const std::string& expected_model = para.model_name;
   if (header.name != expected_model) {
     mismatches.push_back(
       "model: nep.in implies " + expected_model + ", " + filename + " holds " + header.name + ".");
+  }
+  if (!fine_tune) {
+    compare_model_types(para, header, filename, mismatches);
   }
 
   if (para.enable_zbl != header.enable_zbl) {
@@ -418,10 +458,11 @@ static void compare_with_nep_txt_fine_tune(
   }
 
   for (int n = 0; n < para.num_types; ++n) {
-    if (foundation_type_index[n] < 0) {
+    const int type = fine_tune ? foundation_type_index[n] : n;
+    if (type < 0 || type >= header.num_types) {
       continue;
     }
-    const int m = header.has_multiple_cutoffs ? foundation_type_index[n] : 0;
+    const int m = header.has_multiple_cutoffs ? type : 0;
     const std::string suffix = (para.num_types > 1) ? " for " + para.elements[n] : "";
     compare_float(
       "cutoff (radial)" + suffix,
@@ -438,6 +479,14 @@ static void compare_with_nep_txt_fine_tune(
       filename,
       mismatches);
   }
+
+  compare_int(
+    "smooth_cutoff",
+    para.smooth_cutoff,
+    para.is_smooth_cutoff_set,
+    header.smooth_cutoff,
+    filename,
+    mismatches);
 
   compare_int(
     "n_max_radial",
@@ -469,143 +518,6 @@ static void compare_with_nep_txt_fine_tune(
     mismatches);
 
   compare_int("L_max", para.L_max, para.is_l_max_set, header.L_max, filename, mismatches);
-  compare_int(
-    "L_max_4body",
-    para.has_q_222 ? 2 : 0,
-    para.is_l_max_set,
-    header.has_q_222 ? 2 : 0,
-    filename,
-    mismatches);
-  compare_int(
-    "L_max_5body", para.has_q_1111, para.is_l_max_set, header.has_q_1111, filename, mismatches);
-  compare_int(
-    "has_q_112", para.has_q_112, para.is_l_max_set, header.has_q_112, filename, mismatches);
-  compare_int(
-    "has_q_123", para.has_q_123, para.is_l_max_set, header.has_q_123, filename, mismatches);
-  compare_int(
-    "has_q_233", para.has_q_233, para.is_l_max_set, header.has_q_233, filename, mismatches);
-  compare_int(
-    "has_q_134", para.has_q_134, para.is_l_max_set, header.has_q_134, filename, mismatches);
-
-  compare_int(
-    "neuron", para.num_neurons1, para.is_neuron_set, header.num_neurons1, filename, mismatches);
-}
-
-static void compare_with_nep_txt(
-  const NEP_Parameters& para,
-  const NEP_Model_File& header,
-  const std::string& filename,
-  std::vector<std::string>& mismatches)
-{
-  const std::string& expected_model = para.model_name;
-  if (header.name != expected_model) {
-    mismatches.push_back(
-      "model: nep.in implies " + expected_model + ", " + filename + " holds " + header.name + ".");
-  }
-  compare_int(
-    "type (number of types)",
-    para.num_types,
-    para.is_type_set,
-    header.num_types,
-    filename,
-    mismatches);
-  if (para.num_types == header.num_types && para.elements != header.elements) {
-    std::string from_nep_in, from_file;
-    for (int n = 0; n < para.num_types; ++n) {
-      from_nep_in += (n == 0 ? "" : " ") + para.elements[n];
-      from_file += (n == 0 ? "" : " ") + header.elements[n];
-    }
-    mismatches.push_back(
-      "type (elements and their order): nep.in gives " + from_nep_in + ", " + filename + " gives " +
-      from_file + ".");
-  }
-
-  if (para.enable_zbl != header.enable_zbl) {
-    mismatches.push_back(
-      std::string("zbl: nep.in has ZBL ") + (para.enable_zbl ? "enabled" : "disabled") + ", " +
-      filename + " has it " + (header.enable_zbl ? "enabled" : "disabled") + ".");
-  } else if (para.enable_zbl) {
-    if (para.flexible_zbl != header.flexible_zbl) {
-      mismatches.push_back(
-        std::string("zbl: nep.in requests a ") + (para.flexible_zbl ? "flexible" : "universal") +
-        " ZBL potential, " + filename + " holds a " +
-        (header.flexible_zbl ? "flexible" : "universal") + " one.");
-    } else if (!para.flexible_zbl) {
-      compare_float(
-        "zbl (inner cutoff)",
-        para.zbl_rc_inner,
-        para.is_zbl_set,
-        header.zbl_rc_inner,
-        filename,
-        mismatches);
-      compare_float(
-        "zbl (outer cutoff)",
-        para.zbl_rc_outer,
-        para.is_zbl_set,
-        header.zbl_rc_outer,
-        filename,
-        mismatches);
-      compare_float(
-        "use_typewise_cutoff_zbl",
-        para.typewise_cutoff_zbl_factor,
-        para.is_use_typewise_cutoff_zbl_set,
-        header.use_typewise_cutoff_zbl ? header.typewise_cutoff_zbl_factor : -1.0f,
-        filename,
-        mismatches);
-    }
-  }
-
-  // a single cutoff in the file applies to every type
-  for (int n = 0; n < para.num_types && n < header.num_types; ++n) {
-    const int m = header.has_multiple_cutoffs ? n : 0;
-    const std::string suffix = (para.num_types > 1) ? " for " + para.elements[n] : "";
-    compare_float(
-      "cutoff (radial)" + suffix,
-      para.rc_radial[n],
-      para.is_cutoff_set,
-      header.rc_radial[m],
-      filename,
-      mismatches);
-    compare_float(
-      "cutoff (angular)" + suffix,
-      para.rc_angular[n],
-      para.is_cutoff_set,
-      header.rc_angular[m],
-      filename,
-      mismatches);
-  }
-
-  compare_int(
-    "n_max_radial",
-    para.n_max_radial,
-    para.is_n_max_set,
-    header.n_max_radial,
-    filename,
-    mismatches);
-  compare_int(
-    "n_max_angular",
-    para.n_max_angular,
-    para.is_n_max_set,
-    header.n_max_angular,
-    filename,
-    mismatches);
-  compare_int(
-    "basis_size_radial",
-    para.basis_size_radial,
-    para.is_basis_size_set,
-    header.basis_size_radial,
-    filename,
-    mismatches);
-  compare_int(
-    "basis_size_angular",
-    para.basis_size_angular,
-    para.is_basis_size_set,
-    header.basis_size_angular,
-    filename,
-    mismatches);
-
-  compare_int("L_max", para.L_max, para.is_l_max_set, header.L_max, filename, mismatches);
-  // the 4-body flag is written as 2 or 0 rather than as 1 or 0
   compare_int(
     "L_max_4body",
     para.has_q_222 ? 2 : 0,
@@ -633,11 +545,7 @@ static void check_nep_file(const NEP_Parameters& para, const std::string& filena
   NEP_Model_File model;
   read_nep_file(filename, model);
   std::vector<std::string> mismatches;
-  if (fine_tune) {
-    compare_with_nep_txt_fine_tune(para, model, filename, mismatches);
-  } else {
-    compare_with_nep_txt(para, model, filename, mismatches);
-  }
+  compare_with_nep_txt(para, model, filename, fine_tune, mismatches);
   if (!mismatches.empty()) {
     printf("The model in nep.in is inconsistent with %s:\n", filename.c_str());
     for (const std::string& mismatch : mismatches) {

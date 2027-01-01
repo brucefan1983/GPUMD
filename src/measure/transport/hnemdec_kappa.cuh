@@ -15,29 +15,25 @@
 
 #pragma once
 #include "measure/action.cuh"
+#include "transport_buffer.cuh"
 #include "utilities/gpu_vector.cuh"
 
 class HNEMDEC : public Action
 {
 public:
-  int compute = -1; // 0 for heat flow algorithm, i(0<i<number_of_types+1) means producing (i-1)th
-                    // element's mass flow as dissipation flux in color conductivity algorithm
-  int output_interval; // average the data every so many time steps
+  int compute;
+  int output_interval;
 
-  // the driving force vector
   double fe_x = 0.0;
   double fe_y = 0.0;
   double fe_z = 0.0;
-  double fe = 0.0; // magnitude of the driving force vector
+  double fe = 0.0;
 
   int number_of_types = 0;
   int NUM_OF_DIFFUSION_COMPONENTS = 0;
-  std::vector<double> cpu_mass_type; // atom types' mass
-  GPU_Vector<double> mass_type;
+  std::vector<double> cpu_mass_type;
+  TransportBuffer mass_type;
   double FACTOR = 0.0;
-
-  GPU_Vector<double> heat_all;
-  GPU_Vector<double> diffusion_all;
 
   void pre_run(
     const int number_of_steps,
@@ -68,18 +64,13 @@ public:
     GPU_Vector<double>& thermo,
     Force& force) override;
 
-  void post_run(
-    const int number_of_steps,
-    const double time_step,
-    Integrate& integrate,
-    Atom& atom,
-    Box& box) override;
-
   HNEMDEC(const std::vector<std::string>& tokens);
   void parse(const std::vector<std::string>& tokens);
 
 private:
-  GPU_Vector<double> coefficient_;
-  GPU_Vector<double> tensor_per_atom_;
-  GPU_Vector<double> tensor_sum_;
+  TransportBuffer currents_;
+  std::vector<double> onsager_;
+  TransportBuffer coefficient_;
+  std::vector<GPU_Vector<double>> tensor_per_atom_;
+  TransportBuffer tensor_sum_;
 };

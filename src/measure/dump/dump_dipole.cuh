@@ -57,11 +57,9 @@ public:
     Box& box) override;
 
 private:
-  bool dump_ = false;
   int dump_interval_ = 1;
   std::string file_potential_;
   FILE* file_;
-  GPU_Vector<double> gpu_dipole_;
   std::vector<double> cpu_dipole_;
   void write_dipole(const int step);
   std::unique_ptr<NEP_Response> nep_response_;

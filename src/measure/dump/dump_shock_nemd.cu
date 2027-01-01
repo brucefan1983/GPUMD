@@ -24,14 +24,21 @@ Major contributors:
 
 namespace
 {
+static __device__ int shock_bin(double position, double bin_size, int bins)
+{
+  const double bin = position / bin_size;
+  return bin > -1.0 && bin < bins ? static_cast<int>(bin) : -1;
+}
+
 static __global__ void gpu_com(
   int N,
+  int bins,
   double bin_size,
-  double* g_mass,
-  double* g_x,
-  double* g_vx,
-  double* g_vy,
-  double* g_vz,
+  const double* g_mass,
+  const double* g_x,
+  const double* g_vx,
+  const double* g_vy,
+  const double* g_vz,
   double* com_vx_data,
   double* com_vy_data,
   double* com_vz_data,
@@ -40,7 +47,9 @@ static __global__ void gpu_com(
   const int i = blockIdx.x * blockDim.x + threadIdx.x;
   double mass, vx, vy, vz;
   if (i < N) {
-    const int bin = static_cast<int>(g_x[i] / bin_size);
+    const int bin = shock_bin(g_x[i], bin_size, bins);
+    if (bin < 0)
+      return;
     mass = g_mass[i];
     vx = g_vx[i];
     vy = g_vy[i];
@@ -65,15 +74,16 @@ static __global__ void gpu_calc1(
 
 static __global__ void gpu_thermo(
   int N,
+  int bins,
   double bin_size,
-  double* g_x,
-  double* g_mass,
-  double* g_vx,
-  double* g_vy,
-  double* g_vz,
-  double* g_pxx,
-  double* g_pyy,
-  double* g_pzz,
+  const double* g_x,
+  const double* g_mass,
+  const double* g_vx,
+  const double* g_vy,
+  const double* g_vz,
+  const double* g_pxx,
+  const double* g_pyy,
+  const double* g_pzz,
   double* temp_data,
   double* com_vx_data,
   double* com_vy_data,
@@ -86,7 +96,9 @@ static __global__ void gpu_thermo(
   double mass, vx, vy, vz;
   const int i = blockIdx.x * blockDim.x + threadIdx.x;
   if (i < N) {
-    const int bin = static_cast<int>(g_x[i] / bin_size);
+    const int bin = shock_bin(g_x[i], bin_size, bins);
+    if (bin < 0)
+      return;
     mass = g_mass[i];
     vx = g_vx[i] - com_vx_data[bin];
     vy = g_vy[i] - com_vy_data[bin];
@@ -111,8 +123,7 @@ static __global__ void gpu_calc2(
 {
   const int i = blockIdx.x * blockDim.x + threadIdx.x;
   if (i < bins) {
-    // if there are too few atoms, stop calculating temperature
-    if (number_data[i] >= 20)
+    if (number_data[i] > 0)
       temp_data[i] /= 3 * number_data[i] * K_B;
     pxx_data[i] = pxx_data[i] / slice_volume * 1.602177e+2;
     pyy_data[i] = pyy_data[i] / slice_volume * 1.602177e+2;
@@ -129,7 +140,7 @@ void write_to_file(FILE* file, const double* array, int n)
   fflush(file);
 }
 
-} // namespace
+}
 
 Dump_Shock_NEMD::Dump_Shock_NEMD(const std::vector<std::string>& tokens)
 {
@@ -140,7 +151,6 @@ Dump_Shock_NEMD::Dump_Shock_NEMD(const std::vector<std::string>& tokens)
 void Dump_Shock_NEMD::parse(const std::vector<std::string>& tokens)
 {
   const int num_param = tokens.size();
-  dump_ = true;
 
   printf("Dump spatial histogram thermo information for piston shock wave simulation, ");
   bool interval_seen = false;
@@ -190,17 +200,25 @@ void Dump_Shock_NEMD::parse(const std::vector<std::string>& tokens)
 void Dump_Shock_NEMD::pre_run(
   const int, const double, Integrate&, std::vector<Group>&, Atom& atom, Box& box, Force&)
 {
-  if (!dump_)
-    return;
-
-  n_ = atom.number_of_atoms;
-  bins_ = static_cast<int>(box.cpu_h[direction_ * 4] / bin_size_) + 1;
-  if (n_ < bins_)
+  sample_every(dump_interval_);
+  const double extent = box.cpu_h[direction_ * 4] / bin_size_;
+  if (!(extent >= 0.0 && extent < atom.number_of_atoms))
     PRINT_INPUT_ERROR("Too few atoms!");
+  bins_ = static_cast<int>(extent) + 1;
   for (int i = 0; i < 3; i++)
     if (i != direction_)
-      slice_vol_ *= box.cpu_h[i * 4]; // create vectors to store hist
+      slice_vol_ *= box.cpu_h[i * 4];
   slice_vol_ *= bin_size_;
+
+  const int count = local_count();
+  momentum_.resize(count);
+  properties_.resize(count);
+  for (auto local_atoms : get_local_atoms(atom)) {
+    const int p = local_atoms.index;
+    momentum_[p].resize(size_t(bins_) * 4);
+    properties_[p].resize(size_t(bins_) * 5);
+  }
+  profile_.resize(6 * size_t(bins_));
 
   temp_file_ = my_fopen("temperature_hist.txt", "w");
   pxx_file_ = my_fopen("pxx_hist.txt", "w");
@@ -210,9 +228,73 @@ void Dump_Shock_NEMD::pre_run(
   com_vx_file_ = my_fopen("vp_hist.txt", "w");
 }
 
+void Dump_Shock_NEMD::sample_momentum(
+  const Atom& atom, GPU_Vector<double>& momentum, gpuStream_t stream)
+{
+  const size_t bins = bins_;
+  momentum.fill_async(0.0, stream);
+  const int n = atom.number_of_atoms;
+  if (!n)
+    return;
+  double* data = momentum.data();
+  gpu_com<<<(n - 1) / 128 + 1, 128, 0, stream>>>(
+    n,
+    bins_,
+    bin_size_,
+    atom.mass.data(),
+    atom.position_per_atom.data() + direction_ * n,
+    atom.velocity_per_atom.data(),
+    atom.velocity_per_atom.data() + n,
+    atom.velocity_per_atom.data() + 2 * n,
+    data,
+    data + bins,
+    data + 2 * bins,
+    data + 3 * bins);
+  GPU_CHECK_KERNEL
+}
+
+void Dump_Shock_NEMD::sample_properties(
+  const Atom& atom,
+  GPU_Vector<double>& momentum,
+  GPU_Vector<double>& properties,
+  gpuStream_t stream)
+{
+  const size_t bins = bins_;
+  double* com = momentum.data();
+  gpu_calc1<<<(bins_ - 1) / 128 + 1, 128, 0, stream>>>(
+    bins_, com, com + bins, com + 2 * bins, com + 3 * bins);
+  GPU_CHECK_KERNEL
+  properties.fill_async(0.0, stream);
+  const int n = atom.number_of_atoms;
+  if (n == 0)
+    return;
+  double* data = properties.data();
+  gpu_thermo<<<(n - 1) / 128 + 1, 128, 0, stream>>>(
+    n,
+    bins_,
+    bin_size_,
+    atom.position_per_atom.data() + direction_ * n,
+    atom.mass.data(),
+    atom.velocity_per_atom.data(),
+    atom.velocity_per_atom.data() + n,
+    atom.velocity_per_atom.data() + 2 * n,
+    atom.virial_per_atom.data(),
+    atom.virial_per_atom.data() + n,
+    atom.virial_per_atom.data() + 2 * n,
+    data,
+    com,
+    com + bins,
+    com + 2 * bins,
+    data + bins,
+    data + 2 * bins,
+    data + 3 * bins,
+    data + 4 * bins);
+  GPU_CHECK_KERNEL
+}
+
 void Dump_Shock_NEMD::end_of_step(
   const int,
-  const int step,
+  const int,
   const double,
   Integrate&,
   std::vector<Group>&,
@@ -221,96 +303,47 @@ void Dump_Shock_NEMD::end_of_step(
   GPU_Vector<double>&,
   Force&)
 {
-  if (!dump_ || (step + 1) % dump_interval_ != 0)
-    return;
-
-  gpu_temp_.resize(bins_, 0);
-  gpu_pxx_.resize(bins_, 0);
-  gpu_pyy_.resize(bins_, 0);
-  gpu_pzz_.resize(bins_, 0);
-  gpu_density_.resize(bins_, 0);
-  gpu_number_.resize(bins_, 0);
-  gpu_com_vx_.resize(bins_, 0);
-  gpu_com_vy_.resize(bins_, 0);
-  gpu_com_vz_.resize(bins_, 0);
-  cpu_temp_.resize(bins_, 0);
-  cpu_pxx_.resize(bins_, 0);
-  cpu_pyy_.resize(bins_, 0);
-  cpu_pzz_.resize(bins_, 0);
-  cpu_density_.resize(bins_, 0);
-  cpu_com_vx_.resize(bins_, 0);
-  // calculate COM velocity first
-  gpu_com<<<(n_ - 1) / 128 + 1, 128>>>(
-    n_,
-    bin_size_,
-    atom.mass.data(),
-    atom.position_per_atom.data() + direction_ * n_,
-    atom.velocity_per_atom.data(),
-    atom.velocity_per_atom.data() + n_,
-    atom.velocity_per_atom.data() + 2 * n_,
-    gpu_com_vx_.data(),
-    gpu_com_vy_.data(),
-    gpu_com_vz_.data(),
-    gpu_density_.data());
-  GPU_CHECK_KERNEL
-  gpu_calc1<<<(bins_ - 1) / 128 + 1, 128>>>(
-    bins_, gpu_com_vx_.data(), gpu_com_vy_.data(), gpu_com_vz_.data(), gpu_density_.data());
-  GPU_CHECK_KERNEL
-  // get spatial thermo info
-  gpu_thermo<<<(n_ - 1) / 128 + 1, 128>>>(
-    n_,
-    bin_size_,
-    atom.position_per_atom.data() + direction_ * n_,
-    atom.mass.data(),
-    atom.velocity_per_atom.data(),
-    atom.velocity_per_atom.data() + n_,
-    atom.velocity_per_atom.data() + 2 * n_,
-    atom.virial_per_atom.data(),
-    atom.virial_per_atom.data() + 1 * n_,
-    atom.virial_per_atom.data() + 2 * n_,
-    gpu_temp_.data(),
-    gpu_com_vx_.data(),
-    gpu_com_vy_.data(),
-    gpu_com_vz_.data(),
-    gpu_pxx_.data(),
-    gpu_pyy_.data(),
-    gpu_pzz_.data(),
-    gpu_number_.data());
-  GPU_CHECK_KERNEL
+  const size_t bins = bins_;
+  for (auto domain : get_local_atoms(atom)) {
+    sample_momentum(domain.atom, momentum_[domain.index], domain.stream);
+  }
+  share_sum(momentum_, 4 * bins);
+  for (auto domain : get_local_atoms(atom)) {
+    sample_properties(
+      domain.atom, momentum_[domain.index], properties_[domain.index], domain.stream);
+  }
+  share_sum(properties_, 5 * bins, false);
+  double* data = properties_[0].data();
   gpu_calc2<<<(bins_ - 1) / 128 + 1, 128>>>(
     bins_,
     slice_vol_,
-    gpu_temp_.data(),
-    gpu_pxx_.data(),
-    gpu_pyy_.data(),
-    gpu_pzz_.data(),
-    gpu_density_.data(),
-    gpu_number_.data());
+    data,
+    data + bins,
+    data + 2 * bins,
+    data + 3 * bins,
+    momentum_[0].data() + 3 * bins,
+    data + 4 * bins);
   GPU_CHECK_KERNEL
-  // copy from gpu to cpu
-  gpu_temp_.copy_to_host(cpu_temp_.data());
-  gpu_pxx_.copy_to_host(cpu_pxx_.data());
-  gpu_pyy_.copy_to_host(cpu_pyy_.data());
-  gpu_pzz_.copy_to_host(cpu_pzz_.data());
-  gpu_density_.copy_to_host(cpu_density_.data());
-  gpu_com_vx_.copy_to_host(cpu_com_vx_.data());
-  // write to file
+  double* profile = profile_.data();
+  double* density = profile + 4 * bins;
+  double* velocity = profile + 5 * bins;
+  properties_[0].copy_to_host(profile, 4 * bins);
+  momentum_[0].copy_to_host(density, bins, 3 * bins);
+  momentum_[0].copy_to_host(velocity, bins);
   for (int i = 0; i < bins_; i++) {
-    cpu_com_vx_[i] /= 0.01 * TIME_UNIT_CONVERSION; // to km/s
-    cpu_density_[i] *= 1.660538921;                // to g/cm3
+    velocity[i] /= 0.01 * TIME_UNIT_CONVERSION;
+    density[i] *= 1.660538921;
   }
-  write_to_file(temp_file_, cpu_temp_.data(), bins_);
-  write_to_file(pxx_file_, cpu_pxx_.data(), bins_);
-  write_to_file(pyy_file_, cpu_pyy_.data(), bins_);
-  write_to_file(pzz_file_, cpu_pzz_.data(), bins_);
-  write_to_file(density_file_, cpu_density_.data(), bins_);
-  write_to_file(com_vx_file_, cpu_com_vx_.data(), bins_);
+  write_to_file(temp_file_, profile, bins_);
+  write_to_file(pxx_file_, profile + bins, bins_);
+  write_to_file(pyy_file_, profile + 2 * bins, bins_);
+  write_to_file(pzz_file_, profile + 3 * bins, bins_);
+  write_to_file(density_file_, density, bins_);
+  write_to_file(com_vx_file_, velocity, bins_);
 }
 
 void Dump_Shock_NEMD::post_run(const int, const double, Integrate&, Atom&, Box&)
 {
-  if (!dump_)
-    return;
   printf("Closing files ...\n");
   fclose(temp_file_);
   fclose(pxx_file_);
@@ -318,5 +351,4 @@ void Dump_Shock_NEMD::post_run(const int, const double, Integrate&, Atom&, Box&)
   fclose(pzz_file_);
   fclose(density_file_);
   fclose(com_vx_file_);
-  dump_ = false;
 }

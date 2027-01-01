@@ -14,8 +14,6 @@
 */
 
 /*----------------------------------------------------------------------------80
-Calculate the stress autocorrelation function and viscosity.
-
 Major contributors:
   Zheyong Fan: Initial implementation.
 ------------------------------------------------------------------------------*/
@@ -30,16 +28,21 @@ Major contributors:
 #define NUM_OF_COMPONENTS 9
 
 void Viscosity::pre_run(
-  const int number_of_steps, const double, Integrate&, std::vector<Group>&, Atom&, Box&, Force&)
+  const int number_of_steps,
+  const double,
+  Integrate&,
+  std::vector<Group>&,
+  Atom& atom,
+  Box&,
+  Force&)
 {
-  if (compute) {
-    int number_of_frames = number_of_steps / sample_interval;
-    if (Nc > number_of_frames) {
-      PRINT_INPUT_ERROR("The number of viscosity correlation steps should not exceed the number of "
-                        "sampled frames.\n");
-    }
-    stress_all_.resize(NUM_OF_COMPONENTS * number_of_frames);
+  sample_every(sample_interval);
+  int number_of_frames = number_of_steps / sample_interval;
+  if (Nc > number_of_frames) {
+    PRINT_INPUT_ERROR("The number of viscosity correlation steps should not exceed the number of "
+                      "sampled frames.\n");
   }
+  stress_all_.initialize(get_local_atoms(atom), NUM_OF_COMPONENTS * number_of_frames);
 }
 
 static __global__ void gpu_sum_stress(
@@ -61,10 +64,6 @@ static __global__ void gpu_sum_stress(
   for (int round = 0; round < number_of_rounds; ++round) {
     const int n = tid + round * 1024;
     if (n < N) {
-      // the virial tensor:
-      // xx xy xz    0 3 4
-      // yx yy yz    6 1 5
-      // zx zy zz    7 8 2
       int a[NUM_OF_COMPONENTS] = {0, 1, 2, 0, 0, 1, 1, 2, 2};
       int b[NUM_OF_COMPONENTS] = {0, 1, 2, 1, 2, 2, 0, 0, 1};
       s_data[tid] += g_mass[n] * g_velocity[n + N * a[bid]] * g_velocity[n + N * b[bid]] +
@@ -95,24 +94,21 @@ void Viscosity::end_of_step(
   GPU_Vector<double>&,
   Force&)
 {
-  if (!compute)
-    return;
-  if ((step + 1) % sample_interval != 0)
-    return;
-
-  const int N = atom.number_of_atoms;
-
   int nd = (step + 1) / sample_interval - 1;
   int Nd = number_of_steps / sample_interval;
-  gpu_sum_stress<<<NUM_OF_COMPONENTS, 1024>>>(
-    N,
-    Nd,
-    nd,
-    atom.mass.data(),
-    atom.velocity_per_atom.data(),
-    atom.virial_per_atom.data(),
-    stress_all_.data());
-  GPU_CHECK_KERNEL
+  for (const auto& local_atoms : get_local_atoms(atom)) {
+    const int p = local_atoms.index;
+    auto& atom_data = local_atoms.atom;
+    gpu_sum_stress<<<NUM_OF_COMPONENTS, 1024, 0, local_atoms.stream>>>(
+      atom_data.number_of_atoms,
+      Nd,
+      nd,
+      atom_data.mass.data(),
+      atom_data.velocity_per_atom.data(),
+      atom_data.virial_per_atom.data(),
+      stress_all_[p].data());
+    GPU_CHECK_KERNEL
+  }
 }
 
 static __global__ void gpu_correct_stress(const int Nd, double* g_stress_all)
@@ -202,28 +198,27 @@ find_viscosity(const int Nc, const double factor, const double* correlation, dou
 void Viscosity::post_run(
   const int number_of_steps, const double time_step, Integrate& integrate, Atom& atom, Box& box)
 {
-  if (!compute)
-    return;
   print_line_1();
   printf("Start to calculate viscosity.\n");
 
   const int Nd = number_of_steps / sample_interval;
   const double dt = time_step * sample_interval;
-  const double dt_in_ps = dt * TIME_UNIT_CONVERSION / 1000.0; // ps
+  const double dt_in_ps = dt * TIME_UNIT_CONVERSION / 1000.0;
 
   std::vector<double> viscosity(Nc * NUM_OF_COMPONENTS, 0.0);
   GPU_Vector<double> correlation_gpu(Nc * NUM_OF_COMPONENTS);
   std::vector<double> correlation_cpu(Nc * NUM_OF_COMPONENTS);
 
-  gpu_correct_stress<<<NUM_OF_COMPONENTS, 1024>>>(Nd, stress_all_.data());
+  double* stress = stress_all_.merge();
+  gpu_correct_stress<<<NUM_OF_COMPONENTS, 1024>>>(Nd, stress);
   GPU_CHECK_KERNEL
-  gpu_find_correlation<<<Nc, 128>>>(Nc, Nd, stress_all_.data(), correlation_gpu.data());
+  gpu_find_correlation<<<Nc, 128>>>(Nc, Nd, stress, correlation_gpu.data());
   GPU_CHECK_KERNEL
 
   correlation_gpu.copy_to_host(correlation_cpu.data());
 
   double factor = dt * 0.5 / (K_B * integrate.get_temperature2() * box.get_volume());
-  factor *= PRESSURE_UNIT_CONVERSION * TIME_UNIT_CONVERSION * 1.0e-6; // Pa s
+  factor *= PRESSURE_UNIT_CONVERSION * TIME_UNIT_CONVERSION * 1.0e-6;
 
   find_viscosity(Nc, factor, correlation_cpu.data(), viscosity.data());
 
@@ -264,8 +259,6 @@ void Viscosity::post_run(
 
   printf("Viscosity is calculated.\n");
   print_line_2();
-
-  compute = 0;
 }
 
 Viscosity::Viscosity(const std::vector<std::string>& tokens)
@@ -277,7 +270,6 @@ Viscosity::Viscosity(const std::vector<std::string>& tokens)
 void Viscosity::parse(const std::vector<std::string>& tokens)
 {
   const int num_param = tokens.size();
-  compute = 1;
 
   printf("Compute Viscosity.\n");
 

@@ -13,21 +13,23 @@
     along with GPUMD.  If not, see <https://www.gnu.org/licenses/>.
 */
 
-/*
-Spin integrator implementation.
-*/
-
 #pragma once
 
-class Atom;
+#include "integrate/ensemble.cuh"
 
 class Spin_Integrator
 {
 public:
   virtual ~Spin_Integrator(void) = default;
 
-  virtual void compute1(const double time_step, Atom& atom) = 0;
-  virtual void compute2(const double time_step, Atom& atom) = 0;
+  virtual void compute1(const double time_step) = 0;
+  virtual void compute2(const double time_step) = 0;
 
+  void initialize_midpoint() { initial_.initialize(atoms_, 6); }
   double temperature = 0.0;
+
+protected:
+  Spin_Integrator(Local_Atom_Range atoms, bool inertial);
+  Local_Atom_Range atoms_;
+  Atom_State<double, true> initial_;
 };

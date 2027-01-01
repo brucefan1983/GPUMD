@@ -1,0 +1,365 @@
+/*
+    Copyright 2017 Zheyong Fan and GPUMD development team
+    This file is part of GPUMD.
+    GPUMD is free software: you can redistribute it and/or modify
+    it under the terms of the GNU Lesser General Public License as published by
+    the Free Software Foundation, either version 3 of the License, or
+    (at your option) any later version.
+    GPUMD is distributed in the hope that it will be useful,
+    but WITHOUT ANY WARRANTY; without even the implied warranty of
+    MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
+    GNU Lesser General Public License for more details.
+    You should have received a copy of the GNU Lesser General Public License
+    along with GPUMD.  If not, see <https://www.gnu.org/licenses/>.
+*/
+
+/*----------------------------------------------------------------------------80
+Major contributors:
+  Zheyong Fan: Initial implementation.
+------------------------------------------------------------------------------*/
+
+#pragma once
+
+#include "model/atom.cuh"
+#include "model/box.cuh"
+#include "model/group.cuh"
+#include "utilities/gpu_pinned_vector.cuh"
+#include "utilities/gpu_stream.cuh"
+#include <algorithm>
+#include <limits>
+#include <memory>
+#include <string>
+#include <vector>
+
+struct Local_Atoms;
+
+class MultiGPU
+{
+public:
+  static constexpr int max_partitions = 8;
+
+private:
+  struct State_Route {
+    struct Transfer {
+      int start, offset, size;
+    };
+    bool active = false;
+    int kept = 0;
+    int count = 0;
+    Transfer incoming[max_partitions] = {};
+  };
+
+public:
+  struct Partition;
+
+  class State
+  {
+  public:
+    State(const State&) = delete;
+    State& operator=(const State&) = delete;
+    void bind(MultiGPU* multi);
+    virtual void migrate() = 0;
+
+  protected:
+    State() = default;
+    virtual ~State()
+    {
+      if (multi_)
+        bind(nullptr);
+    }
+    MultiGPU* multi_ = nullptr;
+  };
+
+  MultiGPU();
+  ~MultiGPU();
+  static int requested_partitions();
+  static int partition_device(int p);
+  void configure(int partitions, Atom& atom, std::vector<Group>& group, GPU_Vector<double>& thermo);
+  void initialize(const Box& box, double rc, bool check_neighbors);
+  static double neighbor_cells(const Box& box, double cutoff);
+  void check_box(const Box& box);
+  bool initialized() const { return number_of_bins_ > 0; }
+  bool distributed() const { return number_of_partitions_ > 1; }
+  Atom& global_atom() const { return *atom_; }
+  int number_of_atoms() const { return atom_->number_of_atoms; }
+  int global_id(int p, int i) const;
+  int device_id(int p) const;
+  gpuStream_t stream(int p) const;
+  Atom& local_atom(int p);
+
+  void receive(int from, int to, const void* src, void* dst, size_t bytes);
+  const double*
+  read_partials(const GPU_Vector<double>* partial, size_t width, bool include_empty = false);
+  void reduce_sum(
+    const GPU_Vector<double>* partial, double* totals, size_t width, bool include_empty = false);
+  enum class Result { Host, Root, All };
+  void reduce_locals(
+    GPU_Vector<double>* partial, std::vector<double>& values, size_t width, Result result);
+  enum class Integration { Single, Synchronized, HostThermo, Streams, ScaleAfterThermo };
+  static bool supports_ensemble(const std::string& name, bool& scale, bool& mirror);
+  void configure_integration(Integration mode);
+  void prepare_thermo(bool last_step = false, bool sample = false);
+  void finish_updates(bool updated = true);
+  void change_box(const Box& box, const double deformation_matrix[3][3]);
+  void finish_integration(const Box& box, bool read_atoms, bool unwrapped);
+  bool scale_ghosts_for_sampling(int components, const double* factors) const;
+  bool find_thermo(
+    int effective_atoms,
+    double volume,
+    GPU_Vector<double>& thermo,
+    const GPU_Vector<double>* virial,
+    double* host,
+    int count,
+    bool feedback_only,
+    double* sample);
+  template <typename T>
+  static void resize_field(GPU_Vector<T>& buffer, size_t n)
+  {
+    if (n > buffer.size() && buffer.size()) {
+      size_t step = 1;
+      while (step <= n / 16)
+        step *= 2;
+      const size_t extra = (step - n % step) % step;
+      if (extra && n <= std::numeric_limits<size_t>::max() / sizeof(T) - extra)
+        buffer.resize_reuse(n + extra);
+    }
+    buffer.resize_reuse(n);
+  }
+
+  template <typename T>
+  void migrate_state(std::vector<GPU_Vector<T>>& fields, size_t width, bool component_major)
+  {
+    const auto* route = migration_;
+    const int count = number_of_partitions();
+    const size_t bytes = width * sizeof(T);
+    const size_t planes = component_major ? width : 1;
+    void* target[MultiGPU::max_partitions] = {};
+    for (int p = 0; p < count; ++p) {
+      if (!route[p].active)
+        continue;
+      gpu_detail::Device_Guard guard(device_id(p));
+      pack_state(p, fields[p].data(), fields[p].size() * sizeof(T), bytes, planes);
+      resize_field(fields[p], route[p].count * width);
+      target[p] = fields[p].data();
+    }
+    transfer_state(route, bytes, target, planes);
+  }
+
+  void enable_unwrapped_position();
+  void update_unwrapped_position(const Box& box);
+  template <typename T>
+  void gather(
+    GPU_Vector<T> Atom::* field,
+    std::vector<T>& values,
+    GPU_Vector<T>* source = nullptr,
+    std::vector<T>* scratch = nullptr,
+    bool ready = false);
+  template <typename T>
+  void scatter(
+    GPU_Vector<T> Atom::* field, const std::vector<T>& values, GPU_Vector<T>* target = nullptr);
+  bool update_partitions(Box& box);
+  double structure_cutoff = 0;
+  double cutoff() const { return rc_; }
+  void exchange_inner(float* const* field, size_t width = 1);
+  void add_inner(float* const* field, size_t width);
+  void wait_for_ghost_reads();
+  void order_partition_streams() { order_partition_streams(nullptr); }
+  void synchronize();
+
+  int number_of_partitions() const { return number_of_partitions_; }
+  int partition_direction() const { return partition_direction_; }
+  Partition& partition(int p);
+
+  class Atom_Samples
+  {
+  public:
+    void bind(MultiGPU* devices) { gpu_ = devices; }
+    bool distributed() const { return gpu_ != nullptr; }
+    int number_of_atoms() const { return gpu_->number_of_atoms(); }
+    int number_of_partitions() const { return gpu_->number_of_partitions(); }
+    int select(int p, int n, const int* selected, size_t& offset);
+    int global_id(int p, size_t i) const { return target_[p][i]; }
+    Local_Atoms local(int p) const;
+    void sample(GPU_Vector<double> Atom::* field, int direction);
+    Local_Atoms
+    store(int p, size_t offset, size_t count, GPU_Vector<double>* frame, int step) const;
+
+  private:
+    void build_routes();
+    MultiGPU* gpu_ = nullptr;
+    std::vector<std::vector<int>> target_;
+    std::vector<State_Route> routes_;
+    std::vector<GPU_Vector<int>> pack_, unpack_;
+    int width_ = 0;
+    size_t generation_ = 0;
+  };
+
+private:
+  void order_partition_streams(const State_Route* routes);
+  void pack_state(int p, const void* field, size_t size, size_t bytes, size_t planes);
+  void transfer_state(
+    const State_Route* route, size_t bytes, void* const* target = nullptr, size_t planes = 1);
+  std::vector<signed char> index_atoms(int* local = nullptr);
+  bool same_periodicity(const Box& box) const;
+  bool uses_partition_streams() const;
+  Integration integration_ = Integration::Single;
+  bool publish_thermo_ = true;
+  bool sample_thermo_ = false;
+  size_t validated_generation_ = size_t(-1);
+  size_t atom_generation_ = 0;
+  std::vector<State*> states_;
+  State_Route migration_[max_partitions];
+  Atom* atom_ = nullptr;
+  std::vector<Group>* group_ = nullptr;
+  bool unwrapped_enabled_ = false;
+  int number_of_partitions_ = 1;
+  int partition_direction_ = -1;
+  int number_of_bins_ = 0;
+  double rc_ = 0.0;
+  Box box_at_build_{};
+  bool partitions_valid_ = false;
+  GPU_Pinned_Vector<int> changed_;
+  GPU_Pinned_Vector<int> host_counts_;
+  GPU_Pinned_Vector<int> neighbor_status_;
+  GPU_Vector<double> local_thermo_[max_partitions];
+  GPU_Pinned_Vector<double> partial_sums_;
+  std::unique_ptr<Partition[]> partitions_;
+  bool peer_access_[max_partitions][max_partitions] = {};
+  struct Staging_Buffer;
+  std::unique_ptr<Staging_Buffer[]> staging_;
+  int next_staging_ = 0;
+
+  void prepare_ghosts(size_t width);
+  void stage_ghosts(size_t width);
+  void transfer_to_current(
+    int from, int to, const void* src, void* dst, size_t bytes, const GPU_Stream& stream);
+  bool needs_rebuild(const Box& box);
+  void migrate(Box& box);
+  void classify(const Box& box, bool ghosts);
+  void build_neighbors(Box& box);
+  void update_metadata();
+
+  void partition_atoms(const Box& box, const Atom& atom);
+};
+
+struct Local_Atoms {
+private:
+  gpu_detail::Device_Guard guard_;
+
+public:
+  Atom& atom;
+  gpuStream_t stream;
+  const int* global_id;
+  int index;
+
+  Local_Atoms(Atom& global, gpuStream_t default_stream)
+    : guard_(0, false),
+      atom(global),
+      stream(default_stream),
+      global_id(nullptr),
+      index(0),
+      groups_(nullptr)
+  {
+  }
+
+  Local_Atoms(MultiGPU::Partition& part, int p);
+
+  const Group& group(const Group& global, int method = 0) const
+  {
+    return groups_ ? (*groups_)[method] : global;
+  }
+  const Group& group(const std::vector<Group>& global, int method) const
+  {
+    return groups(global)[method];
+  }
+  const std::vector<Group>& groups(const std::vector<Group>& global) const
+  {
+    return groups_ ? *groups_ : global;
+  }
+  std::vector<Group>& groups(std::vector<Group>& global) const
+  {
+    return groups_ ? *groups_ : global;
+  }
+
+private:
+  std::vector<Group>* groups_;
+};
+
+class Local_Atom_Range
+{
+public:
+  Local_Atom_Range(MultiGPU* multi, Atom& global, gpuStream_t stream)
+    : multi_(multi), global_(global), stream_(stream)
+  {
+  }
+  MultiGPU* partitions() const { return multi_; }
+  Atom& global() const { return global_; }
+  int number_of_atoms() const { return global_.number_of_atoms; }
+  int size() const { return multi_ ? multi_->number_of_partitions() : 1; }
+  void gather(GPU_Vector<double> Atom::* field, std::vector<double>& values) const;
+  void scatter(GPU_Vector<double> Atom::* field, const std::vector<double>& values) const;
+  void finish_force(const Box& box) const
+  {
+    if (!multi_ || global_.has_spin)
+      update_unwrapped_position(box);
+  }
+  void scale_positions(
+    int components,
+    const double* factors,
+    void (*scale)(int, double*, int, const double*, gpuStream_t)) const;
+  void update_unwrapped_position(const Box& box) const
+  {
+    if (multi_) {
+      multi_->update_unwrapped_position(box);
+      return;
+    }
+    global().update_unwrapped_position(box);
+  }
+  void enable_unwrapped_position() const
+  {
+    if (multi_)
+      multi_->enable_unwrapped_position();
+    else
+      global().enable_unwrapped_position();
+  }
+  static void resize_partials(std::vector<GPU_Vector<double>>& partial, size_t width);
+  const double* read_partials(
+    const GPU_Vector<double>* partial,
+    double* single,
+    size_t width,
+    bool include_empty = false) const;
+  void reduce_sum(
+    const GPU_Vector<double>* partial,
+    double* totals,
+    size_t width,
+    bool include_empty = false) const;
+  Local_Atom_Range begin() const { return *this; }
+  Local_Atom_Range end() const
+  {
+    auto last = *this;
+    last.index_ = size();
+    return last;
+  }
+  bool operator!=(const Local_Atom_Range& other) const { return index_ != other.index_; }
+  void operator++() { ++index_; }
+  Local_Atoms operator*() const
+  {
+    return multi_ ? Local_Atoms(multi_->partition(index_), index_) : Local_Atoms(global_, stream_);
+  }
+
+private:
+  MultiGPU* multi_;
+  Atom& global_;
+  gpuStream_t stream_;
+  int index_ = 0;
+};
+
+inline Local_Atom_Range make_atom_range(Atom& atom, gpuStream_t stream = nullptr)
+{
+  return {atom.partitions, atom, stream};
+}
+
+inline Local_Atom_Range make_atom_range(MultiGPU* multi)
+{
+  return {multi, multi->global_atom(), nullptr};
+}

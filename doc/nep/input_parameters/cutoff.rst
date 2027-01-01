@@ -5,33 +5,22 @@
 ``cutoff``
 ==============
 
-This keyword enables one to specify the radial (:math:`r_\mathrm{c}^\mathrm{R}`) and angular (:math:`r_\mathrm{c}^\mathrm{A}`) cutoffs of the :term:`NEP` model.
-Set the :ref:`type keyword <kw_type>` before this keyword.
+Set the radial and angular cutoff distances after :ref:`type <kw_type>`.
 
 Syntax
 ------
 
 ::
 
-  cutoff <radial_cutoff> <angular_cutoff>
-  cutoff <radial_cutoff_species_1> <angular_cutoff_species_1> <radial_cutoff_species_2> <angular_cutoff_species_2> ...
+  cutoff <radial> <angular>
+  cutoff <radial_1> <angular_1> ... <radial_N> <angular_N>
 
 Parameters
 ----------
 
-``<radial_cutoff>`` and ``<angular_cutoff>`` correspond to :math:`r_\mathrm{c}^\mathrm{R}` and :math:`r_\mathrm{c}^\mathrm{A}`, respectively.
-The cutoffs must satisfy the conditions 3 Å :math:`\leq r_\mathrm{c}^\mathrm{A} \leq r_\mathrm{c}^\mathrm{R} \leq` 100 Å.
-This upper limit is an input constraint, not a recommended cutoff.
-
-The defaults are :math:`r_\mathrm{c}^\mathrm{R}` = 8 Å and :math:`r_\mathrm{c}^\mathrm{A}` = 4 Å.
-It can be computationally beneficial to use (possibly much) smaller :math:`r_\mathrm{c}^\mathrm{R}` but the default values should be reasonable in most cases.
-
-The second form can be used to specify a set of radial and angular cutoffs for each species.
-The cutoff between two species (:math:`a` and :math:`b`) is the arithmetic average of the cutoffs for the two species:
-
-.. math::
-
-   r_\mathrm{c}^\mathrm{R/A}(a,b) = r_\mathrm{c}^\mathrm{R/A}(b,a) = \frac{r_\mathrm{c}^\mathrm{R/A}(a) + r_\mathrm{c}^\mathrm{R/A}(b)}{2}
+Give one pair of cutoffs for all elements (default ``8 4``) or one pair per element in ``type`` order.
+Each pair must satisfy :math:`3 \le r_\mathrm{angular}\le r_\mathrm{radial}\le 100` in Å.
+For unlike elements, each cutoff is the arithmetic mean of the corresponding element values.
 
 Output
 ------
@@ -41,9 +30,10 @@ None.
 Examples
 --------
 
-::
+For Si and C, the following settings give Si–C cutoffs of 5.5 and 4 Å::
 
-  cutoff 6 4
+  type 2 Si C
+  cutoff 6 4 5 4
 
 Notes
 -----

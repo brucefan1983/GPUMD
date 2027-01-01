@@ -13,10 +13,6 @@
     along with GPUMD.  If not, see <https://www.gnu.org/licenses/>.
 */
 
-/**
- * NNAP interface for GPUMD
- */
-
 #ifdef USE_NNAP
 #pragma once
 #include "force/neighbor.cuh"
@@ -40,16 +36,7 @@ public:
   NNAP(const char* setting_file, const char* nnap_file, int num_atoms);
   virtual ~NNAP(void);
 
-  void compute(
-    const int number_of_atoms,
-    Box& box,
-    const GPU_Vector<int>& type,
-    const GPU_Vector<double>& position,
-    GPU_Vector<double>& potential,
-    GPU_Vector<double>& force,
-    GPU_Vector<double>& virial,
-    const std::vector<Group>&,
-    const float) override;
+  void compute(const Force_Input& input) override;
 
 private:
   ZBL zbl_;
@@ -57,7 +44,7 @@ private:
   JNIEnv* mEnv_ = NULL;
   jobject mCore_ = NULL;
   Neighbor neighbor_;
-  int nn_max_ = 200;
+  int nn_max_ = 256;
   int num_types_ = 0;
 
   GPU_Vector<float> nl_dx_;

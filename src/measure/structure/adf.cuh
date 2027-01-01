@@ -16,7 +16,7 @@
 #pragma once
 #include "measure/action.cuh"
 #include "model/box.cuh"
-#include "utilities/gpu_scan.cuh"
+#include "model/spatial.cuh"
 #include "utilities/gpu_vector.cuh"
 #include <string>
 #include <vector>
@@ -28,8 +28,7 @@ class ADF : public Action
 {
 
 public:
-  bool compute_ = false;
-  bool global_ = true; // global ADF or local triple ADF
+  bool global_ = true;
   int adf_bins_ = 30;
   int num_interval_ = 100;
 
@@ -65,6 +64,22 @@ public:
   void parse(const std::vector<std::string>& tokens, Box& box, const int number_of_types);
 
 private:
+  struct Workspace {
+    GPU_Vector<unsigned long long> histogram;
+    GPU_Vector<int> itype, jtype, ktype;
+    GPU_Vector<double> rc_min_j, rc_max_j, rc_min_k, rc_max_k;
+    GPU_Vector<int> NN, NL;
+  };
+
+  void initialize_buffers(Workspace& work);
+  void accumulate(
+    Workspace& work,
+    Box& box,
+    Structure_Cells& cells,
+    const GPU_Vector<double>& position,
+    const GPU_Vector<int>& type,
+    int num_centers,
+    const int* centers);
   FILE* fid_;
   int num_atoms_;
   int num_triples_ = 0;
@@ -81,18 +96,7 @@ private:
   std::vector<double> rc_min_k_cpu_;
   std::vector<double> rc_max_k_cpu_;
 
-  GPU_Vector<unsigned long long> adf_gpu_;
-  GPU_Vector<int> itype_gpu_;
-  GPU_Vector<int> jtype_gpu_;
-  GPU_Vector<int> ktype_gpu_;
-  GPU_Vector<double> rc_min_j_gpu_;
-  GPU_Vector<double> rc_max_j_gpu_;
-  GPU_Vector<double> rc_min_k_gpu_;
-  GPU_Vector<double> rc_max_k_gpu_;
-  GPU_Exclusive_Scan cell_scan_;
-  GPU_Vector<int> cell_count_;
-  GPU_Vector<int> cell_count_sum_;
-  GPU_Vector<int> cell_contents_;
-  GPU_Vector<int> NN_;
-  GPU_Vector<int> NL_;
+  std::vector<Workspace> work_;
+  std::vector<unsigned long long> partial_;
+  std::vector<double> normalization_;
 };

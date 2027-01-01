@@ -13,14 +13,13 @@
     along with GPUMD.  If not, see <https://www.gnu.org/licenses/>.
 */
 
-/*-----------------------------------------------------------------------------------------------100
-Dump bead data in PIMD-related run
-
+/*----------------------------------------------------------------------------80
 Major contributors:
   Zheyong Fan: Initial implementation.
---------------------------------------------------------------------------------------------------*/
+------------------------------------------------------------------------------*/
 
 #include "dump_beads.cuh"
+#include "measure/sample.cuh"
 #include "model/atom.cuh"
 #include "model/box.cuh"
 #include "utilities/common.cuh"
@@ -38,7 +37,6 @@ Dump_Beads::Dump_Beads(const std::vector<std::string>& tokens)
 void Dump_Beads::parse(const std::vector<std::string>& tokens)
 {
   const int num_param = tokens.size();
-  dump_ = true;
   printf("Dump data for beads in PIMD-related runs.\n");
 
   if (num_param != 4) {
@@ -76,36 +74,33 @@ void Dump_Beads::parse(const std::vector<std::string>& tokens)
 void Dump_Beads::pre_run(
   const int, const double, Integrate&, std::vector<Group>&, Atom& atom, Box&, Force&)
 {
-  if (dump_) {
-    if (atom.number_of_beads == 0) {
-      PRINT_INPUT_ERROR("Cannot use dump_beads for non-PIMD-related runs.");
-    }
-    number_of_beads_ = atom.number_of_beads;
-    fid_.resize(number_of_beads_);
-    for (int k = 0; k < number_of_beads_; ++k) {
-      std::string filename = "beads_dump_" + std::to_string(k) + ".xyz";
-      fid_[k] = my_fopen(filename.c_str(), "a");
-    }
-    cpu_position_.resize(atom.number_of_atoms * 3);
-    if (has_velocity_) {
-      cpu_velocity_.resize(atom.number_of_atoms * 3);
-    }
-    if (has_force_) {
-      cpu_force_.resize(atom.number_of_atoms * 3);
-    }
+  sample_->xyz();
+  sample_every(dump_interval_);
+  if (atom.number_of_beads == 0) {
+    PRINT_INPUT_ERROR("Cannot use dump_beads for non-PIMD-related runs.");
+  }
+  number_of_beads_ = atom.number_of_beads;
+  fid_.resize(number_of_beads_);
+  for (int k = 0; k < number_of_beads_; ++k) {
+    std::string filename = "beads_dump_" + std::to_string(k) + ".xyz";
+    fid_[k] = my_fopen(filename.c_str(), "a");
+  }
+  cpu_position_.resize(atom.number_of_atoms * 3);
+  if (has_velocity_) {
+    cpu_velocity_.resize(atom.number_of_atoms * 3);
+  }
+  if (has_force_) {
+    cpu_force_.resize(atom.number_of_atoms * 3);
   }
 }
 
 void Dump_Beads::output_line2(FILE* fid, const double time, const Box& box)
 {
-  // time
-  fprintf(fid, "Time=%.8f", time * TIME_UNIT_CONVERSION); // output time is in units of fs
+  fprintf(fid, "Time=%.8f", time * TIME_UNIT_CONVERSION);
 
-  // PBC
   fprintf(
     fid, " pbc=\"%c %c %c\"", box.pbc_x ? 'T' : 'F', box.pbc_y ? 'T' : 'F', box.pbc_z ? 'T' : 'F');
 
-  // box
   fprintf(
     fid,
     " Lattice=\"%.8f %.8f %.8f %.8f %.8f %.8f %.8f %.8f %.8f\"",
@@ -119,7 +114,6 @@ void Dump_Beads::output_line2(FILE* fid, const double time, const Box& box)
     box.cpu_h[5],
     box.cpu_h[8]);
 
-  // Properties
   fprintf(fid, " Properties=species:S:1:pos:R:3");
 
   if (has_velocity_) {
@@ -129,13 +123,12 @@ void Dump_Beads::output_line2(FILE* fid, const double time, const Box& box)
     fprintf(fid, ":forces:R:3");
   }
 
-  // Over
   fprintf(fid, "\n");
 }
 
 void Dump_Beads::end_of_step(
   const int,
-  const int step,
+  const int,
   const double global_time,
   Integrate&,
   std::vector<Group>&,
@@ -144,12 +137,8 @@ void Dump_Beads::end_of_step(
   GPU_Vector<double>&,
   Force&)
 {
-  if (!dump_)
-    return;
-  if ((step + 1) % dump_interval_ != 0)
-    return;
-
   const int num_atoms_total = atom.number_of_atoms;
+  auto& xyz = sample_->xyz();
 
   for (int k = 0; k < atom.number_of_beads; ++k) {
 
@@ -161,42 +150,23 @@ void Dump_Beads::end_of_step(
       atom.force_beads[k].copy_to_host(cpu_force_.data());
     }
 
-    // line 1
+    xyz.begin(num_atoms_total, atom.type_symbols, atom.cpu_type, 8);
     fprintf(fid_[k], "%d\n", num_atoms_total);
 
-    // line 2
     output_line2(fid_[k], global_time, box);
 
-    // other lines
-    for (int n = 0; n < num_atoms_total; n++) {
-      fprintf(fid_[k], "%s", atom.get_symbol(n).c_str());
-      for (int d = 0; d < 3; ++d) {
-        fprintf(fid_[k], " %.8f", cpu_position_[n + num_atoms_total * d]);
-      }
-      if (has_velocity_) {
-        const double natural_to_A_per_fs = 1.0 / TIME_UNIT_CONVERSION;
-        for (int d = 0; d < 3; ++d) {
-          fprintf(fid_[k], " %.8f", cpu_velocity_[n + num_atoms_total * d] * natural_to_A_per_fs);
-        }
-      }
-      if (has_force_) {
-        for (int d = 0; d < 3; ++d) {
-          fprintf(fid_[k], " %.8f", cpu_force_[n + num_atoms_total * d]);
-        }
-      }
-      fprintf(fid_[k], "\n");
-    }
-
-    fflush(fid_[k]);
+    xyz.add(cpu_position_.data(), 3);
+    if (has_velocity_)
+      xyz.velocity(cpu_velocity_.data());
+    if (has_force_)
+      xyz.add(cpu_force_.data(), 3);
+    xyz.write(fid_[k]);
   }
 }
 
 void Dump_Beads::post_run(const int, const double, Integrate&, Atom&, Box&)
 {
-  if (dump_) {
-    for (int k = 0; k < number_of_beads_; ++k) {
-      fclose(fid_[k]);
-    }
-    dump_ = false;
+  for (int k = 0; k < number_of_beads_; ++k) {
+    close_xyz(fid_[k]);
   }
 }

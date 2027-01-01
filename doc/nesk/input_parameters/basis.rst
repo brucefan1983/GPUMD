@@ -40,7 +40,7 @@ The available bases are:
      - 10
 
 The selected basis applies to every atom.
-See :ref:`the model description <nesk_model>` for the construction of onsite and hopping terms.
+A structure with :math:`N` atoms and :math:`M` orbitals per atom has :math:`NM` bands per k-point.
 
 Default
 -------
@@ -53,3 +53,8 @@ Examples
 ::
 
   basis sp3d5
+
+Notes
+-----
+
+None.

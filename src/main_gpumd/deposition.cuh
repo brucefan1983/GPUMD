@@ -13,14 +13,11 @@
     along with GPUMD.  If not, see <https://www.gnu.org/licenses/>.
 */
 
-/*----------------------------------------------------------------------------80
-The Deposition class splits a run.in file into sub-run input files according to
-the deposition keyword and performs atom insertion between consecutive sub-runs.
-------------------------------------------------------------------------------*/
-
 #pragma once
+#include <iosfwd>
 #include <random>
 #include <string>
+#include <utility>
 #include <vector>
 
 class RunInput;
@@ -28,8 +25,6 @@ class RunInput;
 class Deposition
 {
 public:
-  std::vector<std::vector<std::string>> subrun_lines;
-
   int interval = 0;
   int direction = 2;
   int num_subruns = 0;
@@ -54,13 +49,20 @@ public:
   std::vector<FileAtom> file_atoms;
 
   void initialize(const RunInput& run_input);
-  RunInput prepare_subrun(int run_idx);
-  bool has_deposition(const RunInput& run_input);
+  RunInput prepare_subrun(const RunInput& run_input, int run_idx);
 
 private:
   static void copy_file(const std::string& in_file, const std::string& out_file);
   void parse_deposition(const std::vector<std::string>& tokens);
   void analyze_run(const RunInput& run_input);
+  double sample_height(std::uniform_real_distribution<double>& dist01);
+  void add_atom_line(
+    std::ostream& out,
+    const std::vector<std::pair<std::string, int>>& properties,
+    int atom_type,
+    const double pos[3],
+    const double vel[3],
+    double mass) const;
   void deposit(const std::string& in_xyz, const std::string& out_xyz);
   void read_file_atoms();
   void initialize_rng();

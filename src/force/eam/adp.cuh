@@ -19,32 +19,28 @@
 #include "utilities/gpu_vector.cuh"
 
 struct ADP_Data {
-  GPU_Vector<double4> F_rho, rho_r, phi_r, u_r, w_r;
-  GPU_Vector<double> Fp, mu, lambda;
+  struct alignas(16) Spline {
+    float c0, c1, c2, c3;
+  };
+
+  GPU_Vector<Spline> F_rho, rho_r, phi_r, u_r, w_r;
+  GPU_Vector<float> Fp, mu, lambda;
   GPU_Vector<int> NN, NL;
 };
 
 class ADP : public Potential
 {
 public:
-  ADP(const char* file_potential, const int number_of_atoms);
+  explicit ADP(const char* file_potential);
   virtual ~ADP(void);
-  void compute(
-    const int number_of_atoms,
-    Box& box,
-    const GPU_Vector<int>& type,
-    const GPU_Vector<double>& position,
-    GPU_Vector<double>& potential,
-    GPU_Vector<double>& force,
-    GPU_Vector<double>& virial,
-    const std::vector<Group>&,
-    const float) override;
-  void initialize(const char* file_potential, const int number_of_atoms);
+  void initialize(const char* file_potential);
   void ensure_capacity(int number_of_atoms);
 
 private:
+  void compute_forces(
+    const Force_Domain& domain, const Candidate_List& candidates, const Force_Context&) override;
+
   int nrho_, nr_;
   double drho_, dr_;
   ADP_Data data_;
-  NeighborManager neighbor_manager_;
 };

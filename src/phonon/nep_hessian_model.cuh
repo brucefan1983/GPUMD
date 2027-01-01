@@ -13,8 +13,6 @@
     along with GPUMD.  If not, see <https://www.gnu.org/licenses/>.
 */
 
-// Independent parameter storage for the analytic Hessian. The shared model
-// reader validates the file; NEP's private parameters are never accessed.
 #pragma once
 #include "utilities/common.cuh"
 #include "utilities/gpu_vector.cuh"
@@ -25,6 +23,7 @@ public:
   struct ParaMB {
     bool use_typewise_cutoff_zbl = false;
     float typewise_cutoff_zbl_factor = 0.0f;
+    int smooth_cutoff = 1;
     float rc_radial_max = 0.0f;
     float rc_radial[NUM_ELEMENTS];
     float rc_angular[NUM_ELEMENTS];
@@ -67,11 +66,6 @@ public:
     float para[550];
     int atomic_numbers[NUM_ELEMENTS];
     int num_types;
-  };
-
-  struct ExpandedBox {
-    int num_cells[3];
-    float h[18];
   };
 
   ParaMB paramb{};

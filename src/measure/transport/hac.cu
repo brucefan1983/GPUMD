@@ -14,8 +14,6 @@
 */
 
 /*----------------------------------------------------------------------------80
-Calculate the heat current autocorrelation (HAC) function.
-
 Major contributors:
   Zheyong Fan: Initial implementation.
   Alexander J. Gabourie: Averaging over all available time origins.
@@ -32,7 +30,6 @@ Major contributors:
 #define NUM_OF_HEAT_COMPONENTS 5
 #define DIM 3
 
-// Allocate memory for recording heat current data
 void HAC::pre_run(
   const int number_of_steps,
   const double,
@@ -42,49 +39,15 @@ void HAC::pre_run(
   Box&,
   Force&)
 {
-  if (compute) {
-    int number_of_frames = number_of_steps / sample_interval;
-    if (Nc > number_of_frames) {
-      PRINT_INPUT_ERROR(
-        "The number of HAC correlation steps should not exceed the number of sampled frames.\n");
-    }
-    heat_all_.resize(NUM_OF_HEAT_COMPONENTS * number_of_frames);
-    atom.heat_per_atom.resize(atom.number_of_atoms * 5);
+  sample_every(sample_interval);
+  int number_of_frames = number_of_steps / sample_interval;
+  if (Nc > number_of_frames) {
+    PRINT_INPUT_ERROR(
+      "The number of HAC correlation steps should not exceed the number of sampled frames.\n");
   }
+  heat_all_.initialize_heat(get_local_atoms(atom), NUM_OF_HEAT_COMPONENTS * number_of_frames);
 }
 
-// sum up the per-atom heat current to get the total heat current
-static __global__ void
-gpu_sum_heat(const int N, const int Nd, const int nd, const double* g_heat, double* g_heat_all)
-{
-  // <<<NUM_OF_HEAT_COMPONENTS, 1024>>>
-  const int tid = threadIdx.x;
-  const int number_of_batches = (N - 1) / 1024 + 1;
-
-  __shared__ double s_data[1024];
-  s_data[tid] = 0.0;
-
-  for (int batch = 0; batch < number_of_batches; ++batch) {
-    const int n = tid + batch * 1024;
-    if (n < N) {
-      s_data[tid] += g_heat[n + N * blockIdx.x];
-    }
-  }
-
-  __syncthreads();
-
-  for (int offset = blockDim.x >> 1; offset > 0; offset >>= 1) {
-    if (tid < offset) {
-      s_data[tid] += s_data[tid + offset];
-    }
-    __syncthreads();
-  }
-  if (tid == 0) {
-    g_heat_all[nd + Nd * blockIdx.x] = s_data[0];
-  }
-}
-
-// sample heat current data for HAC calculations.
 void HAC::end_of_step(
   const int number_of_steps,
   const int step,
@@ -96,26 +59,13 @@ void HAC::end_of_step(
   GPU_Vector<double>&,
   Force&)
 {
-  if (!compute)
-    return;
-  if ((step + 1) % sample_interval != 0)
-    return;
-
-  const int N = atom.number_of_atoms;
-
-  compute_heat(atom.virial_per_atom, atom.velocity_per_atom, atom.heat_per_atom);
-
   int nd = (step + 1) / sample_interval - 1;
   int Nd = number_of_steps / sample_interval;
-  gpu_sum_heat<<<NUM_OF_HEAT_COMPONENTS, 1024>>>(
-    N, Nd, nd, atom.heat_per_atom.data(), heat_all_.data());
-  GPU_CHECK_KERNEL
+  sample_heat(get_local_atoms(atom), heat_all_, nd, Nd);
 }
 
-// Calculate the Heat current Auto-Correlation function (HAC)
 static __global__ void gpu_find_hac(const int Nc, const int Nd, const double* g_heat, double* g_hac)
 {
-  //<<<Nc, 128>>>
 
   __shared__ double s_hac_xi[128];
   __shared__ double s_hac_xo[128];
@@ -170,7 +120,6 @@ static __global__ void gpu_find_hac(const int Nc, const int Nd, const double* g_
   }
 }
 
-// Calculate the Running Thermal Conductivity (RTC) from the HAC
 static void find_rtc(const int Nc, const double factor, const double* hac, double* rtc)
 {
   for (int k = 0; k < NUM_OF_HEAT_COMPONENTS; k++) {
@@ -181,27 +130,22 @@ static void find_rtc(const int Nc, const double factor, const double* hac, doubl
   }
 }
 
-// Calculate HAC (heat current auto-correlation function)
-// and RTC (running thermal conductivity)
 void HAC::post_run(
   const int number_of_steps, const double time_step, Integrate& integrate, Atom&, Box& box)
 {
-  if (!compute)
-    return;
   print_line_1();
   printf("Start to calculate HAC and related quantities.\n");
 
   const int Nd = number_of_steps / sample_interval;
   const double dt = time_step * sample_interval;
-  const double dt_in_ps = dt * TIME_UNIT_CONVERSION / 1000.0; // ps
+  const double dt_in_ps = dt * TIME_UNIT_CONVERSION / 1000.0;
 
-  // major data
   std::vector<double> rtc(Nc * NUM_OF_HEAT_COMPONENTS, 0.0);
   GPU_Vector<double> hac_gpu(Nc * NUM_OF_HEAT_COMPONENTS);
   std::vector<double> hac_cpu(Nc * NUM_OF_HEAT_COMPONENTS);
 
-  // Here, the block size is fixed to 128, which is a good choice
-  gpu_find_hac<<<Nc, 128>>>(Nc, Nd, heat_all_.data(), hac_gpu.data());
+  double* heat = heat_all_.merge();
+  gpu_find_hac<<<Nc, 128>>>(Nc, Nd, heat, hac_gpu.data());
   GPU_CHECK_KERNEL
 
   hac_gpu.copy_to_host(hac_cpu.data());
@@ -243,14 +187,11 @@ void HAC::post_run(
 
   printf("HAC and related quantities are calculated.\n");
   print_line_2();
-
-  compute = 0;
 }
 
 void HAC::parse(const std::vector<std::string>& tokens)
 {
   const int num_param = tokens.size();
-  compute = 1;
 
   printf("Compute HAC.\n");
 

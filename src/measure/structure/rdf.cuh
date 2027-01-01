@@ -15,8 +15,8 @@
 
 #pragma once
 #include "measure/action.cuh"
+#include "model/spatial.cuh"
 #include "utilities/common.cuh"
-#include "utilities/gpu_scan.cuh"
 #include "utilities/gpu_vector.cuh"
 #include <string>
 #include <vector>
@@ -76,11 +76,16 @@ public:
 private:
   int sampling_interval_ = 100;
   GPU_Vector<double> rdf_g_;
-  GPU_Exclusive_Scan cell_scan_;
-  GPU_Vector<int> cell_count_;
-  GPU_Vector<int> cell_count_sum_;
-  GPU_Vector<int> cell_contents_;
+  std::vector<double> counts_;
   RDF_Para rdf_para_;
 
-  void find_rdf(Box& box, const GPU_Vector<int>& type, const GPU_Vector<double>& position);
+  void find_rdf(
+    Box& box,
+    const GPU_Vector<int>& type,
+    const GPU_Vector<double>& position,
+    Structure_Cells& cells,
+    int num_centers,
+    const int* centers,
+    int total,
+    GPU_Vector<double>& histogram);
 };

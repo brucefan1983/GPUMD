@@ -3,7 +3,6 @@
 ``ensemble`` (PIMD)
 =======================
 
-The ``ensemble`` keyword is used to set up an integration method (an integrator).
 The ``pimd`` and ``pimd_scr`` integrators incorporate nuclear quantum effects in equilibrium properties using path integral molecular dynamics (:term:`PIMD`).
 The ``rpmd`` and ``trpmd`` integrators provide approximate real-time quantum dynamics [Craig2004]_ [Rossi2014]_.
 
@@ -66,4 +65,5 @@ Notes
 -----
 
 Initialize the ring polymer with a ``pimd`` or ``pimd_scr`` run before using ``rpmd`` or ``trpmd``.
-The number of beads cannot change between runs.
+Keep the same number of beads across runs.
+Use :ref:`dump_beads <kw_dump_beads>` for individual beads and :ref:`dump_xyz <kw_dump_xyz>` for centroids.

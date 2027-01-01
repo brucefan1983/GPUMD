@@ -29,23 +29,9 @@ Major contributors:
 #include <cstdio>
 #include <cstdlib>
 
-namespace
-{
-void print_welcome_information()
-{
-  printf("\n"
-         "***************************************************************\n"
-         "*                 Welcome to use GPUMD                        *\n"
-         "*       (Graphics Processing Units Molecular Dynamics)        *\n"
-         "*                 This is the nesk executable                 *\n"
-         "*                  NeSK: Neural Slater-Koster                 *\n"
-         "***************************************************************\n\n");
-}
-} // namespace
-
 int main(int argc, char** argv)
 {
-  print_welcome_information();
+  print_welcome_banner("nesk");
   print_gpu_information();
 
   if (argc != 1) {

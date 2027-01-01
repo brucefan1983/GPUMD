@@ -14,8 +14,6 @@
 */
 
 /*----------------------------------------------------------------------------80
-Read fixed-topology molecular parameters and atom assignments.
-
 Major contributors:
   Zheyong Fan: Initial implementation.
 ------------------------------------------------------------------------------*/
@@ -552,7 +550,7 @@ void read_topology_sections(Records& file, int n, MolecularInput& data)
   }
 }
 
-} // namespace
+}
 
 MolecularInput read_molecular_input(const char* forcefield, const char* topology, const Atom& atom)
 {

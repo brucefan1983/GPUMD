@@ -22,101 +22,105 @@
 #include "utilities/nep_utilities.cuh"
 #include <cstdint>
 #include <stdio.h>
+#include <string>
 #include <vector>
 
-// C, h-BN, TMD
+std::vector<std::string> ilp_nep_files(const char* filename);
+
 struct ILP_NEP_Status {
   NEP_Neighbor_Error nep;
   ILP_Neighbor_Status ilp;
   int invalid_type;
 };
 
-// this nep data struct is just for ILP+NEP potential
 struct NEP_Data_ {
-  GPU_Vector<float> f12x; // 3-body or manybody partial forces
-  GPU_Vector<float> f12y; // 3-body or manybody partial forces
-  GPU_Vector<float> f12z; // 3-body or manybody partial forces
+  GPU_Vector<float> f12x;
+  GPU_Vector<float> f12y;
+  GPU_Vector<float> f12z;
   GPU_Vector<float> Fp;
   GPU_Vector<float> sum_fxyz;
-  GPU_Vector<int> NN_radial;  // radial neighbor list
-  GPU_Vector<int> NL_radial;  // radial neighbor list
-  GPU_Vector<int> NN_angular; // angular neighbor list
-  GPU_Vector<int> NL_angular; // angular neighbor list
+  GPU_Vector<int> NN_radial;
+  GPU_Vector<int> NL_radial;
+  GPU_Vector<int> NN_angular;
+  GPU_Vector<int> NL_angular;
   GPU_Vector<char> para_buffer_gpu;
-  std::vector<int> cpu_NN_radial;
-  std::vector<int> cpu_NN_angular;
 };
 
 struct ILP_Para {
+  bool sublayer[MAX_TYPE_ILP_NEP] = {};
   float d[MAX_TYPE_ILP_NEP][MAX_TYPE_ILP_NEP];
-  float d_Seff[MAX_TYPE_ILP_NEP][MAX_TYPE_ILP_NEP]; // d / S_R / r_eff
+  float d_Seff[MAX_TYPE_ILP_NEP][MAX_TYPE_ILP_NEP];
   float C_6[MAX_TYPE_ILP_NEP][MAX_TYPE_ILP_NEP];
-  float z0[MAX_TYPE_ILP_NEP][MAX_TYPE_ILP_NEP];     // beta
-  float lambda[MAX_TYPE_ILP_NEP][MAX_TYPE_ILP_NEP]; // alpha / beta
+  float z0[MAX_TYPE_ILP_NEP][MAX_TYPE_ILP_NEP];
+  float lambda[MAX_TYPE_ILP_NEP][MAX_TYPE_ILP_NEP];
   float epsilon[MAX_TYPE_ILP_NEP][MAX_TYPE_ILP_NEP];
   float C[MAX_TYPE_ILP_NEP][MAX_TYPE_ILP_NEP];
-  float delta2inv[MAX_TYPE_ILP_NEP][MAX_TYPE_ILP_NEP];   // 1 / delta ^ 2
-  float S[MAX_TYPE_ILP_NEP][MAX_TYPE_ILP_NEP];           // scale
-  float rcut_global[MAX_TYPE_ILP_NEP][MAX_TYPE_ILP_NEP]; // scale
+  float delta2inv[MAX_TYPE_ILP_NEP][MAX_TYPE_ILP_NEP];
+  float rcut_global[MAX_TYPE_ILP_NEP][MAX_TYPE_ILP_NEP];
 };
 
-// define paramb memory location
-#define PTRQS 0                      // q_scaler pointer, followed by padding
-#define VERSION 3                    // nep version
-#define RCR 4                        // rc_radial
-#define RCA 5                        // rc_angular
-#define RCIR 6                       // rcinv_radial
-#define RCIA 7                       // rcinv_angular
-#define MNR 8                        // MN_radial
-#define MNA 9                        // MN_angular
-#define NMAXR 10                     // n_max_radial
-#define NMAXA 11                     // n_max_angular
-#define LMAX 12                      // L_max
-#define DIMA 13                      // dim_angular
-#define NUML 14                      // num_L
-#define BSR 15                       // basis_size_radial
-#define BSA 16                       // basis_size_angular
-#define NTS 17                       // num_types_sq
-#define NCR 18                       // num_c_radial
-#define NT 19                        // num_types
-#define HAS_Q_222 20                 // has_q_222
-#define HAS_Q_1111 21                // has_q_1111
-#define HAS_Q_112 22                 // has_q_112
-#define HAS_Q_123 23                 // has_q_123
-#define HAS_Q_233 24                 // has_q_233
-#define HAS_Q_134 25                 // has_q_134
-#define H_PAR_OFFSET (HAS_Q_134 + 1) // size of the parameter header in 4-byte words
+#define PTRQS 0
+#define SMOOTH_CUTOFF 2
+#define VERSION 3
+#define RCR 4
+#define RCA 5
+#define RCIR 6
+#define RCIA 7
+#define MNR 8
+#define MNA 9
+#define NMAXR 10
+#define NMAXA 11
+#define LMAX 12
+#define DIMA 13
+#define NUML 14
+#define BSR 15
+#define BSA 16
+#define NTS 17
+#define NCR 18
+#define NT 19
+#define HAS_Q_222 20
+#define HAS_Q_1111 21
+#define HAS_Q_112 22
+#define HAS_Q_123 23
+#define HAS_Q_233 24
+#define HAS_Q_134 25
+#define H_PAR_OFFSET (HAS_Q_134 + 1)
 
-// define annmb memory location
-#define SIZEOF_POINTER (UINTPTR_MAX / 255 % 255) // size of pointer
-#define SIZEOF_INT 4                             // size of int
-#define PTR_OFFSET (SIZEOF_POINTER / SIZEOF_INT) // ptr offset by int ptr
-#define ANNDIM 0                                 // ann dim
-#define NNEUR 1                                  // num_neurous1
-#define OUTB1 2                                  // bias for output layer
-#define EPT 3                                    // empty
-#define PTRC 4                                   // pointer of c
-#define PTRW0 (PTRC + PTR_OFFSET)                // pointer of w0 of type0
-#define PTRB0 (PTRW0 + PTR_OFFSET)               // pointer of b0 of type0
-#define PTRW1 (PTRB0 + PTR_OFFSET)               // pointer of w1 of type0
-#define H_ANN_OFFSET (PTRW1 + PTR_OFFSET)        // ptr offset of head of annmb
+#define SIZEOF_POINTER (UINTPTR_MAX / 255 % 255)
+#define SIZEOF_INT 4
+#define PTR_OFFSET (SIZEOF_POINTER / SIZEOF_INT)
+#define ANNDIM 0
+#define NNEUR 1
+#define OUTB1 2
+#define EPT 3
+#define PTRC 4
+#define PTRW0 (PTRC + PTR_OFFSET)
+#define PTRB0 (PTRW0 + PTR_OFFSET)
+#define PTRW1 (PTRB0 + PTR_OFFSET)
+#define H_ANN_OFFSET (PTRW1 + PTR_OFFSET)
 
 #define FLT_PTR(m) ((float*)*((uintptr_t*)(m)))
+
+static_assert(PTR_OFFSET <= 2, "PTRQS must not overlap SMOOTH_CUTOFF");
+static_assert(
+  (H_PAR_OFFSET * SIZEOF_INT) % alignof(uintptr_t) == 0,
+  "H_PAR_OFFSET must preserve pointer alignment");
 
 class ILP_NEP : public Potential
 {
 public:
   struct ParaMB {
-    int version = 4;            // NEP version
-    float rc_radial = 0.0f;     // radial cutoff
-    float rc_angular = 0.0f;    // angular cutoff
-    float rcinv_radial = 0.0f;  // inverse of the radial cutoff
-    float rcinv_angular = 0.0f; // inverse of the angular cutoff
+    int version = 4;
+    int smooth_cutoff = 1;
+    float rc_radial = 0.0f;
+    float rc_angular = 0.0f;
+    float rcinv_radial = 0.0f;
+    float rcinv_angular = 0.0f;
     int MN_radial = 200;
     int MN_angular = 100;
-    int n_max_radial = 0;  // n_radial = 0, 1, 2, ..., n_max_radial
-    int n_max_angular = 0; // n_angular = 0, 1, 2, ..., n_max_angular
-    int L_max = 0;         // l = 0, 1, 2, ..., L_max
+    int n_max_radial = 0;
+    int n_max_angular = 0;
+    int L_max = 0;
     int has_q_222 = 0;
     int has_q_1111 = 0;
     int has_q_112 = 0;
@@ -134,56 +138,52 @@ public:
   };
 
   struct ANN {
-    int dim = 0;          // dimension of the descriptor
-    int num_neurons1 = 0; // number of neurons in the 1st hidden layer
-    int num_para = 0;     // number of parameters
-    int num_para_ann = 0; // number of parameters for the ANN part
+    int dim = 0;
+    int num_neurons1 = 0;
+    int num_para = 0;
+    int num_para_ann = 0;
   };
 
   ILP_NEP(FILE*, FILE*, int, int);
   virtual ~ILP_NEP(void);
-  void compute(
-    const int number_of_atoms,
-    Box& box,
-    const GPU_Vector<int>& type,
-    const GPU_Vector<double>& position,
-    GPU_Vector<double>& potential,
-    GPU_Vector<double>& force,
-    GPU_Vector<double>& virial,
-    const std::vector<Group>& group,
-    const float) override;
 
 protected:
+  void compute_forces(
+    const Force_Domain& domain,
+    const Candidate_List& candidates,
+    const Force_Context& context) override;
+
   ILP_Para ilp_para_;
   ILP_Data ilp_data_;
 
 private:
+  void resize_workspace(int num_atoms);
+  void update_neighbors(
+    const Force_Domain& domain,
+    const Candidate_List& candidates,
+    const ILP_Layers& layers,
+    const int* nep_group);
   GPU_Vector<ILP_NEP_Status> neighbor_error_;
-  int num_nep_ = 0;           // number of NEP file
-  int max_MN_angular_ = 0;    // max of parambs_[i].MN_angular
-  int max_MN_radial_ = 0;     // max of parambs_[i].MN_radial
-  int max_n_max_angular_ = 0; // max of parambs_[i].n_max_angular
-  int max_dim_ = 0;           // max of annmbs_[i].dim
+  int num_nep_ = 0;
+  int max_MN_angular_ = 0;
+  int max_MN_radial_ = 0;
+  int max_n_max_angular_ = 0;
+  int max_dim_ = 0;
   std::vector<ParaMB> parambs_;
   std::vector<ANN> annmbs_;
   GPU_Vector<double> energy_reference_;
-  char* h_parambs_;               // pointer to the head of parambs_ in gpu
-  char* h_annmbs_;                // pointer to the head of annmbs_ in gpu
-  std::vector<int> nep_map_cpu_;  // map nep group to nep parameters (cpu)
-  GPU_Vector<int> nep_map_;       // map nep group to nep parameters (gpu)
-  std::vector<int> type_map_cpu_; // map ilp type to nep type (cpu)
-  GPU_Vector<int> type_map_;      // map ilp type to nep type (gpu)
+  char* h_parambs_;
+  char* h_annmbs_;
+  std::vector<int> nep_map_cpu_;
+  GPU_Vector<int> nep_map_;
+  std::vector<int> type_map_cpu_;
+  GPU_Vector<int> type_map_;
   NEP_Data_ nep_data_;
 
-  // two group methods for ilp and nep
   int ilp_group_method_ = 0;
   int ilp_sub_group_method_ = 0;
   int nep_group_method_ = 0;
 
-  // true if element type is in the sublayer
-  GPU_Vector<bool> sublayer_flag_gpu_;
-
-  // save max nep rcut to make sure pbc
   float max_nep_rc_ = 0.0f;
 };
 

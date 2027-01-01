@@ -1,0 +1,45 @@
+/*
+    Copyright 2017 Zheyong Fan and GPUMD development team
+    This file is part of GPUMD.
+    GPUMD is free software: you can redistribute it and/or modify
+    it under the terms of the GNU Lesser General Public License as published by
+    the Free Software Foundation, either version 3 of the License, or
+    (at your option) any later version.
+    GPUMD is distributed in the hope that it will be useful,
+    but WITHOUT ANY WARRANTY; without even the implied warranty of
+    MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
+    GNU Lesser General Public License for more details.
+    You should have received a copy of the GNU Lesser General Public License
+    along with GPUMD.  If not, see <https://www.gnu.org/licenses/>.
+*/
+
+#pragma once
+#include "pppm.cuh"
+
+class PPPM_VDW
+{
+public:
+  void initialize(
+    const float alpha_input,
+    const bool has_charge_input,
+    const bool need_peratom_virial_input,
+    const double mesh_spacing_input);
+  void find_force(
+    const Force_Domain& domain,
+    const GPU_Vector<float>& charge,
+    const GPU_Vector<float>& sqrt_c6,
+    GPU_Vector<float>& D_real,
+    GPU_Vector<float>& D_sqrt_c6);
+
+private:
+  PPPM::Para para_ = {};
+  bool has_charge_ = false;
+  double mesh_spacing_ = 1.0;
+  bool need_peratom_virial_ = false;
+  GPU_Vector<float> G_charge_;
+  GPU_Vector<float> G_vdw_;
+  GPU_Vector<float> G_vdw_virial_;
+  GPU_Vector<gpufftComplex> mesh_charge_;
+  GPU_Vector<gpufftComplex> mesh_vdw_;
+  PPPM::Workspace work_;
+};

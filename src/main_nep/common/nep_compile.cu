@@ -167,7 +167,7 @@ bool compile_cubin(
   cubin.resize(cubin_size);
   return check_nvrtc(nvrtcGetCUBIN(program.handle, cubin.data()), "nvrtcGetCUBIN");
 }
-} // namespace
+}
 
 struct NEP_Compile::Impl {
   struct Module {
@@ -295,7 +295,6 @@ NEP_Compile::NEP_Compile(const NEP_Compile_Config& config)
   DeviceGuard guard;
   impl_->modules.resize(device_count);
   for (int device = 0; device < device_count; ++device) {
-    // Before CUDA 12, cudaSetDevice alone does not initialize the primary context.
     if (
       !guard.select(device) ||
       !check_runtime(

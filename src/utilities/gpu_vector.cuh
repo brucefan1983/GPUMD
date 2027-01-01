@@ -19,6 +19,7 @@
 #include "gpu_macro.cuh"
 #include <algorithm>
 #include <limits>
+#include <vector>
 
 namespace
 {
@@ -29,7 +30,7 @@ void __global__ gpu_fill(const int size, const T value, T* data)
   if (i < size)
     data[i] = value;
 }
-} // anonymous namespace
+}
 
 template <typename T>
 class GPU_Vector
@@ -47,9 +48,13 @@ public:
   GPU_Vector& operator=(const GPU_Vector&) = delete;
 
   GPU_Vector(GPU_Vector&& other) noexcept
-    : size_(other.size_), data_(other.data_), device_id_(other.device_id_)
+    : size_(other.size_),
+      capacity_(other.capacity_),
+      data_(other.data_),
+      device_id_(other.device_id_)
   {
     other.size_ = 0;
+    other.capacity_ = 0;
     other.data_ = nullptr;
     other.device_id_ = -1;
   }
@@ -59,9 +64,11 @@ public:
     if (this != &other) {
       clear();
       size_ = other.size_;
+      capacity_ = other.capacity_;
       data_ = other.data_;
       device_id_ = other.device_id_;
       other.size_ = 0;
+      other.capacity_ = 0;
       other.data_ = nullptr;
       other.device_id_ = -1;
     }
@@ -78,6 +85,7 @@ public:
       CHECK(gpuGetDevice(&device_id_));
       CHECK(gpuMalloc((void**)&data_, size * sizeof(T)));
       size_ = size;
+      capacity_ = size;
     }
   }
 
@@ -85,6 +93,25 @@ public:
   {
     resize(size);
     fill(value);
+  }
+
+  void resize_reuse(const size_t size)
+  {
+    if (size > capacity_) {
+      resize(size);
+    } else if (size > 0) {
+      int current_device;
+      CHECK(gpuGetDevice(&current_device));
+      if (current_device != device_id_)
+        resize(size);
+    }
+    size_ = size;
+  }
+
+  void assign(const std::vector<T>& values)
+  {
+    resize_reuse(values.size());
+    copy_from_host(values.data());
   }
 
   void copy_from_host(const T* h_data) { copy_from_host(h_data, size_, 0); }
@@ -97,7 +124,6 @@ public:
       CHECK(gpuMemcpy(data_ + offset, h_data, size * sizeof(T), gpuMemcpyHostToDevice));
   }
 
-  // Page-locked host memory is required for overlap with device work.
   void copy_from_host_async(const T* h_data, const gpuStream_t stream)
   {
     copy_from_host_async(h_data, size_, stream);
@@ -123,17 +149,18 @@ public:
       CHECK(gpuMemcpyAsync(data_, d_data, size_ * sizeof(T), gpuMemcpyDeviceToDevice, stream));
   }
 
-  void copy_to_host(T* h_data) { copy_to_host(h_data, size_, 0); }
+  void copy_to_host(T* h_data) const { copy_to_host(h_data, size_, 0); }
 
-  void copy_to_host(T* h_data, const size_t size) { copy_to_host(h_data, size, 0); }
+  void copy_to_host(T* h_data, const size_t size) const { copy_to_host(h_data, size, 0); }
 
-  void copy_to_host(T* h_data, const size_t size, const size_t offset)
+  void copy_to_host(T* h_data, const size_t size, const size_t offset) const
   {
-    if (valid_copy(h_data, size, offset))
+    if (valid_copy(h_data, size, offset)) {
       CHECK(gpuMemcpy(h_data, data_ + offset, size * sizeof(T), gpuMemcpyDeviceToHost));
+      check_gpu_errors();
+    }
   }
 
-  // Page-locked host memory is required for overlap with device work.
   void copy_to_host_async(T* h_data, const gpuStream_t stream)
   {
     copy_to_host_async(h_data, size_, stream);
@@ -177,11 +204,12 @@ public:
 
   size_t size() const { return size_; }
   int device_id() const { return device_id_; }
-  T const* data() const { return data_; }
-  T* data() { return data_; }
+  T const* data() const { return size_ ? data_ : nullptr; }
+  T* data() { return size_ ? data_ : nullptr; }
 
 private:
   size_t size_ = 0;
+  size_t capacity_ = 0;
   T* data_ = nullptr;
   int device_id_ = -1;
 
@@ -198,11 +226,10 @@ private:
       data_ = nullptr;
     }
     size_ = 0;
+    capacity_ = 0;
     device_id_ = -1;
   }
 
-  // Only the range within this vector is known. The caller owns the external
-  // buffer and is responsible for its extent, lifetime and stream ordering.
   bool valid_copy(const T* ptr, const size_t size, const size_t offset = 0) const
   {
     if (offset > size_ || size > size_ - offset) {

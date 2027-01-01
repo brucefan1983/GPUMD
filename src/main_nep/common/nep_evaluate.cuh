@@ -84,13 +84,14 @@ struct NEP_Compiled_Evaluation {
 };
 
 struct NEP_Descriptor_Parameters {
-  float rc_radial[NUM_ELEMENTS];  // radial cutoff
-  float rc_angular[NUM_ELEMENTS]; // angular cutoff
+  float rc_radial[NUM_ELEMENTS];
+  float rc_angular[NUM_ELEMENTS];
+  int smooth_cutoff = 1;
   int basis_size_radial = 0;
   int basis_size_angular = 0;
-  int n_max_radial = 0;  // n_radial = 0, 1, 2, ..., n_max_radial
-  int n_max_angular = 0; // n_angular = 0, 1, 2, ..., n_max_angular
-  int L_max = 0;         // l = 1, 2, ..., L_max
+  int n_max_radial = 0;
+  int n_max_angular = 0;
+  int L_max = 0;
   int dim_angular;
   int has_q_222;
   int has_q_1111;
@@ -104,26 +105,23 @@ struct NEP_Descriptor_Parameters {
 };
 
 struct NEP_ANN {
-  int dim = 0;                   // full ANN input dimension
-  int num_neurons1 = 0;          // number of neurons in the hidden layer
-  int one_ann_no_bias = 0;       // number of parameters in the ANN without bias
-  const float* wb[NUM_ELEMENTS]; // weights and biases for the hidden layer
-  const float* b;                // bias for the output layer
-  const float* c;                // for elements in descriptor
+  int dim = 0;
+  int num_neurons1 = 0;
+  int one_ann_no_bias = 0;
+  const float* wb[NUM_ELEMENTS];
+  const float* b;
+  const float* c;
 };
 
 struct NEP_Data {
-  GPU_Vector<float> descriptors; // descriptors
-  GPU_Vector<float> Fp;          // gradient of descriptors
+  GPU_Vector<float> descriptors;
+  GPU_Vector<float> Fp;
   GPU_Vector<float> sum_fxyz;
-  GPU_Vector<float> parameters; // parameters to be optimized
+  GPU_Vector<float> parameters;
 };
 
 void bind_nep_parameters(int num_types, const float* parameters, NEP_ANN& ann);
 
-// Callers select the device and prepare its neighbor list before evaluation.
-// N comes from the active dataset; data may have capacity for a larger batch.
-// Structural descriptor dimensions are independent of the full ANN dimension.
 void compute_nep_descriptors(
   const NEP_Descriptor_Parameters& paramb,
   const float* c,

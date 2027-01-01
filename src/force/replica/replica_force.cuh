@@ -13,63 +13,59 @@
     along with GPUMD.  If not, see <https://www.gnu.org/licenses/>.
 */
 
-/*----------------------------------------------------------------------------80
-Force evaluation of the replicas on one GPU.
-
-Replica dynamics supports one energy NEP or qNEP model. Each replica is
-evaluated on its own stream: an energy NEP keeps one model per GPU with one
-workspace per stream, and a qNEP keeps one model per stream.
-------------------------------------------------------------------------------*/
-
 #pragma once
+#include "force/single_potential.cuh"
 #include "model/box.cuh"
 #include "utilities/gpu_vector.cuh"
-#include <map>
 #include <memory>
 #include <string>
 
-class NEP_Replica;
-class NEP_Charge_Replica;
+struct Force_Domain;
+
+void prepare_replica_force(const Force_Domain& domain, double* position);
+
+struct NEP_Model;
+class NEP_Charge_Model;
+class NEP_Charge_VDW_Model;
 class RunInput;
+
+Potential_Model read_replica_potential(
+  std::vector<std::string>& tokens,
+  const RunInput& run_input,
+  const Atom& atom,
+  const std::vector<Group>& group,
+  unsigned long long& hash);
+
+struct Replica_Model {
+  Replica_Model();
+  ~Replica_Model();
+  void initialize(
+    const Potential_Model& model, const std::string& filename, const RunInput& input, bool verbose);
+
+  std::unique_ptr<const NEP_Model> energy_nep;
+  std::unique_ptr<const NEP_Charge_Model> charge_nep;
+  std::unique_ptr<const NEP_Charge_VDW_Model> vdw_nep;
+};
 
 class Replica_Force
 {
 public:
-  Replica_Force();
-  ~Replica_Force();
-
-  // potential_file is the file of the potential command of run.in; verbose prints the
-  // model information (once for all GPUs).
+  explicit Replica_Force(const std::vector<Group>& group) : group_(group) {}
   void initialize(
-    const std::string& potential_file,
+    const Replica_Model& shared,
+    const Potential_Model& model,
+    const std::vector<std::string>& tokens,
     const Box& box,
-    const int number_of_atoms,
-    const RunInput& run_input,
-    const bool verbose);
-  void clear();
-  bool is_charge_nep() const { return model_type_ == Model_Type::charge_nep; }
-
-  // Allocates the per-stream state; compute() requires it.
-  void prepare_stream(const gpuStream_t stream);
-
-  // Wraps positions into the box and evaluates potential, force and virial on a stream.
-  void compute(
-    const int number_of_atoms,
-    Box& box,
-    GPU_Vector<double>& position_per_atom,
-    GPU_Vector<int>& type,
-    GPU_Vector<double>& potential_per_atom,
-    GPU_Vector<double>& force_per_atom,
-    GPU_Vector<double>& virial_per_atom,
-    const gpuStream_t stream);
+    Atom& atom,
+    const RunInput& input,
+    gpuStream_t stream,
+    bool verbose);
+  void compute(Box& box, Atom& atom, gpuStream_t stream);
+  double domain_cutoff() const { return potential_->domain_cutoff(); }
+  void reset_state();
 
 private:
-  enum class Model_Type { none, energy_nep, charge_nep };
-  Model_Type model_type_ = Model_Type::none;
-  std::unique_ptr<NEP_Replica> energy_nep_;
-  std::map<gpuStream_t, std::unique_ptr<NEP_Charge_Replica>> charge_neps_;
-  std::string potential_file_;
-  int number_of_atoms_ = 0;
-  const RunInput* run_input_ = nullptr;
-  bool verbose_ = false;
+  const std::vector<Group>& group_;
+  std::unique_ptr<Potential> potential_;
+  bool wrap_ = true;
 };

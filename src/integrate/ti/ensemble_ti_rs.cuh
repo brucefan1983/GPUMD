@@ -14,7 +14,7 @@
 */
 
 #pragma once
-#include "integrate/ensemble_mttk.cuh"
+#include "integrate/ensemble/ensemble_mttk.cuh"
 #include "model/box.cuh"
 #include "utilities/common.cuh"
 #include "utilities/error.cuh"

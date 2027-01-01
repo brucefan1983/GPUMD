@@ -13,29 +13,6 @@
     along with GPUMD.  If not, see <https://www.gnu.org/licenses/>.
 */
 
-/*----------------------------------------------------------------------------80
-Analytic Hessian for NEP potentials.
-
-Computes d^2E / dx_i dx_j analytically from the NEP descriptor chain:
-  E = ANN(q),  q = f(positions)
-
-The Hessian has two terms (chain rule):
-  H_ij = sum_d,d' (d^2E/dq_d dq_d') * (dq_d/dx_i) * (dq_d'/dx_j)
-       + sum_d     (dE/dq_d)         * (d^2q_d / dx_i dx_j)
-
-All position, force, and Cartesian Hessian indices use GPUMD's SoA ordering:
-axis * N + atom.  Atom-major ordering is an export-layer concern only.
-
-The current implementation covers radial, angular, radial-angular ANN cross,
-and NEP ZBL terms, including periodic images in small boxes. Angular derivatives
-are prepared once per center-neighbor-n tuple and reused by staged pair and
-radial-angular kernels. Failures return false with a specific error.
-Finite matrices failing numerical diagnostics remain available to the caller.
-
-This module is analytic only: there is no finite-difference fallback here.
-The Hessian command rejects configurations with DFT-D3 enabled.
-------------------------------------------------------------------------------*/
-
 #pragma once
 #include "nep_hessian_diagnostics.cuh"
 #include "utilities/gpu_vector.cuh"
@@ -50,8 +27,8 @@ bool compute_nep_analytic_hessian(
   const NEP_Hessian_Model& model,
   const Box& box,
   const Atom& atom,
-  std::vector<double>& hessian_soa, // 3N x 3N, row-major SoA
-  std::vector<double>& force_soa,   // 3N, component * N + atom
+  std::vector<double>& hessian_soa,
+  std::vector<double>& force_soa,
   double& pe_out,
   nep_hessian::Diagnostics& diagnostics,
   std::string& error,

@@ -14,13 +14,15 @@
 */
 
 /*----------------------------------------------------------------------------80
-Parallel replica dynamics for infrequent-event systems. Basin identities are
-defined by FIRE quenches and an atom-displacement event criterion.
+Reference for the discrete-time parallel replica clock:
+  D. Aristoff, T. Lelièvre, and G. Simpson, Appl. Math. Res. Express 2014, 332 (2014).
+  https://doi.org/10.1093/amrx/abu005
 
 Major contributors:
   Wenhao Luo: Initial implementation.
 ------------------------------------------------------------------------------*/
 
+#include "measure/dump/xyz_output.cuh"
 #include "minimize/minimizer_fire_replica.cuh"
 #include "model/read_xyz.cuh"
 #include "replica.cuh"
@@ -98,41 +100,38 @@ void PRD_Config::parse(
       parse_replicas_option(command, i, 1, "PRD", replicas, replicas_per_gpu);
     } else if (command[i] == "event" || command[i] == "event_interval") {
       if (
-        ++i >= command.size() || !is_valid_int(command[i].c_str(), &event_interval) ||
-        event_interval <= 0)
+        ++i >= command.size() || !is_valid_int(command[i], &event_interval) || event_interval <= 0)
         PRINT_INPUT_ERROR("PRD event interval should be a positive integer.");
       ++i;
     } else if (command[i] == "dephase") {
-      if (
-        ++i >= command.size() || !is_valid_int(command[i].c_str(), &dephase_steps) ||
-        dephase_steps < 0)
+      if (++i >= command.size() || !is_valid_int(command[i], &dephase_steps) || dephase_steps < 0)
         PRINT_INPUT_ERROR("PRD dephase requires one non-negative step count.");
       ++i;
       int extra_steps = 0;
-      if (i < command.size() && is_valid_int(command[i].c_str(), &extra_steps))
+      if (i < command.size() && is_valid_int(command[i], &extra_steps))
         PRINT_INPUT_ERROR("PRD dephase accepts exactly one step count.");
     } else if (command[i] == "correlate" || command[i] == "correlation") {
       if (
-        ++i >= command.size() || !is_valid_int(command[i].c_str(), &correlation_steps) ||
+        ++i >= command.size() || !is_valid_int(command[i], &correlation_steps) ||
         correlation_steps < 0)
         PRINT_INPUT_ERROR("PRD correlation steps should be a non-negative integer.");
       ++i;
     } else if (command[i] == "distance" || command[i] == "event_distance") {
       if (
-        ++i >= command.size() || !is_valid_real(command[i].c_str(), &event_distance) ||
+        ++i >= command.size() || !is_valid_real(command[i], &event_distance) ||
         event_distance <= 0.0)
         PRINT_INPUT_ERROR("PRD event distance should be a positive real number.");
       ++i;
     } else if (command[i] == "quench") {
       if (
-        ++i >= command.size() || !is_valid_real(command[i].c_str(), &quench_force_tolerance) ||
+        ++i >= command.size() || !is_valid_real(command[i], &quench_force_tolerance) ||
         quench_force_tolerance <= 0.0 || ++i >= command.size() ||
-        !is_valid_int(command[i].c_str(), &quench_steps) || quench_steps <= 0)
+        !is_valid_int(command[i], &quench_steps) || quench_steps <= 0)
         PRINT_INPUT_ERROR("PRD quench requires a positive force tolerance and step count.");
       ++i;
     } else if (command[i] == "max_dephase_retries") {
       if (
-        ++i >= command.size() || !is_valid_int(command[i].c_str(), &maximum_dephase_retries) ||
+        ++i >= command.size() || !is_valid_int(command[i], &maximum_dephase_retries) ||
         maximum_dephase_retries <= 0)
         PRINT_INPUT_ERROR("PRD max_dephase_retries should be a positive integer.");
       ++i;
@@ -154,7 +153,6 @@ void PRD_Config::parse(
     PRINT_INPUT_ERROR("PRD requires replicas, event, dephase, correlate, and distance.");
 
   if (!dump_command.empty()) {
-    // The interval is ignored: the event trajectory has the quenched basins.
     int dump_interval = 0;
     bool dump_velocity = false;
     parse_dump_xyz(dump_command, "PRD", false, dump_interval, dump_prefix, dump_velocity);
@@ -252,7 +250,7 @@ const char* phase_name(const PRD_Phase phase)
   return "correlation";
 }
 
-class PRD_Driver
+class PRD_Driver : private Replica_Runtime::Slot_Initializer
 {
 public:
   PRD_Driver(
@@ -261,13 +259,12 @@ public:
     Atom& source_atom,
     Box& source_box,
     std::vector<Group>& source_group);
-  ~PRD_Driver();
+  ~PRD_Driver() override;
 
   void run();
 
 private:
   PRD_Config config_;
-  const std::vector<std::vector<std::string>>& potential_commands_;
   const std::vector<std::string>& ensemble_command_;
   std::string kspace_method_;
   Atom& source_atom_;
@@ -286,6 +283,7 @@ private:
   int correlation_winner_ = -1;
   int correlation_quiet_steps_ = 0;
   FILE* event_file_ = nullptr;
+  XYZ_Output trajectory_;
   FILE* trajectory_file_ = nullptr;
   bool trajectory_had_content_ = false;
   Replica_Runtime runtime_;
@@ -296,7 +294,7 @@ private:
   std::mt19937 dephase_rng_;
 
   void validate_input();
-  void initialize_slot(Replica_Slot& slot);
+  void initialize_slot(Replica_Slot& slot) override;
   void initialize_runtime();
   void initialize_basin();
   void open_output();
@@ -305,6 +303,7 @@ private:
   std::vector<int> all_replicas() const;
   void save_hot(const std::vector<int>& replica_ids);
   void restore_hot(const std::vector<int>& replica_ids);
+  void quench_slot(int replica_id);
   void quench(const std::vector<int>& replica_ids);
   std::vector<int> detect_events(const std::vector<int>& replica_ids);
   void broadcast_basin(int replica_id);
@@ -331,15 +330,14 @@ PRD_Driver::PRD_Driver(
   Atom& source_atom,
   Box& source_box,
   std::vector<Group>& source_group)
-  : potential_commands_(input.potential_commands),
-    ensemble_command_(input.ensemble_command),
+  : ensemble_command_(input.ensemble_command),
     kspace_method_(input.kspace_method),
     source_atom_(source_atom),
     source_box_(source_box),
     time_step_(input.time_step),
     number_of_steps_(input.number_of_steps),
-    runtime_(
-      input.model_commands, run_input, source_atom, source_box, source_group, input.time_step)
+    potential_hash_(input.potential_hash),
+    runtime_(input, run_input, source_atom, source_box, source_group)
 {
   config_.parse(input.multi_replica_command, input.dump_xyz_command);
 }
@@ -380,7 +378,6 @@ void PRD_Driver::validate_input()
     config_.event_distance >= 0.5 * minimum_periodic_thickness)
     PRINT_INPUT_ERROR("PRD event distance should be less than half the shortest "
                       "periodic box thickness.");
-  potential_hash_ = validate_potential(potential_commands_, source_box_, "PRD", kspace_method_);
   double final_temperature = 0.0;
   parse_nvt_bdp(ensemble_command_, "PRD", temperature_, final_temperature, temperature_coupling_);
   if (!values_match(temperature_, final_temperature))
@@ -400,8 +397,6 @@ void PRD_Driver::validate_input()
     }
   } else {
     dephase_rng_.seed(config_.internal_seed + 2003U);
-    // A fresh reference trajectory must decorrelate before its first
-    // accelerated exit, just as it does after every subsequent exit.
     if (config_.correlation_steps > 0) {
       phase_ = PRD_Phase::correlation;
       correlation_winner_ = 0;
@@ -463,8 +458,6 @@ void PRD_Driver::initialize_slot(Replica_Slot& slot)
   }
   slot.atom.velocity_per_atom.copy_from_host_async(
     slot.atom.cpu_velocity_per_atom.data(), slot.stream.get());
-  // Finish reading the host buffer before initialization returns, for both
-  // freshly sampled velocities and velocities restored from a restart.
   slot.stream.synchronize();
 
   slot.thermostat.reset(new Ensemble_BDP_Replica(temperature_, temperature_coupling_));
@@ -482,9 +475,7 @@ void PRD_Driver::initialize_slot(Replica_Slot& slot)
 
 void PRD_Driver::initialize_runtime()
 {
-  runtime_.initialize(config_.replicas, config_.replicas_per_gpu, [this](Replica_Slot& slot) {
-    initialize_slot(slot);
-  });
+  runtime_.initialize(config_.replicas, config_.replicas_per_gpu, *this);
   runtime_.start_workers();
 }
 
@@ -514,7 +505,7 @@ void PRD_Driver::close_output()
     event_file_ = nullptr;
   }
   if (trajectory_file_) {
-    fclose(trajectory_file_);
+    close_xyz(trajectory_file_);
     trajectory_file_ = nullptr;
   }
 }
@@ -541,19 +532,22 @@ void PRD_Driver::restore_hot(const std::vector<int>& replica_ids)
   runtime_.compute_forces_selected(replica_ids);
 }
 
+void PRD_Driver::quench_slot(const int replica_id)
+{
+  Replica_Slot& slot = *runtime_.slots()[replica_id];
+  CHECK(gpuSetDevice(slot.device_id));
+  PRD_Slot_Data& data = *slot_data_[replica_id];
+  slot.force.reset_state();
+  data.quench_result =
+    data.minimizer.compute(slot.force, slot.box, slot.atom, slot.stream.get(), false);
+}
+
 void PRD_Driver::quench(const std::vector<int>& replica_ids)
 {
   std::vector<std::thread> threads;
   threads.reserve(replica_ids.size());
-  for (const int replica_id : replica_ids) {
-    threads.emplace_back([this, replica_id] {
-      Replica_Slot& slot = *runtime_.slots()[replica_id];
-      CHECK(gpuSetDevice(slot.device_id));
-      PRD_Slot_Data& data = *slot_data_[replica_id];
-      data.quench_result =
-        data.minimizer.compute(runtime_.force(slot), slot.box, slot.atom, slot.stream.get(), false);
-    });
-  }
+  for (const int replica_id : replica_ids)
+    threads.emplace_back(&PRD_Driver::quench_slot, this, replica_id);
   for (std::thread& thread : threads)
     thread.join();
 
@@ -620,6 +614,7 @@ void PRD_Driver::broadcast_hot_position(const int replica_id)
 
   for (Replica_Slot* slot : runtime_.slots()) {
     CHECK(gpuSetDevice(slot->device_id));
+    slot->force.reset_state();
     slot->atom.position_per_atom.copy_from_host_async(hot_position_.data(), slot->stream.get());
   }
   for (Replica_Slot* slot : runtime_.slots())
@@ -673,8 +668,6 @@ void PRD_Driver::randomize_velocities(const std::vector<int>& replica_ids)
     slot.atom.velocity_per_atom.copy_from_host_async(
       slot.atom.cpu_velocity_per_atom.data(), slot.stream.get());
   }
-  // Each slot owns its host buffer. Complete all uploads before returning so
-  // later sampling or restart output can safely overwrite those buffers.
   for (const int replica_id : replica_ids)
     runtime_.slots()[replica_id]->stream.synchronize();
 }
@@ -697,8 +690,6 @@ void PRD_Driver::dephase()
   while (!pending.empty()) {
     if (++retries > config_.maximum_dephase_retries)
       PRINT_INPUT_ERROR("PRD dephasing exceeded max_dephase_retries.");
-    // Refresh velocities once per attempt, then evolve continuously through
-    // the event checks. Only escaped replicas restart from dephase_start.
     randomize_velocities(pending);
     std::vector<int> active = pending;
     std::vector<int> retry;
@@ -740,12 +731,6 @@ Search_Result PRD_Driver::search_block(const std::vector<int>& replica_ids, cons
   if (replica_ids.empty() || maximum_steps <= 0)
     PRINT_INPUT_ERROR("Invalid PRD event-search block.");
 
-  // Discrete-time ParRep on the chain observed at block ends (Aristoff,
-  // Lelievre, Simpson 2014 with time step = block length). Every replica uses
-  // the same stopping rule: it has escaped if its quenched block-end state is
-  // outside the basin. Excursions that return within a block are ignored for
-  // all replicas alike, so no replay is needed. Use event_interval 1 for
-  // step-resolved escapes.
   runtime_.advance_selected(replica_ids, maximum_steps);
   save_hot(replica_ids);
   quench(replica_ids);
@@ -758,7 +743,6 @@ Search_Result PRD_Driver::search_block(const std::vector<int>& replica_ids, cons
     return result;
   }
 
-  // Serialize the block in replica-ID order: the lowest escaped index wins.
   result.event = true;
   result.winner = *std::min_element(candidates.begin(), candidates.end());
   result.coincident = static_cast<int>(candidates.size());
@@ -808,16 +792,9 @@ void PRD_Driver::write_event_trajectory(const int replica_id, const bool correla
     replica_id < 0 ? 1 : 0);
   write_xyz_box(trajectory_file_, source_box_, 17);
   fprintf(trajectory_file_, "Properties=species:S:1:pos:R:3\n");
-  for (int atom = 0; atom < number_of_atoms; ++atom) {
-    fprintf(
-      trajectory_file_,
-      "%s %.17g %.17g %.17g\n",
-      source_atom_.get_symbol(atom).c_str(),
-      basin_position_[atom],
-      basin_position_[atom + number_of_atoms],
-      basin_position_[atom + 2 * number_of_atoms]);
-  }
-  fflush(trajectory_file_);
+  trajectory_.begin(number_of_atoms, source_atom_.type_symbols, source_atom_.cpu_type, 17);
+  trajectory_.add(basin_position_.data(), 3);
+  trajectory_.write(trajectory_file_);
 }
 
 void PRD_Driver::accept_event(const Search_Result& result, const bool correlated)
@@ -881,17 +858,12 @@ void PRD_Driver::write_restart_basin() const
     "dynamics_step=%lld clock_step=%lld\n",
     global_dynamics_step(),
     clock_);
-  for (int atom = 0; atom < number_of_atoms; ++atom) {
-    fprintf(
-      file,
-      "%s %.17g %.17g %.17g %.17g\n",
-      source_atom_.get_symbol(atom).c_str(),
-      basin_position_[atom],
-      basin_position_[atom + number_of_atoms],
-      basin_position_[atom + 2 * number_of_atoms],
-      source_atom_.cpu_mass[atom]);
-  }
-  fclose(file);
+  XYZ_Output xyz;
+  xyz.begin(number_of_atoms, source_atom_.type_symbols, source_atom_.cpu_type, 17);
+  xyz.add(basin_position_.data(), 3);
+  xyz.mass(source_atom_.cpu_mass.data());
+  xyz.write(file);
+  close_xyz(file);
 }
 
 void PRD_Driver::write_restart_metadata() const
@@ -1043,7 +1015,6 @@ void PRD_Driver::read_restart_metadata()
   read_restart_value(input, "PRD", "potential_hash", stored_hash);
   if (stored_hash != potential_hash_)
     PRINT_INPUT_ERROR("PRD restart potential file does not match the input.");
-  // The method, followed by the PPPM spacing when it is given in run.in.
   if (read_restart_line(input, "PRD", "kspace") != kspace_method_)
     PRINT_INPUT_ERROR("PRD restart kspace does not match the input.");
 
@@ -1112,10 +1083,6 @@ void PRD_Driver::run()
       if (!result.event)
         continue;
 
-      // Count complete rounds plus the successful replica's position in the
-      // last round, in units of the block length s: s * (N * (tau - 1) + K),
-      // with K numbered from 1. See Aristoff, Lelievre, Simpson (2014),
-      // arXiv:1401.4500. The block-end chain makes the step equal to s.
       clock_ -= static_cast<long long>(result.steps) * (config_.replicas - (result.winner + 1));
 
       accept_event(result, false);
@@ -1171,7 +1138,7 @@ void PRD_Driver::run()
   close_output();
 }
 
-} // namespace
+}
 
 namespace replica
 {
@@ -1187,4 +1154,4 @@ void run_prd(
   driver.run();
 }
 
-} // namespace replica
+}

@@ -12,20 +12,29 @@ Syntax
 
 ::
 
-  compute_sdc <sample_interval> <Nc> [group <group_method> <group>]
+  compute_sdc <sample_interval> <Nc> [group <grouping_method> <group_id>]
 
 Parameters
 ----------
 
-* ``sample_interval``: Positive integer giving the number of MD steps between velocity samples.
-* ``Nc``: Positive integer giving the number of correlation points, including zero correlation time.
-* ``group <group_method> <group>``: Optional selection of a group defined in :ref:`model.xyz <grouping_methods>`.
-  Without this option, all atoms are included.
+* ``sample_interval`` gives the positive number of MD steps between velocity samples.
+* ``Nc`` sets the positive number of correlation points, including zero lag.
+* ``group`` selects one :ref:`group <grouping_methods>` (default all atoms).
+
+.. _sdc_out:
 
 Output
 ------
 
-Results are written to :ref:`sdc.out <sdc_out>`.
+.. index::
+   single: sdc.out (output file)
+
+Each run appends a ``#`` header and ``Nc`` data rows to ``sdc.out``.
+The header records the command, format version, atom count, cell, sampling interval and column labels.
+
+* Column 1 — correlation time in ps, starting at zero and increasing by the sampling interval.
+* Columns 2–4 — VAC along :math:`x,y,z` in Å²/ps².
+* Columns 5–7 — SDC along :math:`x,y,z` in Å²/ps.
 
 Examples
 --------
@@ -37,5 +46,4 @@ Sample velocities every 5 steps and calculate 200 correlation points for group 1
 Notes
 -----
 
-The run must provide at least ``Nc`` velocity samples.
-Repeat this command before each run that requires the calculation; each run accumulates its own averages.
+Use a fixed :ref:`time step <kw_time_step>` and collect at least ``Nc`` velocity samples per run.

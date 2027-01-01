@@ -15,21 +15,21 @@
 
 #pragma once
 #include "measure/action.cuh"
+#include "measure/transport/correlation.cuh"
 #include "utilities/gpu_vector.cuh"
 class Group;
 
 class SHC : public Action
 {
 public:
-  int group_num;         // number of groups
-  int compute = 0;       // 0 = not computing shc; 1 = computing shc
-  int group_method = -1; // -1 means not using a group method
-  int group_id = 0;      // calculating SHC for atoms in group id
-  int sample_interval;   // sample interval for heat current
-  int Nc;                // number of correlation points
-  int direction;         // transport direction: 0=x; 1=y; 2=z
-  int num_omega;         // number of frequency points
-  double max_omega;      // maximum angular frequency
+  int group_num;
+  int group_method = -1;
+  int group_id = 0;
+  int sample_interval;
+  int Nc;
+  int direction;
+  int num_omega;
+  double max_omega;
 
   SHC(const std::vector<std::string>& tokens, const std::vector<Group>& group);
 
@@ -65,12 +65,7 @@ public:
   void average_k();
 
 private:
-  int num_time_origins_;                         // number of time origins for ensemble average
-  int group_size_;                               // number of atoms in group_id
-  GPU_Vector<double> vx_, vy_, vz_;              // Nc frames of velocity data
-  GPU_Vector<double> sx_, sy_, sz_;              // Nc frames of virial data
-  GPU_Vector<double> ki_negative_, ko_negative_; // The correlation functions K(t) with t < 0
-  GPU_Vector<double> ki_positive_, ko_positive_; // The correlation functions K(t) with t > 0
-  std::vector<double> ki_, ko_;                  // The correlation functions K(t) with all t
-  std::vector<double> shc_i_, shc_o_;            // The SHC(omega)
+  CorrelationHistory history_;
+  std::vector<double> ki_, ko_;
+  std::vector<double> shc_i_, shc_o_;
 };

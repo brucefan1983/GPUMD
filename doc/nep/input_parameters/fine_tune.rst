@@ -5,21 +5,23 @@
 ``fine_tune``
 =================
 
-This keyword instructs :program:`nep` to fine tune a model starting from a foundation model.
+Start training from a foundation model.
 
 Syntax
 ------
 
 ::
 
-  fine_tune <nep_model_file> <nep_restart_file>
+  fine_tune <model_file> <restart_file> [<fine_tune_descriptor>]
 
 Parameters
 ----------
 
-``<nep_model_file>`` is the potential file for the foundation model and ``<nep_restart_file>`` is the restart file for the foundation model.
-The foundation model must contain the same 89 elements in the same order as NEP89.
-All elements specified by ``type`` must be present in the foundation model.
+Supply the matching model and restart files for a foundation model with the 89 elements in NEP89 order.
+List the elements to extract in :ref:`type <kw_type>` and keep the foundation model's architecture in ``nep.in``.
+
+The optional third parameter controls descriptor coefficients.
+Use ``1`` (default) to update them or ``0`` to freeze them.
 
 Output
 ------
@@ -29,35 +31,13 @@ None.
 Examples
 --------
 
-The example below uses the foundation model in ``potentials/nep/nep89_20250409``.
+To fine-tune NEP89 for PbTe, copy the model and restart files from ``potentials/nep/nep89_20250409`` to the training directory.
+The `complete input file <https://github.com/brucefan1983/GPUMD/blob/master/potentials/nep/nep89_20250409/nep.in>`_ starts with::
 
-The hyperparameters that define the architecture of the foundation model cannot be changed and must be repeated in ``nep.in``.
-In this ``nep.in`` template, replace ``type <your types>`` with the number and chemical symbols of the elements to train::
-
-  # for fine-tuning
-  fine_tune nep89_20250409.txt nep89_20250409.restart
-  type <your types>
-
-  # These cannot be changed:
-  version    4
-  zbl        2
-  cutoff     6 5
-  n_max      4 4
-  basis_size 8 8
-  l_max      4 1 1
-  neuron     80
-
-  # These can be changed:
-  lambda_1   0
-  lambda_e   1
-  lambda_f   1
-  lambda_v   1
-  batch      5000
-  population 50
-  save_potential 1000 0 1
-  generation 5000
+  type       2 Te Pb
+  fine_tune  nep89_20250409.txt nep89_20250409.restart
 
 Notes
 -----
 
-None.
+``fine_tune`` takes precedence over :ref:`nep.restart <nep_restart>`. Remove the keyword to resume the fine-tuned run.

@@ -39,18 +39,16 @@ Parameters::Parameters()
   is_generation_set = false;
   is_save_potential_set = false;
   is_output_interval_set = false;
-  prediction = 0;              // not prediction mode
-  lambda_1 = lambda_2 = -1.0f; // automatic regularization
-  batch_size = 1000;           // large enough in most cases
-  population_size = 50;        // almost optimal
-  seed = -1;                   // negative keeps the built-in seeds
-  maximum_generation = 100000; // a good starting point
-  save_potential = 100000;     // write checkpoint nep.txt files at these intervals
-  save_potential_format = 1;   // include time stamp in checkpoint names
-  save_potential_restart = 0;  // do not write checkpoint restart files by default
-  output_interval =
-    100; // write loss.out, nep.txt, nep.restart (and related output) every N generations
-  sigma0 = 0.1f;
+  prediction = 0;
+  lambda_1 = lambda_2 = -1.0f;
+  batch_size = 1000;
+  population_size = 50;
+  seed = -1;
+  maximum_generation = 100000;
+  save_potential = 100000;
+  save_potential_format = 1;
+  save_potential_restart = 0;
+  output_interval = 100;
   int deviceCount;
   CHECK(gpuGetDeviceCount(&deviceCount));
   int population_remainder = population_size % deviceCount;
@@ -82,8 +80,6 @@ bool Parameters::parse_keyword(const char** param, int num_param)
     parse_save_potential(param, num_param);
   } else if (strcmp(param[0], "output_interval") == 0) {
     parse_output_interval(param, num_param);
-  } else if (strcmp(param[0], "sigma0") == 0) {
-    parse_sigma0(param, num_param);
   } else {
     return false;
   }
@@ -272,22 +268,5 @@ void Parameters::parse_output_interval(const char** param, int num_param)
   }
   if (output_interval <= 0) {
     PRINT_INPUT_ERROR("output_interval should be > 0.");
-  }
-}
-
-void Parameters::parse_sigma0(const char** param, int num_param)
-{
-  if (num_param != 2) {
-    PRINT_INPUT_ERROR("sigma0 should have 1 parameter.\n");
-  }
-
-  double sigma0_tmp = 0.0;
-  if (!is_valid_real(param[1], &sigma0_tmp)) {
-    PRINT_INPUT_ERROR("sigma0 should be a number.\n");
-  }
-  sigma0 = sigma0_tmp;
-
-  if (sigma0 < 0.01f || sigma0 > 0.1f) {
-    PRINT_INPUT_ERROR("sigma0 should be within [0.01, 0.1].");
   }
 }

@@ -34,7 +34,7 @@ structural_radial_basis(int center_type, int neighbor_type, float x, float y, fl
   const float cutoff = get_rc_radial_jit(center_type, neighbor_type);
   const float inverse_cutoff = 1.0f / cutoff;
   float cutoff_value;
-  find_fc(cutoff, inverse_cutoff, distance, cutoff_value);
+  find_fc(cutoff, inverse_cutoff, distance, cutoff_value, SMOOTH_CUTOFF_JIT);
   find_fn(BASIS_SIZE_RADIAL_JIT, inverse_cutoff, distance, cutoff_value, basis);
 }
 
@@ -81,7 +81,6 @@ extern "C" __global__ void spin_structural_radial_descriptor(
         }
       }
     }
-    // Preserve CSR neighbor order in the direct contraction.
     for (int source = 0; source < structural_radial_lanes && first + source < length; ++source) {
 #pragma unroll
       for (int n = 0; n < DIM_RADIAL_JIT; ++n) {
@@ -148,7 +147,8 @@ extern "C" __global__ void spin_structural_radial_force(
       const float cutoff = get_rc_radial_jit(center_type, neighbor_type);
       const float inverse_cutoff = 1.0f / cutoff;
       float cutoff_value, cutoff_derivative;
-      find_fc_and_fcp(cutoff, inverse_cutoff, distance, cutoff_value, cutoff_derivative);
+      find_fc_and_fcp(
+        cutoff, inverse_cutoff, distance, cutoff_value, cutoff_derivative, SMOOTH_CUTOFF_JIT);
       constexpr int basis_storage = BASIS_SIZE_RADIAL_JIT == 0 ? 2 : BASIS_SIZE_RADIAL_JIT + 1;
       float basis[basis_storage], derivative[basis_storage];
       find_fn_and_fnp(
@@ -205,7 +205,6 @@ extern "C" __global__ void spin_structural_radial_force(
 #pragma unroll
   for (int axis = 0; axis < 3; ++axis) {
     virial[atom + axis * count] += center_virial[axis];
-    // The radial kernel initializes the Spin structural shear buffer.
     virial[atom + (axis + 3) * count] = center_virial[axis + 3];
   }
 }
@@ -233,7 +232,6 @@ extern "C" __global__ void spin_structural_angular_descriptor(
   float q[DIM_ANGULAR_JIT] = {0.0f};
 
 #pragma unroll
-  // Share edge geometry and radial basis across five angular channels.
   for (int base = 0; base <= N_MAX_ANGULAR_JIT; base += 5) {
     float sums[5][NUM_ABC_JIT] = {0.0f};
     for (int i1 = 0; i1 < neighbor_number; ++i1) {
@@ -247,7 +245,7 @@ extern "C" __global__ void spin_structural_angular_descriptor(
       const float rc = get_rc_angular_jit(t1, t2);
       const float rcinv = 1.0f / rc;
       float fc12;
-      find_fc(rc, rcinv, d12, fc12);
+      find_fc(rc, rcinv, d12, fc12, SMOOTH_CUTOFF_JIT);
       constexpr int basis_storage = BASIS_SIZE_ANGULAR_JIT == 0 ? 2 : BASIS_SIZE_ANGULAR_JIT + 1;
       float fn12[basis_storage];
       find_fn(BASIS_SIZE_ANGULAR_JIT, rcinv, d12, fc12, fn12);

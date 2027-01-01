@@ -13,7 +13,11 @@
     along with GPUMD.  If not, see <https://www.gnu.org/licenses/>.
 */
 
-// Chengbing Chen: packed forward and transposed spin projections.
+/*----------------------------------------------------------------------------80
+Major contributors:
+  Chengbing Chen: packed forward and transposed spin projections.
+------------------------------------------------------------------------------*/
+
 #pragma once
 #include "utilities/nep_spin/spin_tables.cuh"
 #ifndef __CUDACC_RTC__
@@ -34,7 +38,6 @@ struct alignas(2 * sizeof(Real)) RadialEdge {
   Real value, derivative;
 };
 
-// Each atom/channel owns a tile of consecutive neighbors. Adjacent work groups own adjacent tiles.
 template <int Tile>
 #if defined(__CUDACC__) || defined(__HIPCC__)
 __host__ __device__
@@ -48,7 +51,6 @@ __host__ __device__
 struct Primitive {
   int degree, l, offset;
 };
-// All C and SOC choices with the same L and order use the same spin basis.
 struct PrimitiveBasis {
   Primitive entries[9] = {};
   int count = 0, components = 0, scalars = 0;
@@ -101,9 +103,6 @@ struct Layout {
     spin_components = basis.components;
     local_count = basis.scalars;
     if (!soc) {
-      // Keep the spatial and spin irreps separate: each sector transforms as
-      // D^g(R_space) x D^j(R_spin). Only its full Frobenius norm is invariant.
-      // Degrees with the same spin rank can mix, as can center/neighbor spins.
       dimension = local_count;
       for (int g = 0; g <= l; ++g) {
         for (int j = 0; j <= std::min(l, s); ++j) {
@@ -133,7 +132,6 @@ struct Layout {
                      1.0f});
               ++path_count;
             }
-            // An on-site spin tensor has spatial rank zero only.
             if (g == 0 && p > 0)
               for (int a = 0; a < 2 * j + 1; ++a)
                 centers.push_back({primitive.offset + a, offset + a, p - 1});
@@ -244,7 +242,6 @@ struct alignas(8) ProjectionTerm {
   float weight;
 };
 
-// Fused warps with at most ten density entries per lane can consume sparse rows directly.
 constexpr bool compact_fused_rows(int lanes, int elements, bool fused)
 {
   return lanes == 32 && fused && elements <= 10 * 32;
@@ -256,22 +253,18 @@ struct SpinProjection {
   std::vector<ProjectionRow> rows;
   std::vector<ProjectionTerm> packed;
   std::vector<float> neighbor_weights;
-  std::vector<int> paths; // One candidate-weight index per term, or a center/neighbor pair.
+  std::vector<int> paths;
   SpinProjection(const Layout& layout, const float* weights, bool transpose, bool paired = false)
   {
     const int harmonics = (layout.lmax + 1) * (layout.lmax + 1);
     const int outputs = transpose ? harmonics * layout.spin_components : layout.components;
-    auto density_index = [&](const Term& t) {
-      return t.geometry * layout.spin_components + (t.neighbor ? t.spin : 0);
-    };
     std::vector<std::vector<int>> by_output(outputs);
     for (int t = 0; t < static_cast<int>(layout.terms.size()); ++t) {
       const Term& term = layout.terms[t];
-      const int density =
-        paired ? term.geometry * layout.spin_components + term.spin : density_index(term);
+      const int density = paired ? term.geometry * layout.spin_components + term.spin
+                                 : density_index(term, layout.spin_components);
       by_output[transpose ? density : term.output].push_back(t);
     }
-    // Center and neighbor couplings for a given (geometry, spin, output) use the same moment.
     std::vector<int> partner(paired ? layout.terms.size() : 0, -1);
     if (paired) {
       for (auto& row : by_output) {
@@ -282,14 +275,18 @@ struct SpinProjection {
         for (int t : row) {
           if (!layout.terms[t].neighbor)
             continue;
-          auto match = std::find_if(centers.begin(), centers.end(), [&](int local) {
-            return partner[local] < 0 && layout.terms[local].output == layout.terms[t].output;
-          });
-          if (match == centers.end()) {
+          int match = -1;
+          for (int local : centers) {
+            if (partner[local] < 0 && layout.terms[local].output == layout.terms[t].output) {
+              match = local;
+              break;
+            }
+          }
+          if (match < 0) {
             centers.push_back(t);
             partner[t] = t;
           } else {
-            partner[*match] = t;
+            partner[match] = t;
           }
         }
         row.swap(centers);
@@ -297,9 +294,7 @@ struct SpinProjection {
     }
     for (int m = 0; m < outputs; ++m)
       rows.push_back({m, 0, static_cast<int>(by_output[m].size())});
-    // Group similar-length rows so lanes read adjacent entries and finish together.
-    std::stable_sort(
-      rows.begin(), rows.end(), [](ProjectionRow a, ProjectionRow b) { return a.count > b.count; });
+    std::stable_sort(rows.begin(), rows.end(), longer_row);
     const int channels = weights ? layout.channels : 1;
     for (int base = 0; base < outputs; base += width) {
       const int start = static_cast<int>(packed.size());
@@ -314,7 +309,7 @@ struct SpinProjection {
         for (int k = 0; k < row.count; ++k) {
           const int t = by_output[row.output][k];
           const Term& term = layout.terms[t];
-          const int input = transpose ? term.output : density_index(term);
+          const int input = transpose ? term.output : density_index(term, layout.spin_components);
           for (int c = 0; c < channels; ++c) {
             const int offset = row.begin + (k * channels + c) * width;
             float weight = term.coefficient;
@@ -339,6 +334,17 @@ struct SpinProjection {
       }
     }
   }
+
+private:
+  static int density_index(const Term& term, int spin_components)
+  {
+    return term.geometry * spin_components + (term.neighbor ? term.spin : 0);
+  }
+
+  static bool longer_row(const ProjectionRow& a, const ProjectionRow& b)
+  {
+    return a.count > b.count;
+  }
 #endif
 };
-} // namespace nep_spin
+}

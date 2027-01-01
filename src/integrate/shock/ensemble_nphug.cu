@@ -31,7 +31,7 @@ void matrix_scale(double a[3][3], double b, double c[3][3])
     }
   }
 }
-} // namespace
+}
 
 Ensemble_NPHug::Ensemble_NPHug() = default;
 
@@ -74,7 +74,6 @@ Ensemble_NPHug::Ensemble_NPHug(const std::vector<std::string>& tokens)
       if (tokens[i] == "iso")
         couple_type_ = XYZ;
 
-      // when tri, enable pstat on three off-diagonal elements, and set target stress to zero.
       if (tokens[i] == "tri") {
         for (int i = 0; i < 3; i++) {
           for (int j = 0; j < 3; j++) {
@@ -151,11 +150,9 @@ Ensemble_NPHug::Ensemble_NPHug(const std::vector<std::string>& tokens)
     }
   }
 
-  // check if there are conflicts in parameters
   if (!use_barostat_)
     PRINT_INPUT_ERROR("For NPHug ensemble, you must specify barostat parameters");
 
-  // print summary
   printf("Use Nose-Hoover thermostat and Parrinello-Rahman barostat.\n");
 
   printf("Thermostat: temperature will automatic converge to shock Hugoniot.\n");
@@ -180,11 +177,8 @@ Ensemble_NPHug::Ensemble_NPHug(const std::vector<std::string>& tokens)
 void Ensemble_NPHug::init_mttk(
   const std::vector<Group>& group, const Box& box, const Atom& atom, GPU_Vector<double>& thermo)
 {
-  // from GPa to eV/A^2
   matrix_scale(p_start_, 1 / PRESSURE_UNIT_CONVERSION, p_start_);
   matrix_scale(p_stop_, 1 / PRESSURE_UNIT_CONVERSION, p_stop_);
-  // set tstat params
-  // Here I neglect center of mass dof.
   temperature_dof_ = atom.number_of_atoms * 3;
   dt2_ = dt_ / 2;
   dt4_ = dt_ / 4;
@@ -207,7 +201,6 @@ void Ensemble_NPHug::init_mttk(
     }
   }
 
-  // get initial thermo info
   get_thermo(group, box, atom, thermo);
   if (!v0_given)
     v0 = v_current;
@@ -250,7 +243,6 @@ void Ensemble_NPHug::get_target_temp(
 {
   get_thermo(group, box, atom, thermo);
   t_current_from_thermo_ = true;
-  // calculate hugoniot
   dhugo = (0.5 * (p_nphug_current + p0) * (v0 - v_current)) + e0 - e_current;
   dhugo /= 3 * atom.number_of_atoms * kB_;
   int output_interval = number_of_steps / 10;
@@ -260,7 +252,6 @@ void Ensemble_NPHug::get_target_temp(
     printf("    NPHug info: current T: %f K, dHugoniot: %f K\n", t_current, dhugo);
   }
   t_target = t_current + dhugo;
-  // prevent t_target from being negative (set it to 1 for numeric stability)
   if (t_target < 1) {
     t_target = 1;
   }

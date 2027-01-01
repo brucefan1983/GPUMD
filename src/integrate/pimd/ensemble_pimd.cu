@@ -20,7 +20,7 @@ References for implementation:
 [2] The concept of thermostatted RPMD:
     Mariana Rossi et al., J. Chem. Phys. 140, 234116 (2014).
 [3] More stable free-polymer integration based on Cayley modification:
-    Roman Korol et al., J. Chem Phys. 151, 124103 (2019).
+    Roman Korol et al., J. Chem. Phys. 151, 124103 (2019).
 
 Major contributors:
   Zheyong Fan: Initial implementation.
@@ -77,8 +77,6 @@ Ensemble_PIMD::Ensemble_PIMD(const std::vector<std::string>& tokens, const Box& 
     thermostat_centroid_ = true;
     use_scr_barostat_ = tokens[1] == "pimd_scr";
 
-    // Optional Eco frequencies are selected by appending
-    // "eco omega_max_cm1" to an existing PIMD command.
     if (num_param >= 8 && tokens[num_param - 2] == "eco") {
       use_eco_pimd_ = true;
       pimd_num_param = num_param - 2;
@@ -293,7 +291,7 @@ void Ensemble_PIMD::initialize_run(const double, Atom& atom, Box&, const std::ve
 void Ensemble_PIMD::initialize(Atom& atom)
 {
   kinetic_energy_virial_part_.resize(number_of_atoms_);
-  sum_1024_.resize(8 * 1024); // potential, kinetic, and 6 virial components, each with 1024 data
+  sum_1024_.resize(8 * 1024);
 
   position_beads_.resize(number_of_beads_);
   velocity_beads_.resize(number_of_beads_);
@@ -399,7 +397,6 @@ void Ensemble_PIMD::update_eco_modes()
     return;
   }
 
-  // h*c/k_B in K cm; omega_max is supplied as a wavenumber in cm^-1.
   const double cm_to_kelvin = 1.4387768775039338;
   const double x_max = cm_to_kelvin * eco_omega_max_cm1_ / temperature;
   Eco_PIMD_Result result =
@@ -470,16 +467,12 @@ static __global__ void gpu_nve_forward(
 
     if (k == 0) {
       for (int d = 0; d < 3; ++d) {
-        temp_position[d] += temp_velocity[d] * time_step; // special case of k=0
+        temp_position[d] += temp_velocity[d] * time_step;
       }
     } else {
       const double half_time_step = time_step * 0.5;
       const double omega_k = use_eco_pimd ? omega_n * eco_mode_factors[k]
                                           : 2.0 * omega_n * sin(k * PI / number_of_beads);
-      // The exact solution is actually not very stable:
-      // double cos_factor = cos(omega_k * time_step);
-      // double sin_factor = sin(omega_k * time_step);
-      // The approximate solution based on Cayley is more stable:
       const double cayley = 1.0 / (1 + (omega_k * half_time_step) * (omega_k * half_time_step));
       const double cos_factor =
         cayley * (1 - (omega_k * half_time_step) * (omega_k * half_time_step));
@@ -703,55 +696,31 @@ static __global__ void gpu_correct_momentum_beads(
   }
 }
 
-static __global__ void gpu_quantize_reference_position(const int number_of_atoms, double** position)
+static __global__ void gpu_apply_pbc(const Box box, const int number_of_atoms, double** position)
 {
-  int n = blockIdx.x * blockDim.x + threadIdx.x;
+  const int n = blockIdx.x * blockDim.x + threadIdx.x;
   if (n < number_of_atoms) {
-    for (int d = 0; d < 3; ++d) {
-      int index_dn = d * number_of_atoms + n;
-      float reference = position[0][index_dn];
-      position[0][index_dn] = reference;
-    }
-  }
-}
-
-static __global__ void gpu_apply_pbc(
-  const Box box, const int number_of_atoms, const int number_of_beads, double** position)
-{
-  int n = blockIdx.x * blockDim.x + threadIdx.x;
-  int k = blockIdx.y + 1;
-  if (n < number_of_atoms && k < number_of_beads) {
-    float reference[3];
-    float current[3];
-    for (int d = 0; d < 3; ++d) {
-      int index_dn = d * number_of_atoms + n;
-      reference[d] = position[0][index_dn];
-      current[d] = position[k][index_dn];
-    }
-    float dx_float = current[0] - reference[0];
-    float dy_float = current[1] - reference[1];
-    float dz_float = current[2] - reference[2];
-    double dx = dx_float;
-    double dy = dy_float;
-    double dz = dz_float;
+    const double* reference = position[0];
+    double* current = position[blockIdx.y + 1];
+    const double x0 = reference[n];
+    const double y0 = reference[n + number_of_atoms];
+    const double z0 = reference[n + 2 * number_of_atoms];
+    double dx = current[n] - x0;
+    double dy = current[n + number_of_atoms] - y0;
+    double dz = current[n + 2 * number_of_atoms] - z0;
     apply_mic(box, dx, dy, dz);
-    position[k][n] = static_cast<float>(reference[0] + dx);
-    position[k][number_of_atoms + n] = static_cast<float>(reference[1] + dy);
-    position[k][2 * number_of_atoms + n] = static_cast<float>(reference[2] + dz);
+    current[n] = x0 + dx;
+    current[n + number_of_atoms] = y0 + dy;
+    current[n + 2 * number_of_atoms] = z0 + dz;
   }
 }
 
 static void
 apply_pbc(const Box& box, const int number_of_atoms, const int number_of_beads, double** position)
 {
-  int grid_size = (number_of_atoms - 1) / 64 + 1;
-  gpu_quantize_reference_position<<<grid_size, 64>>>(number_of_atoms, position);
+  const dim3 grid((number_of_atoms - 1) / 64 + 1, number_of_beads - 1);
+  gpu_apply_pbc<<<grid, 64>>>(box, number_of_atoms, position);
   GPU_CHECK_KERNEL
-  if (number_of_beads > 1) {
-    const dim3 grid(grid_size, number_of_beads - 1);
-    gpu_apply_pbc<<<grid, 64>>>(box, number_of_atoms, number_of_beads, position);
-    GPU_CHECK_KERNEL
-  }
 }
 
 constexpr int PIMD_ATOM_TILE = 8;
@@ -939,7 +908,6 @@ static __global__ void gpu_find_sum_1024(
   }
 }
 
-// g_thermo[0-7] = K, U, s_xx, s_yy, s_zz, s_xy, s_xz, s_yz
 static __global__ void
 gpu_find_thermo(const double volume, const double NkBT, const double* g_sum_1024, double* g_thermo)
 {
@@ -979,6 +947,7 @@ static void cpu_pressure_orthogonal(
 {
   double p[3];
   CHECK(gpuMemcpy(p, thermo + 2, sizeof(double) * 3, gpuMemcpyDeviceToHost));
+  check_gpu_errors();
   const double volume = box.get_volume();
 
   if (box.pbc_x == 1) {
@@ -1034,6 +1003,7 @@ static void cpu_pressure_isotropic(
 {
   double p[3];
   CHECK(gpuMemcpy(p, thermo + 2, sizeof(double) * 3, gpuMemcpyDeviceToHost));
+  check_gpu_errors();
   const double pressure_instant = (p[0] + p[1] + p[2]) * 0.3333333333333333;
   const double scale_factor_Berendsen =
     1.0 - p_coupling[0] * (target_pressure[0] - pressure_instant);
@@ -1060,15 +1030,15 @@ static void cpu_pressure_triclinic(
   double* thermo,
   double* mu)
 {
-  // p_coupling and p0 are in Voigt notation: xx, yy, zz, yz, xz, xy
-  double p[6]; // but thermo is this order: xx, yy, zz, xy, xz, yz
+  double p[6];
   CHECK(gpuMemcpy(p, thermo + 2, sizeof(double) * 6, gpuMemcpyDeviceToHost));
-  mu[0] = 1.0 - p_coupling[0] * (p0[0] - p[0]);    // xx
-  mu[4] = 1.0 - p_coupling[1] * (p0[1] - p[1]);    // yy
-  mu[8] = 1.0 - p_coupling[2] * (p0[2] - p[2]);    // zz
-  mu[3] = mu[1] = -p_coupling[5] * (p0[5] - p[3]); // xy
-  mu[6] = mu[2] = -p_coupling[4] * (p0[4] - p[4]); // xz
-  mu[7] = mu[5] = -p_coupling[3] * (p0[3] - p[5]); // yz
+  check_gpu_errors();
+  mu[0] = 1.0 - p_coupling[0] * (p0[0] - p[0]);
+  mu[4] = 1.0 - p_coupling[1] * (p0[1] - p[1]);
+  mu[8] = 1.0 - p_coupling[2] * (p0[2] - p[2]);
+  mu[3] = mu[1] = -p_coupling[5] * (p0[5] - p[3]);
+  mu[6] = mu[2] = -p_coupling[4] * (p0[4] - p[4]);
+  mu[7] = mu[5] = -p_coupling[3] * (p0[3] - p[5]);
   if (use_scr_barostat) {
     const double volume = box.get_volume();
     mu[0] += sqrt(2.0 * p_coupling[0] * K_B * target_temperature / volume) * gasdev(rng);
@@ -1192,7 +1162,6 @@ void Ensemble_PIMD::langevin(const double time_step, Atom& atom)
       velocity_normal_.data());
     GPU_CHECK_KERNEL
 
-    // Reuse position_normal_ as random-number workspace.
     gpu_langevin_generate_random<<<(number_of_atoms_ - 1) / 64 + 1, 64>>>(
       thermostat_centroid_,
       number_of_atoms_,

@@ -1,0 +1,340 @@
+/*
+    Copyright 2017 Zheyong Fan and GPUMD development team
+    This file is part of GPUMD.
+    GPUMD is free software: you can redistribute it and/or modify
+    it under the terms of the GNU Lesser General Public License as published by
+    the Free Software Foundation, either version 3 of the License, or
+    (at your option) any later version.
+    GPUMD is distributed in the hope that it will be useful,
+    but WITHOUT ANY WARRANTY; without even the implied warranty of
+    MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
+    GNU Lesser General Public License for more details.
+    You should have received a copy of the GNU Lesser General Public License
+    along with GPUMD.  If not, see <https://www.gnu.org/licenses/>.
+*/
+
+/*----------------------------------------------------------------------------80
+Reference:
+M. E. Tuckerman, Statistical Mechanics: Theory and Molecular Simulation.
+Oxford University Press, 2010.
+
+Major contributors:
+  Zheyong Fan: Initial implementation.
+  Ke Xu: Constant-power heating and cooling.
+------------------------------------------------------------------------------*/
+
+#include "ensemble_nhc.cuh"
+#include "utilities/common.cuh"
+#include "utilities/error.cuh"
+#include "utilities/gpu_macro.cuh"
+#include <cmath>
+#define DIM 3
+
+Ensemble_NHC::Ensemble_NHC(const std::vector<std::string>& tokens, const std::vector<Group>& group)
+{
+  parse(tokens, group);
+}
+
+void Ensemble_NHC::parse(const std::vector<std::string>& tokens, const std::vector<Group>& group)
+{
+  const int num_param = tokens.size();
+  if (tokens[1] == "nvt_nhc") {
+    type = EnsembleType::NVT_NHC;
+    if (num_param != 5) {
+      PRINT_INPUT_ERROR("ensemble nvt_nhc should have 3 parameters.");
+    }
+
+    parse_temperature(tokens, temperature1_, temperature2_);
+    printf("Use NVT ensemble for this run.\n");
+    printf("    choose the Nose-Hoover chain method.\n");
+    printf("    initial temperature is %g K.\n", temperature1_);
+    printf("    final temperature is %g K.\n", temperature2_);
+    printf("    tau_T is %g time_step.\n", temperature_coupling);
+    return;
+  }
+
+  if (tokens[1] == "heat_nhc") {
+    type = EnsembleType::HEAT_NHC;
+    if (num_param != 7) {
+      PRINT_INPUT_ERROR("ensemble heat_nhc should have 5 parameters.");
+    }
+  } else if (tokens[1] == "heat_nhc_power") {
+    type = EnsembleType::HEAT_NHC_POWER;
+    if (num_param != 7) {
+      PRINT_INPUT_ERROR("ensemble heat_nhc_power should have 5 parameters.");
+    }
+  } else {
+    PRINT_INPUT_ERROR("Invalid Nose-Hoover chain ensemble type.");
+  }
+
+  parse_heat_temperature(tokens);
+  parse_heat_groups(tokens, group);
+
+  if (type == EnsembleType::HEAT_NHC) {
+    printf("Integrate with heating and cooling for this run.\n");
+    printf("    choose the Nose-Hoover chain method.\n");
+    printf("    average temperature is %g K.\n", temperature);
+    printf("    tau_T is %g time_step.\n", temperature_coupling);
+    printf("    delta_T is %g K.\n", delta_temperature);
+    printf("    T_hot is %g K.\n", temperature + delta_temperature);
+    printf("    T_cold is %g K.\n", temperature - delta_temperature);
+    printf("    heat source is group %d in grouping method 0.\n", source);
+    printf("    heat sink is group %d in grouping method 0.\n", sink);
+  } else {
+    printf("Integrate with constant-power heating and cooling for this run.\n");
+    printf("    choose the custom constant-power velocity-scaling method (heat_nhc_power).\n");
+    printf("    average temperature is %g K (no thermostat acts on source/sink).\n", temperature);
+    printf(
+      "    tau_T is %g time_step (parsed but NOT used by this command).\n", temperature_coupling);
+    printf(
+      "    heating power is %g eV/fs (total for the whole group, not per atom).\n",
+      delta_temperature);
+    printf(
+      "    every step, %g eV/fs * time_step is added to the source and removed from the "
+      "sink.\n",
+      delta_temperature);
+    printf("    heat source is group %d in grouping method 0.\n", source);
+    printf("    heat sink is group %d in grouping method 0.\n", sink);
+  }
+}
+
+double Ensemble_NHC::get_temperature1() const { return temperature1_; }
+
+double Ensemble_NHC::get_temperature2() const { return temperature2_; }
+
+void initialize_nhc(
+  int M, double* pos_eta, double* vel_eta, double* mas_eta, double kT, double dN, double tau)
+{
+  const double mass = kT * tau * tau;
+  if (!(tau > 0.0) || !(mass > 0.0) || !(dN * mass > 0.0) || !std::isfinite(dN * mass)) {
+    PRINT_INPUT_ERROR("Nose-Hoover chain masses should be finite and positive.");
+  }
+  for (int i = 0; i < M; ++i) {
+    pos_eta[i] = 0.0;
+    vel_eta[i] = 0.0;
+    mas_eta[i] = mass;
+  }
+  mas_eta[0] *= dN;
+}
+
+void Ensemble_NHC::initialize_run(
+  const double time_step, Atom& atom, Box&, const std::vector<Group>& group)
+{
+  const int M = NOSE_HOOVER_CHAIN_LENGTH;
+  const double tau = time_step * temperature_coupling;
+  if (type == EnsembleType::NVT_NHC) {
+    initialize_nhc(
+      M,
+      pos_nhc1_,
+      vel_nhc1_,
+      mas_nhc1_,
+      K_B * temperature,
+      (double)DIM * atom.number_of_atoms,
+      tau);
+    return;
+  }
+
+  if (type == EnsembleType::HEAT_NHC) {
+    initialize_nhc(
+      M,
+      pos_nhc1_,
+      vel_nhc1_,
+      mas_nhc1_,
+      K_B * (temperature + delta_temperature),
+      (double)DIM * group[0].cpu_size[source],
+      tau);
+    initialize_nhc(
+      M,
+      pos_nhc2_,
+      vel_nhc2_,
+      mas_nhc2_,
+      K_B * (temperature - delta_temperature),
+      (double)DIM * group[0].cpu_size[sink],
+      tau);
+  }
+
+  energy_transferred[0] = 0.0;
+  energy_transferred[1] = 0.0;
+
+  initialize_baths(atom, {source, sink});
+}
+
+double nhc(
+  int M,
+  double* pos_eta,
+  double* vel_eta,
+  double* mas_eta,
+  double Ek2,
+  double kT,
+  double dN,
+  double dt2_particle)
+{
+  int n_sy = 7;
+  int n_respa = 4;
+  const double w[7] = {
+    0.784513610477560,
+    0.235573213359357,
+    -1.17767998417887,
+    1.31518632068391,
+    -1.17767998417887,
+    0.235573213359357,
+    0.784513610477560};
+
+  double factor = 1.0;
+
+  for (int n1 = 0; n1 < n_sy; n1++) {
+    double dt2 = dt2_particle * w[n1] / n_respa;
+    double dt4 = dt2 * 0.5;
+    double dt8 = dt4 * 0.5;
+    for (int n2 = 0; n2 < n_respa; n2++) {
+
+      double G = vel_eta[M - 2] * vel_eta[M - 2] / mas_eta[M - 2] - kT;
+      vel_eta[M - 1] += dt4 * G;
+
+      for (int m = M - 2; m >= 0; m--) {
+        double tmp = exp(-dt8 * vel_eta[m + 1] / mas_eta[m + 1]);
+        if (m == 0) {
+          G = Ek2 - dN * kT;
+        } else {
+          G = vel_eta[m - 1] * vel_eta[m - 1] / mas_eta[m - 1] - kT;
+        }
+        vel_eta[m] = tmp * (tmp * vel_eta[m] + dt4 * G);
+      }
+
+      for (int m = M - 1; m >= 0; m--) {
+        pos_eta[m] += dt2 * vel_eta[m] / mas_eta[m];
+      }
+
+      double factor_local = exp(-dt2 * vel_eta[0] / mas_eta[0]);
+      Ek2 *= factor_local * factor_local;
+      factor *= factor_local;
+
+      for (int m = 0; m < M - 1; m++) {
+        double tmp = exp(-dt8 * vel_eta[m + 1] / mas_eta[m + 1]);
+        if (m == 0) {
+          G = Ek2 - dN * kT;
+        } else {
+          G = vel_eta[m - 1] * vel_eta[m - 1] / mas_eta[m - 1] - kT;
+        }
+        vel_eta[m] = tmp * (tmp * vel_eta[m] + dt4 * G);
+      }
+
+      G = vel_eta[M - 2] * vel_eta[M - 2] / mas_eta[M - 2] - kT;
+      vel_eta[M - 1] += dt4 * G;
+    }
+  }
+  if (!(factor > 0.0) || !std::isfinite(factor)) {
+    PRINT_INPUT_ERROR("Nose-Hoover chain produced an invalid scale factor.");
+  }
+  for (int m = 0; m < M; ++m) {
+    if (!std::isfinite(pos_eta[m]) || !std::isfinite(vel_eta[m])) {
+      PRINT_INPUT_ERROR("Nose-Hoover chain produced a non-finite state.");
+    }
+  }
+  return factor;
+}
+
+void Ensemble_NHC::integrate_nvt_nhc_half(
+  const double time_step,
+  const double volume,
+  const std::vector<Group>& group,
+  Atom& atom,
+  GPU_Vector<double>& thermo)
+{
+  const int number_of_atoms = atom.number_of_atoms;
+
+  double kT = K_B * temperature;
+  double dN = (double)DIM * number_of_atoms;
+  double dt2 = time_step * 0.5;
+
+  const int M = NOSE_HOOVER_CHAIN_LENGTH;
+  double ek2;
+  find_thermo(volume, group, atom, thermo, &ek2, 1);
+  ek2 *= DIM * number_of_atoms * K_B;
+  double factor = nhc(M, pos_nhc1_, vel_nhc1_, mas_nhc1_, ek2, kT, dN, dt2);
+  scale_velocity_global(factor, atom);
+}
+
+void Ensemble_NHC::integrate_heat_nhc_half(
+  const double time_step, const std::vector<Group>& group, Atom& atom)
+{
+  double kT1 = K_B * (temperature + delta_temperature);
+  double kT2 = K_B * (temperature - delta_temperature);
+  double dN1 = (double)DIM * group[0].cpu_size[source];
+  double dN2 = (double)DIM * group[0].cpu_size[sink];
+  double dt2 = time_step * 0.5;
+
+  const double* ek2 = find_bath_kinetic_energies(group, atom);
+  double factor_1 =
+    nhc(NOSE_HOOVER_CHAIN_LENGTH, pos_nhc1_, vel_nhc1_, mas_nhc1_, ek2[0], kT1, dN1, dt2);
+  double factor_2 =
+    nhc(NOSE_HOOVER_CHAIN_LENGTH, pos_nhc2_, vel_nhc2_, mas_nhc2_, ek2[1], kT2, dN2, dt2);
+
+  energy_transferred[0] += ek2[0] * 0.5 * (1.0 - factor_1 * factor_1);
+  energy_transferred[1] += ek2[1] * 0.5 * (1.0 - factor_2 * factor_2);
+
+  scale_velocity_local(factor_1, factor_2, group, atom);
+}
+
+void Ensemble_NHC::integrate_heat_nhc_power_2(
+  const double time_step, const std::vector<Group>& group, Atom& atom)
+{
+  const double* ek2 = find_bath_kinetic_energies(group, atom);
+  const double heating_power = delta_temperature;
+  double dE = heating_power * time_step * TIME_UNIT_CONVERSION;
+
+  const double K_source = ek2[0] * 0.5;
+  const double K_sink = ek2[1] * 0.5;
+  double dE_in = (K_source > 0.0) ? dE : 0.0;
+  double dE_out = dE;
+  if (dE_out > 0.99 * K_sink) {
+    dE_out = 0.99 * K_sink;
+  }
+  if (dE_out < 0.0) {
+    dE_out = 0.0;
+  }
+  double factor_1 = (K_source > 0.0) ? sqrt(1.0 + dE_in / K_source) : 1.0;
+  double factor_2 = (K_sink > 0.0) ? sqrt(1.0 - dE_out / K_sink) : 0.0;
+
+  energy_transferred[0] -= dE_in;
+  energy_transferred[1] += dE_out;
+
+  scale_velocity_local(factor_1, factor_2, group, atom);
+}
+
+void Ensemble_NHC::compute1(
+  const double time_step,
+  const int,
+  const int,
+  const std::vector<Group>& group,
+  Box& box,
+  Atom& atom,
+  GPU_Vector<double>& thermo)
+{
+  if (type == EnsembleType::NVT_NHC) {
+    integrate_nvt_nhc_half(time_step, box.get_volume(), group, atom, thermo);
+  } else if (type == EnsembleType::HEAT_NHC) {
+    integrate_heat_nhc_half(time_step, group, atom);
+  }
+  velocity_verlet(true, time_step, group, atom);
+}
+
+void Ensemble_NHC::compute2(
+  const double time_step,
+  const int,
+  const int,
+  const std::vector<Group>& group,
+  Box& box,
+  Atom& atom,
+  GPU_Vector<double>& thermo,
+  Force&)
+{
+  velocity_verlet(false, time_step, group, atom);
+  if (type == EnsembleType::NVT_NHC) {
+    integrate_nvt_nhc_half(time_step, box.get_volume(), group, atom, thermo);
+  } else if (type == EnsembleType::HEAT_NHC_POWER) {
+    integrate_heat_nhc_power_2(time_step, group, atom);
+  } else {
+    integrate_heat_nhc_half(time_step, group, atom);
+  }
+}

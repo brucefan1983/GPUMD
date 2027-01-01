@@ -5,7 +5,7 @@
 ``output_descriptor``
 =========================
 
-Select per-structure or per-atom descriptor output in prediction mode.
+Output normalized descriptors for energy models in :ref:`prediction mode <kw_prediction>`.
 
 Syntax
 ------
@@ -17,22 +17,25 @@ Syntax
 Parameters
 ----------
 
-``<mode>`` must be an integer that can assume one of the following values.
+Use ``0`` to disable output (default), ``1`` for structure averages or ``2`` for individual atoms.
 
-=====  =====================================================
-Value  Mode
------  -----------------------------------------------------
-0      not to output descriptors during prediction (default)
-1      output per-structure descriptors during prediction
-2      output per-atom descriptors during prediction
-=====  =====================================================
+.. _descriptor_out:
+.. index::
+   single: descriptor.out (output file)
 
 Output
 ------
 
-With ``prediction 1`` and mode 1 or 2, normalized descriptors from ``train.xyz`` are appended to :ref:`descriptor.out <descriptor_out>`.
-Mode 1 writes one row per structure; mode 2 writes one row per atom.
-No descriptor file is written during training.
+Modes 1 and 2 append normalized descriptors to ``descriptor.out`` in :ref:`train.xyz <train_test_xyz>` order, with one column per component.
+See :ref:`l_max <nep_model_dimensions>` for the structural count and :ref:`spin_version <nep_spin_dimensions>` for the magnetic count.
+
+The structural components start with radial descriptors followed by three-body angular descriptors.
+The remaining invariant blocks follow the switch order in :ref:`l_max <kw_l_max>`:
+``q222``, ``q1111``, ``q112``, ``q123``, ``q233``, and ``q134``, omitting disabled blocks.
+Within each angular block, the radial index increases from 0 to :math:`n_\mathrm{max}^\mathrm{A}`.
+
+For ``nep_temperature``, the last column is the electronic temperature in kelvin divided by 1000.
+For NEP-spin, magnetic components follow the structural components.
 
 Examples
 --------
@@ -45,4 +48,4 @@ Examples
 Notes
 -----
 
-Descriptor output is not available for ``model nep_dipole`` or ``model nep_polarizability``.
+None.

@@ -5,7 +5,7 @@
 ``atomic_v``
 ================
 
-This keyword selects whether to fit atomic or global quantities for dipoles (``model nep_dipole``) or polarizabilities (``model nep_polarizability``). Only one of atomic and global can be fitted at a time. Fitting both simultaneously is not supported. For the virial tensor (``model nep``), only global fitting is supported.
+Select global or atomic targets for ``nep_dipole`` and ``nep_polarizability``.
 
 Syntax
 ------
@@ -17,21 +17,13 @@ Syntax
 Parameters
 ----------
 
-``<mode>`` must be an integer that can assume one of the following values.
-
-=====  ===========================
-Value  Mode
------  ---------------------------
-0      fit global tensor (default)
-1      fit atomic tensor
-=====  ===========================
-
-See :ref:`train.xyz and test.xyz <train_test_xyz>` for the required global and atomic labels.
+Use ``0`` to fit the global tensor (default) or ``1`` to fit atomic tensors.
+During training both modes require the global :ref:`header field <train_test_xyz>`.
 
 Output
 ------
 
-The output row counts and normalization for the two modes are described under :ref:`dipole_*.out <nep_dipole_out>` and :ref:`polarizability_*.out <nep_polarizability_out>`.
+See :ref:`tensor prediction files <nep_tensor_files>` for the row counts and normalization in each mode.
 
 Examples
 --------

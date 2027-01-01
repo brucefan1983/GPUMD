@@ -14,8 +14,8 @@
 */
 
 /*----------------------------------------------------------------------------80
-The tensorial neuroevolution potential (TNEP)
-Ref: Nan Xu, Petter Rosander, Christian Schäfer, Eric Lindgren,
+Reference:
+Nan Xu, Petter Rosander, Christian Schäfer, Eric Lindgren,
 Nicklas Österbacka, Mandi Fang, Wei Chen, Yi He, Zheyong Fan, Paul Erhart,
 Tensorial properties via the neuroevolution potential framework:
 Fast simulation of infrared and Raman spectra,
@@ -89,7 +89,7 @@ static __global__ void find_descriptors_radial(
       int t2 = g_type[n2];
       float rc = (paramb.rc_radial[t1] + paramb.rc_radial[t2]) * 0.5f;
       float rcinv = 1.0f / rc;
-      find_fc(rc, rcinv, d12, fc12);
+      find_fc(rc, rcinv, d12, fc12, paramb.smooth_cutoff);
 
       float fn12[MAX_NUM_N];
       find_fn(paramb.basis_size_radial, rcinv, d12, fc12, fn12);
@@ -142,7 +142,7 @@ static __global__ void find_descriptors_angular(
         int t2 = g_type[n2];
         float rc = (paramb.rc_angular[t1] + paramb.rc_angular[t2]) * 0.5f;
         float rcinv = 1.0f / rc;
-        find_fc(rc, rcinv, d12, fc12);
+        find_fc(rc, rcinv, d12, fc12, paramb.smooth_cutoff);
         float fn12[MAX_NUM_N];
         find_fn(paramb.basis_size_angular, rcinv, d12, fc12, fn12);
         float gn12 = 0.0f;
@@ -205,6 +205,7 @@ void TNEP::initialize_model(const TNEP_Parameters& para)
   paramb_.n_max_radial = para.n_max_radial;
   paramb_.n_max_angular = para.n_max_angular;
   paramb_.L_max = para.L_max;
+  paramb_.smooth_cutoff = para.smooth_cutoff;
   paramb_.has_q_222 = para.has_q_222;
   paramb_.has_q_1111 = para.has_q_1111;
   paramb_.has_q_112 = para.has_q_112;
@@ -244,7 +245,7 @@ NEP_Compile_Config make_compile_config(const TNEP_Parameters& para)
   config.source_file = "main_nep/tnep/tnep_specialized.cu";
   return config;
 }
-} // namespace
+}
 
 TNEP::Compiled_Kernel::Compiled_Kernel(const NEP_Compile_Config& config) : library(config)
 {
@@ -406,12 +407,10 @@ static __global__ void apply_ann(
   if (n1 < N) {
     int type = g_type[n1];
 
-    // get descriptors
     float q[MAX_DIM] = {0.0f};
     for (int d = 0; d < annmb.dim; ++d) {
       q[d] = g_descriptors[n1 + d * N] * g_q_scaler[d];
     }
-    // get energy and energy gradient
     float F = 0.0f, Fp[MAX_DIM] = {0.0f};
 
     const int neu1 = annmb.num_neurons1;
@@ -447,15 +446,12 @@ static __global__ void apply_ann_pol(
   if (n1 < N) {
     int type = g_type[n1];
 
-    // get descriptors
     float q[MAX_DIM] = {0.0f};
     for (int d = 0; d < annmb.dim; ++d) {
       q[d] = g_descriptors[n1 + d * N] * g_q_scaler[d];
     }
-    // get energy and energy gradient
     float F = 0.0f, Fp[MAX_DIM] = {0.0f};
 
-    // scalar part
     const int neu1 = annmb.num_neurons1;
     const int neu1_dim = neu1 * annmb.dim;
     apply_ann_one_layer(
@@ -472,7 +468,6 @@ static __global__ void apply_ann_pol(
     g_virial[n1 + N] = F;
     g_virial[n1 + N * 2] = F;
 
-    // tensor part
     for (int d = 0; d < annmb.dim; ++d) {
       Fp[d] = 0.0f;
     }
@@ -531,7 +526,7 @@ static __global__ void find_force_radial(
       float fc12, fcp12;
       float rc = (paramb.rc_radial[t1] + paramb.rc_radial[t2]) * 0.5f;
       float rcinv = 1.0f / rc;
-      find_fc_and_fcp(rc, rcinv, d12, fc12, fcp12);
+      find_fc_and_fcp(rc, rcinv, d12, fc12, fcp12, paramb.smooth_cutoff);
       float fn12[MAX_NUM_N];
       float fnp12[MAX_NUM_N];
       float f12[3] = {0.0f};
@@ -631,7 +626,7 @@ static __global__ void find_force_angular(
       int t2 = g_type[n2];
       float rc = (paramb.rc_angular[t1] + paramb.rc_angular[t2]) * 0.5f;
       float rcinv = 1.0f / rc;
-      find_fc_and_fcp(rc, rcinv, d12, fc12, fcp12);
+      find_fc_and_fcp(rc, rcinv, d12, fc12, fcp12, paramb.smooth_cutoff);
       float f12[3] = {0.0f};
 
       float fn12[MAX_NUM_N];
@@ -1008,12 +1003,10 @@ private:
     labels_.emplace_back();
     auto& label = labels_.back();
     read_geometry(record, structure);
-    // Optional energy labels retain the existing ordering of mini-batches.
     read_energy(record, structure, false);
     const auto& tokens = record.tokens;
     const auto& xyz_filename = record.filename;
     int line_number = record.comment_line_number;
-    // use the virial variable to keep the dipole data
     if (model_parameters_.model_type == 1) {
       structure.has_virial = false;
       for (size_t n = 0; n < tokens.size(); ++n) {
@@ -1045,7 +1038,6 @@ private:
         }
       }
     }
-    // use the virial variable to keep the polarizability data
     if (model_parameters_.model_type == 2) {
       structure.has_virial = false;
       for (size_t n = 0; n < tokens.size(); ++n) {
@@ -1127,7 +1119,7 @@ private:
     }
   }
 };
-} // namespace
+}
 
 TNEP::TNEP(const ParameterInput& input) : model_parameters_(new TNEP_Parameters)
 {

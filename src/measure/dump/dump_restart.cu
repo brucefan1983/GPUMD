@@ -13,15 +13,14 @@
     along with GPUMD.  If not, see <https://www.gnu.org/licenses/>.
 */
 
-/*-----------------------------------------------------------------------------------------------100
-Dump a restart file
-
+/*----------------------------------------------------------------------------80
 Major contributors:
   Zheyong Fan: Initial implementation.
   Chengbing Chen: Spin-state restart data.
---------------------------------------------------------------------------------------------------*/
+------------------------------------------------------------------------------*/
 
 #include "dump_restart.cuh"
+#include "measure/sample.cuh"
 #include "model/box.cuh"
 #include "model/group.cuh"
 #include "utilities/common.cuh"
@@ -35,6 +34,7 @@ Dump_Restart::Dump_Restart(const std::vector<std::string>& tokens)
 {
   parse(tokens);
   action_name = "dump_restart";
+  sync_after_end_of_step_ = false;
 }
 
 void Dump_Restart::parse(const std::vector<std::string>& tokens)
@@ -49,21 +49,19 @@ void Dump_Restart::parse(const std::vector<std::string>& tokens)
   if (dump_interval_ <= 0) {
     PRINT_INPUT_ERROR("restart dump interval should > 0.");
   }
-  dump_ = true;
   printf("Dump restart every %d steps.\n", dump_interval_);
 }
 
 void Dump_Restart::pre_run(
   const int, const double, Integrate&, std::vector<Group>&, Atom&, Box&, Force&)
 {
-  if (dump_) {
-    // nothing
-  }
+  sample_->xyz();
+  sample_every(dump_interval_);
 }
 
 void Dump_Restart::end_of_step(
   const int,
-  const int step,
+  const int,
   const double,
   Integrate&,
   std::vector<Group>& group,
@@ -72,24 +70,17 @@ void Dump_Restart::end_of_step(
   GPU_Vector<double>&,
   Force&)
 {
-  if (!dump_)
-    return;
-  if ((step + 1) % dump_interval_ != 0)
-    return;
-
-  FILE* fid = my_fopen("restart.xyz", "w");
-
   const int number_of_atoms = atom.number_of_atoms;
 
-  atom.position_per_atom.copy_to_host(atom.cpu_position_per_atom.data());
-  atom.velocity_per_atom.copy_to_host(atom.cpu_velocity_per_atom.data());
-  if (atom.has_spin) {
-    atom.spin_per_atom.copy_to_host(atom.cpu_spin_per_atom.data());
-    if (atom.spin_velocity_initialized) {
-      atom.spin_velocity_per_atom.copy_to_host(atom.cpu_spin_velocity_per_atom.data());
-    }
-  }
+  const auto& position = sample_->position.get(atom);
+  const auto& velocity = sample_->velocity.get(atom);
+  const auto& spin = sample_->spin.get(atom, atom.has_spin);
+  const auto& spin_velocity =
+    sample_->spin_velocity.get(atom, atom.has_spin && atom.spin_velocity_initialized);
 
+  auto& xyz = sample_->xyz();
+  xyz.begin(number_of_atoms, atom.type_symbols, atom.cpu_type, 17);
+  FILE* fid = my_fopen("restart.xyz", "w");
   fprintf(fid, "%d\n", number_of_atoms);
 
   fprintf(
@@ -120,52 +111,16 @@ void Dump_Restart::end_of_step(
   }
   fprintf(fid, "\n");
 
-  for (int n = 0; n < number_of_atoms; n++) {
-    const double natural_to_A_per_fs = 1.0 / TIME_UNIT_CONVERSION;
-    fprintf(
-      fid,
-      "%s %.17g %.17g %.17g %.17g %.17g %.17g %.17g ",
-      atom.get_symbol(n).c_str(),
-      atom.cpu_position_per_atom[n],
-      atom.cpu_position_per_atom[n + number_of_atoms],
-      atom.cpu_position_per_atom[n + 2 * number_of_atoms],
-      atom.cpu_mass[n],
-      atom.cpu_velocity_per_atom[n] * natural_to_A_per_fs,
-      atom.cpu_velocity_per_atom[n + number_of_atoms] * natural_to_A_per_fs,
-      atom.cpu_velocity_per_atom[n + 2 * number_of_atoms] * natural_to_A_per_fs);
-
-    if (atom.has_spin) {
-      fprintf(
-        fid,
-        "%.17g %.17g %.17g ",
-        atom.cpu_spin_per_atom[n],
-        atom.cpu_spin_per_atom[n + number_of_atoms],
-        atom.cpu_spin_per_atom[n + 2 * number_of_atoms]);
-      if (atom.spin_velocity_initialized) {
-        const double natural_to_per_fs = 1.0 / TIME_UNIT_CONVERSION;
-        fprintf(
-          fid,
-          "%.17g %.17g %.17g ",
-          atom.cpu_spin_velocity_per_atom[n] * natural_to_per_fs,
-          atom.cpu_spin_velocity_per_atom[n + number_of_atoms] * natural_to_per_fs,
-          atom.cpu_spin_velocity_per_atom[n + 2 * number_of_atoms] * natural_to_per_fs);
-      }
-    }
-
-    for (const auto& g : group) {
-      fprintf(fid, "%d ", g.cpu_label[n]);
-    }
-
-    fprintf(fid, "\n");
+  xyz.add(position.data(), 3);
+  xyz.mass(atom.cpu_mass.data());
+  xyz.velocity(velocity.data());
+  if (atom.has_spin) {
+    xyz.add(spin.data(), 3);
+    if (atom.spin_velocity_initialized)
+      xyz.velocity(spin_velocity.data());
   }
-
-  fflush(fid);
-  fclose(fid);
-}
-
-void Dump_Restart::post_run(const int, const double, Integrate&, Atom&, Box&)
-{
-  if (dump_) {
-    dump_ = false;
-  }
+  for (const auto& g : group)
+    xyz.group(g.cpu_label.data());
+  xyz.write(fid, true);
+  close_xyz(fid);
 }

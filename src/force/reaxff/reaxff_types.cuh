@@ -13,12 +13,6 @@
     along with GPUMD.  If not, see <https://www.gnu.org/licenses/>.
 */
 
-/*----------------------------------------------------------------------------80
-Templated data structures and math wrappers for LAMMPS-compatible ReaxFF,
-supporting runtime selection of single (float) or double precision via
-"precision single|double" in reaxff.txt.
-------------------------------------------------------------------------------*/
-
 #pragma once
 
 #include <cmath>
@@ -35,7 +29,6 @@ supporting runtime selection of single (float) or double precision via
 namespace reaxff
 {
 
-// Overloaded native FP32 / FP64 math wrappers (zero implicit double promotion in FP32)
 REAXFF_HD float r_sqrt(float x) { return sqrtf(x); }
 REAXFF_HD double r_sqrt(double x) { return sqrt(x); }
 REAXFF_HD float r_cbrt(float x) { return cbrtf(x); }
@@ -57,7 +50,6 @@ REAXFF_HD double r_floor(double x) { return floor(x); }
 REAXFF_HD float r_trunc(float x) { return truncf(x); }
 REAXFF_HD double r_trunc(double x) { return trunc(x); }
 
-// Exact unit conversion constants (LAMMPS real kcal/mol <-> GPUMD eV)
 constexpr double EV_TO_KCAL_D = 23.060549;
 constexpr double KCAL_TO_EV_D = 1.0 / EV_TO_KCAL_D;
 constexpr double C_ELE_EV_D = 332.06371 / EV_TO_KCAL_D;
@@ -90,13 +82,12 @@ constexpr int MAX_GLOBAL_PARAMS = 45;
 constexpr int MAX_GPUMD_TYPES = 32;
 constexpr int QEQ_HIST_LEN = 5;
 
-// 1D cubic Hermite lookup table entry for long-range nonbonded (vdW + Coulomb/QEq)
 template <typename real>
 struct LRTableEntryT {
-  real e_vdw;  // E_vdW(r) in eV
-  real m_vdw;  // (dE_vdW/dr) * dr in eV
-  real e_coul; // E_coul_unit(r) = Tap(r) * C_ELE_EV / (r^3 + gamma)^(1/3) in eV
-  real m_coul; // (dE_coul_unit/dr) * dr in eV
+  real e_vdw;
+  real m_vdw;
+  real e_coul;
+  real m_coul;
 };
 
 template <typename real>
@@ -119,7 +110,6 @@ struct ControlParamsT {
   int max_hbonds = 128;
   int tab_size = 4096;
   real tab_rmin = real(0.2);
-  real tab_dr = real(0.0);
   real tab_inv_dr = real(0.0);
 };
 
@@ -141,7 +131,7 @@ struct SingleBodyParamsT {
   real valency_boc;
   real p_ovun5;
   real chi;
-  real eta; // 2.0 * eta_file (eV)
+  real eta;
   int p_hbond;
 
   real r_pi_pi;
@@ -293,7 +283,6 @@ struct BondDataT {
 
 template <typename real>
 struct AtomBondStateT {
-  real total_bo_p;
   real Delta_p;
   real Delta_boc;
   real total_bo;
@@ -309,4 +298,4 @@ struct AtomBondStateT {
   real CdDelta_p;
 };
 
-} // namespace reaxff
+}

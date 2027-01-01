@@ -14,10 +14,6 @@
 */
 
 /*----------------------------------------------------------------------------80
-Use finite difference to calculate the hessian (force constants).
-    H_ij^ab = [F_i^a(-) - F_i^a(+)] / [u_j^b(+) - u_j^b(-)]
-Then calculate the dynamical matrices with different k points.
-
 Major contributors:
   Zheyong Fan: Initial implementation.
   Benrui Tang: Automatic supercells and phonon wavevectors.
@@ -27,6 +23,7 @@ Major contributors:
 #include "force_constant.cuh"
 #include "hessian.cuh"
 #include "model/atom.cuh"
+#include "model/local_atoms.cuh"
 #include "utilities/common.cuh"
 #include "utilities/cusolver_wrapper.cuh"
 #include "utilities/error.cuh"
@@ -63,7 +60,7 @@ Mat3 build_reciprocal_lattice(const Box& box, const int cxyz[3])
   }
   return rec;
 }
-} // namespace
+}
 
 void Hessian::compute(
   Force& force, Box& box, Atom& atom, std::vector<Group>& group, const int replicate_size[3])
@@ -72,10 +69,10 @@ void Hessian::compute(
     cxyz_[i] = replicate_size[i];
   }
   initialize(atom.cpu_mass, box, force, atom.number_of_atoms);
+  make_atom_range(atom).gather(&Atom::position_per_atom, atom.cpu_position_per_atom);
   find_H(force, box, atom, group);
 
-  if (num_kpoints_ == 1) // currently for Alex's GKMA calculations
-  {
+  if (num_kpoints_ == 1) {
     find_D(box, atom);
     find_eigenvectors();
   } else {
@@ -85,6 +82,11 @@ void Hessian::compute(
 
 void Hessian::get_cutoff_from_potential(Force& force)
 {
+  if (use_custom_cutoff_) {
+    printf("Using user-specified cutoff for phonon calculations: %g A.\n", phonon_cutoff);
+    return;
+  }
+
   for (int i = 0; i < force.get_number_of_potentials(); ++i) {
     cutoff = std::max(cutoff, force.get_potential(i).rc);
   }
@@ -155,10 +157,19 @@ void Hessian::create_kpoints(const Box& box)
     hsp_names_.push_back(k_names);
   }
 
-  num_kpoints_ = 1 - hsps.size();
-  for (const auto& hsp : hsps)
-    num_kpoints_ += hsp.size();
-  num_kpoints_ = (num_kpoints_ - 1) * 100 + 1;
+  if (hsps.empty()) {
+    PRINT_INPUT_ERROR("kpoints.in must contain at least one point.");
+  }
+  num_kpoints_ = 1;
+  for (const auto& path : hsps) {
+    if (hsps.size() > 1 && path.size() < 2) {
+      PRINT_INPUT_ERROR("Each dispersion path in kpoints.in must contain at least two points.");
+    }
+    num_kpoints_ += (path.size() - 1) * 100;
+  }
+  if (num_kpoints_ == 1 && hsps[0][0] != Vec3{}) {
+    PRINT_INPUT_ERROR("A single point in kpoints.in must be Gamma (0 0 0).");
+  }
   kpoints_.resize(num_kpoints_ * 3);
   kpath_.resize(num_kpoints_);
 
@@ -212,7 +223,7 @@ void Hessian::initialize(const std::vector<double>& cpu_mass, Box& box, Force& f
     double ori_thick = thickness / cxyz_[i];
     if (stru_pbc[i]) {
       for (int j = 1; j < 100; ++j) {
-        if (ori_thick * j >= cutoff * 4) {
+        if (ori_thick * j >= phonon_cutoff * 2.0) {
           s_c[i] = j;
           break;
         }
@@ -230,8 +241,7 @@ void Hessian::initialize(const std::vector<double>& cpu_mass, Box& box, Force& f
   size_t num_D = num_basis_ * num_basis_ * 9 * num_kpoints_;
   H_.resize(num_H, 0.0);
   DR_.resize(num_D, 0.0);
-  if (num_kpoints_ > 1) // for dispersion calculation
-  {
+  if (num_kpoints_ > 1) {
     DI_.resize(num_D, 0.0);
   }
 }
@@ -310,12 +320,10 @@ void Hessian::output_D()
     size_t offset = nk * num_basis_ * num_basis_ * 9;
     for (size_t n1 = 0; n1 < num_basis_ * 3; ++n1) {
       for (size_t n2 = 0; n2 < num_basis_ * 3; ++n2) {
-        // cuSOLVER requires column-major
         fprintf(fid, "%g ", DR_[offset + n1 + n2 * num_basis_ * 3]);
       }
       if (num_kpoints_ > 1) {
         for (size_t n2 = 0; n2 < num_basis_ * 3; ++n2) {
-          // cuSOLVER requires column-major
           fprintf(fid, "%g ", DI_[offset + n1 + n2 * num_basis_ * 3]);
         }
       }
@@ -391,7 +399,6 @@ void Hessian::find_dispersion(const Box& box, Atom& atom)
             size_t a3b = a * 3 + b;
             size_t row = label_1 * 3 + a;
             size_t col = label_2 * 3 + b;
-            // cuSOLVER requires column-major
             size_t index = offset + col * num_basis_ * 3 + row;
             DR_[index] += H12[a3b] * cos_kr * mass_factor;
             DI_[index] += H12[a3b] * sin_kr * mass_factor;
@@ -401,12 +408,12 @@ void Hessian::find_dispersion(const Box& box, Atom& atom)
     }
     if (num_basis_ > 10) {
       find_omega(fid_omega2, offset, nk);
-    } // > 32x32
+    }
   }
   output_D();
   if (num_basis_ <= 10) {
     find_omega_batch(fid_omega2);
-  } // <= 32x32
+  }
   fclose(fid_omega2);
 }
 
@@ -430,7 +437,6 @@ void Hessian::find_D(const Box& box, Atom& atom)
           size_t a3b = a * 3 + b;
           size_t row = label_1 * 3 + a;
           size_t col = label_2 * 3 + b;
-          // cuSOLVER requires column-major
           size_t index = col * num_basis_ * 3 + row;
           DR_[index] += H12[a3b] * mass_factor;
         }
@@ -451,20 +457,17 @@ void Hessian::find_eigenvectors()
 
   double natural_to_THz = 1.0e6 / (TIME_UNIT_CONVERSION * TIME_UNIT_CONVERSION);
 
-  // output eigenvalues
   float om2;
   for (size_t n = 0; n < dim; n++) {
     om2 = (float)(W[n] * natural_to_THz);
     eigfile.write((char*)&om2, sizeof(float));
   }
 
-  // output eigenvectors
   float eig;
   for (size_t col = 0; col < dim; col++) {
     for (size_t a = 0; a < 3; a++) {
       for (size_t b = 0; b < num_basis_; b++) {
         size_t row = a + b * 3;
-        // column-major order from cuSolver
         eig = (float)eigenvectors[row + col * dim];
         eigfile.write((char*)&eig, sizeof(float));
       }
@@ -476,8 +479,8 @@ void Hessian::find_eigenvectors()
 void Hessian::parse(const std::vector<std::string>& tokens)
 {
   const int num_param = tokens.size();
-  if (num_param != 2) {
-    PRINT_INPUT_ERROR("compute_phonon should have 2 parameters.\n");
+  if (num_param != 2 && num_param != 3) {
+    PRINT_INPUT_ERROR("compute_phonon should have 1 or 2 parameters.\n");
   }
 
   if (!is_valid_real(tokens[1], &displacement)) {
@@ -487,4 +490,16 @@ void Hessian::parse(const std::vector<std::string>& tokens)
     PRINT_INPUT_ERROR("displacement for compute_phonon should be positive.\n");
   }
   printf("displacement for compute_phonon = %g A.\n", displacement);
+
+  use_custom_cutoff_ = false;
+  if (num_param == 3) {
+    if (!is_valid_real(tokens[2], &phonon_cutoff)) {
+      PRINT_INPUT_ERROR("cutoff for compute_phonon should be a number.\n");
+    }
+    if (phonon_cutoff <= 0) {
+      PRINT_INPUT_ERROR("cutoff for compute_phonon should be positive.\n");
+    }
+    use_custom_cutoff_ = true;
+    printf("cutoff for compute_phonon = %g A.\n", phonon_cutoff);
+  }
 }

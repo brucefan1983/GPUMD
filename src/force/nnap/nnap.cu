@@ -14,8 +14,6 @@
 */
 
 /*----------------------------------------------------------------------------80
-NNAP interface for GPUMD
-
 Major contributors:
   Qing'an Li: Initial implementation.
   Ke Xu: Corrected JNI method lookup and JVM initialization.
@@ -23,9 +21,12 @@ Major contributors:
 
 #ifdef USE_NNAP
 #include "nnap.cuh"
+#include "utilities/elements.cuh"
 #include "utilities/error.cuh"
 #include "utilities/gpu_macro.cuh"
 #include "utilities/nep_utilities.cuh"
+#include <algorithm>
+#include <climits>
 #include <cstdint>
 #include <cstring>
 #include <fstream>
@@ -33,14 +34,6 @@ Major contributors:
 #include <string>
 
 #define BLOCK_SIZE_NNAP 256
-
-const std::string ELEMENTS[NUM_ELEMENTS] = {
-  "H",  "He", "Li", "Be", "B",  "C",  "N",  "O",  "F",  "Ne", "Na", "Mg", "Al", "Si", "P",  "S",
-  "Cl", "Ar", "K",  "Ca", "Sc", "Ti", "V",  "Cr", "Mn", "Fe", "Co", "Ni", "Cu", "Zn", "Ga", "Ge",
-  "As", "Se", "Br", "Kr", "Rb", "Sr", "Y",  "Zr", "Nb", "Mo", "Tc", "Ru", "Rh", "Pd", "Ag", "Cd",
-  "In", "Sn", "Sb", "Te", "I",  "Xe", "Cs", "Ba", "La", "Ce", "Pr", "Nd", "Pm", "Sm", "Eu", "Gd",
-  "Tb", "Dy", "Ho", "Er", "Tm", "Yb", "Lu", "Hf", "Ta", "W",  "Re", "Os", "Ir", "Pt", "Au", "Hg",
-  "Tl", "Pb", "Bi", "Po", "At", "Rn", "Fr", "Ra", "Ac", "Th", "Pa", "U",  "Np", "Pu"};
 
 #ifdef JVM_LIB_PATH
 #include <windows.h>
@@ -67,11 +60,10 @@ static jboolean initJVM_(JNIEnv** rEnv)
   }
   JavaVMInitArgs tVMArgs;
   JavaVMOption tOptions[4];
-  tOptions[0].optionString = (char*)JVM_CLASS_PATH; // here, path/to/jse/lib/jse-all.jar
+  tOptions[0].optionString = (char*)JVM_CLASS_PATH;
   tOptions[1].optionString = (char*)"-Xmx1g";
   tOptions[2].optionString = (char*)"--enable-native-access=ALL-UNNAMED";
-  tOptions[3].optionString =
-    (char*)"-Djdk.lang.processReaperUseDefaultStackSize=true"; // avoid fail of thread create
+  tOptions[3].optionString = (char*)"-Djdk.lang.processReaperUseDefaultStackSize=true";
   tVMArgs.version = JNI_VERSION_1_6;
   tVMArgs.nOptions = 4;
   tVMArgs.options = tOptions;
@@ -188,7 +180,6 @@ static void computeGPUMD_(
 
 NNAP::NNAP(const char* setting_file, const char* nnap_file, int num_atoms)
 {
-  // init GPUMD settings, like zbl
   std::ifstream input(setting_file);
   if (!input.is_open()) {
     std::cout << "Failed to open " << setting_file << std::endl;
@@ -210,12 +201,13 @@ NNAP::NNAP(const char* setting_file, const char* nnap_file, int num_atoms)
     exit(1);
   }
   num_types_ = get_int_from_token(tokens[1], __FILE__, __LINE__);
+  if (num_types_ <= 0 || num_types_ > NUM_ELEMENTS)
+    PRINT_INPUT_ERROR("Invalid number of NNAP atom types.");
   if (num_types_ == 1) {
     printf("Use the NNAP potential with %d atom type.\n", num_types_);
   } else {
     printf("Use the NNAP potential with %d atom types.\n", num_types_);
   }
-  // zbl
   if (zbl_.enabled) {
     if (tokens.size() != 2 + num_types_) {
       std::cout << "The first line of nnap.txt should have " << num_types_ << " atom symbols."
@@ -223,17 +215,12 @@ NNAP::NNAP(const char* setting_file, const char* nnap_file, int num_atoms)
       exit(1);
     }
     for (int n = 0; n < num_types_; ++n) {
-      int atomic_number = 0;
-      for (int m = 0; m < NUM_ELEMENTS; ++m) {
-        if (tokens[2 + n] == ELEMENTS[m]) {
-          atomic_number = m + 1;
-          break;
-        }
-      }
+      const int atomic_number = find_atomic_number(tokens[2 + n]);
+      if (atomic_number == 0 || atomic_number > NUM_ELEMENTS)
+        PRINT_INPUT_ERROR("Unknown element in NNAP-ZBL.");
       zbl_.atomic_numbers[n] = atomic_number;
       printf("    type %d (%s with Z = %d).\n", n, tokens[2 + n].c_str(), zbl_.atomic_numbers[n]);
     }
-    // zbl params
     tokens = get_tokens(input);
     if ((tokens.size() != 3 && tokens.size() != 4) || tokens[0] != "zbl") {
       std::cout << "This line should be zbl <rc_inner> <rc_outer> [zbl_factor]." << std::endl;
@@ -245,8 +232,14 @@ NNAP::NNAP(const char* setting_file, const char* nnap_file, int num_atoms)
       std::cout << "Flexible ZBL is invalid for nnap_zbl" << std::endl;
       exit(1);
     }
+    if (
+      !std::isfinite(zbl_.rc_outer) || zbl_.rc_outer <= 0.0f ||
+      (tokens.size() == 3 && !(zbl_.rc_inner >= 0.0f && zbl_.rc_inner < zbl_.rc_outer)))
+      PRINT_INPUT_ERROR("Invalid NNAP-ZBL cutoff.");
     if (tokens.size() == 4) {
       zbl_.typewise_cutoff_factor = get_double_from_token(tokens[3], __FILE__, __LINE__);
+      if (!std::isfinite(zbl_.typewise_cutoff_factor) || zbl_.typewise_cutoff_factor <= 0.0f)
+        PRINT_INPUT_ERROR("Invalid NNAP-ZBL typewise cutoff factor.");
       zbl_.use_typewise_cutoff = true;
       printf(
         "    has the universal ZBL with typewise cutoff with a factor of %g.\n",
@@ -258,7 +251,6 @@ NNAP::NNAP(const char* setting_file, const char* nnap_file, int num_atoms)
         zbl_.rc_outer);
     }
   }
-  // nn_max
   tokens = get_tokens(input);
   if (tokens.size() > 0 && tokens[0] == "nn_max") {
     if (tokens.size() != 2) {
@@ -267,17 +259,15 @@ NNAP::NNAP(const char* setting_file, const char* nnap_file, int num_atoms)
     }
     int nn_max = get_int_from_token(tokens[1], __FILE__, __LINE__);
     printf("    nn_max = %d.\n", nn_max);
-    if (nn_max > 819) {
-      std::cout << "The maximum number of neighbors exceeds 819. Please reduce this value."
-                << std::endl;
-      exit(1);
-    }
+    if (nn_max <= 0 || nn_max > 819)
+      PRINT_INPUT_ERROR("NNAP nn_max must be between 1 and 819.");
     nn_max_ = int(ceil(nn_max * 1.25));
     printf("    enlarged nn_max = %d.\n", nn_max_);
   }
   input.close();
+  if (num_atoms <= 0 || num_atoms > INT_MAX / nn_max_ || num_atoms > INT_MAX / 9)
+    PRINT_INPUT_ERROR("NNAP arrays exceed the supported index range.");
 
-  // init jni env
   if (mEnv_ == NULL) {
     jboolean tSuc = initJVM_(&mEnv_);
     if (!tSuc)
@@ -285,7 +275,6 @@ NNAP::NNAP(const char* setting_file, const char* nnap_file, int num_atoms)
     if (mEnv_ == NULL)
       PRINT_INPUT_ERROR("Fail to get jni env");
   }
-  // init java NNAP object
   jboolean tSuc = cacheJClass_(mEnv_);
   if (exceptionCheck_(mEnv_) || !tSuc)
     PRINT_INPUT_ERROR("Fail to cache class of java NNAP");
@@ -297,27 +286,39 @@ NNAP::NNAP(const char* setting_file, const char* nnap_file, int num_atoms)
   mCore_ = mEnv_->NewGlobalRef(tObj);
   mEnv_->DeleteLocalRef(tObj);
 
-  // get rcut
   rc = rcutMax_(mEnv_, mCore_);
   if (exceptionCheck_(mEnv_))
     PRINT_INPUT_ERROR("Fail to get rcutMax");
-  neighbor_.initialize(rc, num_atoms, nn_max_);
   if (!(std::isfinite(rc) && rc > 0.0)) {
     PRINT_INPUT_ERROR("Invalid NNAP cutoff returned by rcutMax()");
   }
+  if (zbl_.enabled && zbl_.rc_outer > rc) {
+    float outer = zbl_.rc_outer;
+    if (zbl_.use_typewise_cutoff) {
+      float radius[NUM_ELEMENTS];
+      CHECK(gpuMemcpyFromSymbol(radius, COVALENT_RADIUS, sizeof(radius)));
+      float largest = 0.0f;
+      for (int n = 0; n < num_types_; ++n)
+        largest = std::max(largest, radius[zbl_.atomic_numbers[n] - 1]);
+      outer = std::min(outer, 2.0f * largest * zbl_.typewise_cutoff_factor);
+    }
+    if (outer > rc)
+      rc = outer;
+  }
   printf("    max cutoff = %g A.\n", rc);
 
-  // init nl cache
-  nl_dx_.resize(num_atoms * nn_max_);
-  nl_dy_.resize(num_atoms * nn_max_);
-  nl_dz_.resize(num_atoms * nn_max_);
+  const size_t slots = static_cast<size_t>(num_atoms) * nn_max_;
+  neighbor_.NN.resize(num_atoms);
+  neighbor_.NL.resize(slots);
+  nl_dx_.resize(slots);
+  nl_dy_.resize(slots);
+  nl_dz_.resize(slots);
 }
 
 NNAP::~NNAP(void)
 {
   if (mCore_ != NULL && mEnv_ != NULL) {
     close_(mEnv_, mCore_);
-    // only check, no error on destructor
     exceptionCheck_(mEnv_);
 
     mEnv_->DeleteGlobalRef(mCore_);
@@ -338,23 +339,18 @@ static __global__ void valid_nl_(
   float* __restrict__ nl_dy,
   float* __restrict__ nl_dz)
 {
-  int n1 = blockIdx.x * blockDim.x + threadIdx.x; // particle index
+  int n1 = blockIdx.x * blockDim.x + threadIdx.x;
   if (n1 < number_of_particles) {
     int neighbor_number = g_neighbor_number[n1];
-    float x1 = (float)g_x[n1];
-    float y1 = (float)g_y[n1];
-    float z1 = (float)g_z[n1];
+    const double x1 = g_x[n1];
+    const double y1 = g_y[n1];
+    const double z1 = g_z[n1];
 
     for (int i1 = 0; i1 < neighbor_number; ++i1) {
-      int n2 = g_neighbor_list[n1 + number_of_particles * i1];
-      float x12 = (float)g_x[n2] - x1;
-      float y12 = (float)g_y[n2] - y1;
-      float z12 = (float)g_z[n2] - z1;
-      apply_mic(box, x12, y12, z12);
-
-      nl_dx[n1 + number_of_particles * i1] = x12;
-      nl_dy[n1 + number_of_particles * i1] = y12;
-      nl_dz[n1 + number_of_particles * i1] = z12;
+      const size_t index = n1 + static_cast<size_t>(number_of_particles) * i1;
+      int n2 = g_neighbor_list[index];
+      apply_mic_and_cast_to_float(
+        box, g_x[n2] - x1, g_y[n2] - y1, g_z[n2] - z1, nl_dx[index], nl_dy[index], nl_dz[index]);
     }
   }
 }
@@ -362,7 +358,6 @@ static __global__ void valid_nl_(
 static __global__ void find_force_ZBL(
   const int N,
   const NNAP::ZBL zbl,
-  const Box box,
   const int* g_NN,
   const int* g_NL,
   const float* __restrict__ nl_dx,
@@ -390,7 +385,6 @@ static __global__ void find_force_ZBL(
       float x12 = nl_dx[n1 + N * i1];
       float y12 = nl_dy[n1 + N * i1];
       float z12 = nl_dz[n1 + N * i1];
-      apply_mic(box, x12, y12, z12);
       float r12[3] = {x12, y12, z12};
       float d12 = sqrt(r12[0] * r12[0] + r12[1] * r12[1] + r12[2] * r12[2]);
       float d12inv = 1.0f / d12;
@@ -402,13 +396,12 @@ static __global__ void find_force_ZBL(
       float rc_inner = zbl.rc_inner;
       float rc_outer = zbl.rc_outer;
       if (zbl.use_typewise_cutoff) {
-        // zi and zj start from 1, so need to minus 1 here
         rc_outer = min(
           (COVALENT_RADIUS[zi - 1] + COVALENT_RADIUS[zj - 1]) * zbl.typewise_cutoff_factor,
           rc_outer);
         rc_inner = 0.0f;
       }
-      find_f_and_fp_zbl(zizj, a_inv, rc_inner, rc_outer, d12, d12inv, f, fp);
+      find_f_and_fp_zbl(zizj, a_inv, rc_inner, rc_outer, d12, d12inv, f, fp, 1);
       float f2 = fp * d12inv * 0.5f;
       float f12[3] = {r12[0] * f2, r12[1] * f2, r12[2] * f2};
       float f21[3] = {-r12[0] * f2, -r12[1] * f2, -r12[2] * f2};
@@ -442,39 +435,31 @@ static __global__ void find_force_ZBL(
   }
 }
 
-void NNAP::compute(
-  const int number_of_atoms,
-  Box& box,
-  const GPU_Vector<int>& type,
-  const GPU_Vector<double>& position,
-  GPU_Vector<double>& potential,
-  GPU_Vector<double>& force,
-  GPU_Vector<double>& virial,
-  const std::vector<Group>&,
-  const float)
+void NNAP::compute(const Force_Input& input)
 {
-  if (box.is_small_box(rc + NEIGHBOR_SKIN)) {
+  const int number_of_atoms = input.number_of_atoms;
+  const double* position = input.position.data();
+  double* force = input.force.data();
+  if (input.box.is_small_box(rc + NEIGHBOR_SKIN)) {
     printf("Cannot use small box for NNAP.\n");
     exit(1);
   }
 
-  // build neighbor list here
-  neighbor_.find_neighbor_global(number_of_atoms, rc, box, position);
+  neighbor_.find_neighbor_global(number_of_atoms, rc, input.box, input.position);
   int grid_size = (number_of_atoms - 1) / BLOCK_SIZE_NNAP + 1;
   valid_nl_<<<grid_size, BLOCK_SIZE_NNAP>>>(
     number_of_atoms,
-    box,
+    input.box,
     neighbor_.NN.data(),
     neighbor_.NL.data(),
-    position.data(),
-    position.data() + number_of_atoms,
-    position.data() + number_of_atoms * 2,
+    position,
+    position + number_of_atoms,
+    position + number_of_atoms * 2,
     nl_dx_.data(),
     nl_dy_.data(),
     nl_dz_.data());
   GPU_CHECK_KERNEL
 
-  // invoke NNAP_cuda.computeGPUMD(...)
   computeGPUMD_(
     mEnv_,
     mCore_,
@@ -485,32 +470,30 @@ void NNAP::compute(
     nl_dx_.data(),
     nl_dy_.data(),
     nl_dz_.data(),
-    type.data(),
-    force.data(),
-    force.data() + number_of_atoms,
-    force.data() + 2 * number_of_atoms,
-    virial.data(),
-    potential.data());
+    input.type.data(),
+    force,
+    force + number_of_atoms,
+    force + 2 * number_of_atoms,
+    input.virial.data(),
+    input.potential.data());
   if (exceptionCheck_(mEnv_))
     PRINT_INPUT_ERROR("Fail when call computeGPUMD");
 
-  // zbl support
   if (zbl_.enabled) {
     find_force_ZBL<<<grid_size, BLOCK_SIZE_NNAP>>>(
       number_of_atoms,
       zbl_,
-      box,
       neighbor_.NN.data(),
       neighbor_.NL.data(),
       nl_dx_.data(),
       nl_dy_.data(),
       nl_dz_.data(),
-      type.data(),
-      force.data(),
-      force.data() + number_of_atoms,
-      force.data() + 2 * number_of_atoms,
-      virial.data(),
-      potential.data());
+      input.type.data(),
+      force,
+      force + number_of_atoms,
+      force + 2 * number_of_atoms,
+      input.virial.data(),
+      input.potential.data());
     GPU_CHECK_KERNEL
   }
 }

@@ -22,9 +22,29 @@ Major contributors:
 #include "gpu_macro.cuh"
 #include "main_common.cuh"
 #include <chrono>
-#include <cstring>
 #include <stdio.h>
 #include <stdlib.h>
+#include <string>
+
+static constexpr int WELCOME_WIDTH = 63;
+
+static void print_welcome_line(const std::string& text)
+{
+  const int padding = WELCOME_WIDTH - 2 - static_cast<int>(text.size());
+  const int left = padding / 2;
+  printf("*%*s%s%*s*\n", left, "", text.c_str(), padding - left, "");
+}
+
+void print_welcome_banner(const char* executable)
+{
+  const std::string border(WELCOME_WIDTH, '*');
+  printf("\n%s\n", border.c_str());
+  print_welcome_line("Welcome to use GPUMD");
+  print_welcome_line("(Graphics Processing Units Molecular Dynamics)");
+  print_welcome_line(std::string("version ") + GPUMD_VERSION);
+  print_welcome_line(std::string("This is the ") + executable + " executable");
+  printf("%s\n\n", border.c_str());
+}
 
 void print_compile_information(void)
 {
@@ -40,7 +60,7 @@ void print_compile_information(void)
 #endif
 }
 
-void print_gpu_information(void)
+void print_gpu_information(bool enable_peer_access)
 {
   print_line_1();
   printf("GPU information:\n");
@@ -59,6 +79,11 @@ void print_gpu_information(void)
     printf("    Compute capability:      %d.%d\n", prop.major, prop.minor);
     printf("    Amount of global memory: %g GB\n", prop.totalGlobalMem / (1024.0 * 1024 * 1024));
     printf("    Number of SMs:           %d\n", prop.multiProcessorCount);
+  }
+
+  if (!enable_peer_access) {
+    CHECK(gpuSetDevice(0));
+    return;
   }
 
   for (int i = 0; i < num_gpus; i++) {

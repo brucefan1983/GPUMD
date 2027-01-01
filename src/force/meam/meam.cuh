@@ -63,17 +63,14 @@ class MEAM : public Potential
 public:
   MEAM(const char* filename, int number_of_types);
 
-  void compute(
-    const int n,
-    Box& box,
-    const GPU_Vector<int>& type,
-    const GPU_Vector<double>& position,
-    GPU_Vector<double>& energy,
-    GPU_Vector<double>& force,
-    GPU_Vector<double>& virial,
-    const std::vector<Group>&,
-    const float) override;
+  void compute(const Force_Input& input) override;
+  double domain_cutoff() const override { return meam_data_.candidate_radius; }
 
 private:
+  void compute_forces(
+    const Force_Domain& domain,
+    const Candidate_List& candidates,
+    const Force_Context& context) override;
+  void compute_from_neighbors(const Force_Domain& domain, bool rebuilt);
   MEAM_Data meam_data_;
 };

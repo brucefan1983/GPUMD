@@ -13,22 +13,21 @@
     along with GPUMD.  If not, see <https://www.gnu.org/licenses/>.
 */
 
-/*-----------------------------------------------------------------------------------------------100
-Calculate:
-    Steinhardt bond-orientational order parameters
-Reference:
+/*----------------------------------------------------------------------------80
+References:
     1. Mickel, W., Kapfer, S. C., Schröder-Turk, G. E., & Mecke, K. (2013).
     Shortcomings of the bond orientational order parameters for the analysis of disordered
-    particulate matter. The Journal of chemical physics, 138(4).
+    particulate matter. J. Chem. Phys. 138, 044501.
     2. Steinhardt, P. J., Nelson, D. R., & Ronchetti, M. (1983).
     Bond-orientational order in liquids and glasses. Physical Review B, 28(2), 784.
 
 Major contributors:
   Yongchao Wu: Initial implementation.
---------------------------------------------------------------------------------------------------*/
+------------------------------------------------------------------------------*/
 
 #include "force/neighbor.cuh"
 #include "measure/parse_utilities.cuh"
+#include "measure/sample.cuh"
 #include "model/atom.cuh"
 #include "model/box.cuh"
 #include "model/group.cuh"
@@ -332,10 +331,12 @@ static __global__ void compute_ql_step1(
     const double y1 = y[i];
     const double z1 = z[i];
 
+    if (!NN[i] || NN[i] < nnn)
+      return;
     const int i_neigh = nnn > 0 ? nnn : NN[i];
 
     for (int jj = 0; jj < i_neigh; jj++) {
-      const int j = NL[i + jj * N];
+      const int j = NL[i + static_cast<size_t>(jj) * N];
       double xij = x[j] - x1;
       double yij = y[j] - y1;
       double zij = z[j] - z1;
@@ -356,15 +357,16 @@ static __global__ void compute_ql_step1(
         }
         for (int il = 0; il < ndegrees; il++) {
           const int l = llist[il];
-          qlm_r[i * (ndegrees * nz) + il * nz + l] += _polar_prefactor(l, 0, costheta);
+          qlm_r[static_cast<size_t>(i) * ndegrees * nz + il * nz + l] +=
+            _polar_prefactor(l, 0, costheta);
           double expphim_r = expphi_r;
           double expphim_i = expphi_i;
           for (int m = 1; m < l + 1; m++) {
             double prefactor = _polar_prefactor(l, m, costheta);
             double c_r = prefactor * expphim_r;
             double c_i = prefactor * expphim_i;
-            int index1 = i * (ndegrees * nz) + il * nz + m + l;
-            int index2 = i * (ndegrees * nz) + il * nz - m + l;
+            size_t index1 = static_cast<size_t>(i) * ndegrees * nz + il * nz + m + l;
+            size_t index2 = static_cast<size_t>(i) * ndegrees * nz + il * nz - m + l;
             qlm_r[index1] += c_r;
             qlm_i[index1] += c_i;
             if (m & 1) {
@@ -387,7 +389,7 @@ static __global__ void compute_ql_step1(
     for (int il = 0; il < ndegrees; il++) {
       const int l = llist[il];
       for (int m = 0; m < 2 * l + 1; m++) {
-        int index = i * (ndegrees * nz) + il * nz + m;
+        size_t index = static_cast<size_t>(i) * ndegrees * nz + il * nz + m;
         qlm_r[index] *= facn;
         qlm_i[index] *= facn;
       }
@@ -417,7 +419,7 @@ static __global__ void compute_ql_step2(
   const int i = blockIdx.x * blockDim.x + threadIdx.x;
 
   if (i < N) {
-    if (NN[i] < nnn) {
+    if (!NN[i] || NN[i] < nnn) {
       return;
     }
     for (int il = 0; il < ndegrees; il++) {
@@ -425,10 +427,10 @@ static __global__ void compute_ql_step2(
       double qnormfac = sqrt(4 * My_PI / (2 * l + 1));
       double qm_sum = 0.0;
       for (int m = 0; m < 2 * l + 1; m++) {
-        int index = i * (ndegrees * nz) + il * nz + m;
+        size_t index = static_cast<size_t>(i) * ndegrees * nz + il * nz + m;
         qm_sum += qlm_r[index] * qlm_r[index] + qlm_i[index] * qlm_i[index];
       }
-      qnarray[i * ncol + il] = qnormfac * sqrt(qm_sum);
+      qnarray[static_cast<size_t>(i) * ncol + il] = qnormfac * sqrt(qm_sum);
     }
 
     if (wl | wlhat) {
@@ -439,9 +441,9 @@ static __global__ void compute_ql_step2(
         for (int m1 = 0; m1 < 2 * l + 1; m1++) {
           for (int m2 = max(0, l - m1); m2 < min(2 * l + 1, 3 * l - m1 + 1); m2++) {
             int m = m1 + m2 - l;
-            int index1 = i * (ndegrees * nz) + il * nz + m1;
-            int index2 = i * (ndegrees * nz) + il * nz + m2;
-            int index3 = i * (ndegrees * nz) + il * nz + m;
+            size_t index1 = static_cast<size_t>(i) * ndegrees * nz + il * nz + m1;
+            size_t index2 = static_cast<size_t>(i) * ndegrees * nz + il * nz + m2;
+            size_t index3 = static_cast<size_t>(i) * ndegrees * nz + il * nz + m;
             double qm1qm2_r = qlm_r[index1] * qlm_r[index2] - qlm_i[index1] * qlm_i[index2];
             double qm1qm2_i = qlm_r[index1] * qlm_i[index2] + qlm_i[index1] * qlm_r[index2];
             wlsum += (qm1qm2_r * qlm_r[index3] + qm1qm2_i * qlm_i[index3]) * cglist[idxcg_count];
@@ -449,13 +451,13 @@ static __global__ void compute_ql_step2(
           }
         }
         if (wl) {
-          qnarray[i * ncol + il + ndegrees] = wlsum / sqrt(2 * l + 1.0);
+          qnarray[static_cast<size_t>(i) * ncol + il + ndegrees] = wlsum / sqrt(2 * l + 1.0);
         }
         if (wlhat) {
-          if (qnarray[i * ncol + il] > MY_EPSILON) {
+          if (qnarray[static_cast<size_t>(i) * ncol + il] > MY_EPSILON) {
             double qnormfac = sqrt(4 * My_PI / (2 * l + 1));
-            double qnfac = qnormfac / qnarray[i * ncol + il];
-            qnarray[i * ncol + il + wl * ndegrees + ndegrees] =
+            double qnfac = qnormfac / qnarray[static_cast<size_t>(i) * ncol + il];
+            qnarray[static_cast<size_t>(i) * ncol + il + wl * ndegrees + ndegrees] =
               wlsum / sqrt(2 * l + 1.0) * (qnfac * qnfac * qnfac);
           }
         }
@@ -483,85 +485,92 @@ static __global__ void compute_ql_average(
 
   if (i < N) {
 
+    if (!NN[i] || NN[i] < nnn)
+      return;
     const int i_neigh = nnn > 0 ? nnn : NN[i];
     const double i_neigh_inv = 1.0 / (i_neigh + 1);
-
-    for (int jj = 0; jj < i_neigh; jj++) {
-      const int j = NL[i + jj * N];
-      for (int il = 0; il < ndegrees; il++) {
-        const int l = llist[il];
-        for (int m = 0; m < 2 * l + 1; m++) {
-          const int index1 = i * (ndegrees * nz) + il * nz + m;
-          const int index2 = j * (ndegrees * nz) + il * nz + m;
-          qlm_r[index1] += aqlm_r[index2];
-          qlm_i[index1] += aqlm_i[index2];
-        }
-      }
-    }
 
     for (int il = 0; il < ndegrees; il++) {
       const int l = llist[il];
       for (int m = 0; m < 2 * l + 1; m++) {
-        const int index = i * (ndegrees * nz) + il * nz + m;
-        qlm_r[index] *= i_neigh_inv;
-        qlm_i[index] *= i_neigh_inv;
+        const int offset = il * nz + m;
+        const size_t index = static_cast<size_t>(i) * ndegrees * nz + offset;
+        double real = aqlm_r[index];
+        double imag = aqlm_i[index];
+        for (int jj = 0; jj < i_neigh; jj++) {
+          const int j = NL[i + static_cast<size_t>(jj) * N];
+          const size_t neighbor = static_cast<size_t>(j) * ndegrees * nz + offset;
+          real += aqlm_r[neighbor];
+          imag += aqlm_i[neighbor];
+        }
+        qlm_r[index] = real * i_neigh_inv;
+        qlm_i[index] = imag * i_neigh_inv;
       }
     }
   }
 }
 
-static __global__ void sort_neighbors(
+static __global__ void select_neighbors(
   const int N,
   const Box box,
-  const int* __restrict__ NN,
-  int* __restrict__ NL,
+  const Candidate_List candidates,
+  const int* global_id,
+  const double cutoff_sq,
+  int* NN,
+  int* NL,
   const double* __restrict__ x,
   const double* __restrict__ y,
   const double* __restrict__ z,
   double* NLD,
   const int nnn)
 {
-
   const int i = blockIdx.x * blockDim.x + threadIdx.x;
-
-  if (i < N) {
-
-    const int i_neigh = NN[i];
-    if (i_neigh >= nnn) {
-      const double x1 = x[i];
-      const double y1 = y[i];
-      const double z1 = z[i];
-      for (int jj = 0; jj < i_neigh; jj++) {
-        const int j = NL[i + jj * N];
-        double xij = x[j] - x1;
-        double yij = y[j] - y1;
-        double zij = z[j] - z1;
-        apply_mic(box, xij, yij, zij);
-        const double rsq = xij * xij + yij * yij + zij * zij;
-        NLD[i + jj * N] = rsq;
-      }
-
-      for (int k = 0; k < nnn; k++) {
-        int minIndex = k;
-        for (int m = k + 1; m < i_neigh; m++) {
-          if (NLD[i + m * N] < NLD[i + minIndex * N]) {
-            minIndex = m;
-          }
-        }
-        if (minIndex != k) {
-          int tmp = NL[i + k * N];
-          double tmp1 = NLD[i + k * N];
-          NL[i + k * N] = NL[i + minIndex * N];
-          NLD[i + k * N] = NLD[i + minIndex * N];
-          NL[i + minIndex * N] = tmp;
-          NLD[i + minIndex * N] = tmp1;
-        }
-      }
+  if (i >= N)
+    return;
+  if (candidates.NN && i >= candidates.num_rows) {
+    NN[i] = 0;
+    return;
+  }
+  const int neighbors = candidates.NN ? candidates.NN[i] : NN[i];
+  const size_t stride = N;
+  int count = 0;
+  for (int k = 0; k < neighbors; ++k) {
+    const int j = candidates.NN ? candidates.NL[i + k * candidates.stride] : NL[i + k * stride];
+    double dx = x[j] - x[i];
+    double dy = y[j] - y[i];
+    double dz = z[j] - z[i];
+    apply_mic(box, dx, dy, dz);
+    const double d2 = dx * dx + dy * dy + dz * dz;
+    if (d2 < cutoff_sq) {
+      const size_t index = i + count++ * stride;
+      NL[index] = j;
+      if (nnn)
+        NLD[index] = d2;
+    }
+  }
+  NN[i] = count;
+  if (count < nnn)
+    return;
+  for (int k = 0; k < nnn; ++k) {
+    const size_t index = i + k * stride;
+    size_t nearest = index;
+    for (int m = k + 1; m < count; ++m) {
+      const size_t other = i + m * stride;
+      if (comes_before(NLD[other], NL[other], NLD[nearest], NL[nearest], global_id))
+        nearest = other;
+    }
+    if (nearest != index) {
+      const int atom = NL[index];
+      const double distance = NLD[index];
+      NL[index] = NL[nearest];
+      NLD[index] = NLD[nearest];
+      NL[nearest] = atom;
+      NLD[nearest] = distance;
     }
   }
 }
 
-} // namespace
+}
 
 OrientOrder::OrientOrder(const std::vector<std::string>& tokens)
 {
@@ -572,26 +581,10 @@ OrientOrder::OrientOrder(const std::vector<std::string>& tokens)
 void OrientOrder::pre_run(
   const int, const double, Integrate&, std::vector<Group>&, Atom& atom, Box&, Force&)
 {
-  if (!compute_) {
-    return;
-  }
+  sample_structure(num_interval_, average_ ? 2 * rc_ : rc_);
 
   num_atoms_ = atom.number_of_atoms;
   lmax_ = *std::max_element(llist_.begin(), llist_.end());
-  llist_gpu_.resize(ndegrees_, 0);
-
-  CHECK(gpuMemcpy(
-    llist_gpu_.data(), llist_.data(), sizeof(int) * llist_.size(), gpuMemcpyHostToDevice));
-  CHECK(gpuDeviceSynchronize()); // needed for pre-Pascal GPU
-
-  qlm_r_gpu_.resize(num_atoms_ * ndegrees_ * (2 * lmax_ + 1), 0.0);
-  qlm_i_gpu_.resize(num_atoms_ * ndegrees_ * (2 * lmax_ + 1), 0.0);
-
-  if (average_) {
-    aqlm_r_gpu_.resize(num_atoms_ * ndegrees_ * (2 * lmax_ + 1));
-    aqlm_i_gpu_.resize(num_atoms_ * ndegrees_ * (2 * lmax_ + 1));
-  }
-
   ncol_ = ndegrees_;
   if (wl_) {
     ncol_ += ndegrees_;
@@ -601,29 +594,127 @@ void OrientOrder::pre_run(
   }
 
   if (wl_ | wlhat_) {
-    int idxcg_count = _get_idx(llist_);
-    cglist_.resize(idxcg_count, 0.0);
-    cglist_gpu_.resize(idxcg_count, 0.0);
+    cglist_.resize(_get_idx(llist_), 0.0);
     _init_clebsch_gordan(cglist_, llist_);
-    CHECK(gpuMemcpy(
-      cglist_gpu_.data(), cglist_.data(), sizeof(double) * cglist_.size(), gpuMemcpyHostToDevice));
-    CHECK(gpuDeviceSynchronize()); // needed for pre-Pascal GPU
   }
-
-  qnarray_gpu_.resize(num_atoms_ * ncol_, 0.0);
-  qnarray_.resize(num_atoms_ * ncol_, 0.0);
-
-  cell_count_.resize(num_atoms_);
-  cell_count_sum_.resize(num_atoms_);
-  cell_contents_.resize(num_atoms_);
-  NN_.resize(num_atoms_);
-  NL_.resize(num_atoms_ * 200); // 200 is the maximum number of neighbors
-  if (mode_ == "nnn") {
-    NLD_.resize(num_atoms_ * 200);
-  }
+  qnarray_.resize(static_cast<size_t>(num_atoms_) * ncol_, 0.0);
+  work_.resize(local_count());
+  if (!distributed())
+    sample_->prepare_cells(num_atoms_);
 
   fid_ = fopen("orientorder.out", "a");
 };
+
+void OrientOrder::initialize_buffers(Workspace& work, size_t n)
+{
+  if (!work.llist.size()) {
+    work.llist.resize(ndegrees_);
+    work.llist.copy_from_host(llist_.data());
+    if (wl_ || wlhat_) {
+      work.cglist.resize(cglist_.size());
+      work.cglist.copy_from_host(cglist_.data());
+    }
+  }
+  if (work.NN.size() == n)
+    return;
+  const size_t count = n * ndegrees_ * (2 * lmax_ + 1);
+  work.qlm_r.resize_reuse(count);
+  work.qlm_i.resize_reuse(count);
+  if (average_) {
+    work.aqlm_r.resize_reuse(count);
+    work.aqlm_i.resize_reuse(count);
+  }
+  work.qnarray.resize_reuse(n * ncol_);
+  work.NN.resize_reuse(n);
+}
+
+void OrientOrder::compute_order(Workspace& work, Box& box, const Structure_Data& data)
+{
+  const auto& position = data.position;
+  const int n = data.type.size();
+  initialize_buffers(work, n);
+  const int BLOCK_SIZE = 64;
+  int grid_size = (n - 1) / BLOCK_SIZE + 1;
+  const auto& candidates = data.cells.candidates;
+  const size_t slots = static_cast<size_t>(n) * (candidates.NN ? candidates.max_neighbors : 200);
+  if (work.NL.size() != slots) {
+    work.NL.resize_reuse(slots);
+    if (nnn_)
+      work.NLD.resize_reuse(slots);
+  }
+  if (!candidates.NN)
+    data.cells.neighbors(n, rc_, box, position, work.NN, work.NL);
+  work.qlm_r.fill(0.0);
+  work.qlm_i.fill(0.0);
+  work.qnarray.fill(0.0);
+
+  if (nnn_ || candidates.NN) {
+    select_neighbors<<<grid_size, BLOCK_SIZE>>>(
+      n,
+      box,
+      candidates,
+      data.cells.global_id,
+      rc_ * rc_,
+      work.NN.data(),
+      work.NL.data(),
+      position.data(),
+      position.data() + n,
+      position.data() + 2 * static_cast<size_t>(n),
+      work.NLD.data(),
+      nnn_);
+    GPU_CHECK_KERNEL
+  }
+
+  compute_ql_step1<<<grid_size, BLOCK_SIZE>>>(
+    n,
+    box,
+    nnn_,
+    work.NN.data(),
+    work.NL.data(),
+    position.data(),
+    position.data() + n,
+    position.data() + 2 * static_cast<size_t>(n),
+    work.llist.data(),
+    ndegrees_,
+    lmax_,
+    work.qlm_r.data(),
+    work.qlm_i.data());
+  GPU_CHECK_KERNEL
+
+  if (average_) {
+    compute_ql_average<<<grid_size, BLOCK_SIZE>>>(
+      n,
+      work.NN.data(),
+      work.NL.data(),
+      work.llist.data(),
+      ndegrees_,
+      lmax_,
+      work.aqlm_r.data(),
+      work.aqlm_i.data(),
+      work.qlm_r.data(),
+      work.qlm_i.data(),
+      nnn_);
+    GPU_CHECK_KERNEL
+  }
+
+  compute_ql_step2<<<grid_size, BLOCK_SIZE>>>(
+    n,
+    work.NN.data(),
+    work.llist.data(),
+    ndegrees_,
+    lmax_,
+    ncol_,
+    work.qnarray.data(),
+    average_ ? work.aqlm_r.data() : work.qlm_r.data(),
+    average_ ? work.aqlm_i.data() : work.qlm_i.data(),
+    work.cglist.data(),
+    wl_,
+    wlhat_,
+    nnn_);
+  GPU_CHECK_KERNEL
+
+  data.collect_rows(work.qnarray, qnarray_, ncol_);
+}
 
 void OrientOrder::end_of_step(
   const int,
@@ -636,108 +727,16 @@ void OrientOrder::end_of_step(
   GPU_Vector<double>&,
   Force&)
 {
-
-  if (!compute_) {
-    return;
-  }
-
-  if ((step + 1) % num_interval_ != 0) {
-    return;
-  }
-
   if (box.is_small_box(rc_)) {
     PRINT_INPUT_ERROR("Cannot use small box for compute_orientorder.");
   }
 
-  const int BLOCK_SIZE = 64;
-  int grid_size = (num_atoms_ - 1) / BLOCK_SIZE + 1;
-  find_neighbor(
-    num_atoms_,
-    rc_,
-    box,
-    atom.position_per_atom,
-    cell_scan_,
-    cell_count_,
-    cell_count_sum_,
-    cell_contents_,
-    NN_,
-    NL_);
-
-  if (mode_ == "nnn") {
-    sort_neighbors<<<grid_size, BLOCK_SIZE>>>(
-      num_atoms_,
-      box,
-      NN_.data(),
-      NL_.data(),
-      atom.position_per_atom.data(),
-      atom.position_per_atom.data() + num_atoms_,
-      atom.position_per_atom.data() + 2 * num_atoms_,
-      NLD_.data(),
-      nnn_);
-    GPU_CHECK_KERNEL
-  }
-
-  compute_ql_step1<<<grid_size, BLOCK_SIZE>>>(
-    num_atoms_,
-    box,
-    nnn_,
-    NN_.data(),
-    NL_.data(),
-    atom.position_per_atom.data(),
-    atom.position_per_atom.data() + num_atoms_,
-    atom.position_per_atom.data() + 2 * num_atoms_,
-    llist_gpu_.data(),
-    ndegrees_,
-    lmax_,
-    qlm_r_gpu_.data(),
-    qlm_i_gpu_.data());
-  GPU_CHECK_KERNEL
-
-  if (average_) {
-    aqlm_r_gpu_.copy_from_device(qlm_r_gpu_.data());
-    CHECK(gpuDeviceSynchronize());
-    aqlm_i_gpu_.copy_from_device(qlm_i_gpu_.data());
-    CHECK(gpuDeviceSynchronize());
-    compute_ql_average<<<grid_size, BLOCK_SIZE>>>(
-      num_atoms_,
-      NN_.data(),
-      NL_.data(),
-      llist_gpu_.data(),
-      ndegrees_,
-      lmax_,
-      qlm_r_gpu_.data(),
-      qlm_i_gpu_.data(),
-      aqlm_r_gpu_.data(),
-      aqlm_i_gpu_.data(),
-      nnn_);
-    GPU_CHECK_KERNEL
-  }
-
-  compute_ql_step2<<<grid_size, BLOCK_SIZE>>>(
-    num_atoms_,
-    NN_.data(),
-    llist_gpu_.data(),
-    ndegrees_,
-    lmax_,
-    ncol_,
-    qnarray_gpu_.data(),
-    qlm_r_gpu_.data(),
-    qlm_i_gpu_.data(),
-    cglist_gpu_.data(),
-    wl_,
-    wlhat_,
-    nnn_);
-  GPU_CHECK_KERNEL
-
-  CHECK(gpuMemcpy(
-    qnarray_.data(), qnarray_gpu_.data(), sizeof(double) * qnarray_.size(), gpuMemcpyDeviceToHost));
-  CHECK(gpuDeviceSynchronize()); // needed for pre-Pascal GPU
-
-  qlm_r_gpu_.fill(0.0);
-  qlm_i_gpu_.fill(0.0);
-  qnarray_gpu_.fill(0.0);
-  if (mode_ == "nnn") {
-    NLD_.fill(0.0);
+  for (auto local_atoms : get_local_atoms(atom)) {
+    if (!local_atoms.atom.number_of_atoms)
+      continue;
+    auto data = sample_->structure_data(atom, box, local_atoms.index, Structure_Data::Indexed);
+    auto& work = work_[local_atoms.index];
+    compute_order(work, box, data);
   }
 
   fprintf(fid_, "step = %d\n", step + 1);
@@ -759,31 +758,20 @@ void OrientOrder::end_of_step(
 
   for (int i = 0; i < num_atoms_; i++) {
     for (int j = 0; j < ncol_ - 1; j++) {
-      fprintf(fid_, "%f ", qnarray_[i * ncol_ + j]);
+      fprintf(fid_, "%f ", qnarray_[static_cast<size_t>(i) * ncol_ + j]);
     }
-    fprintf(fid_, "%f", qnarray_[i * ncol_ + ncol_ - 1]);
+    fprintf(fid_, "%f", qnarray_[static_cast<size_t>(i) * ncol_ + ncol_ - 1]);
     fprintf(fid_, "\n");
   }
 
   fflush(fid_);
 };
 
-void OrientOrder::post_run(const int, const double, Integrate&, Atom&, Box&)
-{
-  if (!compute_)
-    return;
-
-  fclose(fid_);
-  compute_ = false;
-};
-
-// compute_orientorder <interval> <mode_type> <mode_parameters> <ndegrees> <degree1> <degree2>
-// <average> <wl> <wlhat>
+void OrientOrder::post_run(const int, const double, Integrate&, Atom&, Box&) { fclose(fid_); }
 
 void OrientOrder::parse(const std::vector<std::string>& tokens)
 {
   printf("Compute Steinhardt bond-orientational order parameters.\n");
-  compute_ = true;
   const int num_param = tokens.size();
 
   if (num_param < 6) {

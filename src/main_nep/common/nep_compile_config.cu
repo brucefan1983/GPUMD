@@ -33,7 +33,7 @@ std::string float_literal(const float value)
   return output.str();
 }
 
-} // namespace
+}
 
 std::string make_nep_compile_array(const std::vector<float>& values)
 {
@@ -63,7 +63,7 @@ bool all_equal(const std::vector<float>& values)
   return true;
 }
 #endif
-} // namespace
+}
 
 NEP_Compile_Config make_nep_compile_config(const NEP_Parameters& para)
 {
@@ -74,8 +74,6 @@ NEP_Compile_Config make_nep_compile_config(const NEP_Parameters& para)
   c.one_ann_no_bias = para.number_of_variables_ann_1;
   c.ann_set_size = para.number_of_variables_ann;
 
-  // All NEP-family parameter vectors place descriptor cij immediately after
-  // the ANN parameter block. TNEP polarizability has two ANN parameter sets.
   c.c_offset = para.number_of_variables_ann * para.ann_count;
 
   c.n_max_radial = para.n_max_radial;
@@ -94,6 +92,7 @@ NEP_Compile_Config make_nep_compile_config(const NEP_Parameters& para)
 
   const int num_descriptor_types = para.num_types * para.num_types;
   c.num_c_radial = num_descriptor_types * (para.n_max_radial + 1) * (para.basis_size_radial + 1);
+  c.smooth_cutoff = para.smooth_cutoff;
 
   c.rc_radial.assign(para.rc_radial.begin(), para.rc_radial.begin() + para.num_types);
   c.rc_angular.assign(para.rc_angular.begin(), para.rc_angular.begin() + para.num_types);
@@ -149,6 +148,7 @@ std::string make_nep_compile_config_text(const NEP_Compile_Config& c)
   output << "#define HAS_Q_134_JIT " << c.has_q_134 << "\n";
   output << "#define NUM_L_JIT " << c.num_L << "\n";
   output << "#define NUM_C_RADIAL_JIT " << c.num_c_radial << "\n";
+  output << "#define SMOOTH_CUTOFF_JIT " << c.smooth_cutoff << "\n";
   output << "#define RC_RADIAL_COMMON_JIT " << (common_radial ? 1 : 0) << "\n";
   output << "#define RC_ANGULAR_COMMON_JIT " << (common_angular ? 1 : 0) << "\n";
   output << "#define RC_RADIAL_COMMON_VALUE_JIT " << float_literal(c.rc_radial[0]) << "\n";

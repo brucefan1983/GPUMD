@@ -5,7 +5,7 @@
 ``lambda_d``
 ================
 
-This keyword sets the weight :math:`\lambda_d` of the loss term associated with **energy differences** between structures in the :ref:`loss function <nep_loss_function>`.
+Weight differences and other linear combinations of total energies in the :ref:`training loss <nep_loss_function>`.
 
 Syntax
 ------
@@ -17,55 +17,64 @@ Syntax
 Parameters
 ----------
 
-Here, ``<weight>`` represents :math:`\lambda_d`, which must be a positive number.
-Without the keyword, the term is inactive.
+Set a positive weight during energy-model training. This term is off by default.
+Label each participating structure with ``name=<label>`` in the header of its :ref:`train.xyz or test.xyz <train_test_xyz>` frame.
 
-Each line of the file :ref:`ediff.in <ediff_in>` defines a linear combination :math:`k` of the total energies of named structures, such as the difference :math:`E_a - E_b` or the formation energy :math:`E_\mathrm{vac} + \frac{1}{2} E_\mathrm{O_2} - E_\mathrm{bulk}`.
-The contribution to the loss is
+.. index::
+   single: ediff.in (input file)
 
-.. math::
+.. _ediff_in:
 
-   \lambda_d \left( \frac{1}{N_\mathrm{comb}} \sum_k w_k
-   \left[ \sum_i c_{ki} \left( E_i - E_i^\mathrm{tar} \right) \right]^2 \right)^{1/2},
+``ediff.in``
+^^^^^^^^^^^^
 
-where :math:`E_i` and :math:`E_i^\mathrm{tar}` are the predicted and target total energies of structure :math:`i` in eV, :math:`c_{ki}` is its coefficient in combination :math:`k`, and :math:`w_k` is the weight of the combination.
-The term is thus in eV of total energy, while the energy term of the loss function is in eV/atom.
-The sum runs over the :math:`N_\mathrm{comb}` combinations whose structures all lie in the current mini-batch.
-The fields ``weight`` and ``energy_weight`` of the structures in ``train.xyz`` do not enter the term.
+Write one combination per line, using the structure names to refer to their total energies::
 
-The keyword requires two inputs:
+  [+|-] <term> {+|- <term>} [w=<weight>]
 
-1. a ``name=<label>`` field on the comment line of each structure that takes part in a combination, see :ref:`train.xyz and test.xyz <train_test_xyz>`,
-2. the file :ref:`ediff.in <ediff_in>`, which lists the combinations.
+* Each term is ``<name>`` or ``<coefficient>*<name>`` without spaces. Use each name once per line, ignoring case.
+* The coefficient defaults to 1. Use a nonzero real number or a fraction such as ``1/3``.
+* Separate ``+`` and ``-`` from the terms with spaces. A field starting with ``#`` begins a comment.
+* The optional positive weight ``w`` (default 1) multiplies the squared error.
 
-Each combination is balanced in the number of atoms of each type, so that any uniform or per-type offset of the predicted energies cancels in it.
-
-``nep`` stops with an input error if ``ediff.in`` is missing or if none of its combinations has all its structures in ``train.xyz``.
-Without the keyword, an ``ediff.in`` file is ignored.
-The keyword is only available for potential models and is an input error together with ``model nep_dipole`` or ``model nep_polarizability``, also in prediction mode.
-In prediction mode of a potential model, the keyword has no effect.
+Combine at least two distinct structures and balance the atom count of each element.
+For identical geometries, vary the electronic temperature for ``nep_temperature`` or the :ref:`active moments <kw_spin_type>` for ``nep_spin``.
+Include at least one combination with all its structures in ``train.xyz``.
 
 Output
 ------
 
-When the term is active, :ref:`loss.out <loss_out>` has two additional columns, ``rmse_ediff_train`` and ``rmse_ediff_test``.
+:ref:`loss.out <loss_out>` reports ``rmse_ediff_train`` for combinations entirely in ``train.xyz`` and ``rmse_ediff_test`` for those entirely in ``test.xyz``.
+Only training combinations enter the loss.
 
 Examples
 --------
 
-::
+In ``nep.in``::
 
   lambda_d 1.0
+
+In ``ediff.in``::
+
+  # Oxygen vacancy formation and migration energies
+  vac_O + 1/2*O2 - ideal
+  vac_O_saddle - vac_O w=2
+  # Vacancy formation in a single-element crystal
+  vac31 - 31/32*bulk32
 
 Notes
 -----
 
-Mini-batches
-^^^^^^^^^^^^
+For the :math:`N_\mathrm{comb}` combinations in a batch, the loss contribution is
 
-With a ``batch`` size smaller than the number of training structures, ``nep`` keeps the structures of each training combination in one mini-batch.
-The mini-batches then differ from those of a run without the term, also for the structures that take part in no combination.
-Structures linked through combinations form a group.
-The groups are dealt one by one into the mini-batch with the fewest structures, the larger groups first and groups of equal size in the order of their mean energy per atom.
-Large groups can make a mini-batch larger than the batch size, and ``nep`` then prints a warning with the size of the largest mini-batch.
-A mini-batch left empty is dropped, and ``nep`` prints the reduced number of mini-batches.
+.. math::
+
+   \lambda_d \sqrt{\frac{1}{N_\mathrm{comb}} \sum_k w_k
+   \left[ \sum_i c_{ki} \left( E_i - E_i^\mathrm{tar} \right) \right]^2}.
+
+Here :math:`E_i` and :math:`E_i^\mathrm{tar}` are predicted and target total energies in eV,
+:math:`c_{ki}` is the coefficient of structure :math:`i` and :math:`w_k` is the combination weight.
+Balancing the element counts cancels element-specific energy offsets.
+Structure weights ``weight`` and ``energy_weight`` do not affect this term.
+
+Structures linked by training combinations stay together, so a batch can exceed the requested :ref:`batch <kw_batch>` size.

@@ -14,7 +14,7 @@
 */
 
 /*----------------------------------------------------------------------------80
-The EAM potential. Currently two analytical versions:
+References:
 [1] X. W. Zhou et al. Phys. Rev. B 69, 144113 (2004).
 [2] X. D. Dai et al. JPCM 18, 4527 (2006).
 
@@ -23,13 +23,12 @@ Major contributors:
 ------------------------------------------------------------------------------*/
 
 #include "eam.cuh"
-#include "force/neighbor.cuh"
 #include "utilities/error.cuh"
 #include "utilities/gpu_macro.cuh"
 #include <cstring>
 #define BLOCK_SIZE_FORCE 64
 
-EAM::EAM(FILE* fid, char* name, int num_types, const int number_of_atoms)
+EAM::EAM(FILE* fid, char* name, int num_types) : Potential("EAM")
 {
   if (strcmp(name, "eam_zhou_2004") == 0) {
     initialize_eam2004zhou(fid, num_types);
@@ -40,10 +39,6 @@ EAM::EAM(FILE* fid, char* name, int num_types, const int number_of_atoms)
         "eam_dai_2006 has not been implemented for systems with two or more atom types.");
     }
   }
-
-  eam_data_.Fp.resize(number_of_atoms);
-  eam_data_.NN.resize(number_of_atoms);
-  neighbor_manager_.initialize_auto(rc, number_of_atoms);
 }
 
 void EAM::initialize_eam2004zhou(FILE* fid, int num_types)
@@ -126,7 +121,6 @@ void EAM::initialize_eam2006dai(FILE* fid)
 
 EAM::~EAM() = default;
 
-// Compute x^19 directly to avoid 0/0 in the derivatives at x = 0.
 static __device__ __forceinline__ void find_power_19_and_20(const float x, float& x19, float& x20)
 {
   const float x2 = x * x;
@@ -136,7 +130,6 @@ static __device__ __forceinline__ void find_power_19_and_20(const float x, float
   x20 = x4 * x16;
 }
 
-// pair function (phi and phip have been intentionally halved here)
 static __device__ void
 find_phi(const EAM2004Zhou& eam, const int type, const float d12, float& phi, float& phip)
 {
@@ -152,17 +145,15 @@ find_phi(const EAM2004Zhou& eam, const int type, const float d12, float& phi, fl
          (phi1 * eam.re_inv[type]) * (eam.alpha[type] + 20.0f * x19_kappa / (1.0f + x20_kappa));
 }
 
-// density function f(r)
 static __device__ void find_f(const EAM2004Zhou& eam, const int type, const float d12, float& f)
 {
   float r_ratio = d12 * eam.re_inv[type];
-  float tmp = (r_ratio - eam.lambda[type]) * (r_ratio - eam.lambda[type]); // 2
-  tmp *= tmp;                                                              // 4
-  tmp *= tmp * tmp * tmp * tmp;                                            // 20
+  float tmp = (r_ratio - eam.lambda[type]) * (r_ratio - eam.lambda[type]);
+  tmp *= tmp;
+  tmp *= tmp * tmp * tmp * tmp;
   f = eam.fe[type] * exp(-eam.beta[type] * (r_ratio - 1.0f)) / (1.0f + tmp);
 }
 
-// derivative of the density function f'(r)
 static __device__ void find_fp(const EAM2004Zhou& eam, const int type, const float d12, float& fp)
 {
   float r_ratio = d12 * eam.re_inv[type];
@@ -182,7 +173,6 @@ find_f_and_fp(const EAM2004Zhou& eam, const int type, const float d12, float& f,
   fp = -(f * eam.re_inv[type]) * (eam.beta[type] + 20.0f * x19 / (1.0f + x20));
 }
 
-// pair function for EAM2004Zhou
 static __device__ void find_phi(
   const EAM2004Zhou& eam,
   const int type1,
@@ -211,7 +201,6 @@ static __device__ void find_phi(
   }
 }
 
-// embedding function
 static __device__ void
 find_F(const EAM2004Zhou& eam, const int type, const float rho, float& F, float& Fp)
 {
@@ -231,7 +220,6 @@ find_F(const EAM2004Zhou& eam, const int type, const float rho, float& F, float&
   }
 }
 
-// pair function (phi and phip have been intentionally halved here)
 static __device__ void find_phi(const EAM2006Dai& fs, const float d12, float& phi, float& phip)
 {
   if (d12 > fs.c) {
@@ -249,7 +237,6 @@ static __device__ void find_phi(const EAM2006Dai& fs, const float d12, float& ph
   }
 }
 
-// density function f(r)
 static __device__ void find_f(const EAM2006Dai& fs, const float d12, float& f)
 {
   if (d12 > fs.d) {
@@ -260,7 +247,6 @@ static __device__ void find_f(const EAM2006Dai& fs, const float d12, float& f)
   }
 }
 
-// derivative of the density function f'(r)
 static __device__ void find_fp(const EAM2006Dai& fs, const float d12, float& fp)
 {
   if (d12 > fs.d) {
@@ -271,7 +257,6 @@ static __device__ void find_fp(const EAM2006Dai& fs, const float d12, float& fp)
   }
 }
 
-// embedding function
 static __device__ void find_F(const EAM2006Dai& fs, const float rho, float& F, float& Fp)
 {
   float sqrt_rho = sqrt(rho);
@@ -279,12 +264,14 @@ static __device__ void find_F(const EAM2006Dai& fs, const float rho, float& F, f
   Fp = -fs.A * 0.5f / sqrt_rho;
 }
 
-// Calculate the embedding energy and its derivative
 template <int potential_model>
 static __global__ void find_force_eam_step1(
   const EAM2004Zhou eam2004zhou,
   const EAM2006Dai eam2006dai,
   const int N,
+  const int num_owned,
+  const size_t candidate_stride,
+  Neighbor_Error* error,
   const Box box,
   const float rc,
   const int* g_NN_global,
@@ -298,7 +285,7 @@ static __global__ void find_force_eam_step1(
   float* g_Fp,
   double* g_pe)
 {
-  int n1 = blockIdx.x * blockDim.x + threadIdx.x; // particle index
+  int n1 = blockIdx.x * blockDim.x + threadIdx.x;
 
   if (n1 < N) {
     int NN = g_NN_global[n1];
@@ -309,49 +296,49 @@ static __global__ void find_force_eam_step1(
 
     int count_local = 0;
 
-    // Calculate the density
     float rho = 0.0f;
     for (int i1 = 0; i1 < NN; ++i1) {
-      int n2 = g_NL_global[n1 + static_cast<size_t>(N) * i1];
-      float x12 = g_x[n2] - x1;
-      float y12 = g_y[n2] - y1;
-      float z12 = g_z[n2] - z1;
-      apply_mic(box, x12, y12, z12);
+      int n2 = g_NL_global[n1 + candidate_stride * i1];
+      float x12, y12, z12;
+      apply_mic_and_cast_to_float(box, g_x[n2] - x1, g_y[n2] - y1, g_z[n2] - z1, x12, y12, z12);
       float d12 = sqrt(x12 * x12 + y12 * y12 + z12 * z12);
 
       if (d12 < rc) {
         float rho12 = 0.0f;
         if (potential_model == 0) {
-          find_f(eam2004zhou, g_type[n2], d12, rho12); // density is contributed by n2
+          find_f(eam2004zhou, g_type[n2], d12, rho12);
         }
         if (potential_model == 1) {
           find_f(eam2006dai, d12, rho12);
         }
         rho += rho12;
-        g_NL_local[count_local++ * static_cast<size_t>(N) + n1] = n2;
+        if (count_local < MAX_EAM_NEIGHBORS)
+          g_NL_local[count_local * static_cast<size_t>(N) + n1] = n2;
+        ++count_local;
       }
     }
 
-    g_NN_local[n1] = count_local;
+    g_NN_local[n1] =
+      checked_neighbor_count(n1, count_local, MAX_EAM_NEIGHBORS, Neighbor_Error::Eam, error);
 
-    // Calculate the embedding energy F and its derivative Fp
     float F, Fp;
     if (potential_model == 0)
-      find_F(eam2004zhou, g_type[n1], rho, F, Fp); // embedding energy is for n1
+      find_F(eam2004zhou, g_type[n1], rho, F, Fp);
     if (potential_model == 1)
       find_F(eam2006dai, rho, F, Fp);
 
-    g_pe[n1] += F; // many-body potential energy
+    if (n1 < num_owned)
+      g_pe[n1] += F;
     g_Fp[n1] = Fp;
   }
 }
 
-// Force evaluation kernel
 template <int potential_model>
 static __global__ void find_force_eam_step2(
   const EAM2004Zhou eam2004zhou,
   const EAM2006Dai eam2006dai,
   const int N,
+  const size_t center_stride,
   const Box box,
   const int* g_NN,
   const int* g_NL,
@@ -367,19 +354,19 @@ static __global__ void find_force_eam_step2(
   double* g_pe)
 {
   int n1 = blockIdx.x * blockDim.x + threadIdx.x;
-  float s_fx = 0.0f;  // force_x
-  float s_fy = 0.0f;  // force_y
-  float s_fz = 0.0f;  // force_z
-  float s_pe = 0.0f;  // potential energy
-  float s_sxx = 0.0f; // virial_stress_xx
-  float s_sxy = 0.0f; // virial_stress_xy
-  float s_sxz = 0.0f; // virial_stress_xz
-  float s_syx = 0.0f; // virial_stress_yx
-  float s_syy = 0.0f; // virial_stress_yy
-  float s_syz = 0.0f; // virial_stress_yz
-  float s_szx = 0.0f; // virial_stress_zx
-  float s_szy = 0.0f; // virial_stress_zy
-  float s_szz = 0.0f; // virial_stress_zz
+  float s_fx = 0.0f;
+  float s_fy = 0.0f;
+  float s_fz = 0.0f;
+  float s_pe = 0.0f;
+  float s_sxx = 0.0f;
+  float s_sxy = 0.0f;
+  float s_sxz = 0.0f;
+  float s_syx = 0.0f;
+  float s_syy = 0.0f;
+  float s_syz = 0.0f;
+  float s_szx = 0.0f;
+  float s_szy = 0.0f;
+  float s_szz = 0.0f;
 
   if (n1 < N) {
     int type1 = g_type[n1];
@@ -390,13 +377,11 @@ static __global__ void find_force_eam_step2(
     float Fp1 = g_Fp[n1];
 
     for (int i1 = 0; i1 < NN; ++i1) {
-      int n2 = g_NL[n1 + static_cast<size_t>(N) * i1];
+      int n2 = g_NL[n1 + center_stride * i1];
       int type2 = g_type[n2];
       float Fp2 = g_Fp[n2];
-      float x12 = g_x[n2] - x1;
-      float y12 = g_y[n2] - y1;
-      float z12 = g_z[n2] - z1;
-      apply_mic(box, x12, y12, z12);
+      float x12, y12, z12;
+      apply_mic_and_cast_to_float(box, g_x[n2] - x1, g_y[n2] - y1, g_z[n2] - z1, x12, y12, z12);
       float d12 = sqrt(x12 * x12 + y12 * y12 + z12 * z12);
 
       float phi, phip, fp1, fp2;
@@ -427,15 +412,12 @@ static __global__ void find_force_eam_step2(
       float f21y = -y12 * (phip + Fp2 * fp1);
       float f21z = -z12 * (phip + Fp2 * fp1);
 
-      // two-body potential energy
       s_pe += phi;
 
-      // per atom force
       s_fx += f12x - f21x;
       s_fy += f12y - f21y;
       s_fz += f12z - f21z;
 
-      // per-atom virial
       s_sxx += x12 * f21x;
       s_sxy += x12 * f21y;
       s_sxz += x12 * f21z;
@@ -451,9 +433,6 @@ static __global__ void find_force_eam_step2(
     g_fy[n1] += s_fy;
     g_fz[n1] += s_fz;
 
-    // xx xy xz    0 3 4
-    // yx yy yz    6 1 5
-    // zx zy zz    7 8 2
     g_virial[n1 + 0 * N] += s_sxx;
     g_virial[n1 + 1 * N] += s_syy;
     g_virial[n1 + 2 * N] += s_szz;
@@ -464,111 +443,76 @@ static __global__ void find_force_eam_step2(
     g_virial[n1 + 7 * N] += s_szx;
     g_virial[n1 + 8 * N] += s_szy;
 
-    // save potential energy
     g_pe[n1] += s_pe;
   }
 }
 
-// Force evaluation wrapper
-void EAM::compute(
-  const int number_of_atoms,
-  Box& box,
-  const GPU_Vector<int>& type,
-  const GPU_Vector<double>& position_per_atom,
-  GPU_Vector<double>& potential_per_atom,
-  GPU_Vector<double>& force_per_atom,
-  GPU_Vector<double>& virial_per_atom,
-  const std::vector<Group>&,
-  const float)
+template <int potential_model>
+void EAM::compute_model(const Force_Domain& domain, const Candidate_List& candidates)
 {
-  int grid_size = (number_of_atoms - 1) / BLOCK_SIZE_FORCE + 1;
+  const size_t stride = domain.position_stride;
+  const size_t owned = domain.num_owned;
+  const int grid1 = (domain.num_centers - 1) / BLOCK_SIZE_FORCE + 1;
+  const int grid2 = (domain.num_owned - 1) / BLOCK_SIZE_FORCE + 1;
 
-  if (box.is_small_box(rc + NEIGHBOR_SKIN)) {
-    PRINT_INPUT_ERROR("Cannot use small box for EAM.");
+  find_force_eam_step1<potential_model><<<grid1, BLOCK_SIZE_FORCE, 0, domain.stream>>>(
+    eam2004zhou_,
+    eam2006dai_,
+    domain.num_centers,
+    domain.num_owned,
+    candidates.stride,
+    candidates.max_neighbors > MAX_EAM_NEIGHBORS ? neighbor_error_buffer(domain) : nullptr,
+    domain.box,
+    rc,
+    candidates.NN,
+    candidates.NL,
+    eam_data_.NN.data(),
+    eam_data_.NL.data(),
+    domain.type,
+    domain.position,
+    domain.position + stride,
+    domain.position + 2 * stride,
+    eam_data_.Fp.data(),
+    domain.potential);
+  GPU_CHECK_KERNEL
+
+  find_force_eam_step2<potential_model><<<grid2, BLOCK_SIZE_FORCE, 0, domain.stream>>>(
+    eam2004zhou_,
+    eam2006dai_,
+    domain.num_owned,
+    domain.num_centers,
+    domain.box,
+    eam_data_.NN.data(),
+    eam_data_.NL.data(),
+    domain.type,
+    eam_data_.Fp.data(),
+    domain.position,
+    domain.position + stride,
+    domain.position + 2 * stride,
+    domain.force,
+    domain.force + owned,
+    domain.force + 2 * owned,
+    domain.virial,
+    domain.potential);
+  GPU_CHECK_KERNEL
+}
+
+void EAM::compute_forces(
+  const Force_Domain& domain, const Candidate_List& candidates, const Force_Context&)
+{
+  const size_t centers = domain.num_centers;
+  if (eam_data_.NN.size() != centers) {
+    eam_data_.Fp.resize_reuse(centers);
+    eam_data_.NN.resize_reuse(centers);
   }
-  neighbor_manager_.update(number_of_atoms, box, position_per_atom);
-
-  const GPU_Vector<int>& NN = neighbor_manager_.get_candidate_NN();
-  const GPU_Vector<int>& NL = neighbor_manager_.get_candidate_NL();
-  if (eam_data_.NL.size() < NL.size()) {
-    eam_data_.NL.resize(NL.size());
+  const size_t slots = local_neighbor_slots(domain.num_centers, candidates, MAX_EAM_NEIGHBORS);
+  if (eam_data_.NL.size() != slots) {
+    eam_data_.NL.resize_reuse(slots);
   }
 
   if (potential_model_ == 0) {
-    find_force_eam_step1<0><<<grid_size, BLOCK_SIZE_FORCE>>>(
-      eam2004zhou_,
-      eam2006dai_,
-      number_of_atoms,
-      box,
-      rc,
-      NN.data(),
-      NL.data(),
-      eam_data_.NN.data(),
-      eam_data_.NL.data(),
-      type.data(),
-      position_per_atom.data(),
-      position_per_atom.data() + number_of_atoms,
-      position_per_atom.data() + number_of_atoms * 2,
-      eam_data_.Fp.data(),
-      potential_per_atom.data());
-    GPU_CHECK_KERNEL
-
-    find_force_eam_step2<0><<<grid_size, BLOCK_SIZE_FORCE>>>(
-      eam2004zhou_,
-      eam2006dai_,
-      number_of_atoms,
-      box,
-      eam_data_.NN.data(),
-      eam_data_.NL.data(),
-      type.data(),
-      eam_data_.Fp.data(),
-      position_per_atom.data(),
-      position_per_atom.data() + number_of_atoms,
-      position_per_atom.data() + number_of_atoms * 2,
-      force_per_atom.data(),
-      force_per_atom.data() + number_of_atoms,
-      force_per_atom.data() + 2 * number_of_atoms,
-      virial_per_atom.data(),
-      potential_per_atom.data());
-    GPU_CHECK_KERNEL
-  }
-
-  if (potential_model_ == 1) {
-    find_force_eam_step1<1><<<grid_size, BLOCK_SIZE_FORCE>>>(
-      eam2004zhou_,
-      eam2006dai_,
-      number_of_atoms,
-      box,
-      rc,
-      NN.data(),
-      NL.data(),
-      eam_data_.NN.data(),
-      eam_data_.NL.data(),
-      type.data(),
-      position_per_atom.data(),
-      position_per_atom.data() + number_of_atoms,
-      position_per_atom.data() + number_of_atoms * 2,
-      eam_data_.Fp.data(),
-      potential_per_atom.data());
-    GPU_CHECK_KERNEL
-
-    find_force_eam_step2<1><<<grid_size, BLOCK_SIZE_FORCE>>>(
-      eam2004zhou_,
-      eam2006dai_,
-      number_of_atoms,
-      box,
-      eam_data_.NN.data(),
-      eam_data_.NL.data(),
-      type.data(),
-      eam_data_.Fp.data(),
-      position_per_atom.data(),
-      position_per_atom.data() + number_of_atoms,
-      position_per_atom.data() + number_of_atoms * 2,
-      force_per_atom.data(),
-      force_per_atom.data() + number_of_atoms,
-      force_per_atom.data() + 2 * number_of_atoms,
-      virial_per_atom.data(),
-      potential_per_atom.data());
-    GPU_CHECK_KERNEL
+    compute_model<0>(domain, candidates);
+  } else {
+    compute_model<1>(domain, candidates);
   }
 }

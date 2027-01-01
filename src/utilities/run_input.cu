@@ -25,6 +25,16 @@ Major contributors:
 #include <iostream>
 #include <utility>
 
+bool RunInputLine::first_subrun_only() const
+{
+  if (tokens.empty())
+    return false;
+  const auto& key = tokens[0];
+  return key == "replicate" || key == "velocity" || key == "velocity_ramp" || key == "change_box" ||
+         key == "minimize" || key == "compute_phonon" || key == "compute_hessian" ||
+         key == "compute_cohesive" || key == "compute_elastic";
+}
+
 RunInput::RunInput(const std::string& filename)
 {
   std::ifstream input(filename);

@@ -1,0 +1,39 @@
+/*
+    Copyright 2017 Zheyong Fan and GPUMD development team
+    This file is part of GPUMD.
+    GPUMD is free software: you can redistribute it and/or modify
+    it under the terms of the GNU Lesser General Public License as published by
+    the Free Software Foundation, either version 3 of the License, or
+    (at your option) any later version.
+    GPUMD is distributed in the hope that it will be useful,
+    but WITHOUT ANY WARRANTY; without even the implied warranty of
+    MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
+    GNU Lesser General Public License for more details.
+    You should have received a copy of the GNU Lesser General Public License
+    along with GPUMD.  If not, see <https://www.gnu.org/licenses/>.
+*/
+
+#pragma once
+#include "force/force_domain.cuh"
+#include <memory>
+
+class Ewald
+{
+public:
+  enum class Channel { Charge, Dispersion };
+  explicit Ewald(Channel channel = Channel::Charge);
+  ~Ewald();
+  void initialize(const float alpha_input);
+  void find_force(
+    const Force_Domain& domain, const GPU_Vector<float>& source, GPU_Vector<float>& derivative);
+
+private:
+  const Channel channel_;
+  int num_kpoints_ = -1;
+  double kpoint_box_[9] = {};
+  float alpha_ = 0.5f;
+  float alpha_factor_ = 1.0f;
+  struct Workspace;
+  std::unique_ptr<Workspace> work_;
+  void find_k_and_G(const double* box, gpuStream_t stream);
+};

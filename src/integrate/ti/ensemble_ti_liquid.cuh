@@ -14,8 +14,7 @@
 */
 
 #pragma once
-#include "integrate/ensemble_lan.cuh"
-#include "utilities/gpu_scan.cuh"
+#include "integrate/ensemble/ensemble_lan.cuh"
 #include <cstdio>
 #include <string>
 #include <vector>
@@ -47,9 +46,9 @@ public:
     Force& force) override;
 
   double fe(double x, const double coef[4], const double sum_spline[106], int index);
-  void get_UF_sum(const int number_of_atoms);
-  void add_UF_force(Box box, Atom& atom);
-  void init(const int number_of_steps, const Atom& atom);
+  double neighbor_cutoff() const override;
+  void add_UF_force(Box box, Atom& atom, Force& force, bool need_output);
+  void init(const int number_of_steps, Atom& atom);
   bool find_lambda(const int step);
   double switch_func(double t);
   double dswitch_func(double t);
@@ -63,16 +62,10 @@ protected:
   double beta_;
   double cutoff_sq_;
   double V_;
-  // The input pressure is only used when reporting the Gibbs free energy.
   double target_pressure_ = 0;
   double E_diff_ = 0, E_ref_ = 0;
   bool auto_switch_ = true;
-  GPU_Vector<double> gpu_eUF_;
-  GPU_Exclusive_Scan cell_scan_;
-  GPU_Vector<int> cell_count_;
-  GPU_Vector<int> cell_count_sum_;
-  GPU_Vector<int> cell_contents_;
-  GPU_Vector<double> gpu_ti_values_;
+  GPU_Vector<double> uf_values_;
 
 private:
   void close_output_file(const bool print_message);

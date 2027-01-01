@@ -5,6 +5,7 @@ GCMC additionally verifies insertion/deletion, local trial energy, particle
 selection and preservation of user input files. No tests invoke private kernels.
 """
 from collections import Counter
+from functools import partial
 from pathlib import Path
 import re
 import shutil
@@ -247,10 +248,54 @@ def test_gcmc_keeps_an_existing_subrun_file(tmp_path, gpumd_command):
     assert subrun.read_text() == 'keep\n'
     assert not (tmp_path / 'model.xyz.original').exists()
 
+def test_gcmc_rejects_skipped_group_id(tmp_path, gpumd_command):
+    run = _gcmc_run_in('mc gcmc 10 1 300 300 0.5 1 1 C 0 12.011 auto group 0 3')
+    result = _run(tmp_path, gpumd_command, run, write_model=_write_grouped_model)
+    assert result.returncode == 1
+    assert 'existing group ID or the next consecutive ID' in result.stderr
+    assert not (tmp_path / 'model.xyz.original').exists()
+
+
+@pytest.mark.parametrize('last_labels,missing_method', [
+    ('2 0', 0),
+    ('0 2', 1),
+    ('0 0', None),
+])
+def test_gcmc_group_deletion(tmp_path, gpumd_command, last_labels, missing_method):
+    def write_model(path):
+        path.write_text(
+            '4\nLattice="20 0 0 0 20 0 0 0 20" pbc="T T T" Properties=species:S:1:pos:R:3:group:I:2\n'
+            'C 5 5 5 0 0\nC 5 15 15 0 0\nC 15 5 5 1 1\n'
+            f'C 15 15 15 {last_labels}\n'
+        )
+
+    setup = 'potential nep_C.txt\ntime_step 0.000001\nensemble nve\n'
+    delete = 'mc gcmc 1 128 300 300 0.001 1 1 C -100 12.011 auto seed 3 group 0 1\nrun 1\n'
+    result = _run(tmp_path, gpumd_command, setup + delete, write_model=write_model)
+    model = tmp_path / 'model.xyz'
+    if missing_method is not None:
+        assert result.returncode == 1, result.stdout + result.stderr
+        assert f'Group 1 of grouping method {missing_method} is empty.' in result.stderr
+        original = read(tmp_path / 'model.xyz.original', format='extxyz')
+        np.testing.assert_array_equal(read(model).arrays['group'], original.arrays['group'])
+        return
+
+    assert result.returncode == 0, result.stdout + result.stderr
+    np.testing.assert_array_equal(read(model).arrays['group'], np.zeros((3, 2), dtype=int))
+    restart = tmp_path / 'restart'
+    restart.mkdir()
+    insert = 'mc gcmc 1 1 300 300 0.999 1 1 C 100 12.011 auto seed 3 group 0 1\nrun 1\n'
+    result = _run(restart, gpumd_command, setup + insert, write_model=partial(shutil.copyfile, model))
+    assert result.returncode == 0, result.stdout + result.stderr
+    np.testing.assert_array_equal(read(restart / 'model.xyz').arrays['group'],
+                                  [[0, 0], [0, 0], [0, 0], [1, 0]])
+
+
 def test_gcmc_writes_outputs_at_the_steps_of_the_whole_run(tmp_path, gpumd_command):
     run_in = (
         'potential nep_C.txt\n'
         'velocity 300 seed 11\n'
+        'change_box 0\n'
         'time_step 1\n'
         'ensemble nvt_lan 300 300 100\n'
         'mc gcmc 10 1 300 300 0.5 1 1 C -100 12.011 auto seed 3\n'
@@ -261,6 +306,8 @@ def test_gcmc_writes_outputs_at_the_steps_of_the_whole_run(tmp_path, gpumd_comma
     result = _run(tmp_path, gpumd_command, run_in)
     assert result.returncode == 0, result.stdout + result.stderr
 
+    assert result.stdout.count('Change box:') == 1
+    assert result.stdout.count('Initialized velocities with input T') == 1
     thermo = np.loadtxt(tmp_path / 'thermo.out', ndmin=2)
     assert thermo.shape[0] == 12
     assert np.isfinite(thermo).all()
@@ -449,3 +496,75 @@ def test_gcmc_energy_change_matches_the_full_system_energy(
     tolerance = max(ENERGY_TOLERANCE, 1e-5 * abs(delta_u))
     assert accepted('above', threshold + tolerance) == insertion
     assert accepted('below', threshold - tolerance) != insertion
+
+
+@pytest.mark.parametrize('mode', ['canonical', 'sgc'])
+def test_mc_many_trial_centers(tmp_path, gpumd_command, mode):
+    potential = (MODELS_DIR / 'nep_BaTiO3.txt').read_text()
+    if mode == 'canonical':
+        atoms = bulk('O', 'fcc', a=3.55, cubic=True).repeat((14, 8, 8))
+        selected = [0, len(atoms) // 2]
+        atoms[selected[0]].symbol = 'Ba'
+        atoms[selected[1]].symbol = 'Ti'
+        cutoff = '11 4 530 18'
+        options = ''
+    else:
+        atoms = bulk('Ba', 'fcc', a=3.55, cubic=True).repeat(10)
+        keep = atoms.get_distances(0, np.arange(len(atoms)), mic=True) > 9.5
+        keep[0] = True
+        atoms = atoms[keep]
+        atoms[0].symbol = 'O'
+        atoms[1].symbol = 'Ti'
+        selected = [np.linalg.norm(atoms.positions - 17.75, axis=1).argmin()]
+        cutoff = '4 3 4 3 14 3 18 12'
+        options = ' 2 Ba 0 Ti 0'
+    labels = np.zeros(len(atoms), dtype=int)
+    labels[selected] = 1
+    distances = [atoms.get_distances(i, np.arange(len(atoms)), mic=True) for i in selected]
+    assert (np.min(distances, axis=0) < (11 if mode == 'canonical' else 14)).sum() > 1000
+    _write_atoms(tmp_path / 'model.xyz', atoms, labels)
+    (tmp_path / 'nep.txt').write_text(potential.replace('cutoff 6 4 86 26', 'cutoff ' + cutoff))
+    (tmp_path / 'run.in').write_text(
+        'potential nep.txt\nvelocity 300 seed 11\ntime_step 0.000001\nensemble nve\n'
+        f'mc {mode} 1 1 300 300{options} group 0 1\ndump_thermo 1\nrun 1\n'
+    )
+    result = subprocess.run([gpumd_command], cwd=tmp_path, capture_output=True, text=True)
+    assert result.returncode == 0, result.stdout + result.stderr
+    assert _read_mcmd(tmp_path / 'mcmd.out')[0, 1] in (0, 1)
+    assert np.isfinite(np.loadtxt(tmp_path / 'thermo.out')).all()
+
+
+def test_mc_neighbor_limit_after_type_change(tmp_path, gpumd_command):
+    potential = (MODELS_DIR / 'nep_BaTiO3.txt').read_text()
+    (tmp_path / 'nep.txt').write_text(
+        potential.replace('cutoff 6 4 86 26', 'cutoff 3 3 5 3 3 3 1 1')
+    )
+    atoms = Atoms('BaTiO2', positions=[[10, 10, 10], [2, 2, 2], [6.5, 10, 10],
+                                        [13.5, 10, 10]], cell=[20, 20, 20], pbc=True)
+    _write_atoms(tmp_path / 'model.xyz', atoms, [1, 0, 0, 0])
+    (tmp_path / 'run.in').write_text(
+        'potential nep.txt\ntime_step 0.000001\nensemble nve\n'
+        'mc sgc 1 1 300 300 2 Ba 0 Ti 0 group 0 1\nrun 1\n'
+    )
+    result = subprocess.run([gpumd_command], cwd=tmp_path, capture_output=True, text=True)
+    assert result.returncode != 0
+    assert 'MC trial' in result.stderr and 'radial neighbor count' in result.stderr
+    assert 'is 2, exceeding the model limit of 1' in result.stderr
+
+
+@pytest.mark.parametrize('option', ['', ' parallel'], ids=['serial', 'parallel'])
+def test_gcmc_insertion_neighbor_limit(tmp_path, gpumd_command, option):
+    atoms = bulk('C', 'sc', a=3.1).repeat(4)
+    _write_atoms(tmp_path / 'model.xyz', atoms)
+    potential = (MODELS_DIR / 'nep_C.txt').read_text()
+    (tmp_path / 'nep.txt').write_text(
+        potential.replace('cutoff 7 4 358 71', 'cutoff 4 3 64 1')
+    )
+    (tmp_path / 'run.in').write_text(
+        'potential nep.txt\ntime_step 0.000001\nensemble nve\n'
+        f'mc gcmc 1 1 300 300 0.999 2 1 C 0 12.011 0 seed 3{option}\nrun 1\n'
+    )
+    result = subprocess.run([gpumd_command], cwd=tmp_path, capture_output=True, text=True)
+    assert result.returncode != 0
+    assert 'MC trial' in result.stderr and 'angular neighbor count' in result.stderr
+    assert 'exceeding the model limit of 1' in result.stderr

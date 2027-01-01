@@ -14,9 +14,9 @@
 */
 
 /*----------------------------------------------------------------------------80
-The double-element version of the Tersoff potential as described in
-    [1] J. Tersoff, Modeling solid-state chemistry: Interatomic potentials
-        for multicomponent systems, PRB 39, 5566 (1989).
+Reference:
+J. Tersoff, Modeling solid-state chemistry: Interatomic potentials
+        for multicomponent systems, Phys. Rev. B 39, 5566(R) (1989).
 
 Major contributors:
   Zheyong Fan: Initial implementation.
@@ -27,305 +27,133 @@ Major contributors:
 #include "utilities/common.cuh"
 #include "utilities/error.cuh"
 #include "utilities/gpu_macro.cuh"
+#include <cmath>
 
-#define BLOCK_SIZE_FORCE 64 // 128 is also good
+#define BLOCK_SIZE_FORCE 64
 
-Tersoff1989::Tersoff1989(FILE* fid, int num_of_types, const int num_atoms)
+struct Tersoff1989_Input {
+  double a, b, lambda, mu, beta, n, c, d, h, r1, r2;
+};
+
+static Tersoff1989_Input read_parameters(FILE* fid)
 {
+  Tersoff1989_Input p;
+  const int count = fscanf(
+    fid,
+    "%lf%lf%lf%lf%lf%lf%lf%lf%lf%lf%lf",
+    &p.a,
+    &p.b,
+    &p.lambda,
+    &p.mu,
+    &p.beta,
+    &p.n,
+    &p.c,
+    &p.d,
+    &p.h,
+    &p.r1,
+    &p.r2);
+  PRINT_SCANF_ERROR(count, 11, "Reading error for Tersoff-1989 potential.");
+  if (!(p.beta >= 0.0 && p.r1 >= 0.0 && p.r2 >= p.r1))
+    PRINT_INPUT_ERROR("Tersoff-1989 requires beta >= 0 and 0 <= R <= S.");
+  return p;
+}
+
+static void set_pair(
+  Tersoff1989_Parameters& p, double a, double b, double lambda, double mu, double r1, double r2)
+{
+  p.r1 = r1;
+  p.r2 = r2;
+  if (r2 > r1 && p.r2 == p.r1)
+    PRINT_INPUT_ERROR("Tersoff-1989 cutoff interval vanishes in single precision.");
+  p.pi_factor = p.r2 > p.r1 ? PI / (static_cast<double>(p.r2) - p.r1) : 0.0;
+  p.lambda = lambda;
+  p.mu = mu;
+  p.a = a * exp(-lambda * p.r1);
+  p.b = b * exp(-mu * p.r1);
+  for (float value : {p.a, p.b, p.lambda, p.mu, p.r2, p.pi_factor})
+    if (!std::isfinite(value))
+      PRINT_INPUT_ERROR("Non-finite Tersoff-1989 pair parameter.");
+}
+
+static void set_element(Tersoff1989_Parameters& p, const Tersoff1989_Input& in)
+{
+  set_pair(p, in.a, in.b, in.lambda, in.mu, in.r1, in.r2);
+  p.beta = in.beta;
+  p.n = in.n;
+  p.h = in.h;
+  p.d2 = in.d * in.d;
+  if (!(p.n > 0.0f && in.d > 0.0 && p.d2 > 0.0f))
+    PRINT_INPUT_ERROR("Tersoff-1989 requires n > 0 and d > 0.");
+  p.minus_half_over_n = -0.5 / in.n;
+  p.c2_over_d2 = (in.c * in.c) / (in.d * in.d);
+  for (float value : {p.beta, p.n, p.minus_half_over_n, p.h, p.d2, p.c2_over_d2})
+    if (!std::isfinite(value))
+      PRINT_INPUT_ERROR("Non-finite Tersoff-1989 element parameter.");
+}
+
+Tersoff1989::Tersoff1989(FILE* fid, int num_of_types) : Potential("Tersoff1989")
+{
+  if (num_of_types != 1 && num_of_types != 2)
+    PRINT_INPUT_ERROR("Tersoff-1989 supports only one or two elements.");
   printf("Use Tersoff-1989 (%d-element) potential with element(s):", num_of_types);
 
   for (int n = 0; n < num_of_types; ++n) {
     char atom_symbol[10];
-    int count = fscanf(fid, "%s", atom_symbol);
+    int count = fscanf(fid, "%9s", atom_symbol);
     PRINT_SCANF_ERROR(count, 1, "Reading error for Tersoff-1989 potential.");
     printf(" %s", atom_symbol);
   }
   printf("\n");
 
-  // first line
-  int count;
-  double a, b, lambda, mu, beta, n, c, d, h, r1, r2;
-  count = fscanf(
-    fid,
-    "%lf%lf%lf%lf%lf%lf%lf%lf%lf%lf%lf",
-    &a,
-    &b,
-    &lambda,
-    &mu,
-    &beta,
-    &n,
-    &c,
-    &d,
-    &h,
-    &r1,
-    &r2);
-  PRINT_SCANF_ERROR(count, 11, "Reading error for Tersoff-1989 potential.");
-
-  ters0_.a = a;
-  ters0_.b = b;
-  ters0_.lambda = lambda;
-  ters0_.mu = mu;
-  ters0_.beta = beta;
-  ters0_.n = n;
-  ters0_.c = c;
-  ters0_.d = d;
-  ters0_.h = h;
-  ters0_.r1 = r1;
-  ters0_.r2 = r2;
-  ters0_.c2 = c * c;
-  ters0_.d2 = d * d;
-  ters0_.one_plus_c2overd2 = 1.0 + ters0_.c2 / ters0_.d2;
-  ters0_.pi_factor = PI / (r2 - r1);
-  ters0_.minus_half_over_n = -0.5 / n;
-  rc = ters0_.r2;
+  const auto x = read_parameters(fid);
+  set_element(ters0_, x);
+  rc = x.r2;
 
   if (num_of_types == 2) {
-    // second line
-    count = fscanf(
-      fid,
-      "%lf%lf%lf%lf%lf%lf%lf%lf%lf%lf%lf",
-      &a,
-      &b,
-      &lambda,
-      &mu,
-      &beta,
-      &n,
-      &c,
-      &d,
-      &h,
-      &r1,
-      &r2);
-    PRINT_SCANF_ERROR(count, 11, "Reading error for Tersoff-1989 potential.");
-
-    ters1_.a = a;
-    ters1_.b = b;
-    ters1_.lambda = lambda;
-    ters1_.mu = mu;
-    ters1_.beta = beta;
-    ters1_.n = n;
-    ters1_.c = c;
-    ters1_.d = d;
-    ters1_.h = h;
-    ters1_.r1 = r1;
-    ters1_.r2 = r2;
-    ters1_.c2 = c * c;
-    ters1_.d2 = d * d;
-    ters1_.one_plus_c2overd2 = 1.0 + ters1_.c2 / ters1_.d2;
-    ters1_.pi_factor = PI / (r2 - r1);
-    ters1_.minus_half_over_n = -0.5 / n;
-
-    // third line
+    const auto y = read_parameters(fid);
+    set_element(ters1_, y);
     double chi;
-    count = fscanf(fid, "%lf", &chi);
+    const int count = fscanf(fid, "%lf", &chi);
     PRINT_SCANF_ERROR(count, 1, "Reading error for Tersoff-1989 potential.");
-
-    // mixing type 0 and type 1
-    ters2_.a = sqrt(ters0_.a * ters1_.a);
-    ters2_.b = sqrt(ters0_.b * ters1_.b);
-    ters2_.b *= chi;
-    ters2_.lambda = 0.5 * (ters0_.lambda + ters1_.lambda);
-    ters2_.mu = 0.5 * (ters0_.mu + ters1_.mu);
-    ters2_.beta = 0.0; // not used
-    ters2_.n = 0.0;    // not used
-    ters2_.c2 = 0.0;   // not used
-    ters2_.d2 = 0.0;   // not used
-    ters2_.h = 0.0;    // not used
-    ters2_.r1 = sqrt(ters0_.r1 * ters1_.r1);
-    ters2_.r2 = sqrt(ters0_.r2 * ters1_.r2);
-    ters2_.one_plus_c2overd2 = 0.0; // not used
-    ters2_.pi_factor = PI / (ters2_.r2 - ters2_.r1);
-    ters2_.minus_half_over_n = 0.0; // not used
-
-    // force cutoff
-    rc = (ters0_.r2 > ters1_.r2) ? ters0_.r2 : ters1_.r2;
+    set_pair(
+      ters2_,
+      sqrt(x.a * y.a),
+      chi * sqrt(x.b * y.b),
+      0.5 * (x.lambda + y.lambda),
+      0.5 * (x.mu + y.mu),
+      sqrt(x.r1 * y.r1),
+      sqrt(x.r2 * y.r2));
+    rc = (x.r2 > y.r2) ? x.r2 : y.r2;
   }
-
-  neighbor_manager_.initialize_auto(rc, num_atoms);
-  tersoff_data_.NN.resize(num_atoms);
 }
 
 Tersoff1989::~Tersoff1989() = default;
 
-static __device__ void find_fr_and_frp(
-  int type1,
-  int type2,
-  const Tersoff1989_Parameters& ters0,
-  const Tersoff1989_Parameters& ters1,
-  const Tersoff1989_Parameters& ters2,
-  double d12,
-  double& fr,
-  double& frp)
+static __device__ float find_fc(const Tersoff1989_Parameters& p, float r, float& fcp)
 {
-  if (type1 == 0 && type2 == 0) {
-    fr = ters0.a * exp(-ters0.lambda * d12);
-    frp = -ters0.lambda * fr;
-  } else if (type1 == 1 && type2 == 1) {
-    fr = ters1.a * exp(-ters1.lambda * d12);
-    frp = -ters1.lambda * fr;
-  } else {
-    fr = ters2.a * exp(-ters2.lambda * d12);
-    frp = -ters2.lambda * fr;
-  }
+  fcp = 0.0f;
+  if (r >= p.r2)
+    return 0.0f;
+  if (r <= p.r1)
+    return 1.0f;
+  const float lo = r - p.r1;
+  const float hi = p.r2 - r;
+  float s, c;
+  sincosf(0.5f * p.pi_factor * fminf(lo, hi), &s, &c);
+  fcp = -p.pi_factor * s * c;
+  return lo < hi ? c * c : s * s;
 }
 
-static __device__ void find_fa_and_fap(
-  int type1,
-  int type2,
-  const Tersoff1989_Parameters& ters0,
-  const Tersoff1989_Parameters& ters1,
-  const Tersoff1989_Parameters& ters2,
-  double d12,
-  double& fa,
-  double& fap)
+static __device__ float find_g(const Tersoff1989_Parameters& p, float cosine, float& gp)
 {
-  if (type1 == 0 && type2 == 0) {
-    fa = ters0.b * exp(-ters0.mu * d12);
-    fap = -ters0.mu * fa;
-  } else if (type1 == 1 && type2 == 1) {
-    fa = ters1.b * exp(-ters1.mu * d12);
-    fap = -ters1.mu * fa;
-  } else {
-    fa = ters2.b * exp(-ters2.mu * d12);
-    fap = -ters2.mu * fa;
-  }
+  const float x = cosine - p.h;
+  const float x2 = x * x;
+  const float inv = 1.0f / (p.d2 + x2);
+  const float q = p.c2_over_d2 * inv;
+  gp = 2.0f * p.d2 * x * q * inv;
+  return 1.0f + q * x2;
 }
 
-static __device__ void find_fa(
-  int type1,
-  int type2,
-  const Tersoff1989_Parameters& ters0,
-  const Tersoff1989_Parameters& ters1,
-  const Tersoff1989_Parameters& ters2,
-  double d12,
-  double& fa)
-{
-  if (type1 == 0 && type2 == 0) {
-    fa = ters0.b * exp(-ters0.mu * d12);
-  } else if (type1 == 1 && type2 == 1) {
-    fa = ters1.b * exp(-ters1.mu * d12);
-  } else {
-    fa = ters2.b * exp(-ters2.mu * d12);
-  }
-}
-
-static __device__ void find_fc_and_fcp(
-  int type1,
-  int type2,
-  const Tersoff1989_Parameters& ters0,
-  const Tersoff1989_Parameters& ters1,
-  const Tersoff1989_Parameters& ters2,
-  double d12,
-  double& fc,
-  double& fcp)
-{
-  if (type1 == 0 && type2 == 0) {
-    if (d12 < ters0.r1) {
-      fc = 1.0;
-      fcp = 0.0;
-    } else if (d12 < ters0.r2) {
-      fc = cos(ters0.pi_factor * (d12 - ters0.r1)) * 0.5 + 0.5;
-      fcp = -sin(ters0.pi_factor * (d12 - ters0.r1)) * ters0.pi_factor * 0.5;
-    } else {
-      fc = 0.0;
-      fcp = 0.0;
-    }
-  } else if (type1 == 1 && type2 == 1) {
-    if (d12 < ters1.r1) {
-      fc = 1.0;
-      fcp = 0.0;
-    } else if (d12 < ters1.r2) {
-      fc = cos(ters1.pi_factor * (d12 - ters1.r1)) * 0.5 + 0.5;
-      fcp = -sin(ters1.pi_factor * (d12 - ters1.r1)) * ters1.pi_factor * 0.5;
-    } else {
-      fc = 0.0;
-      fcp = 0.0;
-    }
-  } else {
-    if (d12 < ters2.r1) {
-      fc = 1.0;
-      fcp = 0.0;
-    } else if (d12 < ters2.r2) {
-      fc = cos(ters2.pi_factor * (d12 - ters2.r1)) * 0.5 + 0.5;
-      fcp = -sin(ters2.pi_factor * (d12 - ters2.r1)) * ters2.pi_factor * 0.5;
-    } else {
-      fc = 0.0;
-      fcp = 0.0;
-    }
-  }
-}
-
-static __device__ void find_fc(
-  int type1,
-  int type2,
-  const Tersoff1989_Parameters& ters0,
-  const Tersoff1989_Parameters& ters1,
-  const Tersoff1989_Parameters& ters2,
-  double d12,
-  double& fc)
-{
-  if (type1 == 0 && type2 == 0) {
-    if (d12 < ters0.r1) {
-      fc = 1.0;
-    } else if (d12 < ters0.r2) {
-      fc = cos(ters0.pi_factor * (d12 - ters0.r1)) * 0.5 + 0.5;
-    } else {
-      fc = 0.0;
-    }
-  } else if (type1 == 1 && type2 == 1) {
-    if (d12 < ters1.r1) {
-      fc = 1.0;
-    } else if (d12 < ters1.r2) {
-      fc = cos(ters1.pi_factor * (d12 - ters1.r1)) * 0.5 + 0.5;
-    } else {
-      fc = 0.0;
-    }
-  } else {
-    if (d12 < ters2.r1) {
-      fc = 1.0;
-    } else if (d12 < ters2.r2) {
-      fc = cos(ters2.pi_factor * (d12 - ters2.r1)) * 0.5 + 0.5;
-    } else {
-      fc = 0.0;
-    }
-  }
-}
-
-static __device__ void find_g_and_gp(
-  int type1,
-  const Tersoff1989_Parameters& ters0,
-  const Tersoff1989_Parameters& ters1,
-  double cos,
-  double& g,
-  double& gp)
-{
-  if (type1 == 0) {
-    double temp = ters0.d2 + (cos - ters0.h) * (cos - ters0.h);
-    g = ters0.one_plus_c2overd2 - ters0.c2 / temp;
-    gp = 2.0 * ters0.c2 * (cos - ters0.h) / (temp * temp);
-  } else {
-    double temp = ters1.d2 + (cos - ters1.h) * (cos - ters1.h);
-    g = ters1.one_plus_c2overd2 - ters1.c2 / temp;
-    gp = 2.0 * ters1.c2 * (cos - ters1.h) / (temp * temp);
-  }
-}
-
-static __device__ void find_g(
-  int type1,
-  const Tersoff1989_Parameters& ters0,
-  const Tersoff1989_Parameters& ters1,
-  double cos,
-  double& g)
-{
-  if (type1 == 0) {
-    double temp = ters0.d2 + (cos - ters0.h) * (cos - ters0.h);
-    g = ters0.one_plus_c2overd2 - ters0.c2 / temp;
-  } else {
-    double temp = ters1.d2 + (cos - ters1.h) * (cos - ters1.h);
-    g = ters1.one_plus_c2overd2 - ters1.c2 / temp;
-  }
-}
-
-// step 1: pre-compute all the bond-order functions and their derivatives
 static __global__ void find_force_tersoff_step1(
   const size_t number_of_particles,
   const Box box,
@@ -338,8 +166,9 @@ static __global__ void find_force_tersoff_step1(
   const double* __restrict__ g_x,
   const double* __restrict__ g_y,
   const double* __restrict__ g_z,
-  double* g_b,
-  double* g_bp)
+  float* g_b,
+  float* g_bp,
+  Neighbor_Error* error)
 {
   int n1 = blockIdx.x * blockDim.x + threadIdx.x;
   if (n1 < number_of_particles) {
@@ -348,55 +177,56 @@ static __global__ void find_force_tersoff_step1(
     double x1 = g_x[n1];
     double y1 = g_y[n1];
     double z1 = g_z[n1];
+    const auto center = type1 == 0 ? ters0 : ters1;
 
     for (int i1 = 0; i1 < neighbor_number; ++i1) {
-      int n2 = g_neighbor_list[n1 + number_of_particles * i1];
-      double x12 = g_x[n2] - x1;
-      double y12 = g_y[n2] - y1;
-      double z12 = g_z[n2] - z1;
-      apply_mic(box, x12, y12, z12);
-      double d12 = sqrt(x12 * x12 + y12 * y12 + z12 * z12);
-      double zeta = 0.0;
+      const size_t index = i1 * number_of_particles + n1;
+      int n2 = g_neighbor_list[index];
+      float x12, y12, z12;
+      apply_mic_and_cast_to_float(box, g_x[n2] - x1, g_y[n2] - y1, g_z[n2] - z1, x12, y12, z12);
+      const float d12 = sqrtf(x12 * x12 + y12 * y12 + z12 * z12);
+      const auto pair12 = type1 == g_type[n2] ? center : ters2;
+      if (d12 >= pair12.r2 || pair12.b == 0.0f || center.beta == 0.0f) {
+        g_b[index] = 1.0f;
+        g_bp[index] = 0.0f;
+        continue;
+      }
+      float zeta = 0.0f;
       for (int i2 = 0; i2 < neighbor_number; ++i2) {
         int n3 = g_neighbor_list[n1 + number_of_particles * i2];
         if (n3 == n2) {
           continue;
-        } // ensure that n3 != n2
+        }
         int type3 = g_type[n3];
-        double x13 = g_x[n3] - x1;
-        double y13 = g_y[n3] - y1;
-        double z13 = g_z[n3] - z1;
-        apply_mic(box, x13, y13, z13);
-        double d13 = sqrt(x13 * x13 + y13 * y13 + z13 * z13);
-        double cos123 = (x12 * x13 + y12 * y13 + z12 * z13) / (d12 * d13);
-        double fc13, g123;
-        find_fc(type1, type3, ters0, ters1, ters2, d13, fc13);
-        find_g(type1, ters0, ters1, cos123, g123);
-        zeta += fc13 * g123;
+        float x13, y13, z13;
+        apply_mic_and_cast_to_float(box, g_x[n3] - x1, g_y[n3] - y1, g_z[n3] - z1, x13, y13, z13);
+        const float d13 = sqrtf(x13 * x13 + y13 * y13 + z13 * z13);
+        const float inv = 1.0f / (d12 * d13);
+        const float cos123 = (x12 * x13 + y12 * y13 + z12 * z13) * inv;
+        const auto pair13 = type1 == type3 ? center : ters2;
+        float fcp, gp;
+        const float fc13 = find_fc(pair13, d13, fcp);
+        zeta += fc13 * find_g(center, cos123, gp);
       }
-      double bzn, b12;
-      if (type1 == 0) {
-        bzn = pow(ters0.beta * zeta, ters0.n);
-        b12 = pow(1.0 + bzn, ters0.minus_half_over_n);
+      if (zeta < 1.0e-16f) {
+        g_b[index] = 1.0f;
+        g_bp[index] = 0.0f;
       } else {
-        bzn = pow(ters1.beta * zeta, ters1.n);
-        b12 = pow(1.0 + bzn, ters1.minus_half_over_n);
-      }
-      if (zeta < 1.0e-16) // avoid division by 0
-      {
-        g_b[i1 * number_of_particles + n1] = 1.0;
-        g_bp[i1 * number_of_particles + n1] = 0.0;
-      } else {
-        g_b[i1 * number_of_particles + n1] = b12;
-        g_bp[i1 * number_of_particles + n1] = -b12 * bzn * 0.5 / ((1.0 + bzn) * zeta);
+        const float bzn = powf(center.beta * zeta, center.n);
+        const float b12 = powf(1.0f + bzn, center.minus_half_over_n);
+        g_b[index] = b12;
+        const float denominator = (1.0f + bzn) * zeta;
+        if (!isfinite(denominator))
+          error->record(Neighbor_Error::Tersoff, n1, n2, 0);
+        g_bp[index] = -0.5f * b12 * bzn / denominator;
       }
     }
   }
 }
 
-// step 2: calculate all the partial forces dU_i/dr_ij
 static __global__ void find_force_tersoff_step2(
   const size_t number_of_particles,
+  const int num_owned,
   const Box box,
   const Tersoff1989_Parameters ters0,
   const Tersoff1989_Parameters ters1,
@@ -404,15 +234,16 @@ static __global__ void find_force_tersoff_step2(
   const int* g_neighbor_number,
   const int* g_neighbor_list,
   const int* g_type,
-  const double* __restrict__ g_b,
-  const double* __restrict__ g_bp,
+  const float* __restrict__ g_b,
+  const float* __restrict__ g_bp,
   const double* __restrict__ g_x,
   const double* __restrict__ g_y,
   const double* __restrict__ g_z,
   double* g_potential,
-  double* g_f12x,
-  double* g_f12y,
-  double* g_f12z)
+  float* g_f12x,
+  float* g_f12y,
+  float* g_f12z,
+  Neighbor_Error* error)
 {
   int n1 = blockIdx.x * blockDim.x + threadIdx.x;
   if (n1 < number_of_particles) {
@@ -421,36 +252,38 @@ static __global__ void find_force_tersoff_step2(
     double x1 = g_x[n1];
     double y1 = g_y[n1];
     double z1 = g_z[n1];
-    double potential_energy = 0.0;
+    const auto center = type1 == 0 ? ters0 : ters1;
+    float potential_energy = 0.0f;
 
     for (int i1 = 0; i1 < neighbor_number; ++i1) {
       const size_t index = i1 * number_of_particles + n1;
       int n2 = g_neighbor_list[index];
+      if (n1 >= num_owned && n2 >= num_owned)
+        continue;
       int type2 = g_type[n2];
 
-      double x12 = g_x[n2] - x1;
-      double y12 = g_y[n2] - y1;
-      double z12 = g_z[n2] - z1;
-      apply_mic(box, x12, y12, z12);
-      double d12 = sqrt(x12 * x12 + y12 * y12 + z12 * z12);
-      double d12inv = 1.0 / d12;
-      double fc12, fcp12, fa12, fap12, fr12, frp12;
-      find_fc_and_fcp(type1, type2, ters0, ters1, ters2, d12, fc12, fcp12);
-      find_fa_and_fap(type1, type2, ters0, ters1, ters2, d12, fa12, fap12);
-      find_fr_and_frp(type1, type2, ters0, ters1, ters2, d12, fr12, frp12);
+      float x12, y12, z12;
+      apply_mic_and_cast_to_float(box, g_x[n2] - x1, g_y[n2] - y1, g_z[n2] - z1, x12, y12, z12);
+      const float d12 = sqrtf(x12 * x12 + y12 * y12 + z12 * z12);
+      const float d12inv = 1.0f / d12;
+      const auto pair12 = type1 == type2 ? center : ters2;
+      float fcp12;
+      const float fc12 = find_fc(pair12, d12, fcp12);
+      const float dr12 = d12 - pair12.r1;
+      const float fa12 = pair12.b * expf(-pair12.mu * dr12);
+      const float fr12 = pair12.a * expf(-pair12.lambda * dr12);
+      const float fap12 = -pair12.mu * fa12;
+      const float frp12 = -pair12.lambda * fr12;
 
-      // (i,j) part
-      double b12 = g_b[index];
-      double factor3 = (fcp12 * (fr12 - b12 * fa12) + fc12 * (frp12 - b12 * fap12)) * d12inv;
-      double f12x = x12 * factor3 * 0.5;
-      double f12y = y12 * factor3 * 0.5;
-      double f12z = z12 * factor3 * 0.5;
+      float b12 = g_b[index];
+      float factor3 = (fcp12 * (fr12 - b12 * fa12) + fc12 * (frp12 - b12 * fap12)) * d12inv;
+      float f12x = x12 * factor3 * 0.5f;
+      float f12y = y12 * factor3 * 0.5f;
+      float f12z = z12 * factor3 * 0.5f;
 
-      // accumulate potential energy
-      potential_energy += fc12 * (fr12 - b12 * fa12) * 0.5;
+      potential_energy += fc12 * (fr12 - b12 * fa12) * 0.5f;
 
-      // (i,j,k) part
-      double bp12 = g_bp[index];
+      float bp12 = g_bp[index];
       for (int i2 = 0; i2 < neighbor_number; ++i2) {
         const size_t index_2 = n1 + number_of_particles * i2;
         int n3 = g_neighbor_list[index_2];
@@ -458,122 +291,89 @@ static __global__ void find_force_tersoff_step2(
           continue;
         }
         int type3 = g_type[n3];
-        double x13 = g_x[n3] - x1;
-        double y13 = g_y[n3] - y1;
-        double z13 = g_z[n3] - z1;
-        apply_mic(box, x13, y13, z13);
-        double d13 = sqrt(x13 * x13 + y13 * y13 + z13 * z13);
-        double fc13, fa13;
-        find_fc(type1, type3, ters0, ters1, ters2, d13, fc13);
-        find_fa(type1, type3, ters0, ters1, ters2, d13, fa13);
+        float x13, y13, z13;
+        apply_mic_and_cast_to_float(box, g_x[n3] - x1, g_y[n3] - y1, g_z[n3] - z1, x13, y13, z13);
+        const float d13 = sqrtf(x13 * x13 + y13 * y13 + z13 * z13);
+        const auto pair13 = type1 == type3 ? center : ters2;
+        float fcp13;
+        const float fc13 = find_fc(pair13, d13, fcp13);
+        const float fa13 = pair13.b * expf(-pair13.mu * (d13 - pair13.r1));
 
-        double bp13 = g_bp[index_2];
-        double one_over_d12d13 = 1.0 / (d12 * d13);
-        double cos123 = (x12 * x13 + y12 * y13 + z12 * z13) * one_over_d12d13;
-        double cos123_over_d12d12 = cos123 * d12inv * d12inv;
-        double g123, gp123;
-        find_g_and_gp(type1, ters0, ters1, cos123, g123, gp123);
+        float bp13 = g_bp[index_2];
+        float one_over_d12d13 = 1.0f / (d12 * d13);
+        float cos123 = (x12 * x13 + y12 * y13 + z12 * z13) * one_over_d12d13;
+        float cos123_over_d12d12 = cos123 * d12inv * d12inv;
+        float gp123;
+        const float g123 = find_g(center, cos123, gp123);
 
-        double temp123a = (-bp12 * fc12 * fa12 * fc13 - bp13 * fc13 * fa13 * fc12) * gp123;
-        double temp123b = -bp13 * fc13 * fa13 * fcp12 * g123 * d12inv;
-        double cos_d = x13 * one_over_d12d13 - x12 * cos123_over_d12d12;
-        f12x += (x12 * temp123b + temp123a * cos_d) * 0.5;
+        float temp123a = (-bp12 * fc12 * fa12 * fc13 - bp13 * fc13 * fa13 * fc12) * gp123;
+        float temp123b = -bp13 * fc13 * fa13 * fcp12 * g123 * d12inv;
+        float cos_d = x13 * one_over_d12d13 - x12 * cos123_over_d12d12;
+        f12x += (x12 * temp123b + temp123a * cos_d) * 0.5f;
         cos_d = y13 * one_over_d12d13 - y12 * cos123_over_d12d12;
-        f12y += (y12 * temp123b + temp123a * cos_d) * 0.5;
+        f12y += (y12 * temp123b + temp123a * cos_d) * 0.5f;
         cos_d = z13 * one_over_d12d13 - z12 * cos123_over_d12d12;
-        f12z += (z12 * temp123b + temp123a * cos_d) * 0.5;
+        f12z += (z12 * temp123b + temp123a * cos_d) * 0.5f;
       }
+      if (!isfinite(f12x) || !isfinite(f12y) || !isfinite(f12z))
+        error->record(Neighbor_Error::Tersoff, n1, n2, 0);
       g_f12x[index] = f12x;
       g_f12y[index] = f12y;
       g_f12z[index] = f12z;
     }
-    g_potential[n1] += potential_energy;
+    if (n1 < num_owned) {
+      g_potential[n1] += potential_energy;
+    }
   }
 }
 
-// Wrapper of force evaluation for the Tersoff potential
-void Tersoff1989::compute(
-  const int number_of_atoms,
-  Box& box,
-  const GPU_Vector<int>& type,
-  const GPU_Vector<double>& position_per_atom,
-  GPU_Vector<double>& potential_per_atom,
-  GPU_Vector<double>& force_per_atom,
-  GPU_Vector<double>& virial_per_atom,
-  const std::vector<Group>&,
-  const float)
+void Tersoff1989::compute_forces(
+  const Force_Domain& domain, const Candidate_List& candidates, const Force_Context&)
 {
-  if (box.is_small_box(rc + NEIGHBOR_SKIN)) {
-    PRINT_INPUT_ERROR("Cannot use small box for Tersoff1989.");
-  }
-  const size_t stride = number_of_atoms;
-  if (tersoff_data_.NN.size() != stride) {
-    neighbor_manager_.initialize_auto(rc, number_of_atoms);
-    tersoff_data_.NN.resize(stride);
-  }
-  neighbor_manager_.update(number_of_atoms, box, position_per_atom);
+  const size_t centers = domain.num_centers;
+  const size_t stride = domain.position_stride;
+  workspace_.prepare(domain, candidates, rc, true);
+  auto* error = neighbor_error_buffer(domain);
 
-  const size_t slots = neighbor_manager_.get_candidate_NL().size();
-  if (tersoff_data_.NL.size() != slots) {
-    tersoff_data_.NL.resize(slots);
-    tersoff_data_.b.resize(slots);
-    tersoff_data_.bp.resize(slots);
-    tersoff_data_.f12x.resize(slots);
-    tersoff_data_.f12y.resize(slots);
-    tersoff_data_.f12z.resize(slots);
-  }
-  neighbor_manager_.find_local_neighbor(
-    number_of_atoms, rc, box, position_per_atom, tersoff_data_.NN, tersoff_data_.NL);
-
-  // pre-compute the bond order functions and their derivatives
-  const int grid_size = (number_of_atoms - 1) / BLOCK_SIZE_FORCE + 1;
-  find_force_tersoff_step1<<<grid_size, BLOCK_SIZE_FORCE>>>(
-    stride,
-    box,
+  const int grid_size = (domain.num_centers - 1) / BLOCK_SIZE_FORCE + 1;
+  find_force_tersoff_step1<<<grid_size, BLOCK_SIZE_FORCE, 0, domain.stream>>>(
+    centers,
+    domain.box,
     ters0_,
     ters1_,
     ters2_,
-    tersoff_data_.NN.data(),
-    tersoff_data_.NL.data(),
-    type.data(),
-    position_per_atom.data(),
-    position_per_atom.data() + stride,
-    position_per_atom.data() + 2 * stride,
-    tersoff_data_.b.data(),
-    tersoff_data_.bp.data());
+    workspace_.NN.data(),
+    workspace_.NL.data(),
+    domain.type,
+    domain.position,
+    domain.position + stride,
+    domain.position + 2 * stride,
+    workspace_.b.data(),
+    workspace_.bp.data(),
+    error);
   GPU_CHECK_KERNEL
 
-  // pre-compute the partial forces
-  find_force_tersoff_step2<<<grid_size, BLOCK_SIZE_FORCE>>>(
-    stride,
-    box,
+  find_force_tersoff_step2<<<grid_size, BLOCK_SIZE_FORCE, 0, domain.stream>>>(
+    centers,
+    domain.num_owned,
+    domain.box,
     ters0_,
     ters1_,
     ters2_,
-    tersoff_data_.NN.data(),
-    tersoff_data_.NL.data(),
-    type.data(),
-    tersoff_data_.b.data(),
-    tersoff_data_.bp.data(),
-    position_per_atom.data(),
-    position_per_atom.data() + stride,
-    position_per_atom.data() + 2 * stride,
-    potential_per_atom.data(),
-    tersoff_data_.f12x.data(),
-    tersoff_data_.f12y.data(),
-    tersoff_data_.f12z.data());
+    workspace_.NN.data(),
+    workspace_.NL.data(),
+    domain.type,
+    workspace_.b.data(),
+    workspace_.bp.data(),
+    domain.position,
+    domain.position + stride,
+    domain.position + 2 * stride,
+    domain.potential,
+    workspace_.f12x.data(),
+    workspace_.f12y.data(),
+    workspace_.f12z.data(),
+    error);
   GPU_CHECK_KERNEL
 
-  // the final step: calculate force and related quantities
-  find_properties_many_body(
-    number_of_atoms,
-    box,
-    tersoff_data_.NN.data(),
-    tersoff_data_.NL.data(),
-    tersoff_data_.f12x.data(),
-    tersoff_data_.f12y.data(),
-    tersoff_data_.f12z.data(),
-    position_per_atom,
-    force_per_atom,
-    virial_per_atom);
+  workspace_.sum_forces(domain);
 }

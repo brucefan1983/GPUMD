@@ -13,19 +13,17 @@
     along with GPUMD.  If not, see <https://www.gnu.org/licenses/>.
 */
 
-/*-----------------------------------------------------------------------------------------------100
-Calculate:
-    Angular-dependent Radial distribution function (AngularRDF)
-
+/*----------------------------------------------------------------------------80
 Major contributors:
   Bin Xu: Initial implementation.
   Zheyong Fan: Faster angular-dependent radial distribution calculations.
---------------------------------------------------------------------------------------------------*/
+------------------------------------------------------------------------------*/
 
 #include "angular_rdf.cuh"
 #include "force/neighbor.cuh"
 #include "integrate/integrate.cuh"
 #include "measure/parse_utilities.cuh"
+#include "measure/sample.cuh"
 #include "model/atom.cuh"
 #include "model/box.cuh"
 #include "model/group.cuh"
@@ -39,7 +37,6 @@ namespace
 {
 constexpr double rdf_PI = 3.14159265358979323846;
 
-// The distance is already within the cutoff. Use shared edges and (lower, upper] bins.
 __device__ __forceinline__ int
 find_radial_bin(const double distance_square, const double radial_step, const int number_of_bins)
 {
@@ -61,7 +58,6 @@ find_radial_bin(const double distance_square, const double radial_step, const in
 __device__ __forceinline__ int
 find_theta_bin(const double theta, const double theta_step, const int number_of_bins)
 {
-  // Both representations of the periodic boundary belong to the last bin.
   if (theta <= -rdf_PI || theta >= rdf_PI) {
     return number_of_bins - 1;
   }
@@ -71,7 +67,6 @@ find_theta_bin(const double theta, const double theta_step, const int number_of_
     bin = number_of_bins - 1;
   }
 
-  // Compute shared edges symmetrically about zero to keep the axis boundaries exact.
   const double theta_low = (2.0 * bin - number_of_bins) / number_of_bins * rdf_PI;
   const double theta_up = (2.0 * (bin + 1) - number_of_bins) / number_of_bins * rdf_PI;
   if (bin > 0 && theta <= theta_low) {
@@ -93,7 +88,8 @@ __device__ __forceinline__ void accumulate_angular_rdf(
   const int number_of_radial_bins,
   const int number_of_theta_bins,
   const double radial_step,
-  const double theta_step)
+  const double theta_step,
+  bool compact)
 {
   if (!(distance_square > 0.0 && distance_square <= rc_square)) {
     return;
@@ -106,107 +102,73 @@ __device__ __forceinline__ void accumulate_angular_rdf(
   const double shell_volume = 4.0 / 3.0 * rdf_PI * (r_up * r_up * r_up - r_low * r_low * r_low);
   const double theta_area = theta_step / (2 * rdf_PI);
   const double bin_volume = theta_area * shell_volume;
-  angular_rdf[w * number_of_theta_bins + t] +=
-    1 / (number_of_center_atoms * neighbor_density * bin_volume);
+  const double contribution = 1 / (number_of_center_atoms * neighbor_density * bin_volume);
+  const int bin = w * number_of_theta_bins + t;
+  if (compact)
+    atomicAdd(angular_rdf + bin, contribution);
+  else
+    angular_rdf[bin] += contribution;
 }
 
 static __global__ void gpu_find_rdf_ON1(
-  const int N,                            // total number of atoms
-  const double density,                   // system density
-  const Box box,                          // simulation box
-  const int* __restrict__ cell_counts,    // number of atoms in each cell
-  const int* __restrict__ cell_count_sum, // cumulative sum of atoms in cells
-  const int* __restrict__ cell_contents,  // atom indices in each cell
-  const int nx,
-  const int ny,
-  const int nz,
-  const double rc_inv,          // cutoff radius inverse
-  const double* __restrict__ x, // atom x coordinates
-  const double* __restrict__ y, // atom y coordinates
-  const double* __restrict__ z, // atom z coordinates
-  const double rc_square,       // squared radial cutoff
-  double* rdf_,                 // RDF results array
-  const int rdf_bins_,          // number of bins
-  const int rdf_theta_bins_,    // number of bins
-  const double r_step_,         // radial step size
-  const double theta_step_)     // theta step size
+  int num_centers,
+  const int* centers,
+  bool compact,
+  int total,
+  const int N,
+  const double density,
+  const Box box,
+  Pair_Search pairs,
+  const double* __restrict__ x,
+  const double* __restrict__ y,
+  const double* __restrict__ z,
+  const double rc_square,
+  double* rdf_,
+  const int rdf_bins_,
+  const int rdf_theta_bins_,
+  const double r_step_,
+  const double theta_step_)
 {
-  // get current atom index
-  const int n1 = blockIdx.x * blockDim.x + threadIdx.x;
+  const int index = blockIdx.x * blockDim.x + threadIdx.x;
+  if (index >= num_centers)
+    return;
+  const int n1 = centers ? centers[index] : index;
 
   if (n1 < N) {
-    // get current atom coordinates
     const double x1 = x[n1];
     const double y1 = y[n1];
     const double z1 = z[n1];
 
-    // calculate current atom cell ID
-    int cell_id;
-    int cell_id_x, cell_id_y, cell_id_z;
-    find_cell_id(box, x1, y1, z1, rc_inv, nx, ny, nz, cell_id_x, cell_id_y, cell_id_z, cell_id);
-
-    // set search range according to periodic boundary conditions
-    int z_begin, z_end;
-    int y_begin, y_end;
-    int x_begin, x_end;
-    get_neighbor_cell_offset_range(box.pbc_z, nz, z_begin, z_end);
-    get_neighbor_cell_offset_range(box.pbc_y, ny, y_begin, y_end);
-    get_neighbor_cell_offset_range(box.pbc_x, nx, x_begin, x_end);
-
-    // loop over neighboring cells
-    for (int k = z_begin; k < z_end; ++k) {
-      for (int j = y_begin; j < y_end; ++j) {
-        for (int i = x_begin; i < x_end; ++i) {
-          // calculate neighboring cell ID and handle periodic boundary conditions
-          int neighbor_cell = cell_id + k * nx * ny + j * nx + i;
-          // handle periodic boundary conditions
-          if (cell_id_x + i < 0)
-            neighbor_cell += nx;
-          if (cell_id_x + i >= nx)
-            neighbor_cell -= nx;
-          if (cell_id_y + j < 0)
-            neighbor_cell += ny * nx;
-          if (cell_id_y + j >= ny)
-            neighbor_cell -= ny * nx;
-          if (cell_id_z + k < 0)
-            neighbor_cell += nz * ny * nx;
-          if (cell_id_z + k >= nz)
-            neighbor_cell -= nz * ny * nx;
-
-          // loop over atoms in neighboring cell
-          const int num_atoms_neighbor_cell = cell_counts[neighbor_cell];
-          const int num_atoms_previous_cells = cell_count_sum[neighbor_cell];
-
-          for (int m = 0; m < num_atoms_neighbor_cell; ++m) {
-            const int n2 = cell_contents[num_atoms_previous_cells + m];
-            if (n2 >= 0 && n2 < N && n1 != n2) {
-              // calculate distance between atom pairs
-              double x12 = x[n2] - x1;
-              double y12 = y[n2] - y1;
-              double z12 = z[n2] - z1;
-              apply_mic(box, x12, y12, z12); // minimum image convention
-              const double d2 = x12 * x12 + y12 * y12 + z12 * z12;
-              accumulate_angular_rdf(
-                d2,
-                x12,
-                y12,
-                N,
-                density,
-                rc_square,
-                rdf_ + n1 * rdf_bins_ * rdf_theta_bins_,
-                rdf_bins_,
-                rdf_theta_bins_,
-                r_step_,
-                theta_step_);
-            }
-          }
-        }
+    Pair_Row row(pairs, box, x1, y1, z1);
+    for (int n2 = row.next(pairs, n1); n2 >= 0; n2 = row.next(pairs, n1)) {
+      if (n2 >= 0 && n2 < N && n1 != n2) {
+        double x12 = x[n2] - x1;
+        double y12 = y[n2] - y1;
+        double z12 = z[n2] - z1;
+        apply_mic(box, x12, y12, z12);
+        const double d2 = x12 * x12 + y12 * y12 + z12 * z12;
+        accumulate_angular_rdf(
+          d2,
+          x12,
+          y12,
+          total,
+          density,
+          rc_square,
+          compact ? rdf_ : rdf_ + n1 * rdf_bins_ * rdf_theta_bins_,
+          rdf_bins_,
+          rdf_theta_bins_,
+          r_step_,
+          theta_step_,
+          compact);
       }
     }
   }
 }
 
 static __global__ void gpu_find_rdf_ON1(
+  int num_centers,
+  const int* centers,
+  bool compact,
   const int N,
   const double density1,
   const double density2,
@@ -215,13 +177,7 @@ static __global__ void gpu_find_rdf_ON1(
   const double atom_id1_,
   const double atom_id2_,
   const Box box,
-  const int* __restrict__ cell_counts,
-  const int* __restrict__ cell_count_sum,
-  const int* __restrict__ cell_contents,
-  const int nx,
-  const int ny,
-  const int nz,
-  const double rc_inv,
+  Pair_Search pairs,
   const double* __restrict__ x,
   const double* __restrict__ y,
   const double* __restrict__ z,
@@ -233,160 +189,72 @@ static __global__ void gpu_find_rdf_ON1(
   const double r_step_,
   const double theta_step_)
 {
-  const int n1 = blockIdx.x * blockDim.x + threadIdx.x;
+  const int index = blockIdx.x * blockDim.x + threadIdx.x;
+  if (index >= num_centers)
+    return;
+  const int n1 = centers ? centers[index] : index;
   if (n1 < N && type[n1] == atom_id1_) {
     const double x1 = x[n1];
     const double y1 = y[n1];
     const double z1 = z[n1];
-    int cell_id;
-    int cell_id_x;
-    int cell_id_y;
-    int cell_id_z;
-    find_cell_id(box, x1, y1, z1, rc_inv, nx, ny, nz, cell_id_x, cell_id_y, cell_id_z, cell_id);
-
-    int z_begin, z_end;
-    int y_begin, y_end;
-    int x_begin, x_end;
-    get_neighbor_cell_offset_range(box.pbc_z, nz, z_begin, z_end);
-    get_neighbor_cell_offset_range(box.pbc_y, ny, y_begin, y_end);
-    get_neighbor_cell_offset_range(box.pbc_x, nx, x_begin, x_end);
-
-    // get radial descriptors
-    for (int k = z_begin; k < z_end; ++k) {
-      for (int j = y_begin; j < y_end; ++j) {
-        for (int i = x_begin; i < x_end; ++i) {
-          int neighbor_cell = cell_id + k * nx * ny + j * nx + i;
-          if (cell_id_x + i < 0)
-            neighbor_cell += nx;
-          if (cell_id_x + i >= nx)
-            neighbor_cell -= nx;
-          if (cell_id_y + j < 0)
-            neighbor_cell += ny * nx;
-          if (cell_id_y + j >= ny)
-            neighbor_cell -= ny * nx;
-          if (cell_id_z + k < 0)
-            neighbor_cell += nz * ny * nx;
-          if (cell_id_z + k >= nz)
-            neighbor_cell -= nz * ny * nx;
-
-          const int num_atoms_neighbor_cell = cell_counts[neighbor_cell];
-          const int num_atoms_previous_cells = cell_count_sum[neighbor_cell];
-
-          for (int m = 0; m < num_atoms_neighbor_cell; ++m) {
-            const int n2 = cell_contents[num_atoms_previous_cells + m];
-            if (n2 >= 0 && n2 < N && n1 != n2 && type[n2] == atom_id2_) {
-              double x12 = x[n2] - x1;
-              double y12 = y[n2] - y1;
-              double z12 = z[n2] - z1;
-              apply_mic(box, x12, y12, z12);
-              const double d2 = x12 * x12 + y12 * y12 + z12 * z12;
-              accumulate_angular_rdf(
-                d2,
-                x12,
-                y12,
-                num_atom1_,
-                density2,
-                rc_square,
-                rdf_ + n1 * rdf_bins_ * rdf_theta_bins_,
-                rdf_bins_,
-                rdf_theta_bins_,
-                r_step_,
-                theta_step_);
-            }
-          }
-        }
+    Pair_Row row(pairs, box, x1, y1, z1);
+    for (int n2 = row.next(pairs, n1); n2 >= 0; n2 = row.next(pairs, n1)) {
+      if (n2 >= 0 && n2 < N && n1 != n2 && type[n2] == atom_id2_) {
+        double x12 = x[n2] - x1;
+        double y12 = y[n2] - y1;
+        double z12 = z[n2] - z1;
+        apply_mic(box, x12, y12, z12);
+        const double d2 = x12 * x12 + y12 * y12 + z12 * z12;
+        accumulate_angular_rdf(
+          d2,
+          x12,
+          y12,
+          num_atom1_,
+          density2,
+          rc_square,
+          compact ? rdf_ : rdf_ + n1 * rdf_bins_ * rdf_theta_bins_,
+          rdf_bins_,
+          rdf_theta_bins_,
+          r_step_,
+          theta_step_,
+          compact);
       }
     }
   } else if (n1 < N && type[n1] == atom_id2_) {
     const double x1 = x[n1];
     const double y1 = y[n1];
     const double z1 = z[n1];
-    int cell_id;
-    int cell_id_x;
-    int cell_id_y;
-    int cell_id_z;
-    find_cell_id(box, x1, y1, z1, rc_inv, nx, ny, nz, cell_id_x, cell_id_y, cell_id_z, cell_id);
-
-    int z_begin, z_end;
-    int y_begin, y_end;
-    int x_begin, x_end;
-    get_neighbor_cell_offset_range(box.pbc_z, nz, z_begin, z_end);
-    get_neighbor_cell_offset_range(box.pbc_y, ny, y_begin, y_end);
-    get_neighbor_cell_offset_range(box.pbc_x, nx, x_begin, x_end);
-
-    // get radial descriptors
-    for (int k = z_begin; k < z_end; ++k) {
-      for (int j = y_begin; j < y_end; ++j) {
-        for (int i = x_begin; i < x_end; ++i) {
-          int neighbor_cell = cell_id + k * nx * ny + j * nx + i;
-          if (cell_id_x + i < 0)
-            neighbor_cell += nx;
-          if (cell_id_x + i >= nx)
-            neighbor_cell -= nx;
-          if (cell_id_y + j < 0)
-            neighbor_cell += ny * nx;
-          if (cell_id_y + j >= ny)
-            neighbor_cell -= ny * nx;
-          if (cell_id_z + k < 0)
-            neighbor_cell += nz * ny * nx;
-          if (cell_id_z + k >= nz)
-            neighbor_cell -= nz * ny * nx;
-
-          const int num_atoms_neighbor_cell = cell_counts[neighbor_cell];
-          const int num_atoms_previous_cells = cell_count_sum[neighbor_cell];
-
-          for (int m = 0; m < num_atoms_neighbor_cell; ++m) {
-            const int n2 = cell_contents[num_atoms_previous_cells + m];
-            if (n2 >= 0 && n2 < N && n1 != n2 && type[n2] == atom_id1_) {
-              double x12 = x1 - x[n2];
-              double y12 = y1 - y[n2];
-              double z12 = z1 - z[n2];
-              apply_mic(box, x12, y12, z12);
-              const double d2 = x12 * x12 + y12 * y12 + z12 * z12;
-              accumulate_angular_rdf(
-                d2,
-                x12,
-                y12,
-                num_atom2_,
-                density1,
-                rc_square,
-                rdf_ + n1 * rdf_bins_ * rdf_theta_bins_,
-                rdf_bins_,
-                rdf_theta_bins_,
-                r_step_,
-                theta_step_);
-            }
-          }
-        }
+    Pair_Row row(pairs, box, x1, y1, z1);
+    for (int n2 = row.next(pairs, n1); n2 >= 0; n2 = row.next(pairs, n1)) {
+      if (n2 >= 0 && n2 < N && n1 != n2 && type[n2] == atom_id1_) {
+        double x12 = x1 - x[n2];
+        double y12 = y1 - y[n2];
+        double z12 = z1 - z[n2];
+        apply_mic(box, x12, y12, z12);
+        const double d2 = x12 * x12 + y12 * y12 + z12 * z12;
+        accumulate_angular_rdf(
+          d2,
+          x12,
+          y12,
+          num_atom2_,
+          density1,
+          rc_square,
+          compact ? rdf_ : rdf_ + n1 * rdf_bins_ * rdf_theta_bins_,
+          rdf_bins_,
+          rdf_theta_bins_,
+          r_step_,
+          theta_step_,
+          compact);
       }
     }
   }
 }
-} // namespace
+}
 
-// Function to calculate angular radial distribution function (RDF)
-// Parameters:
-// rdf_atom_ - current atom type index
-// atom_id1_ - array of first atom type IDs
-// atom_id2_ - array of second atom type IDs
-// atom_id1_typesize - number of atoms of first type for each pair
-// atom_id2_typesize - number of atoms of second type for each pair
-// density1 - number density of first atom type
-// density2 - number density of second atom type
-// rc - cutoff radius
-// box - simulation box
-// type - atom type array
-// position_per_atom - atom positions array
-// cell_count - number of atoms in each cell
-// cell_count_sum - cumulative sum of atoms in cells
-// cell_contents - atom indices in each cell
-// num_bins_0,1,2 - number of cells in x,y,z directions
-// rc_inv_cell_list - inverse of cell list cutoff
-// rdf_g_ - RDF array
-// rdf_r_bins_ - number of RDF histogram bins
-// r_step_ - RDF bin width
 void AngularRDF::find_angular_rdf(
-  const int rdf_atom_, // Current atom pair index
+  int num_centers,
+  const int* centers,
+  const int rdf_atom_,
   int* atom_id1_,
   int* atom_id2_,
   std::vector<int>& atom_id1_typesize,
@@ -397,13 +265,7 @@ void AngularRDF::find_angular_rdf(
   Box& box,
   const GPU_Vector<int>& type,
   const GPU_Vector<double>& position_per_atom,
-  GPU_Vector<int>& cell_count,
-  GPU_Vector<int>& cell_count_sum,
-  GPU_Vector<int>& cell_contents,
-  int num_bins_0,
-  int num_bins_1,
-  int num_bins_2,
-  const double rc_inv_cell_list,
+  Pair_Search pairs,
   GPU_Vector<double>& rdf_g_,
   const int rdf_r_bins_,
   const int rdf_theta_bins_,
@@ -412,25 +274,25 @@ void AngularRDF::find_angular_rdf(
 {
   const int N = position_per_atom.size() / 3;
   const int block_size = 256;
-  const int grid_size = (N - 1) / block_size + 1;
+  const int grid_size = (num_centers - 1) / block_size + 1;
   const double* x = position_per_atom.data();
   const double* y = position_per_atom.data() + N;
   const double* z = position_per_atom.data() + N * 2;
 
-  double* rdf_g_ind = rdf_g_.data() + rdf_atom_ * N * rdf_r_bins_ * rdf_theta_bins_;
+  const bool compact = distributed();
+  double* rdf_g_ind =
+    rdf_g_.data() + size_t(rdf_atom_) * (compact ? 1 : N) * rdf_r_bins_ * rdf_theta_bins_;
 
   if (rdf_atom_ == 0) {
     gpu_find_rdf_ON1<<<grid_size, block_size>>>(
+      num_centers,
+      centers,
+      compact,
+      rdf_N_,
       N,
       density1[rdf_atom_],
       box,
-      cell_count.data(),
-      cell_count_sum.data(),
-      cell_contents.data(),
-      num_bins_0,
-      num_bins_1,
-      num_bins_2,
-      rc_inv_cell_list,
+      pairs,
       x,
       y,
       z,
@@ -441,10 +303,12 @@ void AngularRDF::find_angular_rdf(
       r_step_,
       theta_step_);
     GPU_CHECK_KERNEL
-    // GPU_CHECK_KERNEL is a macro for checking if the CUDA kernel execution is successful.
 
   } else {
     gpu_find_rdf_ON1<<<grid_size, block_size>>>(
+      num_centers,
+      centers,
+      compact,
       N,
       density1[rdf_atom_],
       density2[rdf_atom_],
@@ -453,13 +317,7 @@ void AngularRDF::find_angular_rdf(
       atom_id1_[rdf_atom_ - 1],
       atom_id2_[rdf_atom_ - 1],
       box,
-      cell_count.data(),
-      cell_count_sum.data(),
-      cell_contents.data(),
-      num_bins_0,
-      num_bins_1,
-      num_bins_2,
-      rc_inv_cell_list,
+      pairs,
       x,
       y,
       z,
@@ -489,11 +347,8 @@ void AngularRDF::pre_run(
   Box&,
   Force&)
 {
-  // if not compute RDF, return directly
-  if (!compute_)
-    return;
+  sample_structure(num_interval_, r_cut_);
 
-  // if PIMD, return directly, currently not support PIMD
   if (is_pimd(integrate.get_type())) {
     return;
   }
@@ -502,39 +357,34 @@ void AngularRDF::pre_run(
     PRINT_INPUT_ERROR("Angular RDF sampling interval should not exceed the number of MD steps.\n");
   }
 
-  // calculate radial step size
   r_step_ = r_cut_ / rdf_r_bins_;
 
-  // calculate theta step size
   theta_step_ = 2 * rdf_PI / rdf_theta_bins_;
 
   rdf_N_ = atom.number_of_atoms;
-  num_atoms_ = atom.number_of_atoms * rdf_atom_count_;
+  num_atoms_ = (distributed() ? 1 : atom.number_of_atoms) * rdf_atom_count_;
 
   density1_.resize(rdf_atom_count_);
   density2_.resize(rdf_atom_count_);
 
-  atom_id1_typesize_.resize(
-    rdf_atom_count_ -
-    1); // we always consider the calculation of all atom pairs, here only store Partial AngularRDF
+  atom_id1_typesize_.resize(rdf_atom_count_ - 1);
   atom_id2_typesize_.resize(rdf_atom_count_ - 1);
 
-  // initialize atom type size array
   for (int a = 0; a < rdf_atom_count_ - 1; a++) {
     atom_id1_typesize_[a] = atom.cpu_type_size[atom_id1_[a]];
     atom_id2_typesize_[a] = atom.cpu_type_size[atom_id2_[a]];
   }
 
-  rdf_g_.resize(num_atoms_ * rdf_r_bins_ * rdf_theta_bins_, 0);
-  rdf_.resize(num_atoms_ * rdf_r_bins_ * rdf_theta_bins_, 0);
-  cell_count_.resize(atom.number_of_atoms);
-  cell_count_sum_.resize(atom.number_of_atoms);
-  cell_contents_.resize(atom.number_of_atoms);
+  rdf_.assign(size_t(num_atoms_) * rdf_r_bins_ * rdf_theta_bins_, 0);
+  if (!distributed()) {
+    rdf_g_.resize(rdf_.size(), 0);
+    sample_->prepare_cells(atom.number_of_atoms);
+  }
 }
 
 void AngularRDF::end_of_step(
   const int,
-  const int step,
+  const int,
   const double,
   Integrate& integrate,
   std::vector<Group>&,
@@ -543,17 +393,7 @@ void AngularRDF::end_of_step(
   GPU_Vector<double>&,
   Force&)
 {
-  // if PIMD, return directly, currently not support PIMD
   if (is_pimd(integrate.get_type())) {
-    return;
-  }
-
-  // if not compute RDF, return directly
-  if (!compute_)
-    return;
-
-  // if step is not a multiple of num_interval_, return directly
-  if ((step + 1) % num_interval_ != 0) {
     return;
   }
 
@@ -563,10 +403,8 @@ void AngularRDF::end_of_step(
       "Please increase the box size or reduce the angular RDF cutoff.");
   }
 
-  // repeat times
   num_repeat_++;
 
-  // calculate number density
   density1_[0] = rdf_N_ / box.get_volume();
   density2_[0] = rdf_N_ / box.get_volume();
   for (int a = 0; a < rdf_atom_count_ - 1; a++) {
@@ -574,23 +412,31 @@ void AngularRDF::end_of_step(
     density2_[a + 1] = atom_id2_typesize_[a] / box.get_volume();
   }
 
-  const double rc_cell_list = 0.5 * r_cut_;
-  const double rc_inv_cell_list = 2.0 / r_cut_;
-  int num_bins[3];
-  box.get_num_bins(rc_cell_list, num_bins);
-  find_cell_list(
-    atom.number_of_atoms,
-    rc_cell_list,
-    num_bins,
-    box,
-    atom.position_per_atom,
-    cell_scan_,
-    cell_count_,
-    cell_count_sum_,
-    cell_contents_);
+  for (auto local_atoms : get_local_atoms(atom)) {
+    if (!local_atoms.atom.number_of_atoms)
+      continue;
+    auto data = sample_->structure_data(atom, box, local_atoms.index, Structure_Data::Histogram);
+    auto& histogram = data.histogram(rdf_g_, rdf_.size());
+    accumulate(box, data.cells, data.position, data.type, data.count, data.centers, histogram);
+    data.collect(histogram, rdf_);
+  }
+}
+
+void AngularRDF::accumulate(
+  Box& box,
+  Structure_Cells& cells,
+  const GPU_Vector<double>& position,
+  const GPU_Vector<int>& type,
+  int num_centers,
+  const int* centers,
+  GPU_Vector<double>& histogram)
+{
+  const auto pairs = cells.pairs(r_cut_, box, position);
 
   for (int a = 0; a < rdf_atom_count_; a++) {
     find_angular_rdf(
+      num_centers,
+      centers,
       a,
       atom_id1_,
       atom_id2_,
@@ -600,16 +446,10 @@ void AngularRDF::end_of_step(
       density2_,
       r_cut_,
       box,
-      atom.type,
-      atom.position_per_atom,
-      cell_count_,
-      cell_count_sum_,
-      cell_contents_,
-      num_bins[0],
-      num_bins[1],
-      num_bins[2],
-      rc_inv_cell_list,
-      rdf_g_,
+      type,
+      position,
+      pairs,
+      histogram,
       rdf_r_bins_,
       rdf_theta_bins_,
       r_step_,
@@ -619,26 +459,21 @@ void AngularRDF::end_of_step(
 
 void AngularRDF::post_run(const int, const double, Integrate& integrate, Atom&, Box&)
 {
-  if (!compute_)
-    return;
   if (is_pimd(integrate.get_type()))
     return;
 
-  CHECK(gpuMemcpy(
-    rdf_.data(),
-    rdf_g_.data(),
-    sizeof(double) * num_atoms_ * rdf_r_bins_ * rdf_theta_bins_,
-    gpuMemcpyDeviceToHost));
-  CHECK(gpuDeviceSynchronize()); // needed for pre-Pascal GPU
-
+  if (rdf_g_.size()) {
+    rdf_g_.copy_to_host(rdf_.data());
+  }
+  const int rows = num_atoms_ / rdf_atom_count_;
   std::vector<double> rdf_average(rdf_atom_count_ * rdf_r_bins_ * rdf_theta_bins_, 0.0);
   for (int a = 0; a < rdf_atom_count_; a++) {
-    for (int m = 0; m < rdf_N_; m++) {
+    for (int m = 0; m < rows; m++) {
       for (int x = 0; x < rdf_r_bins_; x++) {
         for (int t = 0; t < rdf_theta_bins_; t++) {
           rdf_average[a * rdf_r_bins_ * rdf_theta_bins_ + x * rdf_theta_bins_ + t] +=
             rdf_
-              [a * rdf_N_ * rdf_r_bins_ * rdf_theta_bins_ + m * rdf_r_bins_ * rdf_theta_bins_ +
+              [a * rows * rdf_r_bins_ * rdf_theta_bins_ + m * rdf_r_bins_ * rdf_theta_bins_ +
                x * rdf_theta_bins_ + t] /
             num_repeat_;
         }
@@ -647,7 +482,6 @@ void AngularRDF::post_run(const int, const double, Integrate& integrate, Atom&, 
   }
   FILE* fid = fopen("angular_rdf.out", "a");
   fprintf(fid, "#radius theta");
-  // print the header
   for (int a = 0; a < rdf_atom_count_; a++) {
     if (a == 0) {
       fprintf(fid, " total");
@@ -656,7 +490,6 @@ void AngularRDF::post_run(const int, const double, Integrate& integrate, Atom&, 
     }
   }
   fprintf(fid, "\n");
-  // print the data
   for (int nc = 0; nc < rdf_r_bins_; nc++) {
     for (int tc = 0; tc < rdf_theta_bins_; tc++) {
       fprintf(
@@ -678,20 +511,11 @@ void AngularRDF::post_run(const int, const double, Integrate& integrate, Atom&, 
   }
   fflush(fid);
   fclose(fid);
-
-  compute_ = false;
-  for (int s = 0; s < 6; s++) {
-    atom_id1_[s] = -1;
-    atom_id2_[s] = -1;
-  }
-  rdf_atom_count_ = 1;
-  num_repeat_ = 0;
 }
 
 void AngularRDF::parse(const std::vector<std::string>& tokens, Box& box, const int number_of_types)
 {
   printf("Compute Angular RDF.\n");
-  compute_ = true;
   const int num_param = tokens.size();
 
   if (num_param < 5) {
@@ -705,7 +529,6 @@ void AngularRDF::parse(const std::vector<std::string>& tokens, Box& box, const i
       "Optional arguments for compute_angular_rdf should be specified as atom type1 type2.\n");
   }
 
-  // radial cutoff
   if (!is_valid_real(tokens[1], &r_cut_)) {
     PRINT_INPUT_ERROR("radial cutoff should be a number.\n");
   }
@@ -719,7 +542,6 @@ void AngularRDF::parse(const std::vector<std::string>& tokens, Box& box, const i
   }
   printf("    radial cutoff %g.\n", r_cut_);
 
-  // number of bins
   if (!is_valid_int(tokens[2], &rdf_r_bins_)) {
     PRINT_INPUT_ERROR("number of bins should be an integer.\n");
   }
@@ -733,7 +555,6 @@ void AngularRDF::parse(const std::vector<std::string>& tokens, Box& box, const i
 
   printf("    radial cutoff will be divided into %d bins.\n", rdf_r_bins_);
 
-  // 角度方向的bin数量
   if (!is_valid_int(tokens[3], &rdf_theta_bins_)) {
     PRINT_INPUT_ERROR("number of theta bins should be an integer.\n");
   }
@@ -742,7 +563,6 @@ void AngularRDF::parse(const std::vector<std::string>& tokens, Box& box, const i
   }
   printf("    theta cutoff will be divided into %d bins.\n", rdf_theta_bins_);
 
-  // sample interval
   if (!is_valid_int(tokens[4], &num_interval_)) {
     PRINT_INPUT_ERROR("interval step per sample should be an integer.\n");
   }
@@ -751,7 +571,6 @@ void AngularRDF::parse(const std::vector<std::string>& tokens, Box& box, const i
   }
   printf("    Angular RDF sample interval is %d step.\n", num_interval_);
 
-  // Process optional arguments
   for (int k = 5; k < num_param; k += 3) {
     if (tokens[k] == "atom") {
       int k_a = (k - 5) / 3;

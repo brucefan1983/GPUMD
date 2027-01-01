@@ -18,8 +18,6 @@
 #include <memory>
 #include <vector>
 
-// Model-owned data indexed in the same way as NEP_Training's datasets.
-// Each slot owns its GPU allocations; growing the containers does not copy them.
 template <typename T>
 class NEP_Batch_Data
 {

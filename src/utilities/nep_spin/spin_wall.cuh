@@ -21,6 +21,7 @@ Major contributors:
 #pragma once
 #include "utilities/gpu_macro.cuh"
 #include <cmath>
+#include <vector>
 
 struct Spin_Wall {
   double threshold = 0.0;
@@ -38,6 +39,14 @@ struct Spin_Walls {
            side[low].threshold < side[high].threshold;
   }
 };
+
+static inline bool has_spin_wall(const std::vector<Spin_Walls>& walls)
+{
+  for (const auto& wall : walls)
+    if (wall.enabled())
+      return true;
+  return false;
+}
 
 #if defined(__CUDACC__) || defined(__HIPCC__)
 __host__ __device__
@@ -81,15 +90,18 @@ static __global__ void add_spin_wall(
   const double* spin,
   const Spin_Walls* walls,
   Energy* energy,
-  MagneticForce* mforce)
+  MagneticForce* mforce,
+  int input_stride = 0)
 {
+  if (!input_stride)
+    input_stride = n;
   const int i = blockIdx.x * blockDim.x + threadIdx.x;
   if (i >= n)
     return;
   const auto& wall = walls[type[i]];
   if (wall.side[Spin_Walls::high].stiffness == 0 && wall.side[Spin_Walls::low].stiffness == 0)
     return;
-  const double moment[3] = {spin[i], spin[n + i], spin[2 * n + i]};
+  const double moment[3] = {spin[i], spin[input_stride + i], spin[2 * input_stride + i]};
   double field[3];
   energy[i] += evaluate_spin_wall(wall, moment, field);
   for (int d = 0; d < 3; ++d)

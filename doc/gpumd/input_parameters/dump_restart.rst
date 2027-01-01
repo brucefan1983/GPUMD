@@ -22,25 +22,17 @@ Parameters
 Output
 ------
 
-The current configuration is written to :ref:`restart.xyz <restart_xyz>`.
+Each update overwrites :ref:`restart.xyz <restart_xyz>`.
+Choose an interval that divides the run length to save the final step.
 
 Examples
 --------
 
-To update the restart file every 100000 steps for a run, one can add::
+Update the file every 100,000 steps::
 
   dump_restart 100000
-
-before the :ref:`run keyword <kw_run>`.
-Each update overwrites the file.
-To save the configuration at the final step, choose a run length that is a multiple of the output interval.
 
 Notes
 -----
 
-Repeat this command before each run that needs this output.
-
-NEP-spin models also save the per-atom Cartesian ``spin:R:3`` values.
-
-For the additional Spin data,
-see :ref:`Spin restart <spin_restart>`.
+For saved magnetic moments and spin velocities, see :ref:`Spin restart <spin_restart>`.

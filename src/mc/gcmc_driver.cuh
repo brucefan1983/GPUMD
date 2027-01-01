@@ -13,11 +13,6 @@
     along with GPUMD.  If not, see <https://www.gnu.org/licenses/>.
 */
 
-/*----------------------------------------------------------------------------80
-A run.in file with mc gcmc is split into sub-runs of N_md steps, and grand
-canonical insertions and deletions are performed between consecutive sub-runs.
-------------------------------------------------------------------------------*/
-
 #pragma once
 
 class RunInput;

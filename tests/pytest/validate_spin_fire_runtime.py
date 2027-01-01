@@ -300,7 +300,6 @@ def validate(root):
     assert run.returncode != 0 and 'periodic boundaries' in run.stderr
 
     # Ordinary lattice FIRE remains available with a non-spin potential.
-    # Its upstream multi-GPU backend does not support this small periodic cell.
     fixtures = FIXTURE.parent
     case, run = run_case(root, 'lattice_fire',
                         (fixtures/'models/nep_C.txt').read_text(),

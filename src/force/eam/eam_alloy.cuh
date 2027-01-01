@@ -21,10 +21,13 @@
 
 struct EAMAlloy_Data {
 
-  GPU_Vector<float4> F_rho_g;    // size = Nelements * nrho
-  GPU_Vector<float4> rho_r_g;    // size = Nelements * nr
-  GPU_Vector<float4> phi_r_g;    // size = Nelements * Nelements * nr   (r*phi)
-  GPU_Vector<float> d_F_rho_i_g; // dF/drho per atom
+  GPU_Vector<float4> F_rho_g;
+  GPU_Vector<float4> rho_r_g;
+  GPU_Vector<float4> phi_r_g;
+  GPU_Vector<float> d_F_rho_i_g;
+
+  GPU_Vector<int> NN;
+  GPU_Vector<int> NL;
 
   int Nelements;
   std::vector<std::string> elements_list;
@@ -38,21 +41,13 @@ struct EAMAlloy_Data {
 class EAMAlloy : public Potential
 {
 public:
-  EAMAlloy(const char*, const int number_of_atoms);
+  explicit EAMAlloy(const char*);
   virtual ~EAMAlloy(void);
-  void compute(
-    const int number_of_atoms,
-    Box& box,
-    const GPU_Vector<int>& type,
-    const GPU_Vector<double>& position,
-    GPU_Vector<double>& potential,
-    GPU_Vector<double>& force,
-    GPU_Vector<double>& virial,
-    const std::vector<Group>&,
-    const float) override;
   void initialize_eamalloy(const char*);
 
 protected:
+  void compute_forces(
+    const Force_Domain& domain, const Candidate_List& candidates, const Force_Context&) override;
+
   EAMAlloy_Data eam_data_;
-  NeighborManager neighbor_manager_;
 };

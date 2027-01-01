@@ -19,3 +19,8 @@ struct SVR_Gaussian_Cache {
   int iset = 0;
   double gset = 0.0;
 };
+
+struct SVR_Noise {
+  double gaussian;
+  double sum_of_squares;
+};

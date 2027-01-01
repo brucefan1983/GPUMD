@@ -60,9 +60,6 @@ class RemdNPTRegression(unittest.TestCase):
 
     def prepare_orthogonal_pbte(self, name, repeat=2, strain=1):
         directory = self.prepare(name)
-        if strain < 1:
-            model = directory / 'nep.txt'
-            model.write_text(model.read_text().replace('cutoff 8 4 73 8', 'cutoff 8 4 80 8', 1))
         # The original PbTe fixture is triclinic and is deliberately unsupported
         # by NPT REMD. Use a 2x2x2 conventional rocksalt cell with the same NEP.
         lattice = 6.570392 * strain

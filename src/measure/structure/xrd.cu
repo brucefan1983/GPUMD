@@ -14,6 +14,15 @@
 */
 
 /*----------------------------------------------------------------------------80
+References:
+  Atomic form factors: D. Waasmaier and A. Kirfel, Acta Cryst. A 51, 416 (1995).
+  Reciprocal mesh and phase: S. P. Coleman et al., Modelling Simul. Mater. Sci. Eng.
+    21, 055020 (2013).
+
+Data source:
+  XrayDB, neutral atoms H-Cf, Si entry for silicon (CC0 1.0).
+  https://github.com/xraypy/XrayDB/blob/96911505a105549100d183a6268cb3fdfd6445d3/data_sources/waasmaeir_kirfel.dat
+
 Major contributors:
   Ke Li: Initial implementation.
 ------------------------------------------------------------------------------*/
@@ -40,7 +49,7 @@ constexpr double builtin_max_s = 6.0;
 
 struct Node {
   int h, k, l;
-  double kx, ky, kz; // cycles per angstrom
+  double kx, ky, kz;
   double two_theta;
   double s_squared;
   double lp;
@@ -50,10 +59,6 @@ struct FormFactor {
   double a[builtin_gaussians], b[builtin_gaussians], c;
 };
 
-// Waasmaier and Kirfel, Acta Cryst. A51, 416–431 (1995). doi:10.1107/S0108767394013292.
-// Neutral atoms H–Cf, with the Si row for silicon.
-// Data from the XrayDB archive, released under CC0 1.0:
-// https://github.com/xraypy/XrayDB/blob/96911505a105549100d183a6268cb3fdfd6445d3/data_sources/waasmaeir_kirfel.dat
 const FormFactor* find_builtin_form_factor(const std::string& symbol)
 {
   struct Entry {
@@ -462,7 +467,7 @@ const FormFactor* find_builtin_form_factor(const std::string& symbol)
   return nullptr;
 }
 
-__global__ void xrd_intensities(
+__global__ void xrd_amplitudes(
   const Node* nodes,
   const int number_atoms,
   const int number_selected,
@@ -471,7 +476,7 @@ __global__ void xrd_intensities(
   const int* types,
   const FormFactor* factors,
   const double* positions,
-  double* intensities)
+  double* amplitudes)
 {
   extern __shared__ double weights[];
   __shared__ double real_parts[block_size];
@@ -513,8 +518,8 @@ __global__ void xrd_intensities(
     __syncthreads();
   }
   if (lane == 0) {
-    intensities[blockIdx.x] =
-      node.lp * (real_parts[0] * real_parts[0] + imag_parts[0] * imag_parts[0]) / number_selected;
+    amplitudes[blockIdx.x] = real_parts[0];
+    amplitudes[blockIdx.x + gridDim.x] = imag_parts[0];
   }
 }
 
@@ -526,20 +531,25 @@ double positive_number(const std::string& value)
   }
   return result;
 }
-} // namespace
+}
 
 struct XRD::Storage {
+  explicit Storage(const Local_Atom_Range& local_atoms)
+    : atoms(local_atoms), factors(atoms.size()), gpu_nodes(atoms.size()), results(atoms.size())
+  {
+  }
+
+  Local_Atom_Range atoms;
   std::vector<Node> nodes;
-  std::vector<double> intensities;
+  std::vector<double> amplitudes;
   std::vector<FormFactor> cpu_factors;
   std::vector<bool> factor_initialized;
-  GPU_Vector<FormFactor> factors;
-  GPU_Vector<Node> gpu_nodes;
-  GPU_Vector<double> gpu_intensities;
+  std::vector<GPU_Vector<FormFactor>> factors;
+  std::vector<GPU_Vector<Node>> gpu_nodes;
+  std::vector<GPU_Vector<double>> results;
 };
 
 XRD::XRD(const std::vector<std::string>& tokens, const std::vector<Group>& groups)
-  : storage_(std::make_unique<Storage>())
 {
   action_name = "compute_xrd";
   printf("Compute X-ray diffraction (XRD).\n");
@@ -609,6 +619,7 @@ void XRD::pre_run(
   Box& box,
   Force&)
 {
+  sample_every(interval_);
   if (interval_ > number_of_steps) {
     PRINT_INPUT_ERROR("compute_xrd interval exceeds the number of run steps.");
   }
@@ -622,9 +633,9 @@ void XRD::pre_run(
     PRINT_INPUT_ERROR("compute_xrd requires a nonempty atom selection.");
   }
 
+  storage_ = std::make_unique<Storage>(get_local_atoms(atom));
   storage_->cpu_factors.resize(atom.type_symbols.size());
   storage_->factor_initialized.assign(storage_->cpu_factors.size(), false);
-  storage_->factors.resize(storage_->cpu_factors.size());
   update_factors(atom, groups);
 
   update_mesh(box);
@@ -642,8 +653,6 @@ void XRD::update_factors(const Atom& atom, const std::vector<Group>& groups)
     const auto& group = groups[grouping_method_];
     indices = group.cpu_contents.data() + group.cpu_size_sum[group_id_];
   }
-  // MC can introduce an atom type not previously present in the sampled group.
-  // The kernel uses the current device types, including accepted MC swaps.
   bool changed = false;
   for (int i = 0; i < number_selected_; ++i) {
     const int j = indices ? indices[i] : i;
@@ -660,17 +669,18 @@ void XRD::update_factors(const Atom& atom, const std::vector<Group>& groups)
       changed = true;
     }
   }
-  if (changed) {
-    storage_->factors.copy_from_host(storage_->cpu_factors.data());
+  if (!changed)
+    return;
+  for (auto local_atoms : storage_->atoms) {
+    auto& factors = storage_->factors[local_atoms.index];
+    if (!factors.size())
+      factors.resize(storage_->cpu_factors.size());
+    factors.copy_from_host_async(storage_->cpu_factors.data(), local_atoms.stream);
   }
 }
 
 void XRD::update_mesh(const Box& box)
 {
-  // The reciprocal mesh and phase convention follow the kinematic diffraction equations
-  // in Coleman et al., doi:10.1088/0965-0393/21/5/055020.
-  // At pre_run, the cached box fast-path flag need not have been set yet.
-  // Read the current matrix here and on each sampled step.
   for (int i : {1, 2, 3, 5, 6, 7}) {
     if (box.cpu_h[i] != 0.0) {
       PRINT_INPUT_ERROR("compute_xrd requires an axis-aligned orthogonal cell.");
@@ -699,7 +709,6 @@ void XRD::update_mesh(const Box& box)
     }
   }
   const double radius = 2.0 * std::sin(angle_max_ * pi / 360.0) / wavelength_;
-  // Allow for roundoff in the integer bounds at the surface of the sphere.
   const double bound = radius * (1.0 + 16.0 * std::numeric_limits<double>::epsilon());
   const double radius_squared = bound * bound;
   if (!std::isfinite(radius_squared) || radius_squared == 0.0) {
@@ -740,7 +749,7 @@ void XRD::update_mesh(const Box& box)
         const double s_squared = (x * x + y * y + z * z) * 0.25;
         const double sine = wavelength_ * std::sqrt(s_squared);
         if (!(sine > 0.0 && sine < 1.0)) {
-          continue; // omit forward scattering and the backscattering singularity
+          continue;
         }
         const double two_theta = 2.0 * std::asin(sine) * 180.0 / pi;
         if (two_theta < angle_min_ - 1.0e-12 || two_theta > angle_max_ + 1.0e-12) {
@@ -759,13 +768,15 @@ void XRD::update_mesh(const Box& box)
     return;
   }
   const size_t buffer_size = std::min(storage_->nodes.size(), static_cast<size_t>(batch_size));
-  if (storage_->intensities.size() < buffer_size) {
-    storage_->intensities.resize(buffer_size);
-    storage_->gpu_nodes.resize(buffer_size);
-    storage_->gpu_intensities.resize(buffer_size);
-  }
-  if (storage_->nodes.size() <= batch_size) {
-    storage_->gpu_nodes.copy_from_host(storage_->nodes.data(), storage_->nodes.size());
+  storage_->amplitudes.resize(2 * buffer_size);
+  for (auto local_atoms : storage_->atoms) {
+    auto& nodes = storage_->gpu_nodes[local_atoms.index];
+    if (nodes.size() < buffer_size) {
+      nodes.resize(buffer_size);
+      storage_->results[local_atoms.index].resize(2 * buffer_size);
+    }
+    if (storage_->nodes.size() <= batch_size)
+      nodes.copy_from_host_async(storage_->nodes.data(), buffer_size, local_atoms.stream);
   }
 }
 
@@ -780,47 +791,58 @@ void XRD::end_of_step(
   GPU_Vector<double>&,
   Force&)
 {
-  if ((step + 1) % interval_) {
-    return;
-  }
   update_mesh(box);
   update_factors(atom, groups);
   output_ << "# step " << step + 1 << " nodes " << storage_->nodes.size() << " atoms "
           << number_selected_ << " wavelength_A " << wavelength_ << " lp " << use_lp_
           << " spacing_A^-1 " << spacing_[0] << ' ' << spacing_[1] << ' ' << spacing_[2] << '\n'
           << "# h k l two_theta_deg intensity\n";
-  const auto& positions =
-    is_pimd(integrate.get_type()) ? atom.position_beads[0] : atom.position_per_atom;
-  const int* selected = nullptr;
-  if (grouping_method_ >= 0) {
-    const auto& group = groups[grouping_method_];
-    selected = group.contents.data() + group.cpu_size_sum[group_id_];
-  }
+  const auto& atoms = storage_->atoms;
+  const bool bead = is_pimd(integrate.get_type());
+  const int num_factors = storage_->cpu_factors.size();
   for (size_t start = 0; start < storage_->nodes.size(); start += batch_size) {
     const int count = std::min(storage_->nodes.size() - start, static_cast<size_t>(batch_size));
-    if (storage_->nodes.size() > batch_size) {
-      storage_->gpu_nodes.copy_from_host(storage_->nodes.data() + start, count);
+    for (auto local_atoms : atoms) {
+      const auto& local = local_atoms.atom;
+      if (!local.number_of_atoms)
+        continue;
+      const int p = local_atoms.index;
+      auto& result = storage_->results[p];
+      const auto selected = select_group(
+        local.number_of_atoms, local_atoms.groups(groups), grouping_method_, group_id_);
+      if (!selected.count) {
+        result.fill_async(0.0, local_atoms.stream);
+        continue;
+      }
+      auto& nodes = storage_->gpu_nodes[p];
+      if (storage_->nodes.size() > batch_size)
+        nodes.copy_from_host_async(storage_->nodes.data() + start, count, local_atoms.stream);
+      const auto& positions = bead ? local.position_beads[0] : local.position_per_atom;
+      xrd_amplitudes<<<count, block_size, num_factors * sizeof(double), local_atoms.stream>>>(
+        nodes.data(),
+        local.number_of_atoms,
+        selected.count,
+        num_factors,
+        selected.ids,
+        local.type.data(),
+        storage_->factors[p].data(),
+        positions.data(),
+        result.data());
+      GPU_CHECK_KERNEL
     }
-    xrd_intensities<<<count, block_size, storage_->cpu_factors.size() * sizeof(double)>>>(
-      storage_->gpu_nodes.data(),
-      atom.number_of_atoms,
-      number_selected_,
-      storage_->cpu_factors.size(),
-      selected,
-      atom.type.data(),
-      storage_->factors.data(),
-      positions.data(),
-      storage_->gpu_intensities.data());
-    GPU_CHECK_KERNEL
-    storage_->gpu_intensities.copy_to_host(storage_->intensities.data(), count);
+    auto& amplitudes = storage_->amplitudes;
+    atoms.reduce_sum(storage_->results.data(), amplitudes.data(), 2 * count);
     for (int i = 0; i < count; ++i) {
       const auto& node = storage_->nodes[start + i];
-      if (!std::isfinite(storage_->intensities[i])) {
+      const double real = amplitudes[i];
+      const double imag = amplitudes[i + count];
+      const double intensity = node.lp * (real * real + imag * imag) / number_selected_;
+      if (!std::isfinite(intensity)) {
         PRINT_INPUT_ERROR(
           "compute_xrd produced a nonfinite intensity. Check coordinates and wavelength.");
       }
       output_ << node.h << ' ' << node.k << ' ' << node.l << ' ' << node.two_theta << ' '
-              << storage_->intensities[i] << '\n';
+              << intensity << '\n';
     }
   }
   output_.flush();

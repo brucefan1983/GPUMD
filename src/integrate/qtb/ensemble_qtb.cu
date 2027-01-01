@@ -14,15 +14,14 @@
 */
 
 /*----------------------------------------------------------------------------80
-The QTB thermostat based on a colored noise filter:
-[1] Dammak, T., et al. Phys. Rev. Lett. 103, 190601 (2009).
+Reference:
+Dammak, H., et al. Phys. Rev. Lett. 103, 190601 (2009).
 
 Major contributors:
   Wenhao Luo: Initial implementation.
 ------------------------------------------------------------------------------*/
 
 #include "ensemble_qtb.cuh"
-#include "integrate/langevin_utilities.cuh"
 #include "utilities/common.cuh"
 #include "utilities/error.cuh"
 #include "utilities/gpu_macro.cuh"
@@ -30,6 +29,7 @@ Major contributors:
 #include <climits>
 #include <cmath>
 #include <cstdlib>
+#include <limits>
 
 namespace
 {
@@ -123,7 +123,7 @@ static __global__ void gpu_apply_qtb_half_step(
   }
 }
 
-} // namespace
+}
 
 Ensemble_QTB::Ensemble_QTB(const std::vector<std::string>& tokens)
 {
@@ -193,23 +193,21 @@ double Ensemble_QTB::get_temperature2() const { return temperature2_; }
 void Ensemble_QTB::initialize_run(
   const double time_step, Atom& atom, Box&, const std::vector<Group>&)
 {
-  init_qtb_common(
-    atom.number_of_atoms, temperature, temperature_coupling, time_step, f_max_input_, n_f_input_);
+  bath_.initialize(
+    get_local_atoms(atom), temperature_coupling, time_step, f_max_input_, n_f_input_);
 }
 
-void Ensemble_QTB::init_qtb_common(
-  int N, double T, double Tc, double dt_input, double f_max_input, int N_f_input)
+void QTB_Bath::initialize(
+  Local_Atom_Range atoms, double Tc, double dt_input, double f_max_input, int N_f_input)
 {
-  number_of_atoms_ = N;
-  temperature = T;
-  temperature_coupling = Tc;
+  if (N_f_input > std::numeric_limits<int>::max() / 2)
+    PRINT_INPUT_ERROR("N_f is too large.");
   dt_ = dt_input;
   N_f_ = N_f_input;
   nfreq2_ = 2 * N_f_;
 
-  f_max_natural_ = f_max_input * TIME_UNIT_CONVERSION / 1000.0;
-
-  int alpha_estimate = int(1.0 / (2.0 * f_max_natural_ * dt_));
+  const double f_max_natural = f_max_input * TIME_UNIT_CONVERSION / 1000.0;
+  const int alpha_estimate = int(1.0 / (2.0 * f_max_natural * dt_));
   if (alpha_estimate < 1) {
     alpha_ = 1;
   } else {
@@ -217,40 +215,38 @@ void Ensemble_QTB::init_qtb_common(
   }
 
   h_timestep_ = alpha_ * dt_;
-  fric_coef_ = 1.0 / (temperature_coupling * dt_);
+  fric_coef_ = 1.0 / (Tc * dt_);
+  gamma3_prefactor_ = sqrt(2.0 * fric_coef_ * 12.0 / h_timestep_);
   counter_mu_ = 0;
   last_filter_temperature_ = -1.0;
 
-  time_H_host_.resize(nfreq2_, 0.0);
-  time_H_device_.resize(nfreq2_);
-
-  random_array_0_.resize(size_t(number_of_atoms_) * size_t(nfreq2_));
-  random_array_1_.resize(size_t(number_of_atoms_) * size_t(nfreq2_));
-  random_array_2_.resize(size_t(number_of_atoms_) * size_t(nfreq2_));
-  fran_.resize(size_t(number_of_atoms_) * 3);
-
-  curand_states_.resize(number_of_atoms_);
-  initialize_curand_states<<<(number_of_atoms_ - 1) / 128 + 1, 128>>>(
-    curand_states_.data(), number_of_atoms_, rand());
-  GPU_CHECK_KERNEL
-
-  gpu_initialize_qtb_history<<<(number_of_atoms_ - 1) / 128 + 1, 128>>>(
-    curand_states_.data(),
-    number_of_atoms_,
-    nfreq2_,
-    random_array_0_.data(),
-    random_array_1_.data(),
-    random_array_2_.data());
-  GPU_CHECK_KERNEL
+  time_H_host_.resize(nfreq2_);
+  omega_H_.resize(nfreq2_);
+  time_H_device_.resize(atoms.size());
+  for (auto& history : history_)
+    history.initialize(atoms, nfreq2_);
+  local_states_.initialize(atoms, rand());
+  for (auto local_atoms : atoms) {
+    const int p = local_atoms.index;
+    time_H_device_[p].resize_reuse(nfreq2_);
+    const int n = local_atoms.atom.number_of_atoms;
+    if (!n)
+      continue;
+    auto stream = local_atoms.stream;
+    auto* states = local_states_.data(p);
+    gpu_initialize_qtb_history<<<(n - 1) / 128 + 1, 128, 0, stream>>>(
+      states, n, nfreq2_, history_[0].data(p), history_[1].data(p), history_[2].data(p));
+    GPU_CHECK_KERNEL
+  }
 }
 
-void Ensemble_QTB::update_time_filter(const double target_temperature)
+void QTB_Bath::update_time_filter(Local_Atom_Range atoms, const double target_temperature)
 {
   if (fabs(target_temperature - last_filter_temperature_) < 1.0e-12) {
     return;
   }
 
-  std::vector<double> omega_H(nfreq2_, 0.0);
+  auto& omega_H = omega_H_;
 
   for (int k = 0; k < nfreq2_; ++k) {
     const double k_shift = k - N_f_;
@@ -284,60 +280,84 @@ void Ensemble_QTB::update_time_filter(const double target_temperature)
     time_H_host_[n] = value / nfreq2_;
   }
 
-  time_H_device_.copy_from_host(time_H_host_.data());
+  for (auto local_atoms : atoms) {
+    auto& filter = time_H_device_[local_atoms.index];
+    if (local_atoms.stream) {
+      filter.copy_from_host_async(time_H_host_.data(), local_atoms.stream);
+      if (!local_atoms.atom.number_of_atoms)
+        CHECK(gpuStreamSynchronize(local_atoms.stream));
+    } else {
+      filter.copy_from_host(time_H_host_.data());
+    }
+  }
   last_filter_temperature_ = target_temperature;
 }
 
-void Ensemble_QTB::refresh_colored_random_force(const Atom& atom)
+void QTB_Bath::refresh_colored_random_force(Local_Atom_Range atoms)
 {
-  const double gamma3_prefactor = sqrt(2.0 * fric_coef_ * 12.0 / h_timestep_);
-  gpu_refresh_qtb_random_force<<<(number_of_atoms_ - 1) / 128 + 1, 128>>>(
-    curand_states_.data(),
-    number_of_atoms_,
-    nfreq2_,
-    time_H_device_.data(),
-    gamma3_prefactor,
-    atom.mass.data(),
-    random_array_0_.data(),
-    random_array_1_.data(),
-    random_array_2_.data(),
-    fran_.data(),
-    fran_.data() + number_of_atoms_,
-    fran_.data() + number_of_atoms_ * 2);
-  GPU_CHECK_KERNEL
+  fran_.initialize(atoms, 3);
+  for (auto local_atoms : atoms) {
+    const int p = local_atoms.index;
+    const int n = local_atoms.atom.number_of_atoms;
+    if (!n)
+      continue;
+    auto stream = local_atoms.stream;
+    auto* states = local_states_.data(p);
+    gpu_refresh_qtb_random_force<<<(n - 1) / 128 + 1, 128, 0, stream>>>(
+      states,
+      n,
+      nfreq2_,
+      time_H_device_[p].data(),
+      gamma3_prefactor_,
+      local_atoms.atom.mass.data(),
+      history_[0].data(p),
+      history_[1].data(p),
+      history_[2].data(p),
+      fran_.data(p),
+      fran_.data(p) + n,
+      fran_.data(p) + 2 * n);
+    GPU_CHECK_KERNEL
+  }
 }
 
-void Ensemble_QTB::apply_qtb_half_step(Atom& atom)
+void QTB_Bath::apply_half_step(Local_Atom_Range atoms)
 {
-  const double dt_half = 0.5 * dt_;
+  for (auto local_atoms : atoms) {
+    const int p = local_atoms.index;
+    const int n = local_atoms.atom.number_of_atoms;
+    if (!n)
+      continue;
+    auto stream = local_atoms.stream;
+    auto* v = local_atoms.atom.velocity_per_atom.data();
+    gpu_apply_qtb_half_step<<<(n - 1) / 128 + 1, 128, 0, stream>>>(
+      n,
+      0.5 * dt_,
+      fric_coef_,
+      local_atoms.atom.mass.data(),
+      fran_.data(p),
+      fran_.data(p) + n,
+      fran_.data(p) + 2 * n,
+      v,
+      v + n,
+      v + 2 * n);
+    GPU_CHECK_KERNEL
+  }
+  local_states_.remove_momentum(atoms);
+}
 
-  gpu_apply_qtb_half_step<<<(number_of_atoms_ - 1) / 128 + 1, 128>>>(
-    number_of_atoms_,
-    dt_half,
-    fric_coef_,
-    atom.mass.data(),
-    fran_.data(),
-    fran_.data() + number_of_atoms_,
-    fran_.data() + 2 * number_of_atoms_,
-    atom.velocity_per_atom.data(),
-    atom.velocity_per_atom.data() + number_of_atoms_,
-    atom.velocity_per_atom.data() + 2 * number_of_atoms_);
-  GPU_CHECK_KERNEL
+void QTB_Bath::compute1(Local_Atom_Range atoms, double temperature)
+{
+  if (counter_mu_ == 0) {
+    update_time_filter(atoms, temperature);
+    refresh_colored_random_force(atoms);
+  }
+  apply_half_step(atoms);
+}
 
-  gpu_find_momentum<<<4, 1024>>>(
-    number_of_atoms_,
-    atom.mass.data(),
-    atom.velocity_per_atom.data(),
-    atom.velocity_per_atom.data() + number_of_atoms_,
-    atom.velocity_per_atom.data() + 2 * number_of_atoms_);
-  GPU_CHECK_KERNEL
-
-  gpu_correct_momentum<<<(number_of_atoms_ - 1) / 128 + 1, 128>>>(
-    number_of_atoms_,
-    atom.velocity_per_atom.data(),
-    atom.velocity_per_atom.data() + number_of_atoms_,
-    atom.velocity_per_atom.data() + 2 * number_of_atoms_);
-  GPU_CHECK_KERNEL
+void QTB_Bath::compute2(Local_Atom_Range atoms)
+{
+  apply_half_step(atoms);
+  counter_mu_ = (counter_mu_ + 1) % alpha_;
 }
 
 void Ensemble_QTB::compute1(
@@ -349,18 +369,8 @@ void Ensemble_QTB::compute1(
   Atom& atom,
   GPU_Vector<double>&)
 {
-  if (counter_mu_ == 0) {
-    update_time_filter(temperature);
-    refresh_colored_random_force(atom);
-  }
-
-  apply_qtb_half_step(atom);
-
-#ifdef USE_NEPCG
-  velocity_verlet_cg(true, time_step, group, atom);
-#else
+  bath_.compute1(get_local_atoms(atom), temperature);
   velocity_verlet(true, time_step, group, atom);
-#endif
 }
 
 void Ensemble_QTB::compute2(
@@ -373,15 +383,9 @@ void Ensemble_QTB::compute2(
   GPU_Vector<double>& thermo,
   Force&)
 {
-#ifdef USE_NEPCG
-  velocity_verlet_cg(false, time_step, group, atom);
-#else
   velocity_verlet(false, time_step, group, atom);
-#endif
 
-  apply_qtb_half_step(atom);
+  bath_.compute2(get_local_atoms(atom));
 
   find_thermo(box.get_volume(), group, atom, thermo);
-
-  counter_mu_ = (counter_mu_ + 1) % alpha_;
 }

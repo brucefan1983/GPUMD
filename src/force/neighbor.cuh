@@ -14,23 +14,50 @@
 */
 
 #pragma once
-#include "model/box.cuh"
+#include "force/force_domain.cuh"
 #include "model/group.cuh"
 #include "utilities/gpu_scan.cuh"
 #include "utilities/gpu_vector.cuh"
+#include <algorithm>
 #include <climits>
 #include <cmath>
+#include <limits>
 
 constexpr double NEIGHBOR_SKIN = 1.0;
+constexpr int MAX_PAIR_NEIGHBORS = 2048;
+constexpr int MAX_EAM_NEIGHBORS = 512;
+constexpr int MAX_THREE_BODY_NEIGHBORS = 64;
+constexpr int MAX_SHORT_SYSTEM_ATOMS = 256;
 
 inline double get_buffered_cell_size(double radius)
 {
-  return 0.5 * std::nextafter(static_cast<float>(radius), INFINITY);
+  return 0.5 * std::nextafter(static_cast<float>(radius), std::numeric_limits<float>::infinity());
 }
 
 inline float get_buffered_cutoff_square(double radius)
 {
-  return std::nextafter(static_cast<float>(radius * radius), INFINITY);
+  return std::nextafter(
+    static_cast<float>(radius * radius), std::numeric_limits<float>::infinity());
+}
+
+inline double neighbor_roundoff(const Box& box)
+{
+  const double eps = std::numeric_limits<float>::epsilon();
+  if (box.is_orthogonal)
+    return eps * (box.cpu_h[0] + box.cpu_h[4] + box.cpu_h[8]);
+  double length = 0.0, amplification = 0.0;
+  for (int d = 0; d < 3; ++d) {
+    const double edge = box.get_cell_vector_length(d);
+    const double* row = box.cpu_h + 9 + 3 * d;
+    length += edge;
+    amplification += edge * (std::abs(row[0]) + std::abs(row[1]) + std::abs(row[2]));
+  }
+  return 4.0 * eps * length * amplification;
+}
+
+inline double neighbor_displacement_limit(double limit, const Box& box, const Box& reference)
+{
+  return limit - neighbor_roundoff(box) - neighbor_roundoff(reference);
 }
 
 struct BoxDeformation {
@@ -61,9 +88,107 @@ struct BoxDeformation {
   }
 };
 
-int get_neighbor_sort_limit();
-int grow_neighbor_capacity(int required, int limit);
 void report_neighbor_error(const char* message);
+
+static __device__ inline int
+find_reverse_neighbor(int i, int j, int n, const int* counts, const int* list)
+{
+  if (static_cast<unsigned int>(j) >= static_cast<unsigned int>(n))
+    return -1;
+  int lo = 0, hi = counts[j] - 1;
+  while (lo <= hi) {
+    const int mid = (lo + hi) / 2;
+    const int other = list[j + static_cast<size_t>(mid) * n];
+    if (other == i)
+      return mid;
+    if (other < i)
+      lo = mid + 1;
+    else
+      hi = mid - 1;
+  }
+  return -1;
+}
+
+struct Neighbor_Error {
+  enum Kind {
+    Radial = 1,
+    Angular,
+    Position,
+    Missing,
+    QEq,
+    Bonds,
+    HBonds,
+    MissingBond,
+    TrialRadial,
+    TrialAngular,
+    Pair,
+    Eam,
+    ThreeBody,
+    Mesh,
+    Tersoff
+  };
+  int kind, atom, count, capacity;
+
+  __device__ void record(Kind type, int n, int actual, int limit)
+  {
+    if (atomicCAS(&kind, 0, static_cast<int>(type)) == 0) {
+      atom = n;
+      count = actual;
+      capacity = limit;
+    }
+  }
+
+  __device__ void check_counts(int n, int radial, int angular, int max_radial, int max_angular)
+  {
+    if (radial > max_radial) {
+      record(Radial, n, radial, max_radial);
+    } else if (angular > max_angular) {
+      record(Angular, n, angular, max_angular);
+    }
+  }
+
+  void check() const;
+};
+
+Neighbor_Error* neighbor_error_buffer();
+void check_neighbor_errors();
+
+inline Neighbor_Error* neighbor_error_buffer(const Force_Domain& domain)
+{
+  return domain.pending_error ? domain.pending_error : neighbor_error_buffer();
+}
+
+inline size_t local_neighbor_slots(int rows, const Candidate_List& candidates, int limit)
+{
+  const size_t width = std::min(candidates.max_neighbors, static_cast<size_t>(limit));
+  if (rows < 0 || !width || size_t(rows) > std::numeric_limits<size_t>::max() / width)
+    report_neighbor_error("Invalid local neighbor storage size.");
+  return size_t(rows) * width;
+}
+
+static __device__ inline int checked_neighbor_count(
+  int atom, int count, int limit, Neighbor_Error::Kind kind, Neighbor_Error* error)
+{
+  if (count <= limit)
+    return count;
+  error->record(kind, atom, count, limit);
+  return 0;
+}
+
+void find_cell_list(
+  const int N,
+  const size_t position_stride,
+  const double rc,
+  const int* num_bins,
+  const Box& box,
+  const double* x,
+  GPU_Exclusive_Scan& scan,
+  GPU_Vector<int>& cell_count,
+  GPU_Vector<int>& cell_count_sum,
+  GPU_Vector<int>& cell_contents,
+  int* status,
+  gpuStream_t stream,
+  int atoms_per_system = 0);
 
 void find_cell_list(
   const int N,
@@ -91,7 +216,8 @@ void find_neighbor(
   GPU_Vector<int>& NL,
   int* required_capacity = nullptr,
   bool include_cutoff = false,
-  gpuStream_t stream = nullptr);
+  gpuStream_t stream = nullptr,
+  bool allow_resize = true);
 
 static __device__ void
 get_neighbor_cell_offset_range(const int pbc, const int num_bins, int& begin, int& end)
@@ -161,7 +287,6 @@ static __device__ void find_cell_id(
   cell_id = cell_id_x + nx * cell_id_y + nx * ny * cell_id_z;
 }
 
-// The rank-based sort requires unique atom indices in each neighbor list.
 static __global__ void gpu_sort_neighbor_list(const int N, const int* NN, int* NL)
 {
   int bid = blockIdx.x;
@@ -175,7 +300,7 @@ static __global__ void gpu_sort_neighbor_list(const int N, const int* NN, int* N
   __syncthreads();
 
   for (int i = tid; i < neighbor_number; i += blockDim.x) {
-    int atom_index = atom_index_copy[i];
+    const int atom_index = atom_index_copy[i];
     int count = 0;
     for (int j = 0; j < neighbor_number; ++j) {
       if (atom_index > atom_index_copy[j]) {
@@ -186,10 +311,19 @@ static __global__ void gpu_sort_neighbor_list(const int N, const int* NN, int* N
   }
 }
 
+struct NeighborBuild {
+  int* status = nullptr;
+  bool retry = false;
+  int rows = 0;
+  int capacity = 0;
+  int sort_limit = 0;
+  gpuStream_t stream = nullptr;
+};
+
 class Neighbor
 {
 public:
-  GPU_Vector<int> NN, NL; // global neighbor list
+  GPU_Vector<int> NN, NL;
   void initialize(const double rc, const int num_atoms, const int num_neighbors);
   void invalidate() { valid_ = false; }
   void build(
@@ -199,14 +333,17 @@ public:
     Box& box,
     const GPU_Vector<double>& position_per_atom,
     int* required_capacity,
-    gpuStream_t stream);
+    gpuStream_t stream,
+    NeighborBuild* pending = nullptr);
   void find_neighbor_global(
     const int N,
     const double rc,
     Box& box,
     const GPU_Vector<double>& position_per_atom,
     int* required_capacity = nullptr,
-    gpuStream_t stream = nullptr);
+    gpuStream_t stream = nullptr,
+    int atoms_per_system = 0,
+    Neighbor_Error* pending_error = nullptr);
   void find_local_neighbor_from_global(
     const int N,
     const double rc,
@@ -219,16 +356,15 @@ public:
 private:
   GPU_Vector<int> changed_;
   GPU_Exclusive_Scan cell_scan_;
-  GPU_Vector<int> cell_count_;      // for cell list
-  GPU_Vector<int> cell_count_sum_;  // for cell list
-  GPU_Vector<int> cell_contents_;   // for cell list
-  GPU_Vector<double> x0_, y0_, z0_; // for checking atom distance
+  GPU_Vector<int> cell_count_, cell_count_sum_, cell_contents_;
+  GPU_Vector<double> position_at_build_;
   Box box_at_build_{};
   double cutoff_at_build_ = 0.0;
   bool valid_ = false;
   bool explicit_build_ = false;
   int num_local_ = 0;
   int num_centers_ = 0;
+  int batch_atoms_ = 0;
   int check_atom_distance(
     const int N,
     const double rc,
@@ -250,29 +386,47 @@ public:
     double rc,
     Box& box,
     const GPU_Vector<double>& position_per_atom,
-    gpuStream_t stream = nullptr);
+    gpuStream_t stream = nullptr,
+    NeighborBuild* pending = nullptr);
+  bool finish_build(NeighborBuild& pending);
   void update(
     const int N,
     Box& box,
     const GPU_Vector<double>& position_per_atom,
-    gpuStream_t stream = nullptr);
+    gpuStream_t stream = nullptr,
+    int atoms_per_system = 0,
+    Neighbor_Error* pending_error = nullptr,
+    double minimum_cutoff = 0.0);
   void invalidate() { neighbor_.invalidate(); }
   const GPU_Vector<int>& get_candidate_NN() const;
   const GPU_Vector<int>& get_candidate_NL() const;
   size_t get_candidate_stride() const { return neighbor_.NN.size(); }
-  void find_local_neighbor(
-    const int num_centers,
-    const double rc,
-    Box& box,
-    const GPU_Vector<double>& position_per_atom,
-    GPU_Vector<int>& NN_local,
-    GPU_Vector<int>& NL_local,
-    gpuStream_t stream = nullptr);
+  double cutoff() const { return rc_; }
+  void check_cutoff(const double requested_cutoff) const;
 
 private:
-  void check_cutoff(const double requested_cutoff) const;
   Neighbor neighbor_;
   GPU_Vector<int> required_capacity_;
   double rc_ = 0.0;
   bool initialized_ = false;
 };
+
+inline Candidate_List candidate_list(const NeighborManager& neighbors, int num_rows)
+{
+  const auto stride = neighbors.get_candidate_stride();
+  const auto& list = neighbors.get_candidate_NL();
+  return {
+    num_rows,
+    stride,
+    neighbors.get_candidate_NN().data(),
+    list.data(),
+    stride ? list.size() / stride : 0};
+}
+
+void find_local_neighbor(
+  const Force_Domain& domain,
+  const Candidate_List& candidates,
+  double rc,
+  GPU_Vector<int>& NN,
+  GPU_Vector<int>& NL,
+  int limit = INT_MAX);

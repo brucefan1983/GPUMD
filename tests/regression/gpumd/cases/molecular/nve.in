@@ -1,5 +1,5 @@
 potential forcefield.in topology.in
-velocity 75
+velocity 75 seed 20260918
 ensemble nve
 time_step 0.1
 compute 0 1 1 jp jk

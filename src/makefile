@@ -16,9 +16,6 @@
 CC = nvcc
 CUDA_ARCH=-arch=sm_60
 WARN_FLAGS = -Wall -Wextra
-WARN_FLAGS += -Wnull-dereference -Wformat-security
-WARN_FLAGS += -Wduplicated-cond -Wlogical-op
-WARN_FLAGS += -Wcast-qual -Wvla
 ifdef OS # For Windows with the cl.exe compiler
 CFLAGS = -O3 $(CUDA_ARCH)
 # nvcc supports -MMD only on Linux.
@@ -42,7 +39,13 @@ NEP_LIBS =
 GNEP_LIBS =
 ifndef OS
 LIBS += -lpthread
-NEP_NVRTC_SUPPORTED := $(shell $(CC) --version 2>/dev/null | awk '/release/ {split($$5,v,"."); if (v[1]>11 || (v[1]==11 && v[2]+0>=5)) print "yes"}')
+NEP_NVRTC_SUPPORTED := $(shell \
+    version=$$($(CC) --version 2>/dev/null) || exit 1; \
+    set -f; set -- $$version; \
+    while [ -n "$$2" ] && [ "$$1" != release ]; do shift; done; \
+    IFS=.,; set -- $$2; \
+    case "$$1.$$2" in (.*|*.|*[!0-9.]*) exit 1;; esac; \
+    if [ "$$1" -gt 11 ] || { [ "$$1" -eq 11 ] && [ "$$2" -ge 5 ]; }; then echo yes; fi)
 ifeq ($(NEP_NVRTC_SUPPORTED),yes)
 NEP_CUDA_BIN := $(shell dirname "$$(readlink -f "$$(command -v $(firstword $(CC)))")")
 NEP_LIBS += -L"$(NEP_CUDA_BIN)/../lib64" -L"$(NEP_CUDA_BIN)/../lib64/stubs" \

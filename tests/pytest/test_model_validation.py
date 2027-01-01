@@ -125,3 +125,21 @@ def test_response_model_rejection(
         tmp_path, gpumd_command, run_input, expected_stderr, inputs,
         expected_outputs=expected_outputs,
     )
+
+
+@pytest.mark.parametrize('potential, expected', [
+    ('tersoff_1988 1 Si\n1 1 1 1 1 0 1 1 0 3 4 3 0 1', 'n > 0 for I J J'),
+    ('tersoff_1988 1 Si\n1 1 1 1 1 1 1 0 0 3 4 3 0 1', 'd > 0'),
+    ('tersoff_1989 1 Si\n1 1 1 1 1 0 1 1 0 3 4', 'n > 0'),
+    ('tersoff_1989 3 Si Ge C\n1 1 1 1 1 1 1 1 0 3 4', 'only one or two elements'),
+    ('tersoff_1988 1 Si\n1 1 1 1 1 1 0 1 0 3 4 3 15 1', 'Tersoff numerical overflow'),
+    ('tersoff_1989 1 Si\n1 1 1 1 100 30 0 1 0 3 4', 'Tersoff numerical overflow'),
+])
+def test_tersoff_parameter_limits(tmp_path, gpumd_command, potential, expected):
+    (tmp_path / 'model.xyz').write_text(
+        '3\nLattice="20 0 0 0 20 0 0 0 20" Properties=species:S:1:pos:R:3 pbc="T T T"\n'
+        'Si 8 8 8\nSi 11 8 8\nSi 7 8 8\n')
+    (tmp_path / 'potential.txt').write_text(potential + '\n')
+    assert_rejected_input(
+        tmp_path, gpumd_command,
+        'potential potential.txt\ntime_step 0\nensemble nve\nrun 1\n', expected, {})

@@ -3,66 +3,82 @@
 NPT REMD output files
 =====================
 
-:ref:`multi_replica remd <replica_remd_npt>` with ``ensemble npt_scr`` uses extended
-diagnostic files to keep the existing NVT column layouts unchanged. Steps, labels,
-replica indices, grid indices and counts are dimensionless integers; indices start
-at zero. Condition labels are ``p_index * M_T + t_index``.
-Collect equilibrium statistics by condition label, because replicas change conditions.
+For :ref:`NPT REMD <replica_remd_npt>`, use zero-based condition labels ``p_index * M_T + t_index``.
+Temperatures are in K, pressures in GPa, total potential energies in eV and volumes in Å³.
+On resume, GPUMD appends to the exchange, status and thermo files.
+
+.. _replica_remd_npt_conditions:
 
 ``remd_npt_conditions.out``
 ---------------------------
 
-Written once and overwritten on resume. Full column order::
+.. index::
+   single: gpumd output files; remd_npt_conditions.out
+
+Each run, including a restart, overwrites the condition table::
 
   label temperature_index pressure_index temperature pressure
 
-Temperature is in K; pressure is in GPa. This table maps every condition label
-to its grid position and target conditions.
+Use this table to collect equilibrium samples by condition across replicas.
+
+.. _replica_remd_npt_exchange:
 
 ``remd_npt_exchange.out``
 -------------------------
+
+.. index::
+   single: gpumd output files; remd_npt_exchange.out
 
 One row per attempted pair, describing states before swapping::
 
   step direction replica_i replica_j label_a label_b T_a T_b P_a P_b E_i E_j V_i V_j log_acceptance_ratio acceptance_probability accepted
 
-``direction`` is ``T`` or ``P``. Temperatures are in K, pressures in GPa, total
-potential energies in eV and volumes in Angstrom cubed. The log ratio and
-probability are dimensionless; ``accepted`` is 0 or 1.
+``direction`` is ``T`` or ``P``.
+``accepted`` is 1 on acceptance and 0 otherwise.
+
+.. _replica_remd_npt_status:
 
 ``remd_npt_status.out``
 -----------------------
 
-Written initially and at exchange, trajectory and final boundaries, after any
-exchange. Column order::
+.. index::
+   single: gpumd output files; remd_npt_status.out
+
+A new file starts with the initial assignments.
+Subsequent rows follow exchanges, trajectory outputs and the final step::
 
   step condition_label_of_replica_0 condition_label_of_replica_1 ...
 
+.. _replica_remd_npt_thermo:
+
 ``remd_npt_thermo.out``
 -----------------------
+
+.. index::
+   single: gpumd output files; remd_npt_thermo.out
 
 Column order is one production step followed by three columns per replica::
 
   step condition_label_0 potential_energy_0 volume_0 condition_label_1 potential_energy_1 volume_1 ...
 
-Potential energies are totals in eV; volumes are in Angstrom cubed. Values describe
-the current configuration after any exchange, before a pending SCR update.
-Rows are written initially and at exchange, trajectory-output, progress-report
-and final advancement boundaries. Sampling intervals can be nonuniform. Use the
-step column when selecting or time-weighting samples.
+Values describe the state after any exchange and before a pending SCR box update.
+New files include the initial state.
+Rows also appear at exchange, trajectory, progress-report and final steps.
+Use the step column for nonuniform sampling.
+
+.. _replica_remd_npt_pairs:
 
 ``remd_npt_pairs.out``
 ----------------------
 
-One row per neighboring condition pair; overwritten at normal completion. Columns::
+.. index::
+   single: gpumd output files; remd_npt_pairs.out
+
+At normal completion GPUMD overwrites this file with one row per neighboring condition pair::
 
   direction label_a label_b T_a T_b P_a P_b attempts accepted acceptance_ratio average_probability
 
-Temperatures are in K and pressures in GPa. ``acceptance_ratio`` is accepted
-attempts divided by attempts; ``average_probability`` is the mean Metropolis
-probability over attempts. Both are dimensionless and written as zero when the
-pair has not been attempted. They appear in this order, matching the data writer.
+``acceptance_ratio`` gives the fraction of attempts accepted and ``average_probability`` the mean Metropolis probability.
+Both are zero for unattempted pairs.
 
-Exchange, status and thermo files append on resume. Trajectories and restart use
-the common :ref:`replica trajectory <replica_trajectory>` and
-:ref:`replica restart <replica_restart>` files.
+See also the :ref:`trajectory <replica_trajectory>` and :ref:`restart <replica_restart>` files.

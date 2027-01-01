@@ -14,9 +14,6 @@
 */
 
 /*----------------------------------------------------------------------------80
-Use finite difference to calculate the second order force constants：
-    Phi_ij^ab = [F_i^a(-) - F_i^a(+)] / [u_j^b(+) - u_j^b(-)]
-
 Major contributors:
   Zheyong Fan: Initial implementation.
 ------------------------------------------------------------------------------*/
@@ -84,6 +81,7 @@ static void get_f(
   CHECK(
     gpuMemcpy(f + 2, force_per_atom.data() + n1 + number_of_atoms * 2, M, gpuMemcpyDeviceToHost));
 
+  check_gpu_errors();
   shift_atom(number_of_atoms, -dx, n2, beta, position_per_atom);
 }
 

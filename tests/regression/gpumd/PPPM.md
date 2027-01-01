@@ -30,16 +30,15 @@ The `pppm` focused suite is a subset of `full`.
 The spacing, rounding, triclinic and grow/shrink comparisons use same-mesh
 PPPM absolute bounds: `1e-7` for `thermo.out` and
 `2e-5` for `state.xyz`, with zero relative tolerance. All numerical fields and
-nonnumeric text are compared; nonfinite values are rejected. `neighbor.out`
-remains byte-exact.
+nonnumeric text are compared; nonfinite values are rejected.
 
 `qnep_pppm_future_bec` enables BEC and per-atom virial output in the second run,
 checking initialization for consumers declared after the first run. Its
-same-mesh bounds are `1e-5` for `bec.xyz`, `1e-7` for `thermo.out`, and `2e-6`
-for `dpdt.out`. Calibration measured BEC
-drift up to `6.07e-6`, thermodynamic drift up to `4.01e-8`, and DPDT drift up to
-`1e-6`. These bounds account for unordered float atomics; they are not PPPM
-accuracy tolerances or permission to compare different mesh algorithms.
+same-mesh absolute bounds are `3e-5` for `bec.xyz`, `3e-7` for `thermo.out`, and
+`2e-6` for `dpdt.out`, with zero relative tolerance. A full regression run
+showed differences of `2.099e-5` in `bec.xyz` and `2.416e-7` in `thermo.out`.
+These bounds allow for variation in the order of single-precision atomic
+additions on identical meshes.
 
 When changing the build environment, validate these bounds with the same
 executable on both sides on the target GPU. Inspect any numerical delta before

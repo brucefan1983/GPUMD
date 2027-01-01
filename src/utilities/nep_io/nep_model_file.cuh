@@ -54,6 +54,7 @@ public:
   std::vector<float> rc_angular;
   int max_radial = 0;
   int max_angular = 0;
+  int smooth_cutoff = 1;
   bool enable_zbl = false;
   bool flexible_zbl = false;
   bool use_typewise_cutoff_zbl = false;
@@ -67,10 +68,8 @@ public:
   std::vector<float> zbl_parameters;
 
   bool read(std::istream& input, std::string& error);
-  // Retain the validated file records when they are also needed for compaction.
   bool read(std::istream& input, NEP_File& document, std::string& error);
   bool validate_md(std::string& error) const;
-  // document must be the records returned by read() for this model.
   bool compact(
     const std::vector<std::string>& active_species, NEP_File& document, std::string& error) const;
 

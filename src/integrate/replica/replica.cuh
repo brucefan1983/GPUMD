@@ -13,18 +13,8 @@
     along with GPUMD.  If not, see <https://www.gnu.org/licenses/>.
 */
 
-/*----------------------------------------------------------------------------80
-Replica dynamics: replica-exchange molecular dynamics (REMD) and parallel
-replica dynamics (PRD) of several replicas of the system of model.xyz.
-
-A run.in with a multi_replica command is a replica run. It contains one
-potential (energy NEP or qNEP), one ensemble (nvt_bdp, or npt_scr for NPT REMD), the multi_replica
-command, and one final run command, plus optionally time_step, kspace and
-dump_xyz. The replicas are distributed over the visible GPUs; see
-integrate/replica/replica_common.cuh for how they are integrated.
-------------------------------------------------------------------------------*/
-
 #pragma once
+#include "force/single_potential.cuh"
 #include <string>
 #include <vector>
 
@@ -40,18 +30,14 @@ namespace replica
 {
 
 struct Replica_Input {
-  // As in run.in; the potential file named here identifies the model in restarts.
-  std::vector<std::vector<std::string>> potential_commands;
-  // The same commands with the file actually loaded: for a multi-element NEP model,
-  // gpumd evaluates a compact copy restricted to the species of model.xyz, whose type
-  // indices are those assigned when model.xyz is read.
-  std::vector<std::vector<std::string>> model_commands;
+  std::vector<std::string> potential;
+  Potential_Model model;
+  unsigned long long potential_hash = 0;
   std::vector<std::string> ensemble_command;
   std::vector<std::string> multi_replica_command;
   std::vector<std::string> dump_xyz_command;
-  // "ewald", "pppm" (default spacing) or "pppm <spacing>"
   std::string kspace_method = "pppm";
-  double time_step = 0.0; // in natural units
+  double time_step = 0.0;
   int number_of_steps = -1;
 };
 
@@ -69,4 +55,4 @@ void run_prd(
   Box& source_box,
   std::vector<Group>& source_group);
 
-} // namespace replica
+}

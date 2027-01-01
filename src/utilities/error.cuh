@@ -88,9 +88,24 @@
   }
 #endif
 
+using GPU_Error_Check = void (*)();
+
+inline GPU_Error_Check& gpu_error_check()
+{
+  static thread_local GPU_Error_Check check = nullptr;
+  return check;
+}
+
+inline void check_gpu_errors()
+{
+  if (gpu_error_check())
+    gpu_error_check()();
+}
+
 void print_line_1(void);
 void print_line_2(void);
 FILE* my_fopen(const char* filename, const char* mode);
+void convert_to_lowercase(std::string& text);
 std::vector<std::string> get_tokens(const std::string& line);
 std::vector<std::string> get_tokens(std::istream& input);
 std::vector<std::string> get_tokens_without_comments(const std::string& line);

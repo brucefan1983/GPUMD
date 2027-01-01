@@ -14,9 +14,8 @@
 */
 
 /*----------------------------------------------------------------------------80
-The class dealing with the interlayer potential(ILP) and SW.
-
-Ref: Wenwu Jiang, Ting Liang, Hekai Bu, Jianbin Xu, and Wengen Ouyang,
+Reference:
+Wenwu Jiang, Ting Liang, Hekai Bu, Jianbin Xu, and Wengen Ouyang,
 Moiré-driven interfacial thermal transport in twisted transition metal dichalcogenides, ACS Nano 19,
 16287 (2025).
 
@@ -25,7 +24,6 @@ Major contributors:
 ------------------------------------------------------------------------------*/
 
 #include "force/neighbor.cuh"
-#include "ilp_force_reduction.cuh"
 #include "ilp_tmd_sw.cuh"
 #include "utilities/common.cuh"
 #include "utilities/error.cuh"
@@ -34,12 +32,11 @@ Major contributors:
 
 #define BLOCK_SIZE_FORCE 128
 
-// there are most 6 intra-layer neighbors for TMD
 #define NNEI MAX_ILP_NEIGHBOR_TMD
 
 ILP_TMD_SW::ILP_TMD_SW(FILE* fid_ilp, FILE* fid_sw, int num_types, int num_atoms)
+  : Potential("ILP-TMD-SW", false)
 {
-  // read ILP TMD potential parameter
   printf("Use %d-element ILP potential with elements:\n", num_types);
   if (!(num_types >= 1 && num_types <= MAX_TYPE_ILP_TMD_SW)) {
     PRINT_INPUT_ERROR("Incorrect type number of ILP_TMD_SW parameters.\n");
@@ -53,15 +50,15 @@ ILP_TMD_SW::ILP_TMD_SW(FILE* fid_ilp, FILE* fid_sw, int num_types, int num_atoms
   }
   printf("\n");
 
-  // read parameters
   float beta, alpha, delta, epsilon, C, d, sR;
-  float reff, C6, S, rcut_ilp, rcut_global;
+  float reff, C6, S;
+  double rcut_ilp, rcut_global;
   rc = 0.0;
   for (int n = 0; n < num_types; ++n) {
     for (int m = 0; m < num_types; ++m) {
       int count = fscanf(
         fid_ilp,
-        "%f%f%f%f%f%f%f%f%f%f%f%f",
+        "%f%f%f%f%f%f%f%f%f%f%lf%lf",
         &beta,
         &alpha,
         &delta,
@@ -84,20 +81,15 @@ ILP_TMD_SW::ILP_TMD_SW(FILE* fid_ilp, FILE* fid_sw, int num_types, int num_atoms
       ilp_para_.z0[n][m] = beta;
       ilp_para_.lambda[n][m] = alpha / beta;
       ilp_para_.delta2inv[n][m] = 1.0 / (delta * delta);
-      ilp_para_.S[n][m] = S;
-      ilp_data_.normal.cutoff_sq[n][m] = rcut_ilp * rcut_ilp;
+      ilp_data_.set_cutoffs(n, m, rcut_ilp, rcut_global, rc);
       ilp_para_.rcut_global[n][m] = rcut_global;
       float meV = 1e-3 * S;
       ilp_para_.C[n][m] *= meV;
       ilp_para_.C_6[n][m] *= meV;
       ilp_para_.epsilon[n][m] *= meV;
-
-      if (rc < rcut_global)
-        rc = rcut_global;
     }
   }
 
-  // read SW potential parameter
   if (num_types == 1) {
     initialize_sw_1985_1(fid_sw);
   }
@@ -110,7 +102,6 @@ ILP_TMD_SW::ILP_TMD_SW(FILE* fid_ilp, FILE* fid_sw, int num_types, int num_atoms
 
   sw2_data_.initialize(ilp_data_, num_atoms, NNEI, rc, rc_sw_);
 
-  // init constant cutoff coeff
   float h_tap_coeff[8] = {1.0f, 0.0f, 0.0f, 0.0f, -35.0f, 84.0f, -70.0f, 20.0f};
   CHECK(gpuMemcpyToSymbol(Tap_coeff_tmd, h_tap_coeff, 8 * sizeof(float)));
 }
@@ -142,7 +133,6 @@ void ILP_TMD_SW::initialize_sw_1985_2(FILE* fid)
   printf("Use two-element Stillinger-Weber potential.\n");
   int count;
 
-  // 2-body parameters and the force cutoff
   double A[3], B[3], a[3], sigma[3], gamma[3];
   rc_sw_ = 0.0;
   for (int n = 0; n < 3; n++) {
@@ -161,7 +151,6 @@ void ILP_TMD_SW::initialize_sw_1985_2(FILE* fid)
         rc_sw_ = sw2_para_.rc[n1][n2];
     }
 
-  // 3-body parameters
   double lambda, cos0;
   for (int n1 = 0; n1 < 2; n1++)
     for (int n2 = 0; n2 < 2; n2++)
@@ -178,7 +167,6 @@ void ILP_TMD_SW::initialize_sw_1985_3(FILE* fid)
   printf("Use three-element Stillinger-Weber potential.\n");
   int count;
 
-  // 2-body parameters and the force cutoff
   double A, B, a, sigma, gamma;
   rc_sw_ = 0.0;
   for (int n1 = 0; n1 < 3; n1++)
@@ -195,7 +183,6 @@ void ILP_TMD_SW::initialize_sw_1985_3(FILE* fid)
         rc_sw_ = sw2_para_.rc[n1][n2];
     }
 
-  // 3-body parameters
   double lambda, cos0;
   for (int n1 = 0; n1 < 3; n1++) {
     for (int n2 = 0; n2 < 3; n2++) {
@@ -226,7 +213,6 @@ static __device__ __forceinline__ float calc_Tap(const float r_ij, const float R
   return Tap;
 }
 
-// calculate the derivatives of long-range cutoff term
 static __device__ __forceinline__ float
 calc_dTap(const float r_ij, const float Rcut, const float Rcutinv)
 {
@@ -246,10 +232,8 @@ calc_dTap(const float r_ij, const float Rcut, const float Rcutinv)
   return dTap;
 }
 
-// modulo func to change atom index
 static __device__ __forceinline__ int modulo(int k, int range) { return (k + range) % range; }
 
-// calculate the normals and its derivatives
 static __device__ void calc_normal(
   float (&vect)[NNEI][3],
   int cont,
@@ -264,7 +248,6 @@ static __device__ void calc_normal(
 
   float nninv;
 
-  // initialize the arrays
   for (id = 0; id < 3; id++) {
     dni[id] = 0.0f;
 
@@ -299,36 +282,27 @@ static __device__ void calc_normal(
         pvet[k][ip] = vect[k][modulo(ip + 1, 3)] * vect[k + 1][modulo(ip + 2, 3)] -
                       vect[k][modulo(ip + 2, 3)] * vect[k + 1][modulo(ip + 1, 3)];
       }
-      // dpvet1[k][l][ip]: the derivative of the k (=0,...cont-1)th Nik respect to the ip component
-      // of atom l derivatives respect to atom l dNik,x/drl
       dpvet1[k][0][0] = 0.0f;
       dpvet1[k][0][1] = vect[modulo(k + 1, NNEI)][2];
       dpvet1[k][0][2] = -vect[modulo(k + 1, NNEI)][1];
-      // dNik,y/drl
       dpvet1[k][1][0] = -vect[modulo(k + 1, NNEI)][2];
       dpvet1[k][1][1] = 0.0f;
       dpvet1[k][1][2] = vect[modulo(k + 1, NNEI)][0];
-      // dNik,z/drl
       dpvet1[k][2][0] = vect[modulo(k + 1, NNEI)][1];
       dpvet1[k][2][1] = -vect[modulo(k + 1, NNEI)][0];
       dpvet1[k][2][2] = 0.0f;
 
-      // dpvet2[k][l][ip]: the derivative of the k (=0,...cont-1)th Nik respect to the ip component
-      // of atom l+1 derivatives respect to atom l+1 dNik,x/drl+1
       dpvet2[k][0][0] = 0.0f;
       dpvet2[k][0][1] = -vect[modulo(k, NNEI)][2];
       dpvet2[k][0][2] = vect[modulo(k, NNEI)][1];
-      // dNik,y/drl+1
       dpvet2[k][1][0] = vect[modulo(k, NNEI)][2];
       dpvet2[k][1][1] = 0.0f;
       dpvet2[k][1][2] = -vect[modulo(k, NNEI)][0];
-      // dNik,z/drl+1
       dpvet2[k][2][0] = -vect[modulo(k, NNEI)][1];
       dpvet2[k][2][1] = vect[modulo(k, NNEI)][0];
       dpvet2[k][2][2] = 0.0f;
     }
 
-    // average the normal vectors by using the NNEI neighboring planes
     for (ip = 0; ip < 3; ip++) {
       Nave[ip] = 0.0f;
       for (int k = 0; k < cont - 1; k++) {
@@ -338,14 +312,10 @@ static __device__ void calc_normal(
     }
     nninv = rnorm3df(Nave[0], Nave[1], Nave[2]);
 
-    // the unit normal vector
     normal[0] = Nave[0] * nninv;
     normal[1] = Nave[1] * nninv;
     normal[2] = Nave[2] * nninv;
 
-    // derivatives of non-normalized normal vector, dNave:3xcontx3 array
-    // dNave[id][m][ip]: the derivative of the id component of Nave respect to the ip component of
-    // atom m
     for (id = 0; id < 3; id++) {
       for (ip = 0; ip < 3; ip++) {
         for (m = 0; m < cont; m++) {
@@ -353,16 +323,12 @@ static __device__ void calc_normal(
             dNave[id][m][ip] = dpvet1[m][id][ip] / (cont - 1);
           } else if (m == cont - 1) {
             dNave[id][m][ip] = dpvet2[m - 1][id][ip] / (cont - 1);
-          } else { // sum of the derivatives of the mth and (m-1)th normal vector respect to the
-                   // atom m
+          } else {
             dNave[id][m][ip] = (dpvet1[m][id][ip] + dpvet2[m - 1][id][ip]) / (cont - 1);
           }
         }
       }
     }
-    // derivatives of nn, dnn:contx3 vector
-    // dnn[m][id]: the derivative of nn respect to r[m][id], m=0,...NNEI-1; id=0,1,2
-    // r[m][id]: the id's component of atom m
     for (m = 0; m < cont; m++) {
       for (id = 0; id < 3; id++) {
         dnn[m][id] =
@@ -370,8 +336,6 @@ static __device__ void calc_normal(
           nninv;
       }
     }
-    // dnormal[i][id][m][ip]: the derivative of normal[i][id] respect to r[m][ip], id,ip=0,1,2.
-    // for atom m, which is a neighbor atom of atom i, m = 0,...,NNEI-1
     for (m = 0; m < cont; m++) {
       for (id = 0; id < 3; id++) {
         for (ip = 0; ip < 3; ip++) {
@@ -379,7 +343,6 @@ static __device__ void calc_normal(
         }
       }
     }
-    // Calculate dNave/dri, defined as dpvdri
     for (id = 0; id < 3; id++) {
       for (ip = 0; ip < 3; ip++) {
         dpvdri[id][ip] = 0.0;
@@ -389,54 +352,42 @@ static __device__ void calc_normal(
       }
     }
 
-    // derivatives of nn, dnn:3x1 vector
     dni[0] = (Nave[0] * dpvdri[0][0] + Nave[1] * dpvdri[1][0] + Nave[2] * dpvdri[2][0]) * nninv;
     dni[1] = (Nave[0] * dpvdri[0][1] + Nave[1] * dpvdri[1][1] + Nave[2] * dpvdri[2][1]) * nninv;
     dni[2] = (Nave[0] * dpvdri[0][2] + Nave[1] * dpvdri[1][2] + Nave[2] * dpvdri[2][2]) * nninv;
-    // derivatives of unit vector ni respect to ri, the result is 3x3 matrix
     for (id = 0; id < 3; id++) {
       for (ip = 0; ip < 3; ip++) {
         dnormdri[id][ip] = dpvdri[id][ip] * nninv - Nave[id] * dni[ip] * nninv * nninv;
       }
     }
   } else if (cont == NNEI) {
-    // derivatives of Ni[l] respect to the NNEI neighbors
     for (int k = 0; k < NNEI; ++k) {
       for (ip = 0; ip < 3; ++ip) {
         pvet[k][ip] =
           vect[modulo(k, NNEI)][modulo(ip + 1, 3)] * vect[modulo(k + 1, NNEI)][modulo(ip + 2, 3)] -
           vect[modulo(k, NNEI)][modulo(ip + 2, 3)] * vect[modulo(k + 1, NNEI)][modulo(ip + 1, 3)];
       }
-      // dpvet1[k][l][ip]: the derivative of the k (=0,...cont-1)th Nik respect to the ip component
-      // of atom l derivatives respect to atom l dNik,x/drl
       dpvet1[k][0][0] = 0.0f;
       dpvet1[k][0][1] = vect[modulo(k + 1, NNEI)][2];
       dpvet1[k][0][2] = -vect[modulo(k + 1, NNEI)][1];
-      // dNik,y/drl
       dpvet1[k][1][0] = -vect[modulo(k + 1, NNEI)][2];
       dpvet1[k][1][1] = 0.0f;
       dpvet1[k][1][2] = vect[modulo(k + 1, NNEI)][0];
-      // dNik,z/drl
       dpvet1[k][2][0] = vect[modulo(k + 1, NNEI)][1];
       dpvet1[k][2][1] = -vect[modulo(k + 1, NNEI)][0];
       dpvet1[k][2][2] = 0.0f;
 
-      // dpvet2[k][l][ip]: the derivative of the k (=0,...cont-1)th Nik respect to the ip component
-      // of atom l+1 derivatives respect to atom l+1 dNik,x/drl+1
       dpvet2[k][0][0] = 0.0f;
       dpvet2[k][0][1] = -vect[modulo(k, NNEI)][2];
       dpvet2[k][0][2] = vect[modulo(k, NNEI)][1];
-      // dNik,y/drl+1
       dpvet2[k][1][0] = vect[modulo(k, NNEI)][2];
       dpvet2[k][1][1] = 0.0f;
       dpvet2[k][1][2] = -vect[modulo(k, NNEI)][0];
-      // dNik,z/drl+1
       dpvet2[k][2][0] = -vect[modulo(k, NNEI)][1];
       dpvet2[k][2][1] = vect[modulo(k, NNEI)][0];
       dpvet2[k][2][2] = 0.0f;
     }
 
-    // average the normal vectors by using the NNEI neighboring planes
     for (ip = 0; ip < 3; ++ip) {
       Nave[ip] = 0.0f;
       for (int k = 0; k < NNEI; ++k) {
@@ -444,35 +395,25 @@ static __device__ void calc_normal(
       }
       Nave[ip] /= NNEI;
     }
-    // the magnitude of the normal vector
     nninv = rnorm3df(Nave[0], Nave[1], Nave[2]);
-    // the unit normal vector
     normal[0] = Nave[0] * nninv;
     normal[1] = Nave[1] * nninv;
     normal[2] = Nave[2] * nninv;
 
-    // for the central atoms, dnormdri is always zero
     for (id = 0; id < 3; ++id) {
       for (ip = 0; ip < 3; ++ip) {
         dnormdri[id][ip] = 0.0f;
       }
     }
 
-    // derivatives of non-normalized normal vector, dNave:3xNNEIx3 array
-    // dNave[id][m][ip]: the derivative of the id component of Nave respect to the ip component of
-    // atom m
     for (id = 0; id < 3; ++id) {
       for (ip = 0; ip < 3; ++ip) {
-        for (m = 0; m < NNEI; ++m) { // sum of the derivatives of the mth and (m-1)th normal vector
-                                     // respect to the atom m
+        for (m = 0; m < NNEI; ++m) {
           dNave[id][m][ip] =
             (dpvet1[modulo(m, NNEI)][id][ip] + dpvet2[modulo(m - 1, NNEI)][id][ip]) / NNEI;
         }
       }
     }
-    // derivatives of nn, dnn:NNEIx3 vector
-    // dnn[m][id]: the derivative of nn respect to r[m][id], m=0,...NNEI-1; id=0,1,2
-    // r[m][id]: the id's component of atom m
     for (m = 0; m < NNEI; ++m) {
       for (id = 0; id < 3; ++id) {
         dnn[m][id] =
@@ -480,8 +421,6 @@ static __device__ void calc_normal(
           nninv;
       }
     }
-    // dnormal[i][id][m][ip]: the derivative of normal[i][id] respect to r[m][ip], id,ip=0,1,2.
-    // for atom m, which is a neighbor atom of atom i, m = 0,...,NNEI-1
     for (m = 0; m < NNEI; ++m) {
       for (id = 0; id < 3; ++id) {
         for (ip = 0; ip < 3; ++ip) {
@@ -495,7 +434,6 @@ static __device__ void calc_normal(
   }
 }
 
-// calculate the van der Waals force and energy
 static __device__ void calc_vdW(
   float r,
   float rinv,
@@ -517,13 +455,11 @@ static __device__ void calc_vdW(
   r6inv = r2inv * r2inv * r2inv;
   r8inv = r2inv * r6inv;
 
-  // use double to avoid inf from exp function
   TSvdw = 1.0 + exp((double)(-d_Seff * r + d));
   TSvdwinv_double = 1.0 / TSvdw;
   TSvdwinv_float = (float)TSvdwinv_double;
   Vilp = -C_6 * r6inv * TSvdwinv_float;
 
-  // derivatives
   fpair = (-6.0f + d_Seff * (1.0f - TSvdwinv_float) * r) * C_6 * TSvdwinv_float * r8inv;
   fsum = fpair * Tap - Vilp * dTap * rinv;
 
@@ -531,16 +467,15 @@ static __device__ void calc_vdW(
   f2_vdW = fsum;
 }
 
-// force evaluation kernel
 static __global__ void gpu_find_force(
   ILP_TMD_Para ilp_para,
   const int number_of_particles,
+  const int num_owned,
   const Box box,
   const int* g_neighbor_number,
   const int* g_neighbor_list,
   int* g_ilp_neighbor_number,
   int* g_ilp_neighbor_list,
-  const int* group_label,
   const int* g_type,
   const double* __restrict__ g_x,
   const double* __restrict__ g_y,
@@ -557,20 +492,20 @@ static __global__ void gpu_find_force(
   float* g_f12y_ilp_neigh,
   float* g_f12z_ilp_neigh)
 {
-  int n1 = blockIdx.x * blockDim.x + threadIdx.x; // particle index
-  float s_fx = 0.0f;                              // force_x
-  float s_fy = 0.0f;                              // force_y
-  float s_fz = 0.0f;                              // force_z
-  float s_pe = 0.0f;                              // potential energy
-  float s_sxx = 0.0f;                             // virial_stress_xx
-  float s_sxy = 0.0f;                             // virial_stress_xy
-  float s_sxz = 0.0f;                             // virial_stress_xz
-  float s_syx = 0.0f;                             // virial_stress_yx
-  float s_syy = 0.0f;                             // virial_stress_yy
-  float s_syz = 0.0f;                             // virial_stress_yz
-  float s_szx = 0.0f;                             // virial_stress_zx
-  float s_szy = 0.0f;                             // virial_stress_zy
-  float s_szz = 0.0f;                             // virial_stress_zz
+  int n1 = blockIdx.x * blockDim.x + threadIdx.x;
+  float s_fx = 0.0f;
+  float s_fy = 0.0f;
+  float s_fz = 0.0f;
+  float s_pe = 0.0f;
+  float s_sxx = 0.0f;
+  float s_sxy = 0.0f;
+  float s_sxz = 0.0f;
+  float s_syx = 0.0f;
+  float s_syy = 0.0f;
+  float s_syz = 0.0f;
+  float s_szx = 0.0f;
+  float s_szy = 0.0f;
+  float s_szz = 0.0f;
 
   float r = 0.0f;
   float rsq = 0.0f;
@@ -585,7 +520,6 @@ static __global__ void gpu_find_force(
     double y1 = g_y[n1];
     double z1 = g_z[n1];
 
-    // calculate the normal
     int cont = 0;
     float normal[3];
     float dnormdri[3][3];
@@ -619,7 +553,6 @@ static __global__ void gpu_find_force(
 
     calc_normal(vet, cont, normal, dnormdri, dnormal);
 
-    // calculate energy and force
     double tt1, tt2, tt3;
     for (int i1 = 0; i1 < neighbor_number; ++i1) {
       int index = n1 + number_of_particles * i1;
@@ -634,21 +567,21 @@ static __global__ void gpu_find_force(
       z12d = tt3 - z1;
       apply_mic(box, x12d, y12d, z12d);
 
-      // save x12, y12, z12 in float
       x12f = float(x12d);
       y12f = float(y12d);
       z12f = float(z12d);
 
-      // calculate distance between atoms
       rsq = x12f * x12f + y12f * y12f + z12f * z12f;
       r = sqrtf(rsq);
       Rcut = ilp_para.rcut_global[type1][type2];
 
       if (r >= Rcut) {
+        g_f12x[index] = 0.0f;
+        g_f12y[index] = 0.0f;
+        g_f12z[index] = 0.0f;
         continue;
       }
 
-      // calc att
       float Tap, dTap, rinv;
       float Rcutinv = 1.0f / Rcut;
       rinv = 1.0f / r;
@@ -690,13 +623,11 @@ static __global__ void gpu_find_force(
       s_szy += z12f * f21y;
       s_szz += z12f * f21z;
 
-      // calc rep
       float C = ilp_para.C[type1][type2];
       float lambda_ = ilp_para.lambda[type1][type2];
       float delta2inv = ilp_para.delta2inv[type1][type2];
       float epsilon = ilp_para.epsilon[type1][type2];
       float z0 = ilp_para.z0[type1][type2];
-      // calc_rep
       float prodnorm1, rhosq1, rdsq1, exp0, exp1, frho1, Erep, Vilp;
       float fpair, fpair1, fsum, delx, dely, delz, fkcx, fkcy, fkcz;
       float dprodnorm1[3] = {0.0f, 0.0f, 0.0f};
@@ -708,12 +639,10 @@ static __global__ void gpu_find_force(
       dely = -y12f;
       delz = -z12f;
 
-      // calculate the transverse distance
       prodnorm1 = normal[0] * delx + normal[1] * dely + normal[2] * delz;
       rhosq1 = rsq - prodnorm1 * prodnorm1;
       rdsq1 = rhosq1 * delta2inv;
 
-      // store exponents
       exp0 = expf(-lambda_ * (r - z0));
       exp1 = expf(-rdsq1);
 
@@ -721,7 +650,6 @@ static __global__ void gpu_find_force(
       Erep = 0.5f * epsilon + frho1;
       Vilp = exp0 * Erep;
 
-      // derivatives
       fpair = lambda_ * exp0 * rinv * Erep;
       fpair1 = 2.0f * exp0 * frho1 * delta2inv;
       fsum = fpair + fpair1;
@@ -729,7 +657,6 @@ static __global__ void gpu_find_force(
       float prodnorm1_m_fpair1 = prodnorm1 * fpair1;
       float Vilp_m_dTap_m_rinv = Vilp * dTap * rinv;
 
-      // derivatives of the product of rij and ni, the result is a vector
       dprodnorm1[0] = dnormdri[0][0] * delx + dnormdri[1][0] * dely + dnormdri[2][0] * delz;
       dprodnorm1[1] = dnormdri[0][1] * delx + dnormdri[1][1] * dely + dnormdri[2][1] * delz;
       dprodnorm1[2] = dnormdri[0][2] * delx + dnormdri[1][2] * dely + dnormdri[2][2] * delz;
@@ -768,33 +695,30 @@ static __global__ void gpu_find_force(
         g_f12y_ilp_neigh[n1 + number_of_particles * kk] += fk[1];
         g_f12z_ilp_neigh[n1 + number_of_particles * kk] += fk[2];
       }
-      // The repulsive site-energy virial is accumulated at neighbors in the reducer.
       s_pe += Tap * Vilp;
     }
 
+    if (n1 >= num_owned) {
+      return;
+    }
     g_fx[n1] += s_fx;
     g_fy[n1] += s_fy;
     g_fz[n1] += s_fz;
 
-    // xx xy xz    0 3 4
-    // yx yy yz    6 1 5
-    // zx zy zz    7 8 2
-    g_virial[n1 + 0 * number_of_particles] += s_sxx;
-    g_virial[n1 + 1 * number_of_particles] += s_syy;
-    g_virial[n1 + 2 * number_of_particles] += s_szz;
-    g_virial[n1 + 3 * number_of_particles] += s_sxy;
-    g_virial[n1 + 4 * number_of_particles] += s_sxz;
-    g_virial[n1 + 5 * number_of_particles] += s_syz;
-    g_virial[n1 + 6 * number_of_particles] += s_syx;
-    g_virial[n1 + 7 * number_of_particles] += s_szx;
-    g_virial[n1 + 8 * number_of_particles] += s_szy;
+    g_virial[n1 + 0 * num_owned] += s_sxx;
+    g_virial[n1 + 1 * num_owned] += s_syy;
+    g_virial[n1 + 2 * num_owned] += s_szz;
+    g_virial[n1 + 3 * num_owned] += s_sxy;
+    g_virial[n1 + 4 * num_owned] += s_sxz;
+    g_virial[n1 + 5 * num_owned] += s_syz;
+    g_virial[n1 + 6 * num_owned] += s_syx;
+    g_virial[n1 + 7 * num_owned] += s_szx;
+    g_virial[n1 + 8 * num_owned] += s_szy;
 
     g_potential[n1] += s_pe;
   }
 }
 
-// SW term
-// two-body part of the SW potential
 static __device__ void find_p2_and_f2(
   double sigma, double a, double B, double epsilon_times_A, double d12, double& p2, double& f2)
 {
@@ -806,9 +730,9 @@ static __device__ void find_p2_and_f2(
   f2 /= (sigma * d12);
 }
 
-// find the partial forces dU_i/dr_ij of SW potential
 static __global__ void gpu_find_force_sw3_partial(
   const int number_of_particles,
+  const int num_owned,
   const Box box,
   const SW2_Para sw3,
   const int* g_neighbor_number,
@@ -822,7 +746,7 @@ static __global__ void gpu_find_force_sw3_partial(
   double* g_f12y,
   double* g_f12z)
 {
-  int n1 = blockIdx.x * blockDim.x + threadIdx.x; // particle index
+  int n1 = blockIdx.x * blockDim.x + threadIdx.x;
   if (n1 < number_of_particles) {
     int neighbor_number = g_neighbor_number[n1];
     int type1 = g_type[n1];
@@ -834,6 +758,8 @@ static __global__ void gpu_find_force_sw3_partial(
     for (int i1 = 0; i1 < neighbor_number; ++i1) {
       int index = i1 * number_of_particles + n1;
       int n2 = g_neighbor_list[index];
+      if (n1 >= num_owned && n2 >= num_owned)
+        continue;
       int type2 = g_type[n2];
       double x12 = g_x[n2] - x1;
       double y12 = g_y[n2] - y1;
@@ -842,6 +768,9 @@ static __global__ void gpu_find_force_sw3_partial(
       double d12 = sqrt(x12 * x12 + y12 * y12 + z12 * z12);
       double d12inv = 1.0 / d12;
       if (d12 >= sw3.rc[type1][type2]) {
+        g_f12x[index] = 0.0;
+        g_f12y[index] = 0.0;
+        g_f12z[index] = 0.0;
         continue;
       }
 
@@ -852,14 +781,11 @@ static __global__ void gpu_find_force_sw3_partial(
       double p2, f2;
       find_p2_and_f2(sigma12, a12, sw3.B[type1][type2], sw3.A[type1][type2], d12, p2, f2);
 
-      // treat the two-body part in the same way as the many-body part
       double f12x = f2 * x12 * 0.5;
       double f12y = f2 * y12 * 0.5;
       double f12z = f2 * z12 * 0.5;
-      // accumulate potential energy
       potential_energy += p2 * 0.5;
 
-      // three-body part
       for (int i2 = 0; i2 < neighbor_number; ++i2) {
         int n3 = g_neighbor_list[n1 + number_of_particles * i2];
         if (n3 == n2) {
@@ -883,10 +809,8 @@ static __global__ void gpu_find_force_sw3_partial(
         double one_over_d12d13 = 1.0 / (d12 * d13);
         double cos123 = (x12 * x13 + y12 * y13 + z12 * z13) * one_over_d12d13;
         double cos123_over_d12d12 = cos123 * d12inv * d12inv;
-        // cos123 - cos0
         double delta_cos = cos123 - cos0;
 
-        // modification to (cos123 - cos0)
         double abs_delta_cos = fabs(delta_cos);
         if (abs_delta_cos >= DELTA2) {
           delta_cos = 0.0;
@@ -898,7 +822,6 @@ static __global__ void gpu_find_force_sw3_partial(
         double tmp1 = exp123 * delta_cos * lambda;
         double tmp2 = tmp * delta_cos * d12inv;
 
-        // accumulate potential energy
         double tmp_e = delta_cos * tmp1 * 0.5;
         potential_energy += tmp_e;
 
@@ -915,146 +838,55 @@ static __global__ void gpu_find_force_sw3_partial(
       g_f12y[index] = f12y;
       g_f12z[index] = f12z;
     }
-    g_potential[n1] += potential_energy;
+    if (n1 < num_owned) {
+      g_potential[n1] += potential_energy;
+    }
   }
 }
 
-void ILP_TMD_SW::compute(
-  const int number_of_atoms,
-  Box& box,
-  const GPU_Vector<int>& type,
-  const GPU_Vector<double>& position_per_atom,
-  GPU_Vector<double>& potential_per_atom,
-  GPU_Vector<double>& force_per_atom,
-  GPU_Vector<double>& virial_per_atom,
-  const std::vector<Group>& group,
-  const float)
+void ILP_TMD_SW::compute_forces(
+  const Force_Domain& domain, const Candidate_List& candidates, const Force_Context& context)
 {
-  if (static_cast<size_t>(number_of_atoms) != ilp_data_.NN.size()) {
-    PRINT_INPUT_ERROR("ILP atom count changed after initialization.");
-  }
-  if (box.is_small_box(rc)) {
-    PRINT_INPUT_ERROR("Cannot use small box for ILP-TMD-SW.");
+  const auto& group = context.group;
+  if (static_cast<size_t>(domain.num_centers) != ilp_data_.NN.size()) {
+    sw2_data_.initialize(ilp_data_, domain.num_centers, NNEI, rc, rc_sw_);
   }
 
-  int grid_size = (number_of_atoms - 1) / BLOCK_SIZE_FORCE + 1;
-
-  if (group.size() < 2) {
+  const int grid_size = (domain.num_centers - 1) / BLOCK_SIZE_FORCE + 1;
+  if (
+    group.size() < 2 || group[0].label.size() < static_cast<size_t>(domain.num_local) ||
+    group[1].label.size() < static_cast<size_t>(domain.num_local)) {
     PRINT_INPUT_ERROR("ILP-TMD-SW requires layer and sublayer group methods.");
   }
   const int* group_label = group[0].label.data();
-  sw2_data_.update(ilp_data_, box, type, position_per_atom, group_label, group[1].label.data());
+  sw2_data_.update(
+    ilp_data_, domain, candidates, {group_label, group[1].label.data(), context.global_id});
 
-  const double* x = position_per_atom.data();
-  const double* y = position_per_atom.data() + number_of_atoms;
-  const double* z = position_per_atom.data() + number_of_atoms * 2;
-  const int* NN = ilp_data_.NN.data();
-  const int* NL = ilp_data_.NL.data();
-  int* reduce_NL = ilp_data_.reduce_NL.data();
-  int* ilp_NL = ilp_data_.ilp_NL.data();
-  int* ilp_NN = ilp_data_.ilp_NN.data();
+  const double* x = domain.position;
+  const double* y = x + domain.position_stride;
+  const double* z = y + domain.position_stride;
+  ilp_data_.f12x_ilp_neigh.fill_async(0, domain.stream);
+  ilp_data_.f12y_ilp_neigh.fill_async(0, domain.stream);
+  ilp_data_.f12z_ilp_neigh.fill_async(0, domain.stream);
 
-  // initialize force of ilp neighbor temporary vector
-  ilp_data_.f12x_ilp_neigh.fill(0);
-  ilp_data_.f12y_ilp_neigh.fill(0);
-  ilp_data_.f12z_ilp_neigh.fill(0);
-  ilp_data_.f12x.fill(0);
-  ilp_data_.f12y.fill(0);
-  ilp_data_.f12z.fill(0);
+  ilp_data_.compute_interlayer(domain, ilp_para_, gpu_find_force);
 
-  sw2_data_.f12x.fill(0);
-  sw2_data_.f12y.fill(0);
-  sw2_data_.f12z.fill(0);
-
-  double* g_fx = force_per_atom.data();
-  double* g_fy = force_per_atom.data() + number_of_atoms;
-  double* g_fz = force_per_atom.data() + number_of_atoms * 2;
-  double* g_virial = virial_per_atom.data();
-  double* g_potential = potential_per_atom.data();
-  float* g_f12x = ilp_data_.f12x.data();
-  float* g_f12y = ilp_data_.f12y.data();
-  float* g_f12z = ilp_data_.f12z.data();
-  float* g_f12x_ilp_neigh = ilp_data_.f12x_ilp_neigh.data();
-  float* g_f12y_ilp_neigh = ilp_data_.f12y_ilp_neigh.data();
-  float* g_f12z_ilp_neigh = ilp_data_.f12z_ilp_neigh.data();
-
-  gpu_find_force<<<grid_size, BLOCK_SIZE_FORCE>>>(
-    ilp_para_,
-    number_of_atoms,
-    box,
-    NN,
-    NL,
-    ilp_NN,
-    ilp_NL,
-    group_label,
-    type.data(),
-    x,
-    y,
-    z,
-    g_fx,
-    g_fy,
-    g_fz,
-    g_virial,
-    g_potential,
-    g_f12x,
-    g_f12y,
-    g_f12z,
-    g_f12x_ilp_neigh,
-    g_f12y_ilp_neigh,
-    g_f12z_ilp_neigh);
-  GPU_CHECK_KERNEL
-
-  reduce_force_many_body<<<grid_size, BLOCK_SIZE_FORCE>>>(
-    number_of_atoms,
-    box,
-    NN,
-    NL,
-    reduce_NL,
-    ilp_NN,
-    ilp_NL,
-    ilp_data_.ilp_reverse.data(),
-    x,
-    y,
-    z,
-    g_fx,
-    g_fy,
-    g_fz,
-    g_virial,
-    g_f12x,
-    g_f12y,
-    g_f12z,
-    g_f12x_ilp_neigh,
-    g_f12y_ilp_neigh,
-    g_f12z_ilp_neigh);
-  GPU_CHECK_KERNEL
-
-  // step 1: calculate the partial forces
-  gpu_find_force_sw3_partial<<<grid_size, BLOCK_SIZE_FORCE>>>(
-    number_of_atoms,
-    box,
+  gpu_find_force_sw3_partial<<<grid_size, BLOCK_SIZE_FORCE, 0, domain.stream>>>(
+    domain.num_centers,
+    domain.num_owned,
+    domain.box,
     sw2_para_,
     sw2_data_.NN.data(),
     sw2_data_.NL.data(),
-    type.data(),
-    position_per_atom.data(),
-    position_per_atom.data() + number_of_atoms,
-    position_per_atom.data() + number_of_atoms * 2,
-    potential_per_atom.data(),
+    domain.type,
+    x,
+    y,
+    z,
+    domain.potential,
     sw2_data_.f12x.data(),
     sw2_data_.f12y.data(),
     sw2_data_.f12z.data());
   GPU_CHECK_KERNEL
 
-  // step 2: calculate force and related quantities
-  find_properties_many_body(
-    number_of_atoms,
-    box,
-    sw2_data_.NN.data(),
-    sw2_data_.NL.data(),
-    sw2_data_.f12x.data(),
-    sw2_data_.f12y.data(),
-    sw2_data_.f12z.data(),
-    position_per_atom,
-    force_per_atom,
-    virial_per_atom);
+  sw2_data_.sum_forces(domain);
 }

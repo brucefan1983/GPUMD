@@ -4,65 +4,118 @@
 Output files
 ============
 
-Training writes a model, a restart state, loss history, and predictions for comparison with the reference data.
-The :ref:`loss.out file <loss_out>` and :ref:`descriptor.out <descriptor_out>` use append mode.
-The ``*_train.out`` and ``*_test.out`` prediction files, ``nep.txt``, and ``nep.restart`` are overwritten when updated.
+At each :ref:`output_interval <kw_output_interval>` (default 100 generations), training appends to :ref:`loss.out <loss_out>`, updates the console report and overwrites :ref:`nep.txt <nep_txt>` and :ref:`nep.restart <nep_restart>`.
+See :ref:`save_potential <kw_save_potential>` for numbered snapshots.
 
-During training, the ``*_train.out`` prediction files are updated every 1000 generations.
-The :ref:`loss.out <loss_out>` file and corresponding console output, :ref:`nep.txt <nep_txt>`, :ref:`nep.restart <nep_restart>`, and ``*_test.out`` prediction files are updated at the interval set by :ref:`output_interval <kw_output_interval>` (100 generations by default).
-Test-set prediction files are written only when ``test.xyz`` is provided, and the available prediction files depend on the selected model.
+* Training overwrites ``*_train.out`` every 1000 generations and ``*_test.out`` at each report if ``test.xyz`` is present.
+* :ref:`Prediction <kw_prediction>` overwrites ``*_train.out`` and optionally appends to :ref:`descriptor.out <descriptor_out>`.
 
-In :ref:`prediction mode <kw_prediction>`, evaluation results use the ``*_train.out`` names because the structures are read from ``train.xyz``.
-All these files are plain text. Read their headers and the format descriptions below for column meanings and units.
+.. rubric:: Prediction files
+
+In the filenames below, ``*`` stands for ``train`` or ``test``.
+Rows follow :ref:`input order <train_test_xyz>` across batches and within each structure.
+A column count of 3 + 3 means three predictions followed by three targets.
 
 .. list-table::
    :header-rows: 1
    :width: 100%
-   :widths: auto
+   :widths: 35 24 22 19
 
-   * - File name
-     - Brief description
-   * - :ref:`loss.out <loss_out>`
-     - loss function, regularization terms, and :term:`RMSE` data as a function of generation
-   * - :ref:`nep.txt <nep_txt>`
-     - :term:`NEP` potential parameters
-   * - :ref:`nep.restart <nep_restart>`
-     - restart file
-   * - :ref:`energy_train.out <energy_out>`, :ref:`energy_test.out <energy_out>`
-     - target and predicted energies for training/test data
-   * - :ref:`force_train.out <force_out_nep>`, :ref:`force_test.out <force_out_nep>`
-     - target and predicted forces for training/test data
-   * - :ref:`mforce_train.out <mforce_out_nep>`, :ref:`mforce_test.out <mforce_out_nep>`
-     - target and predicted magnetic forces for training/test data
-   * - :ref:`virial_train.out <virial_out>`, :ref:`virial_test.out <virial_out>`
-     - target and predicted virials for training/test data
-   * - :ref:`stress_train.out <stress_out>`, :ref:`stress_test.out <stress_out>`
-     - target and predicted stress values for training/test data
-   * - :ref:`dipole_train.out <nep_dipole_out>`, :ref:`dipole_test.out <nep_dipole_out>`
-     - target and predicted dipole values for training/test data
-   * - :ref:`polarizability_train.out <nep_polarizability_out>`, :ref:`polarizability_test.out <nep_polarizability_out>`
-     - target and predicted polarizability values for training/test data
-   * - :ref:`charge_train.out <charge_out>`, :ref:`charge_test.out <charge_out>`
-     - predicted charge values for training/test data
-   * - :ref:`bec_train.out <bec_out>`, :ref:`bec_test.out <bec_out>`
-     - target and predicted :term:`BEC` values for training/test data
-   * - :ref:`descriptor.out <descriptor_out>`
-     - descriptor values for training data set in prediction mode
+   * - File
+     - One row per
+     - Columns
+     - Unit
+   * - ``energy_*.out``
+
+       .. _energy_out:
+       .. index:: energy_train.out (output file), energy_test.out (output file)
+     - Structure
+     - 1 + 1
+     - eV/atom
+   * - ``force_*.out``
+
+       .. _force_out_nep:
+       .. index:: force_train.out (output file), force_test.out (output file)
+     - Atom
+     - 3 + 3
+     - eV/Å
+   * - ``virial_*.out``
+
+       .. _virial_out:
+       .. index:: virial_train.out (output file), virial_test.out (output file)
+     - Structure
+     - 6 + 6 or 9 + 9
+     - eV/atom
+   * - ``stress_*.out``
+
+       .. _stress_out:
+       .. index:: stress_train.out (output file), stress_test.out (output file)
+     - Structure
+     - 6 + 6
+     - GPa
+   * - ``mforce_*.out``
+
+       .. _mforce_out_nep:
+       .. index:: mforce_train.out (output file), mforce_test.out (output file)
+     - Atom
+     - 3 + 3
+     - eV/muB
+   * - ``charge_*.out``
+
+       .. _charge_out:
+       .. index:: charge_train.out (output file), charge_test.out (output file)
+     - Atom
+     - 1
+     - e
+   * - ``bec_*.out``
+
+       .. _bec_out:
+       .. index:: bec_train.out (output file), bec_test.out (output file)
+     - Atom
+     - 9 + 9
+     - e
+   * - ``dipole_*.out``
+
+       .. _nep_dipole_out:
+       .. index:: dipole_train.out (output file), dipole_test.out (output file)
+     - Structure or atom
+     - 3 + 3
+     - Input units
+   * - ``polarizability_*.out``
+
+       .. _nep_polarizability_out:
+       .. index:: polarizability_train.out (output file), polarizability_test.out (output file)
+     - Structure or atom
+     - 6 + 6
+     - Input units
+
+Vectors use ``x y z``, six-component tensors use ``xx yy zz xy yz zx``, and nine-component tensors use ``xx xy xz yx yy yz zx zy zz``.
+
+**Energy models** write energy, force, virial and stress. Both tensors use six components for ordinary NEP.
+For cell virial :math:`W` and volume :math:`V`, the stress output is :math:`W/V`, positive in compression and without kinetic contributions.
+The input ``stress`` uses :math:`-W/V` in eV/Å³.
+Missing virial and stress targets are marked ``-1e6``.
+
+**NEP-spin** writes all nine virial components and reports stress as :math:`(W+W^\mathrm{T})/(2V)`.
+Training writes magnetic forces only for structures with magnetic-force labels.
+Prediction includes all atoms. Exclude the zero targets for unlabeled structures when computing errors.
+Atoms excluded by :ref:`spin_type <kw_spin_type>` have zero predicted magnetic force.
+
+**Charge models** write one predicted partial charge per atom before the uniform shift that enforces the specified total charge for electrostatics.
+:term:`BEC` files are written if any input structure has ``bec`` labels.
+Exclude the nine zero targets for each atom in unlabeled structures when computing errors.
+
+.. _nep_tensor_files:
+
+**Tensor models** write either dipoles or polarizabilities.
+With :ref:`atomic_v 0 <kw_atomic_v>` (default), each structure has one row with predictions and targets divided by the atom count.
+Missing targets in prediction mode are marked ``-1e6``.
+``atomic_v 1`` writes direct atomic values, one row per atom.
 
 .. toctree::
    :maxdepth: 1
-   :caption: Contents
+   :hidden:
 
    loss_out
    nep_txt
    nep_restart
-   energy_out
-   force_out
-   mforce_out
-   virial_out
-   stress_out
-   dipole_out
-   polarizability_out
-   charge_out
-   bec_out
-   descriptor_out

@@ -16,6 +16,7 @@
 #pragma once
 #include "action.cuh"
 #include "measure/observer/potential_evaluator.cuh"
+#include "measure/sample.cuh"
 #include "utilities/gpu_vector.cuh"
 #include <memory>
 #include <string>
@@ -31,6 +32,16 @@ class RunInput;
 class Measure
 {
 public:
+  struct Step {
+    bool atoms = false;
+    bool thermo = false;
+    bool unwrapped = false;
+  };
+  Step plan(int step);
+  bool has_updates() const
+  {
+    return !positions_.empty() || !before_force_.empty() || !after_force_.empty();
+  }
   bool parse_action(
     const std::vector<std::string>& tokens,
     Integrate& integrate,
@@ -57,6 +68,8 @@ public:
     Atom& atom,
     Box& box,
     Force& force);
+
+  void finish_output() { sample_.finish_output(); }
 
   void post_run(
     const int number_of_steps, const double time_step, Integrate& integrate, Atom& atom, Box& box);
@@ -101,6 +114,9 @@ public:
     Force& force);
 
 private:
+  Measure_Sample sample_;
+  std::vector<Action*> positions_, before_force_, after_force_;
+  std::vector<Action*> samples_;
   void check_compatibility(
     const bool adaptive_time_step,
     const Integrate& integrate,

@@ -19,8 +19,6 @@
 class Dataset;
 class NEP_Charge_Dataset;
 
-// All GPU operations use the device selected by the caller.
-// K-point generation, storage, and cache lifetime remain model-specific.
 void enforce_nep_total_charge(Dataset& dataset, NEP_Charge_Dataset& charge_dataset);
 
 void add_nep_slab_correction(
@@ -57,5 +55,4 @@ void add_nep_vdw_long_range(
   const float* S_imag,
   float* D_C6);
 
-// Replace Nc counts with Nc + 1 prefix offsets and return the total.
 int update_nep_kpoint_offsets(int Nc, GPU_Vector<int>& offsets);

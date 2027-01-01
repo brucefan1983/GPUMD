@@ -14,8 +14,6 @@
 */
 
 /*----------------------------------------------------------------------------80
-The driver class for the various MC ensembles.
-
 Major contributors:
   Zheyong Fan: Initial implementation.
   Paul Erhart: Corrected species counts when restarting Monte Carlo.
@@ -37,6 +35,7 @@ MC::MC(
   Atom& atom,
   const std::string& potential_file_name)
 {
+  apply_every_step(0, Update::BeforeForce);
   action_name = "mc";
   parse_mc(tokens, group, atom, potential_file_name);
 }

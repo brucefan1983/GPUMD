@@ -14,8 +14,6 @@
 */
 
 /*----------------------------------------------------------------------------80
-Some wrappers for the cuSOLVER library
-
 Major contributors:
   Zheyong Fan: Initial implementation.
 ------------------------------------------------------------------------------*/
@@ -34,7 +32,6 @@ Major contributors:
 
 void eig_hermitian_QR(size_t N, double* AR, double* AI, double* W_cpu)
 {
-  // get A
   size_t N2 = N * N;
   GPU_Vector<gpuDoubleComplex> A(N2);
   std::vector<gpuDoubleComplex> A_cpu(N2);
@@ -45,69 +42,56 @@ void eig_hermitian_QR(size_t N, double* AR, double* AI, double* W_cpu)
   }
   A.copy_from_host(A_cpu.data());
 
-  // define W
   GPU_Vector<double> W(N);
 
-  // get handle
   gpusolverDnHandle_t handle = NULL;
   gpusolverDnCreate(&handle);
   gpusolverEigMode_t jobz = GPUSOLVER_EIG_MODE_NOVECTOR;
   gpusolverFillMode_t uplo = GPUSOLVER_FILL_MODE_LOWER;
 
-  // get work
   int lwork = 0;
   gpusolverDnZheevd_bufferSize(handle, jobz, uplo, N, A.data(), N, W.data(), &lwork);
   GPU_Vector<gpuDoubleComplex> work(lwork);
 
-  // get W
   GPU_Vector<int> info(1);
   gpusolverDnZheevd(handle, jobz, uplo, N, A.data(), N, W.data(), work.data(), lwork, info.data());
   W.copy_to_host(W_cpu);
 
-  // free
   gpusolverDnDestroy(handle);
 }
 
 void eigenvectors_symmetric_Jacobi(size_t N, double* A_cpu, double* W_cpu, double* eigenvectors_cpu)
 {
-  // get A
   size_t N2 = N * N;
   GPU_Vector<double> A(N2);
   A.copy_from_host(A_cpu);
 
-  // define W
   GPU_Vector<double> W(N);
 
-  // get handle
   gpusolverDnHandle_t handle = NULL;
   gpusolverDnCreate(&handle);
   gpusolverEigMode_t jobz = GPUSOLVER_EIG_MODE_VECTOR;
   gpusolverFillMode_t uplo = GPUSOLVER_FILL_MODE_LOWER;
 
-  // some parameters for the Jacobi method
   gpusolverSyevjInfo_t para = NULL;
   gpusolverDnCreateSyevjInfo(&para);
 
-  // get work
   int lwork = 0;
   gpusolverDnDsyevj_bufferSize(handle, jobz, uplo, N, A.data(), N, W.data(), &lwork, para);
   GPU_Vector<double> work(lwork);
 
-  // get W
   GPU_Vector<int> info(1);
   gpusolverDnDsyevj(
     handle, jobz, uplo, N, A.data(), N, W.data(), work.data(), lwork, info.data(), para);
   W.copy_to_host(W_cpu);
   A.copy_to_host(eigenvectors_cpu);
 
-  // free
   gpusolverDnDestroy(handle);
   gpusolverDnDestroySyevjInfo(para);
 }
 
 void eig_hermitian_Jacobi_batch(size_t N, size_t batch_size, double* AR, double* AI, double* W_cpu)
 {
-  // get A
   size_t M = N * N * batch_size;
   GPU_Vector<gpuDoubleComplex> A(M);
   std::vector<gpuDoubleComplex> A_cpu(M);
@@ -117,26 +101,21 @@ void eig_hermitian_Jacobi_batch(size_t N, size_t batch_size, double* AR, double*
   }
   A.copy_from_host(A_cpu.data());
 
-  // define W
   GPU_Vector<double> W(N * batch_size);
 
-  // get handle
   gpusolverDnHandle_t handle = NULL;
   gpusolverDnCreate(&handle);
   gpusolverEigMode_t jobz = GPUSOLVER_EIG_MODE_NOVECTOR;
   gpusolverFillMode_t uplo = GPUSOLVER_FILL_MODE_LOWER;
 
-  // some parameters for the Jacobi method
   gpusolverSyevjInfo_t para = NULL;
   gpusolverDnCreateSyevjInfo(&para);
 
-  // get work
   int lwork = 0;
   gpusolverDnZheevjBatched_bufferSize(
     handle, jobz, uplo, N, A.data(), N, W.data(), &lwork, para, batch_size);
   GPU_Vector<gpuDoubleComplex> work(lwork);
 
-  // get W
   GPU_Vector<int> info(batch_size);
   gpusolverDnZheevjBatched(
     handle,
@@ -153,7 +132,6 @@ void eig_hermitian_Jacobi_batch(size_t N, size_t batch_size, double* AR, double*
     batch_size);
   W.copy_to_host(W_cpu);
 
-  // free
   gpusolverDnDestroy(handle);
   gpusolverDnDestroySyevjInfo(para);
 }

@@ -16,12 +16,11 @@
 /*----------------------------------------------------------------------------80
 Major contributors:
   Tobias Hainer: Initial implementation.
-  Zheyong Fan: Corrected force-kernel bounds and optimized GPU memory usage.
+  Zheyong Fan: Fixed force-kernel bounds and UF free energies, and optimized GPU memory usage.
 ------------------------------------------------------------------------------*/
 
 #include "ensemble_ti_liquid.cuh"
 #include "force/neighbor.cuh"
-#include "integrate/langevin_utilities.cuh"
 #include "model/box.cuh"
 #include "utilities/common.cuh"
 #include "utilities/error.cuh"
@@ -717,29 +716,22 @@ const double spline100[][4] = {
   {0.313392159433000, 130.578037878597000, -18.813490995166400, -16.780165757696200},
   {-0.141130719794000, 135.895955565553000, -39.553369974307900, 10.181676915205200}};
 
-__device__ __forceinline__ int wrap_cell_index(int index, int n)
+static double uf_reduced_density(double sigma_sqrd, double volume_per_atom)
 {
-  if (index < 0)
-    return index + n;
-  if (index >= n)
-    return index - n;
-  return index;
+  const double x = std::pow(PI * sigma_sqrd, 1.5) / (2.0 * volume_per_atom);
+  if (!(x > 0.0 && x <= 4.0 * (1.0 + 8.0 * std::numeric_limits<double>::epsilon())))
+    PRINT_INPUT_ERROR("ti_liquid requires 0 < x_UF <= 4. Check sigmasqrd and the volume per atom.");
+  return x > 4.0 ? 4.0 : x;
 }
 
 static __global__ void calc_UF_force(
   const int N,
+  Candidate_List list,
   const Box box,
   const double cutoff_sq,
   const double sigma_sqrd,
   const double scale,
   const double lambda,
-  const int nx,
-  const int ny,
-  const int nz,
-  const double inv_cell_width,
-  const int* cell_count,
-  const int* cell_count_sum,
-  const int* cell_contents,
   const double* x,
   const double* y,
   const double* z,
@@ -749,62 +741,32 @@ static __global__ void calc_UF_force(
   double* eUF,
   double* overlap)
 {
-  const int n1 = blockIdx.x * blockDim.x + threadIdx.x;
-  if (n1 >= N)
+  const int i = blockIdx.x * blockDim.x + threadIdx.x;
+  if (i >= N)
     return;
-
-  const double x1 = x[n1];
-  const double y1 = y[n1];
-  const double z1 = z[n1];
-  int cx, cy, cz, cell_id;
-  find_cell_id(box, x1, y1, z1, inv_cell_width, nx, ny, nz, cx, cy, cz, cell_id);
-  int x_begin, x_end, y_begin, y_end, z_begin, z_end;
-  get_neighbor_cell_offset_range(box.pbc_x, nx, x_begin, x_end);
-  get_neighbor_cell_offset_range(box.pbc_y, ny, y_begin, y_end);
-  get_neighbor_cell_offset_range(box.pbc_z, nz, z_begin, z_end);
-
-  double energy = 0.0;
-  double fx_UF = 0.0, fy_UF = 0.0, fz_UF = 0.0;
-  for (int k = z_begin; k < z_end; ++k) {
-    const int iz = wrap_cell_index(cz + k, nz);
-    for (int j = y_begin; j < y_end; ++j) {
-      const int iy = wrap_cell_index(cy + j, ny);
-      for (int i = x_begin; i < x_end; ++i) {
-        const int ix = wrap_cell_index(cx + i, nx);
-        const int cell = ix + nx * (iy + ny * iz);
-        const int begin = cell_count_sum[cell];
-        const int end = begin + cell_count[cell];
-        for (int m = begin; m < end; ++m) {
-          const int n2 = cell_contents[m];
-          if (n2 == n1)
-            continue;
-          double dx = x[n2] - x1;
-          double dy = y[n2] - y1;
-          double dz = z[n2] - z1;
-          apply_mic(box, dx, dy, dz);
-          const double r2 = dx * dx + dy * dy + dz * dz;
-          if (r2 >= cutoff_sq)
-            continue;
-          if (r2 == 0.0) {
-            atomicAdd(overlap, 1.0);
-            continue;
-          }
-
-          const double q = 1.0 / expm1(r2 / sigma_sqrd);
-          const double factor = -2.0 * scale * q / sigma_sqrd;
-          energy += log1p(q);
-          fx_UF += dx * factor;
-          fy_UF += dy * factor;
-          fz_UF += dz * factor;
-        }
-      }
+  double energy = 0.0, sx = 0.0, sy = 0.0, sz = 0.0;
+  for (int j = 0; j < list.NN[i]; ++j) {
+    const int k = list.NL[j * list.stride + i];
+    double dx = x[k] - x[i], dy = y[k] - y[i], dz = z[k] - z[i];
+    apply_mic(box, dx, dy, dz);
+    const double r2 = dx * dx + dy * dy + dz * dz;
+    if (r2 >= cutoff_sq)
+      continue;
+    if (r2 == 0.0) {
+      atomicAdd(overlap, 1.0);
+      continue;
     }
+    const double q = 1.0 / expm1(r2 / sigma_sqrd);
+    const double factor = -2.0 * scale * q / sigma_sqrd;
+    energy += log1p(q);
+    sx += dx * factor;
+    sy += dy * factor;
+    sz += dz * factor;
   }
-
-  eUF[n1] = 0.5 * scale * energy;
-  fx[n1] = (1.0 - lambda) * fx[n1] + lambda * fx_UF;
-  fy[n1] = (1.0 - lambda) * fy[n1] + lambda * fy_UF;
-  fz[n1] = (1.0 - lambda) * fz[n1] + lambda * fz_UF;
+  eUF[i] = 0.5 * scale * energy;
+  fx[i] = (1.0 - lambda) * fx[i] + lambda * sx;
+  fy[i] = (1.0 - lambda) * fy[i] + lambda * sy;
+  fz[i] = (1.0 - lambda) * fz[i] + lambda * sz;
 }
 
 static __global__ void gpu_get_UF_sum(const int N, const double* eUF, double* ti_values)
@@ -837,7 +799,7 @@ static __global__ void gpu_store_ti_pe(const double* thermo, double* ti_values)
     ti_values[1] = thermo[1];
 }
 
-} // namespace
+}
 
 Ensemble_TI_Liquid::Ensemble_TI_Liquid(const std::vector<std::string>& tokens)
 {
@@ -920,47 +882,29 @@ Ensemble_TI_Liquid::Ensemble_TI_Liquid(const std::vector<std::string>& tokens)
     temperature_coupling);
   type = EnsembleType::NVT_LAN;
   c1_ = exp(-0.5 / temperature_coupling);
-  c2_ = sqrt((1 - c1_ * c1_) * K_B * temperature);
 }
 
 double
 Ensemble_TI_Liquid::fe(double x, const double coef[4], const double sum_spline[106], int index)
 {
-  double result;
-  double x_0 = 0.0;
-
-  if (x < 0.0025) {
-    result = coef[0] * (x * x) / 2.0 + coef[1] * x;
-    return result;
-  } else if (x < 0.1) {
-    if (static_cast<int>(x * 10000) % 25 == 0) {
-      return sum_spline[index - 1];
-    } else {
-      x_0 = 0.0025 * static_cast<int>(x * 400);
-    }
-  } else if (x < 1) {
-    if (static_cast<int>(x * 1000) % 25 == 0) {
-      return sum_spline[index - 1];
-    } else {
-      x_0 = 0.025 * static_cast<int>(x * 40);
-    }
-  } else if (x < 4) {
-    if (static_cast<int>(x * 100) % 10 == 0) {
-      return sum_spline[index - 1];
-    } else {
-      x_0 = 0.1 * static_cast<int>(x * 10);
-    }
-  } else {
+  if (index == 0)
+    return coef[0] * (x * x) / 2.0 + coef[1] * x;
+  if (x == 4.0)
     return sum_spline[index];
-  }
 
-  result = sum_spline[index - 1] + coef[0] * (x * x - x_0 * x_0) / 2.0 + coef[1] * (x - x_0) +
-           (coef[2] - 1.0) * std::log(x / x_0) - coef[3] * (1.0 / x - 1.0 / x_0);
+  double x_0;
+  if (index < 40)
+    x_0 = index / 400.0;
+  else if (index < 76)
+    x_0 = (index - 36) / 40.0;
+  else
+    x_0 = (index - 66) / 10.0;
 
-  return result;
+  return sum_spline[index - 1] + coef[0] * (x * x - x_0 * x_0) / 2.0 + coef[1] * (x - x_0) +
+         (coef[2] - 1.0) * std::log(x / x_0) - coef[3] * (1.0 / x - 1.0 / x_0);
 }
 
-void Ensemble_TI_Liquid::init(const int number_of_steps, const Atom& atom)
+void Ensemble_TI_Liquid::init(const int number_of_steps, Atom& atom)
 {
   if (auto_switch_) {
     t_switch_ = (int)(number_of_steps * 0.4);
@@ -980,16 +924,8 @@ void Ensemble_TI_Liquid::init(const int number_of_steps, const Atom& atom)
     t_equil_);
   output_file_ = my_fopen("ti_liquid.csv", "w");
   fprintf(output_file_, "lambda,dlambda,pe,eUF\n");
-  int N = atom.number_of_atoms;
-
-  curand_states_.resize(N);
-  int grid_size = (N - 1) / 128 + 1;
-  initialize_curand_states<<<grid_size, 128>>>(curand_states_.data(), N, rand());
-  GPU_CHECK_KERNEL
-
-  gpu_eUF_.resize(N);
-  cell_contents_.resize(N);
-  gpu_ti_values_.resize(3, 0.0);
+  local_states_.initialize(get_local_atoms(atom), rand());
+  uf_values_.resize(size_t(atom.number_of_atoms) + 3, 0.0);
 }
 
 Ensemble_TI_Liquid::~Ensemble_TI_Liquid(void) { close_output_file(false); }
@@ -1003,9 +939,9 @@ void Ensemble_TI_Liquid::finalize_run(const Atom& atom, const Box& box)
   const std::vector<int>& types = atom.cpu_type;
   std::unordered_map<int, int> species_count;
 
-  V_ = box.get_volume() / N; // 1/V is the number density, rho
+  V_ = box.get_volume() / N;
 
-  double x_UF = pow(PI * sigma_sqrd_, 1.5) / (2.0 * V_);
+  const double x_UF = uf_reduced_density(sigma_sqrd_, V_);
 
   int index = 0;
   if (x_UF < 0.1) {
@@ -1111,86 +1047,48 @@ void Ensemble_TI_Liquid::close_output_file(const bool print_message)
   }
 }
 
-void Ensemble_TI_Liquid::add_UF_force(Box box, Atom& atom)
+double Ensemble_TI_Liquid::neighbor_cutoff() const { return sqrt(cutoff_sq_); }
+
+void Ensemble_TI_Liquid::add_UF_force(Box box, Atom& atom, Force& engine, bool need_output)
 {
-  const int N = atom.number_of_atoms;
-  const double cutoff = sqrt(cutoff_sq_);
-  if (box.is_small_box(cutoff)) {
+  if (box.is_small_box(neighbor_cutoff()))
     PRINT_INPUT_ERROR("ti_liquid requires each periodic box thickness to be greater than 8 sigma.");
-  }
-
-  const double cell_width = 0.5 * cutoff;
-  const int periodic[3] = {box.pbc_x, box.pbc_y, box.pbc_z};
-  const double volume = box.get_volume();
-  constexpr int max_bins = std::numeric_limits<int>::max() - 2;
-  int num_cells = 1;
-  for (int d = 0; d < 3; ++d) {
-    if (periodic[d]) {
-      const double bins = floor((volume / box.get_area(d)) / cell_width);
-      if (!(bins >= 1.0 && bins <= max_bins / num_cells))
-        PRINT_INPUT_ERROR("The ti_liquid UF cell grid exceeds the supported number of bins.");
-      num_cells *= static_cast<int>(bins);
-    }
-  }
-
-  int num_bins[3];
-  box.get_num_bins(cell_width, num_bins);
-  if (!box.pbc_x)
-    box.thickness_x = 0.0;
-  if (!box.pbc_y)
-    box.thickness_y = 0.0;
-  if (!box.pbc_z)
-    box.thickness_z = 0.0;
-  find_cell_list(
-    N,
-    cell_width,
-    num_bins,
-    box,
-    atom.position_per_atom,
-    cell_scan_,
-    cell_count_,
-    cell_count_sum_,
-    cell_contents_);
-
-  calc_UF_force<<<(N - 1) / 128 + 1, 128>>>(
-    N,
+  const int n = atom.number_of_atoms;
+  const auto* x = atom.position_per_atom.data();
+  auto* force = atom.force_per_atom.data();
+  auto* values = uf_values_.data();
+  calc_UF_force<<<(n - 1) / 128 + 1, 128>>>(
+    n,
+    engine.requested_neighbors(),
     box,
     cutoff_sq_,
     sigma_sqrd_,
     p_ / beta_,
     lambda_,
-    num_bins[0],
-    num_bins[1],
-    num_bins[2],
-    1.0 / cell_width,
-    cell_count_.data(),
-    cell_count_sum_.data(),
-    cell_contents_.data(),
-    atom.position_per_atom.data(),
-    atom.position_per_atom.data() + N,
-    atom.position_per_atom.data() + 2 * N,
-    atom.force_per_atom.data(),
-    atom.force_per_atom.data() + N,
-    atom.force_per_atom.data() + 2 * N,
-    gpu_eUF_.data(),
-    gpu_ti_values_.data() + 2);
+    x,
+    x + n,
+    x + 2 * n,
+    force,
+    force + n,
+    force + 2 * n,
+    values + 3,
+    values + 2);
   GPU_CHECK_KERNEL
-}
-
-void Ensemble_TI_Liquid::get_UF_sum(const int number_of_atoms)
-{
-  gpu_get_UF_sum<<<1, 1024>>>(number_of_atoms, gpu_eUF_.data(), gpu_ti_values_.data());
-  GPU_CHECK_KERNEL
+  if (need_output) {
+    gpu_get_UF_sum<<<1, 1024>>>(n, values + 3, values);
+    GPU_CHECK_KERNEL
+  }
 }
 
 void Ensemble_TI_Liquid::initialize_before_first_step(
   const double,
   const int number_of_steps,
   const std::vector<Group>&,
-  Box&,
+  Box& box,
   Atom& atom,
   GPU_Vector<double>&)
 {
+  uf_reduced_density(sigma_sqrd_, box.get_volume() / atom.number_of_atoms);
   init(number_of_steps, atom);
 }
 
@@ -1227,19 +1125,18 @@ void Ensemble_TI_Liquid::compute2(
 
   const bool need_output = find_lambda(step);
 
-  add_UF_force(box, atoms);
+  add_UF_force(box, atoms, force_object, need_output);
 
   Ensemble_LAN::compute2(time_step, step, number_of_steps, group, box, atoms, thermo, force_object);
 
   if (need_output) {
-    get_UF_sum(atoms.number_of_atoms);
-    gpu_store_ti_pe<<<1, 1>>>(thermo.data(), gpu_ti_values_.data());
+    gpu_store_ti_pe<<<1, 1>>>(thermo.data(), uf_values_.data());
+    GPU_CHECK_KERNEL
   } else if (step + 1 != number_of_steps) {
     return;
   }
-
   double ti_values[3];
-  gpu_ti_values_.copy_to_host(ti_values, 3);
+  uf_values_.copy_to_host(ti_values, 3);
   if (ti_values[2] != 0.0)
     PRINT_INPUT_ERROR("ti_liquid encountered overlapping atoms.");
 

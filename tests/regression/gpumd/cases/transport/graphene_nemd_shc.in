@@ -1,5 +1,5 @@
 potential    potential.txt
-velocity     300
+velocity     300 seed 20260918
 
 ensemble     nvt_ber 300 300 100
 fix          0

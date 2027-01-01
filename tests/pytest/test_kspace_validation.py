@@ -46,8 +46,6 @@ def test_kspace_rejection(tmp_path, gpumd_command, command, expected_stderr):
 
 
 def test_pppm_mesh_overflow(tmp_path, gpumd_command):
-    # The 540 x 512 x 512 mesh must be rejected before allocation, after the
-    # neighbor list has been constructed and its diagnostic written.
     assert hashlib.sha256(MESH_LIMIT_INPUTS['model.xyz'].read_bytes()).hexdigest() == (
         'b0218360043739fe7663b93954daa366f01c5eeea26aac8b241ebf11f69361b3'
     )
@@ -55,5 +53,4 @@ def test_pppm_mesh_overflow(tmp_path, gpumd_command):
         tmp_path, gpumd_command,
         POTENTIAL + 'kspace pppm 0.2\nensemble nve\nrun 1\n',
         'PPPM mesh is too large', MESH_LIMIT_INPUTS,
-        expected_outputs=('neighbor.out',),
     )

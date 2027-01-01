@@ -14,198 +14,187 @@
 */
 
 /*----------------------------------------------------------------------------80
-Force evaluation of the replicas on one GPU, see replica_force.cuh.
-
 Major contributors:
   Wenhao Luo: Initial implementation.
 ------------------------------------------------------------------------------*/
 
+#include "force/fcp/fcp.cuh"
+#include "force/ilp/ilp_nep.cuh"
+#include "force/meam/meam_parameters.cuh"
+#include "force/nep/nep.cuh"
+#include "force/nep_charge/nep_charge.cuh"
+#include "force/nep_charge_vdw/nep_charge_vdw.cuh"
+#include "force/reaxff/reaxff.cuh"
+#include "model/atom.cuh"
 #include "replica_force.cuh"
-#include "replica_nep.cuh"
-#include "replica_nep_charge.cuh"
 #include "utilities/error.cuh"
 #include "utilities/gpu_macro.cuh"
-#include "utilities/read_file.cuh"
+#include "utilities/nep_io/compact_nep.cuh"
+#include "utilities/run_input.cuh"
+#include <fstream>
 
 namespace
 {
 
-// Wraps atoms into the box. Coordinates are rewritten only when an atom is wrapped:
-// the x -> s -> x round trip is not exact, so rewriting every atom would perturb
-// positions in the last bit at each extra evaluation (e.g. after a resume).
-__global__ void apply_pbc(const int number_of_atoms, const Box box, double* x, double* y, double* z)
+unsigned long long hash_file(const std::string& filename)
 {
-  const int n = blockIdx.x * blockDim.x + threadIdx.x;
-  if (n >= number_of_atoms)
-    return;
-  double sx = box.cpu_h[9] * x[n] + box.cpu_h[10] * y[n] + box.cpu_h[11] * z[n];
-  double sy = box.cpu_h[12] * x[n] + box.cpu_h[13] * y[n] + box.cpu_h[14] * z[n];
-  double sz = box.cpu_h[15] * x[n] + box.cpu_h[16] * y[n] + box.cpu_h[17] * z[n];
-  bool wrapped = false;
-  if (box.pbc_x == 1) {
-    if (sx < 0.0) {
-      sx += 1.0;
-      wrapped = true;
-    } else if (sx > 1.0) {
-      sx -= 1.0;
-      wrapped = true;
+  std::ifstream input(filename, std::ios::binary);
+  if (!input.is_open())
+    PRINT_INPUT_ERROR("Cannot open the multi_replica potential file.");
+
+  unsigned long long hash = 1469598103934665603ULL;
+  char buffer[8192];
+  while (input.good()) {
+    input.read(buffer, sizeof(buffer));
+    const std::streamsize count = input.gcount();
+    for (std::streamsize i = 0; i < count; ++i) {
+      hash ^= static_cast<unsigned char>(buffer[i]);
+      hash *= 1099511628211ULL;
     }
   }
-  if (box.pbc_y == 1) {
-    if (sy < 0.0) {
-      sy += 1.0;
-      wrapped = true;
-    } else if (sy > 1.0) {
-      sy -= 1.0;
-      wrapped = true;
-    }
-  }
-  if (box.pbc_z == 1) {
-    if (sz < 0.0) {
-      sz += 1.0;
-      wrapped = true;
-    } else if (sz > 1.0) {
-      sz -= 1.0;
-      wrapped = true;
-    }
-  }
-  if (wrapped) {
-    x[n] = box.cpu_h[0] * sx + box.cpu_h[1] * sy + box.cpu_h[2] * sz;
-    y[n] = box.cpu_h[3] * sx + box.cpu_h[4] * sy + box.cpu_h[5] * sz;
-    z[n] = box.cpu_h[6] * sx + box.cpu_h[7] * sy + box.cpu_h[8] * sz;
-  }
+  if (input.bad())
+    PRINT_INPUT_ERROR("Cannot read the multi_replica potential file.");
+  return hash;
 }
 
-__global__ void initialize_properties(
-  const int number_of_atoms,
-  double* force_x,
-  double* force_y,
-  double* force_z,
-  double* potential,
-  double* virial)
+void mix_input(unsigned long long& hash, const void* values, size_t bytes)
 {
-  const int n = blockIdx.x * blockDim.x + threadIdx.x;
-  if (n >= number_of_atoms)
-    return;
-  force_x[n] = 0.0;
-  force_y[n] = 0.0;
-  force_z[n] = 0.0;
-  potential[n] = 0.0;
-  for (int component = 0; component < 9; ++component)
-    virial[n + component * number_of_atoms] = 0.0;
+  const auto* data = static_cast<const unsigned char*>(values);
+  hash = (hash ^ bytes) * 1099511628211ULL;
+  for (size_t i = 0; i < bytes; ++i)
+    hash = (hash ^ data[i]) * 1099511628211ULL;
 }
 
-} // namespace
+__global__ void gpu_prepare_replica_force(
+  int count, Box box, double* x, double* force, double* potential, double* virial)
+{
+  const int n = blockIdx.x * blockDim.x + threadIdx.x;
+  if (n >= count)
+    return;
+  wrap_position(box, n, count, x, x, false);
+  clear_atom_properties(n, count, potential, force, virial);
+}
 
-Replica_Force::Replica_Force() = default;
+}
 
-Replica_Force::~Replica_Force() = default;
+Potential_Model read_replica_potential(
+  std::vector<std::string>& tokens,
+  const RunInput& run_input,
+  const Atom& atom,
+  const std::vector<Group>& group,
+  unsigned long long& hash)
+{
+  hash = hash_file(tokens[1]);
+  tokens[1] = get_compact_nep_filename(tokens[1]);
+  const auto model = read_potential_model(tokens[1], atom);
+  if (
+    model.replica == Potential_Model::Disabled && model.is_nep &&
+    model.type != Potential_Model::Unknown)
+    PRINT_INPUT_ERROR("Replica dynamics requires a temperature-independent model without spin.");
+  if (model.replica == Potential_Model::Disabled)
+    PRINT_INPUT_ERROR("This external potential does not support replica streams.");
+  if (tokens.size() != (model.second_file ? 3u : 2u))
+    PRINT_INPUT_ERROR("Incorrect number of files for the replica potential.");
+  std::vector<std::string> files;
+  if (model.type == Potential_Model::Meam)
+    files = meam_parameter_files(tokens[1].c_str());
+  if (model.type == Potential_Model::IlpNep)
+    files = ilp_nep_files(tokens[2].c_str());
+  if (model.type == Potential_Model::Fcp)
+    files = fcp_parameter_files(tokens[1].c_str());
+  if (model.type == Potential_Model::Reaxff) {
+    files = reaxff_parameter_files(tokens[1].c_str());
+    mix_input(hash, atom.cpu_charge.data(), atom.cpu_charge.size() * sizeof(float));
+  }
+  if (model.layout == Potential_Model::Layers)
+    for (const auto& g : group)
+      mix_input(hash, g.cpu_label.data(), g.cpu_label.size() * sizeof(int));
+  if (tokens.size() == 3)
+    files.push_back(tokens[2]);
+  for (const auto& file : files) {
+    const auto value = hash_file(file);
+    mix_input(hash, &value, sizeof(value));
+  }
+  const auto* d3 = run_input.find_first("dftd3");
+  if (d3)
+    for (const auto& token : d3->tokens)
+      mix_input(hash, token.data(), token.size());
+  return model;
+}
+
+void prepare_replica_force(const Force_Domain& domain, double* position)
+{
+  const int n = domain.num_owned;
+  gpu_prepare_replica_force<<<(n - 1) / 128 + 1, 128, 0, domain.stream>>>(
+    n, domain.box, position, domain.force, domain.potential, domain.virial);
+  GPU_CHECK_KERNEL
+}
+
+Replica_Model::Replica_Model() = default;
+Replica_Model::~Replica_Model() = default;
+
+void Replica_Model::initialize(
+  const Potential_Model& model, const std::string& filename, const RunInput& input, bool verbose)
+{
+  if (model.type == Potential_Model::Nep) {
+    energy_nep = std::make_unique<NEP_Model>(NEP_Model::read(filename.c_str()), verbose);
+  } else if (model.type == Potential_Model::Charge) {
+    charge_nep = std::make_unique<NEP_Charge_Model>(filename.c_str(), input, verbose);
+  } else if (model.type == Potential_Model::Vdw) {
+    vdw_nep = std::make_unique<NEP_Charge_VDW_Model>(filename.c_str(), input);
+  }
+}
 
 void Replica_Force::initialize(
-  const std::string& potential_file,
+  const Replica_Model& shared,
+  const Potential_Model& model,
+  const std::vector<std::string>& tokens,
   const Box& box,
-  const int number_of_atoms,
-  const RunInput& run_input,
-  const bool verbose)
+  Atom& atom,
+  const RunInput& input,
+  gpuStream_t stream,
+  bool verbose)
 {
-  if (model_type_ != Model_Type::none)
-    PRINT_INPUT_ERROR("Replica dynamics supports exactly one potential.\n");
-  potential_file_ = potential_file;
-  number_of_atoms_ = number_of_atoms;
-  run_input_ = &run_input;
-  verbose_ = verbose;
-  if (is_nep_charge_potential(potential_file)) {
-    if (!box.pbc_x || !box.pbc_y || !box.pbc_z)
-      PRINT_INPUT_ERROR("qNEP replica dynamics requires periodic boundaries.\n");
-    model_type_ = Model_Type::charge_nep;
-    return;
-  }
-  energy_nep_.reset(new NEP_Replica(potential_file.c_str(), number_of_atoms, verbose));
-  model_type_ = Model_Type::energy_nep;
+  if (shared.energy_nep)
+    potential_ = std::make_unique<NEP>(*shared.energy_nep, atom.number_of_atoms, &input);
+  else if (shared.charge_nep)
+    potential_ = std::make_unique<NEP_Charge>(
+      *shared.charge_nep, atom.number_of_atoms, input, stream, verbose);
+  else if (shared.vdw_nep)
+    potential_ = std::make_unique<NEP_Charge_VDW>(*shared.vdw_nep, atom.number_of_atoms, input);
+  else
+    potential_ = create_single_potential(model, tokens, box, atom, input);
+  wrap_ = model.type != Potential_Model::Fcp;
+  check_force_array_sizes(
+    atom.number_of_atoms,
+    atom.type,
+    atom.position_per_atom,
+    atom.potential_per_atom,
+    atom.force_per_atom,
+    atom.virial_per_atom);
 }
 
-void Replica_Force::clear()
-{
-  charge_neps_.clear();
-  energy_nep_.reset();
-  model_type_ = Model_Type::none;
-}
+void Replica_Force::reset_state() { potential_->reset_state(); }
 
-void Replica_Force::prepare_stream(const gpuStream_t stream)
+void Replica_Force::compute(Box& box, Atom& atom, gpuStream_t stream)
 {
-  if (model_type_ == Model_Type::none || stream == nullptr)
-    PRINT_INPUT_ERROR("Replica force evaluation requires a potential and a GPU stream.\n");
-  if (model_type_ == Model_Type::energy_nep) {
-    energy_nep_->prepare_stream(stream);
-    return;
-  }
-  if (charge_neps_.find(stream) == charge_neps_.end()) {
-    const bool verbose = verbose_ && charge_neps_.empty();
-    charge_neps_.emplace(
-      stream,
-      std::unique_ptr<NEP_Charge_Replica>(new NEP_Charge_Replica(
-        potential_file_.c_str(), number_of_atoms_, *run_input_, stream, verbose)));
-  }
-}
-
-void Replica_Force::compute(
-  const int number_of_atoms,
-  Box& box,
-  GPU_Vector<double>& position_per_atom,
-  GPU_Vector<int>& type,
-  GPU_Vector<double>& potential_per_atom,
-  GPU_Vector<double>& force_per_atom,
-  GPU_Vector<double>& virial_per_atom,
-  const gpuStream_t stream)
-{
-  if (model_type_ == Model_Type::none || stream == nullptr)
-    PRINT_INPUT_ERROR("Replica force evaluation requires a potential and a GPU stream.\n");
-  Box stream_box = box;
-  const auto N = static_cast<size_t>(number_of_atoms);
-  if (
-    number_of_atoms <= 0 || type.size() != N || position_per_atom.size() != 3 * N ||
-    potential_per_atom.size() != N || force_per_atom.size() != 3 * N ||
-    virial_per_atom.size() != 9 * N) {
-    PRINT_INPUT_ERROR("Replica force arrays must match the current atom count.");
-  }
-  apply_pbc<<<(number_of_atoms - 1) / 128 + 1, 128, 0, stream>>>(
-    number_of_atoms,
-    stream_box,
-    position_per_atom.data(),
-    position_per_atom.data() + number_of_atoms,
-    position_per_atom.data() + number_of_atoms * 2);
-  GPU_CHECK_KERNEL
-  initialize_properties<<<(number_of_atoms - 1) / 128 + 1, 128, 0, stream>>>(
-    number_of_atoms,
-    force_per_atom.data(),
-    force_per_atom.data() + number_of_atoms,
-    force_per_atom.data() + number_of_atoms * 2,
-    potential_per_atom.data(),
-    virial_per_atom.data());
-  GPU_CHECK_KERNEL
-  if (model_type_ == Model_Type::energy_nep) {
-    energy_nep_->compute(
-      number_of_atoms,
-      stream_box,
-      type,
-      position_per_atom,
-      potential_per_atom,
-      force_per_atom,
-      virial_per_atom,
-      stream);
-    return;
-  }
-  const auto iterator = charge_neps_.find(stream);
-  if (iterator == charge_neps_.end())
-    PRINT_INPUT_ERROR("The qNEP stream has not been prepared.\n");
-  iterator->second->compute(
-    number_of_atoms,
-    stream_box,
-    type,
-    position_per_atom,
-    potential_per_atom,
-    force_per_atom,
-    virial_per_atom,
-    {},
-    0.0f);
+  Box local_box = box;
+  const Force_Input input{
+    atom.number_of_atoms,
+    local_box,
+    atom.type,
+    atom.position_per_atom,
+    atom.potential_per_atom,
+    atom.force_per_atom,
+    atom.virial_per_atom,
+    group_,
+    0.0f,
+    stream};
+  const auto domain = input.domain();
+  if (wrap_)
+    prepare_replica_force(domain, atom.position_per_atom.data());
+  else
+    clear_force_properties(
+      input.number_of_atoms, input.potential, input.force, input.virial, stream);
+  potential_->compute(input);
 }

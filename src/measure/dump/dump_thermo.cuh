@@ -20,13 +20,9 @@
 #include <vector>
 class Box;
 
-// Writes a row of thermo.out from the thermo vector T, U and the six components of the stress.
-// A PIMD ensemble stores the kinetic energy instead of the temperature in that vector, and the
-// row then holds the target temperature.
-// Otherwise the kinetic energy is 1.5 * k_B * T times the atoms that the temperature counts.
 void write_thermo_row(
   FILE* fid,
-  GPU_Vector<double>& gpu_thermo,
+  const double* thermo,
   const bool thermo_holds_kinetic_energy,
   const double temperature_target,
   const int number_of_atoms_for_temperature,
@@ -69,5 +65,4 @@ public:
 private:
   int dump_interval_ = 1;
   FILE* fid_;
-  char filename_[200];
 };

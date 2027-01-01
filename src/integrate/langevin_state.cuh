@@ -1,0 +1,50 @@
+/*
+    Copyright 2017 Zheyong Fan and GPUMD development team
+    This file is part of GPUMD.
+    GPUMD is free software: you can redistribute it and/or modify
+    it under the terms of the GNU Lesser General Public License as published by
+    the Free Software Foundation, either version 3 of the License, or
+    (at your option) any later version.
+    GPUMD is distributed in the hope that it will be useful,
+    but WITHOUT ANY WARRANTY; without even the implied warranty of
+    MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
+    GNU Lesser General Public License for more details.
+    You should have received a copy of the GNU Lesser General Public License
+    along with GPUMD.  If not, see <https://www.gnu.org/licenses/>.
+*/
+
+#pragma once
+#include "model/atom_state.cuh"
+#include "utilities/gpu_macro.cuh"
+#ifdef USE_HIP
+#include <hiprand/hiprand_kernel.h>
+#else
+#include <curand_kernel.h>
+#endif
+
+struct Langevin_Region {
+  double bounds[6];
+};
+
+class Langevin_State : public Atom_State<gpurandState>
+{
+public:
+  void initialize(Local_Atom_Range atoms, int seed);
+  void
+  initialize_group(Local_Atom_Range atoms, const Group& group, int label, int grouping_method = 0);
+  void remove_momentum(Local_Atom_Range atoms);
+  void apply(Atom& atom, double c1, double c2);
+  void apply_group(
+    Atom& atom,
+    const Group& group,
+    int label,
+    double c1,
+    double c2,
+    int p = 0,
+    gpuStream_t stream = nullptr);
+  GPU_Vector<double>& workspace(int p, int size);
+  const GPU_Vector<double>* workspaces() const { return workspace_.data(); }
+
+private:
+  std::vector<GPU_Vector<double>> workspace_;
+};

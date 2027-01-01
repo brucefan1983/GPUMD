@@ -75,7 +75,6 @@ Ensemble_TI_AS::Ensemble_TI_AS(const std::vector<std::string>& tokens)
       if (tokens[i] == "iso")
         couple_type_ = XYZ;
 
-      // when tri, enable pstat on three off-diagonal elements, and set target stress to zero.
       if (tokens[i] == "tri") {
         for (int i = 0; i < 3; i++) {
           for (int j = 0; j < 3; j++) {
@@ -114,7 +113,6 @@ Ensemble_TI_AS::Ensemble_TI_AS(const std::vector<std::string>& tokens)
   if (!auto_switch_ && (t_switch_ < 0 || t_equil_ < 0)) {
     PRINT_INPUT_ERROR("Specify both tswitch and tequil, or omit both.");
   }
-  // print summary
   if (!(use_barostat_ && use_thermostat_))
     PRINT_INPUT_ERROR("For NPT ensemble, you need to specify thermostat and barostat parameters");
   printf("Use Nose-Hoover thermostat and Parrinello-Rahman barostat.\n");
@@ -147,7 +145,7 @@ Ensemble_TI_AS::Ensemble_TI_AS(const std::vector<std::string>& tokens)
   p_max_ /= PRESSURE_UNIT_CONVERSION;
 }
 
-void Ensemble_TI_AS::init(const int number_of_steps, const GPU_Vector<double>& thermo)
+void Ensemble_TI_AS::init(const int number_of_steps)
 {
   if (auto_switch_) {
     t_switch_ = (int)(number_of_steps * 0.4);
@@ -165,17 +163,8 @@ void Ensemble_TI_AS::init(const int number_of_steps, const GPU_Vector<double>& t
     "Nonequilibrium thermodynamic integration: t_switch is %d timestep, t_equil is %d timesteps.\n",
     t_switch_,
     t_equil_);
-  thermo_cpu_.resize(thermo.size());
   output_file_ = my_fopen("ti_as.csv", "w");
   fprintf(output_file_, "p,V\n");
-}
-
-void Ensemble_TI_AS::find_ti_thermo(
-  const Box& box, const std::vector<Group>& group, const Atom& atom, GPU_Vector<double>& thermo)
-{
-  Ensemble::find_thermo(box.get_volume(), group, atom, thermo);
-  thermo.copy_to_host(thermo_cpu_.data());
-  pressure_ = (thermo_cpu_[2] + thermo_cpu_[3] + thermo_cpu_[4]) / 3;
 }
 
 Ensemble_TI_AS::~Ensemble_TI_AS(void) { close_output_file(false); }
@@ -201,17 +190,17 @@ void Ensemble_TI_AS::initialize_before_first_step(
   Atom& atom,
   GPU_Vector<double>& thermo)
 {
-  init(number_of_steps, thermo);
+  init(number_of_steps);
   Ensemble_MTTK::initialize_before_first_step(time_step, number_of_steps, group, box, atom, thermo);
 }
 
 void Ensemble_TI_AS::get_target_pressure(
   const int step,
   const int,
-  const std::vector<Group>& group,
+  const std::vector<Group>&,
   const Box& box,
   const Atom& atom,
-  GPU_Vector<double>& thermo)
+  GPU_Vector<double>&)
 {
   bool need_output = false;
   const int t = step - t_equil_;
@@ -237,7 +226,6 @@ void Ensemble_TI_AS::get_target_pressure(
     get_sigma(step, box);
 
   if (need_output) {
-    find_ti_thermo(box, group, atom, thermo);
     fprintf(output_file_, "%e,%e\n", pp, box.get_volume() / atom.number_of_atoms);
   }
 }

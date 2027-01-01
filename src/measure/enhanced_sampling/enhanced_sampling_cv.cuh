@@ -17,6 +17,7 @@
 #include "model/box.cuh"
 #include "utilities/gpu_vector.cuh"
 #include <string>
+#include <vector>
 
 class EnhancedSamplingCV
 {
@@ -26,7 +27,7 @@ public:
 
   const std::string& get_name() const { return name_; }
 
-  virtual void prepare(const int number_of_atoms) = 0;
+  virtual void prepare(const int number_of_atoms, std::vector<int>* ids = nullptr) = 0;
 
   virtual void
   compute(const Box& box, const GPU_Vector<double>& position_per_atom, double* g_value) = 0;

@@ -13,22 +13,22 @@
     along with GPUMD.  If not, see <https://www.gnu.org/licenses/>.
 */
 
-/*-----------------------------------------------------------------------------------------------100
-Calculate the potential part of the per-atom heat current
-
+/*----------------------------------------------------------------------------80
 Reference:
 
 Zheyong Fan, Luiz Felipe C. Pereira, Hui-Qiong Wang, Jin-Cheng Zheng, Davide Donadio, and Ari Harju.
 Force and heat current formulas for many-body potentials in molecular dynamics simulations with
-applications to thermal conductivity calculations. Phys. Rev. B 92, 094301, (2015).
+applications to thermal conductivity calculations. Phys. Rev. B 92, 094301 (2015).
 https://doi.org/10.1103/PhysRevB.92.094301
 
 Major contributors:
   Zheyong Fan: Initial implementation.
   Zhixin Liang: Convective contribution to the heat current.
---------------------------------------------------------------------------------------------------*/
+------------------------------------------------------------------------------*/
 
 #include "compute_heat.cuh"
+#include "measure/transport/reduction.cuh"
+#include "transport_buffer.cuh"
 #include "utilities/error.cuh"
 #include "utilities/gpu_macro.cuh"
 
@@ -63,20 +63,20 @@ static __global__ void gpu_compute_heat(
     jz[n] = szx[n] * vx[n] + szy[n] * vy[n] + szz[n] * vz[n];
   }
 }
-} // namespace
+}
 
 void compute_heat(
   const GPU_Vector<double>& virial_per_atom,
   const GPU_Vector<double>& velocity_per_atom,
-  GPU_Vector<double>& heat_per_atom)
+  GPU_Vector<double>& heat_per_atom,
+  gpuStream_t stream)
 {
   const int N = velocity_per_atom.size() / 3;
+  if (heat_per_atom.size() < static_cast<size_t>(N) * 5) {
+    heat_per_atom.resize_reuse(static_cast<size_t>(N) * 5);
+  }
 
-  // the virial tensor:
-  // xx xy xz    0 3 4
-  // yx yy yz    6 1 5
-  // zx zy zz    7 8 2
-  gpu_compute_heat<<<(N - 1) / 128 + 1, 128>>>(
+  gpu_compute_heat<<<(N - 1) / 128 + 1, 128, 0, stream>>>(
     N,
     virial_per_atom.data(),
     virial_per_atom.data() + N * 3,
@@ -131,22 +131,22 @@ static __global__ void gpu_compute_heat(
     jz[n] = szx[n] * v_x + szy[n] * v_y + (energy + szz[n]) * v_z;
   }
 }
-} // namespace
+}
 
 void compute_heat(
   const GPU_Vector<double>& mass,
   const GPU_Vector<double>& potential,
   const GPU_Vector<double>& virial_per_atom,
   const GPU_Vector<double>& velocity_per_atom,
-  GPU_Vector<double>& heat_per_atom)
+  GPU_Vector<double>& heat_per_atom,
+  gpuStream_t stream)
 {
   const int N = velocity_per_atom.size() / 3;
+  if (heat_per_atom.size() < static_cast<size_t>(N) * 5) {
+    heat_per_atom.resize_reuse(static_cast<size_t>(N) * 5);
+  }
 
-  // the virial tensor:
-  // xx xy xz    0 3 4
-  // yx yy yz    6 1 5
-  // zx zy zz    7 8 2
-  gpu_compute_heat<<<(N - 1) / 128 + 1, 128>>>(
+  gpu_compute_heat<<<(N - 1) / 128 + 1, 128, 0, stream>>>(
     N,
     mass.data(),
     potential.data(),
@@ -166,4 +166,24 @@ void compute_heat(
     heat_per_atom.data() + N,
     heat_per_atom.data() + N * 2);
   GPU_CHECK_KERNEL
+}
+
+void sample_heat(const Local_Atom_Range& atoms, TransportBuffer& heat, int offset, int stride)
+{
+  for (const auto& local_atoms : atoms) {
+    auto& atom_data = local_atoms.atom;
+    if (atom_data.number_of_atoms)
+      compute_heat(
+        atom_data.virial_per_atom,
+        atom_data.velocity_per_atom,
+        atom_data.heat_per_atom,
+        local_atoms.stream);
+    sum_components(
+      atom_data.number_of_atoms,
+      5,
+      atom_data.heat_per_atom.data(),
+      heat[local_atoms.index].data() + offset,
+      stride,
+      local_atoms.stream);
+  }
 }

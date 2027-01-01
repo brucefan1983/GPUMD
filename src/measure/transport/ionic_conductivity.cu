@@ -1,0 +1,159 @@
+/*
+    Copyright 2017 Zheyong Fan and GPUMD development team
+    This file is part of GPUMD.
+    GPUMD is free software: you can redistribute it and/or modify
+    it under the terms of the GNU Lesser General Public License as published by
+    the Free Software Foundation, either version 3 of the License, or
+    (at your option) any later version.
+    GPUMD is distributed in the hope that it will be useful,
+    but WITHOUT ANY WARRANTY; without even the implied warranty of
+    MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
+    GNU Lesser General Public License for more details.
+    You should have received a copy of the GNU Lesser General Public License
+    along with GPUMD.  If not, see <https://www.gnu.org/licenses/>.
+*/
+
+/*----------------------------------------------------------------------------80
+Major contributors:
+  Benrui Tang: Initial implementation.
+------------------------------------------------------------------------------*/
+
+#include "integrate/integrate.cuh"
+#include "ionic_conductivity.cuh"
+#include "measure/parse_utilities.cuh"
+#include "model/group.cuh"
+#include "utilities/common.cuh"
+#include "utilities/error.cuh"
+#include "utilities/gpu_macro.cuh"
+#include "utilities/read_file.cuh"
+
+void IC::pre_run(
+  const int number_of_steps,
+  const double time_step,
+  Integrate&,
+  std::vector<Group>&,
+  Atom& atom,
+  Box& box,
+  Force&)
+{
+  sample_history(sample_interval_);
+
+  if (num_correlation_steps_ > number_of_steps / sample_interval_) {
+    PRINT_INPUT_ERROR("Correlation times sampling interval should be <= number of MD steps.\n");
+  }
+
+  std::vector<int> temp_list;
+  temp_list.reserve(atom.number_of_atoms);
+
+  for (int i = 0; i < atom.number_of_atoms; ++i) {
+    if (atom.cpu_type[i] == target_type_) {
+      temp_list.push_back(i);
+    }
+  }
+
+  num_atoms_ = temp_list.size();
+  if (num_atoms_ == 0) {
+    PRINT_INPUT_ERROR("No atoms found for the specified type.\n");
+  }
+
+  history_.initialize(get_local_atoms(atom), num_correlation_steps_, temp_list);
+  dt_in_natural_units_ = time_step * sample_interval_;
+  dt_in_ps_ = dt_in_natural_units_ * TIME_UNIT_CONVERSION / 1000.0;
+  volume_ = box.get_volume();
+}
+
+void IC::end_of_step(
+  const int,
+  const int step,
+  const double,
+  Integrate&,
+  std::vector<Group>&,
+  Atom& atom,
+  Box&,
+  GPU_Vector<double>&,
+  Force&)
+{
+  const int sample_step = step / sample_interval_;
+  history_.sample_position(atom, sample_step);
+}
+
+void IC::write(const char* filename, const double temperature)
+{
+  std::vector<double> cpu_msdx, cpu_msdy, cpu_msdz;
+  history_.read({&cpu_msdx, &cpu_msdy, &cpu_msdz});
+
+  std::vector<double> ic_x(num_correlation_steps_, 0.0);
+  std::vector<double> ic_y(num_correlation_steps_, 0.0);
+  std::vector<double> ic_z(num_correlation_steps_, 0.0);
+
+  double factor = 0.0;
+  if (history_.origins() > 0) {
+    factor = charge_ * charge_ * 1.602176634e7 * 0.5 /
+             (TIME_UNIT_CONVERSION * volume_ * K_B * temperature * history_.origins() *
+              dt_in_natural_units_);
+  }
+
+  for (int nc = 1; nc < num_correlation_steps_; nc++) {
+    ic_x[nc] = (cpu_msdx[nc] - cpu_msdx[nc - 1]) * factor;
+    ic_y[nc] = (cpu_msdy[nc] - cpu_msdy[nc - 1]) * factor;
+    ic_z[nc] = (cpu_msdz[nc] - cpu_msdz[nc - 1]) * factor;
+  }
+
+  FILE* fid = fopen(filename, "a");
+  for (int nc = 0; nc < num_correlation_steps_; nc++) {
+    fprintf(fid, "%g %g %g %g\n", nc * dt_in_ps_, ic_x[nc], ic_y[nc], ic_z[nc]);
+  }
+  fflush(fid);
+  fclose(fid);
+}
+
+void IC::post_run(const int, const double, Integrate& integrate, Atom&, Box&)
+{
+  write("ic.out", integrate.get_temperature2());
+}
+
+IC::IC(const std::vector<std::string>& tokens, Atom& atom)
+{
+  parse(tokens);
+  request_unwrapped_position(atom, sample_interval_);
+  action_name = "compute_ic";
+}
+
+void IC::parse(const std::vector<std::string>& tokens)
+{
+  printf("Compute ionic conductivity.\n");
+  const int num_param = tokens.size();
+
+  if (num_param != 5) {
+    PRINT_INPUT_ERROR("compute_ic should have exactly 5 parameters.\n");
+  }
+
+  if (!is_valid_int(tokens[1], &sample_interval_)) {
+    PRINT_INPUT_ERROR("sample interval should be an integer.\n");
+  }
+  if (sample_interval_ <= 0) {
+    PRINT_INPUT_ERROR("sample interval should be positive.\n");
+  }
+  printf("    sample interval is %d.\n", sample_interval_);
+
+  if (!is_valid_int(tokens[2], &num_correlation_steps_)) {
+    PRINT_INPUT_ERROR("number of correlation steps should be an integer.\n");
+  }
+  if (num_correlation_steps_ <= 0) {
+    PRINT_INPUT_ERROR("number of correlation steps should be positive.\n");
+  }
+  printf("    number of correlation steps is %d.\n", num_correlation_steps_);
+
+  if (!is_valid_int(tokens[3], &target_type_)) {
+    PRINT_INPUT_ERROR("type should be an integer.\n");
+  }
+  if (target_type_ < 0) {
+    PRINT_INPUT_ERROR("type should be non-negative.\n");
+  }
+  printf("    will compute conductivity for atom type = %d.\n", target_type_);
+
+  if (!is_valid_real(tokens[4], &charge_)) {
+    PRINT_INPUT_ERROR("charge should be a real number.\n");
+  }
+  printf("    will compute conductivity using charge = %g.\n", charge_);
+}

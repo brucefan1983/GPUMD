@@ -201,7 +201,6 @@ void NEP_Data_Reader::read_energy(
   const auto& tokens = record.tokens;
   const auto& xyz_filename = record.filename;
   int line_number = record.comment_line_number;
-  // get energy_weight (optional)
   for (const auto& token : tokens) {
     const std::string energy_weight_string = "energy_weight=";
     if (token.substr(0, energy_weight_string.length()) == energy_weight_string) {
@@ -252,7 +251,6 @@ void NEP_Data_Reader::read_structure(const XYZ_Record& record, Structure& struct
       }
     }
   }
-  // if stresses are available, read them and convert them to per atom virials
   bool has_stress = false;
   std::vector<float> virials_from_stress(6);
   for (size_t n = 0; n < tokens.size(); ++n) {
@@ -274,7 +272,6 @@ void NEP_Data_Reader::read_structure(const XYZ_Record& record, Structure& struct
     }
   }
   if (structure.has_virial && has_stress) {
-    // assert stresses and virials are consistent
     const float tol = 1e-3;
     for (int m = 0; m < 6; ++m) {
       if (std::abs(structure.virial[m] - virials_from_stress[m]) > tol) {
@@ -288,7 +285,6 @@ void NEP_Data_Reader::read_structure(const XYZ_Record& record, Structure& struct
         << "Structure has both defined virials and stresses. Will use virial information.\n";
     }
   } else if (!structure.has_virial && has_stress) {
-    // save virials from stress to structure virials
     for (int m = 0; m < 6; ++m) {
       structure.virial[m] = virials_from_stress[m];
     }
@@ -315,8 +311,6 @@ void NEP_Data_Reader::read_structure(const XYZ_Record& record, Structure& struct
       get_double_from_token(tokens[2 + force_offset], xyz_filename.c_str(), line_number);
   }
 
-  // Optional per-atom weights of the squared force errors in the training loss. A frame without
-  // this property keeps the default weight of one for all its atoms.
   int force_weight_offset = record.get_property_offset("force_weight", 'R', 1);
   if (force_weight_offset >= 0) {
     structure.force_weight.resize(structure.num_atom);
@@ -336,8 +330,6 @@ void NEP_Data_Reader::read_structure(const XYZ_Record& record, Structure& struct
 void read_nep_boundaries(const XYZ_Record& record, Structure& structure, bool allow_slab)
 {
   const auto& tokens = record.tokens;
-  // Read boundaries for long-range models. Keep PPP as the default for
-  // existing training data.
   for (size_t n = 0; n < tokens.size(); ++n) {
     const std::string pbc_string = "pbc=";
     if (tokens[n].substr(0, pbc_string.length()) == pbc_string) {

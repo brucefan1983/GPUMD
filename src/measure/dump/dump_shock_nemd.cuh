@@ -56,15 +56,18 @@ public:
     Box& box) override;
 
 private:
-  bool dump_ = false;
-  int n_;
   int dump_interval_ = -1;
   int direction_ = 0;
   int bins_;
   double slice_vol_ = 1;
   double bin_size_ = 10.0;
   FILE *temp_file_, *pxx_file_, *pyy_file_, *pzz_file_, *density_file_, *com_vx_file_;
-  GPU_Vector<double> gpu_temp_, gpu_pxx_, gpu_pyy_, gpu_pzz_, gpu_density_, gpu_com_vx_,
-    gpu_com_vy_, gpu_com_vz_, gpu_number_;
-  std::vector<double> cpu_temp_, cpu_pxx_, cpu_pyy_, cpu_pzz_, cpu_density_, cpu_com_vx_;
+  std::vector<GPU_Vector<double>> momentum_, properties_;
+  std::vector<double> profile_;
+  void sample_momentum(const Atom& atom, GPU_Vector<double>& momentum, gpuStream_t stream);
+  void sample_properties(
+    const Atom& atom,
+    GPU_Vector<double>& momentum,
+    GPU_Vector<double>& properties,
+    gpuStream_t stream);
 };

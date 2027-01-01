@@ -20,18 +20,36 @@
 class Group
 {
 public:
-  int number; // number of groups
-  // GPU data
-  GPU_Vector<int> label;    // atom label
-  GPU_Vector<int> size;     // # atoms in each group
-  GPU_Vector<int> size_sum; // # atoms in all previous groups
-  GPU_Vector<int> contents; // atom indices sorted based on groups
-  // CPU data corresponding to the above GPU data
+  int number;
+  GPU_Vector<int> label;
+  GPU_Vector<int> size;
+  GPU_Vector<int> size_sum;
+  GPU_Vector<int> contents;
   std::vector<int> cpu_label;
   std::vector<int> cpu_size;
   std::vector<int> cpu_size_sum;
   std::vector<int> cpu_contents;
 
+  const int* ids(int label) const
+  {
+    return cpu_size[label] ? contents.data() + cpu_size_sum[label] : nullptr;
+  }
+
   void update();
   void print_size(const int grouping_method) const;
 };
+
+void check_group_sizes(int method, const std::vector<int>& sizes);
+
+struct Group_Selection {
+  int count;
+  const int* ids;
+};
+
+inline Group_Selection select_group(int n, const std::vector<Group>& groups, int method, int label)
+{
+  if (method < 0)
+    return {n, nullptr};
+  const auto& group = groups[method];
+  return {group.cpu_size[label], group.ids(label)};
+}

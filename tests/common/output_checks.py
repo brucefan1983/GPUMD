@@ -17,6 +17,21 @@ NUMBER_RE = re.compile(
     r"(?<![A-Za-z0-9_])[-+]?(?:\d+(?:\.\d*)?|\.\d+)(?:[Ee][-+]?\d+)?(?![A-Za-z0-9_])"
 )
 NONFINITE_RE = re.compile(r"(?<![A-Za-z_])[-+]?(?:nan|inf(?:inity)?)(?![A-Za-z_])", re.I)
+_RUN_VALUE = rb"\d+(?:\.\d+)?(?:[Ee][+-]?\d+)?"
+_RUN_ROW = (rb" +" + _RUN_VALUE) * 3 + rb"\r?\n"
+RUN_PERFORMANCE_RE = re.compile(
+    rb"^Run performance: \d+ atoms?, (?P<steps>\d+) steps?, "
+    rb"(?P<devices>1 GPU(?:, \d+ logical partitions along [xyz])?|\d+ GPUs along [xyz])\r?\n"
+    rb"-{63}\r?\nSection +Wall time \(s\) +ms/step +% Total\r?\n-{63}\r?\n"
+    + rb"Force" + _RUN_ROW
+    + rb"Integration" + _RUN_ROW
+    + rb"Measurement" + _RUN_ROW
+    + rb"Other" + _RUN_ROW
+    + rb"-{63}\r?\nTotal +(?P<elapsed>" + _RUN_VALUE + rb")" + (rb" +" + _RUN_VALUE) * 2 + rb"\r?\n"
+    + rb"-{63}\r?\nThroughput +(?P<rate>" + _RUN_VALUE + rb") atom\*step/s\r?\n"
+    + rb"Simulation speed +" + _RUN_VALUE + rb" ns/day\r?\n",
+    re.MULTILINE,
+)
 IGNORED_STDOUT_LINES = (
     re.compile(rb"^\*\s+version \d+(?:\.\d+)*(?:[-+][A-Za-z0-9_.-]+)?\s+\*$"),
     re.compile(rb"^\s*Time used(?: for this run)?\s*=.*$"),
@@ -182,7 +197,7 @@ def filter_stream_lines(
 
 def normalize_stdout(data: bytes) -> bytes:
     """Remove declared metadata."""
-    return filter_stream_lines(data, IGNORED_STDOUT_LINES)
+    return filter_stream_lines(RUN_PERFORMANCE_RE.sub(b"", data), IGNORED_STDOUT_LINES)
 
 
 def normalize_stderr(data: bytes) -> bytes:

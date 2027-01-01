@@ -19,7 +19,6 @@
 #include <limits>
 #include <type_traits>
 
-// Page-locked host storage for asynchronous host-device copies.
 template <typename T>
 class GPU_Pinned_Vector
 {
@@ -61,14 +60,14 @@ public:
     return *this;
   }
 
-  void resize(const size_t size)
+  void resize(const size_t size, unsigned flags = gpuHostAllocDefault)
   {
     if (size > std::numeric_limits<size_t>::max() / sizeof(T)) {
       PRINT_INPUT_ERROR("GPU_Pinned_Vector allocation size overflow.");
     }
     clear();
     if (size > 0)
-      CHECK(gpuHostAlloc((void**)&data_, sizeof(T) * size, gpuHostAllocDefault));
+      CHECK(gpuHostAlloc((void**)&data_, sizeof(T) * size, flags));
     size_ = size;
   }
 

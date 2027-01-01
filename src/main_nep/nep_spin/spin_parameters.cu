@@ -82,7 +82,6 @@ void Spin_Parameters::report_model_inputs() const
     printf("    lambda_m = %g (Cartesian RMSE).\n", lambda_m);
   }
   printf("    lambda_tau = %g, lambda_spin_response = %g.\n", lambda_tau, lambda_spin_response);
-  printf("    sigma0 = %g.\n", sigma0);
   printf("    spin_cutoff:");
   for (int t = 0; t < num_types; ++t)
     printf(" %s=%g", elements[t].c_str(), spin_cutoff_by_type[t]);
@@ -167,11 +166,7 @@ void Spin_Parameters::configure_spin_walls(const std::vector<Spin_Walls>& checkp
   validate_spin_wall_order();
 }
 
-bool Spin_Parameters::needs_spin_wall_bounds() const
-{
-  return std::any_of(
-    auto_walls_.begin(), auto_walls_.end(), [](const Spin_Walls& wall) { return wall.enabled(); });
-}
+bool Spin_Parameters::needs_spin_wall_bounds() const { return has_spin_wall(auto_walls_); }
 
 void Spin_Parameters::resolve_spin_wall_bounds(
   const std::vector<double>& minima, const std::vector<double>& maxima)
@@ -215,6 +210,9 @@ void Spin_Parameters::validate_spin_parameters()
   if (has_multiple_cutoffs) {
     PRINT_INPUT_ERROR("NEP-spin does not support type-dependent structural cutoffs.\n");
   }
+  if (smooth_cutoff != 1) {
+    PRINT_INPUT_ERROR("NEP-spin does not support smooth_cutoff > 1.\n");
+  }
   if (spin_cutoff > rc_radial_max) {
     PRINT_INPUT_ERROR("spin_cutoff must not exceed the NEP radial cutoff.\n");
   }
@@ -222,10 +220,6 @@ void Spin_Parameters::validate_spin_parameters()
     PRINT_INPUT_ERROR("Spin NEP fine_tune is not supported until the "
                       "species-transfer checkpoint reader is implemented.\n");
   }
-  if (
-    const char* message =
-      NEP_Spin_Model_File::angular_rank_error(L_max, has_q_123, has_q_233, has_q_134))
-    PRINT_INPUT_ERROR(message);
   if (spin_basis_size < 0 || spin_basis_size > 12) {
     PRINT_INPUT_ERROR("spin_basis_size must be in [0, 12].\n");
   }
@@ -235,21 +229,16 @@ void Spin_Parameters::validate_spin_parameters()
     PRINT_INPUT_ERROR("Unsupported Spin NEP shape in nep.in.\n");
   }
 
-  auto resolve_active_types =
-    [&](const std::vector<std::string>& names, bool is_set, std::vector<int>& active) {
-      active.assign(num_types, is_set ? 0 : 1);
-      if (!is_set) {
-        return;
+  spin_type_active.assign(num_types, is_spin_type_set ? 0 : 1);
+  if (is_spin_type_set) {
+    for (const auto& name : spin_type_names_) {
+      auto found = std::find(elements.begin(), elements.end(), name);
+      if (found == elements.end()) {
+        PRINT_INPUT_ERROR("spin_type contains an unknown atom type.\n");
       }
-      for (const auto& name : names) {
-        auto found = std::find(elements.begin(), elements.end(), name);
-        if (found == elements.end()) {
-          PRINT_INPUT_ERROR("spin_type contains an unknown atom type.\n");
-        }
-        active[found - elements.begin()] = 1;
-      }
-    };
-  resolve_active_types(spin_type_names_, is_spin_type_set, spin_type_active);
+      spin_type_active[found - elements.begin()] = 1;
+    }
+  }
 }
 
 void Spin_Parameters::calculate_spin_dimensions()
@@ -438,7 +427,6 @@ void Spin_Parameters::parse_spin_type(const char** param, int num_param)
 
 void Spin_Parameters::read_zbl_in()
 {
-  // Prediction ZBL metadata is read from the model, not from zbl.in.
   if (!prediction) {
     FILE* input = fopen("zbl.in", "r");
     if (input != nullptr) {

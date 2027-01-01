@@ -35,5 +35,5 @@ public:
     Box& box,
     Atom& atom,
     GPU_Vector<double>& position_per_atom,
-    std::vector<Group>& group);
+    std::vector<Group>& group) override;
 };

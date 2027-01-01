@@ -68,7 +68,7 @@ private:
   FILE* exyz_file_ = nullptr;
   FILE* out_file_ = nullptr;
   std::vector<double> cpu_uncertainty_;
-  GPU_Vector<double> gpu_total_virial_;
+  std::vector<double> position_, velocity_, force_;
   GPU_Vector<double> mean_force_;
   GPU_Vector<double> squared_force_deviation_sum_;
   GPU_Vector<double> gpu_uncertainty_;

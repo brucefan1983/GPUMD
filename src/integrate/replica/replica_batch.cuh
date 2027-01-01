@@ -13,29 +13,19 @@
     along with GPUMD.  If not, see <https://www.gnu.org/licenses/>.
 */
 
-/*----------------------------------------------------------------------------80
-Batched nvt_bdp integration of the replicas on one GPU.
-
-The replica slots remain the owners of their state. For an MD block the active
-slots are gathered into one concatenated system (replica i occupies atoms
-[i * N, (i + 1) * N) of SoA arrays with stride i_max * N), advanced with one
-kernel launch per stage and step, and scattered back. Each slot's thermostat
-RNG is drawn in the same order as in the per-slot path, so the trajectories
-are the same up to floating-point summation order.
-------------------------------------------------------------------------------*/
-
 #pragma once
 
+#include "force/neighbor.cuh"
+#include "integrate/svr_state.cuh"
 #include "model/atom.cuh"
 #include "model/box.cuh"
 #include "utilities/gpu_pinned_vector.cuh"
 #include "utilities/gpu_stream.cuh"
 #include "utilities/gpu_vector.cuh"
 #include <memory>
-#include <string>
 #include <vector>
 
-class NEP_Replica;
+class Potential;
 
 namespace replica
 {
@@ -53,7 +43,7 @@ public:
   Replica_Batch(
     int device_id,
     int capacity,
-    const std::string& potential_file,
+    std::unique_ptr<Potential> local,
     const Atom& source_atom,
     const Box& box);
   ~Replica_Batch();
@@ -61,14 +51,9 @@ public:
   Replica_Batch(const Replica_Batch&) = delete;
   Replica_Batch& operator=(const Replica_Batch&) = delete;
 
-  // False when the box would need GPUMD's small-box NEP path.
-  bool supported() const { return supported_; }
-
-  // Advance the given slots (all on this device) by steps nvt_bdp steps and
-  // update their positions, velocities, forces, potentials, virials, thermo
-  // and host_thermo / potential_energy, as the per-slot path does.
   void advance(const std::vector<Replica_Slot*>& slots, int steps, double time_step);
 
+  void invalidate() { reset_ = true; }
   const Replica_Batch_Statistics& statistics() const { return statistics_; }
 
 private:
@@ -77,13 +62,15 @@ private:
   int device_id_;
   int capacity_;
   int atoms_per_replica_;
-  bool supported_ = false;
+  bool reset_ = false;
   Replica_Batch_Statistics statistics_;
   Box box_;
-  std::unique_ptr<NEP_Replica> nep_;
+  std::unique_ptr<Potential> model_;
   GPU_Stream stream_;
   GPU_Event chunk_done_[2];
 
+  GPU_Vector<Neighbor_Error> error_;
+  GPU_Pinned_Vector<Neighbor_Error> host_error_;
   GPU_Vector<int> type_;
   GPU_Vector<double> mass_;
   GPU_Vector<double> position_;
@@ -93,8 +80,8 @@ private:
   GPU_Vector<double> virial_;
   GPU_Vector<double> thermo_;
   GPU_Vector<double> target_temperature_;
-  GPU_Vector<double> noise_[2];
-  GPU_Pinned_Vector<double> host_noise_[2];
+  GPU_Vector<SVR_Noise> noise_[2];
+  GPU_Pinned_Vector<SVR_Noise> host_noise_[2];
   GPU_Pinned_Vector<double> host_target_temperature_;
   GPU_Pinned_Vector<double> host_thermo_;
 
@@ -102,4 +89,4 @@ private:
   void scatter(const std::vector<Replica_Slot*>& slots, int stride);
 };
 
-} // namespace replica
+}

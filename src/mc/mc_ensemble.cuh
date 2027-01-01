@@ -14,10 +14,10 @@
 */
 
 #pragma once
+#include "force/nep/nep_model.cuh"
 #include "model/atom.cuh"
 #include "model/box.cuh"
 #include "model/group.cuh"
-#include "nep_energy.cuh"
 #include "utilities/gpu_vector.cuh"
 #include <fstream>
 #include <iostream>
@@ -50,27 +50,24 @@ protected:
 
   std::ofstream mc_output_;
 
+  GPU_Vector<int> num_centers_;
+  GPU_Vector<int> centers_;
   GPU_Vector<int> NN_radial_;
   GPU_Vector<int> NN_angular_;
-  GPU_Vector<int> type_before_;
-  GPU_Vector<int> type_after_;
-  GPU_Vector<int> local_type_before_;
-  GPU_Vector<int> local_type_after_;
-  GPU_Vector<int> t2_radial_before_;
-  GPU_Vector<int> t2_radial_after_;
-  GPU_Vector<int> t2_angular_before_;
-  GPU_Vector<int> t2_angular_after_;
+  GPU_Vector<int> local_type_;
+  GPU_Vector<int> t2_radial_;
+  GPU_Vector<int> t2_angular_;
   GPU_Vector<float> x12_radial_;
   GPU_Vector<float> y12_radial_;
   GPU_Vector<float> z12_radial_;
   GPU_Vector<float> x12_angular_;
   GPU_Vector<float> y12_angular_;
   GPU_Vector<float> z12_angular_;
-  GPU_Vector<float> pe_before_;
-  GPU_Vector<float> pe_after_;
+  GPU_Vector<float> pe_;
+  std::vector<double> energy_reference_;
+  NEP_Model nep_model_;
 
-  NEP_Energy nep_energy_;
-
-  void allocate_swap_workspace();
-  bool check_if_small_box(const double rc, const Box& box);
+  void reserve_trial(int rows);
+  void evaluate_trial(int rows, int centers, std::vector<float>& energy);
+  double trial_energy_change(const Atom& atom, const Box& box, int i, int j, int new_type);
 };

@@ -13,20 +13,21 @@
     along with GPUMD.  If not, see <https://www.gnu.org/licenses/>.
 */
 
-/*-----------------------------------------------------------------------------------------------100
-Calculate on-the-fly geometric cluster connectivity and size distribution statistics
+/*----------------------------------------------------------------------------80
+References:
   - Geometric cluster criterion: Stillinger, J. Chem. Phys. 38, 1486-1494 (1963).
   - Lock-free concurrent disjoint-set union: Jayanti and Tarjan, Proc. ACM PODC, 75-82 (2016);
     Jaiganesh and Burtscher, Proc. HPDC, 92-104 (2018).
 
 Major contributors:
   Jian Cao: Initial implementation.
---------------------------------------------------------------------------------------------------*/
+------------------------------------------------------------------------------*/
 
 #include "cluster.cuh"
 #include "force/neighbor.cuh"
 #include "integrate/integrate.cuh"
 #include "measure/parse_utilities.cuh"
+#include "measure/sample.cuh"
 #include "model/atom.cuh"
 #include "model/box.cuh"
 #include "model/group.cuh"
@@ -43,58 +44,6 @@ namespace
 constexpr int BLOCK_SIZE = 256;
 constexpr int MAX_SHARED_HISTO = 256;
 constexpr int MAX_HISTO_BINS = 1024;
-
-// Cell storage grows with the cell count. Allow at least 2^24 cells, or 64 cells per atom.
-constexpr long long MIN_CELL_LIMIT = 1LL << 24;
-constexpr long long CELLS_PER_ATOM_LIMIT = 64;
-
-void prepare_cluster_cell_grid(Box& box, const double cutoff, const int num_atoms, int num_bins[3])
-{
-  if (box.is_small_box(cutoff)) {
-    PRINT_INPUT_ERROR(
-      "The box has a thickness <= 2 cluster radial cutoffs in a periodic direction.\n"
-      "Please increase the box size or reduce the cluster cutoff.");
-  }
-
-  const double cell_width = 0.5 * cutoff;
-  if (!std::isfinite(1.0 / cell_width)) {
-    PRINT_INPUT_ERROR("The cluster search cutoff is too small for cell binning.");
-  }
-
-  // Box::get_num_bins and find_cell_list use int dimensions, cell IDs, and cell counts.
-  // Check the grid before either helper converts or multiplies those dimensions.
-  constexpr int max_bins = std::numeric_limits<int>::max();
-  const long long atom_limit = CELLS_PER_ATOM_LIMIT * (num_atoms > 0 ? num_atoms : 1);
-  const long long cell_limit = atom_limit > MIN_CELL_LIMIT ? atom_limit : MIN_CELL_LIMIT;
-  const int max_cells = cell_limit < max_bins ? static_cast<int>(cell_limit) : max_bins;
-  const int periodic[3] = {box.pbc_x, box.pbc_y, box.pbc_z};
-  const double volume = box.get_volume();
-  int num_cells = 1;
-  for (int d = 0; d < 3; ++d) {
-    if (!periodic[d]) {
-      continue;
-    }
-    const double bins = std::floor((volume / box.get_area(d)) / cell_width);
-    // Leave room for the neighbor search's +2 offset before wrapping each index.
-    if (!(bins >= 1.0 && bins <= max_bins - 2) || static_cast<int>(bins) > max_cells / num_cells) {
-      PRINT_INPUT_ERROR("The cluster cell grid exceeds the supported number of bins.\n"
-                        "Please increase the cluster search cutoff.");
-    }
-    num_cells *= static_cast<int>(bins);
-  }
-
-  box.get_num_bins(cell_width, num_bins);
-  // The shared cell-ID routine uses these scales even for the single nonperiodic bin.
-  if (!box.pbc_x) {
-    box.thickness_x = 0.0;
-  }
-  if (!box.pbc_y) {
-    box.thickness_y = 0.0;
-  }
-  if (!box.pbc_z) {
-    box.thickness_z = 0.0;
-  }
-}
 
 __device__ __forceinline__ bool is_atom_selected(
   const int i,
@@ -378,7 +327,7 @@ bool is_cluster_option_keyword(const std::string& token)
 {
   return token == "min_size" || token == "histo" || token == "group" || token == "types";
 }
-} // namespace
+}
 
 void Cluster::find_clusters(
   const int N,
@@ -389,7 +338,7 @@ void Cluster::find_clusters(
 {
   Box cell_box = box;
   int num_bins[3];
-  prepare_cluster_cell_grid(cell_box, rc_, N, num_bins);
+  Structure_Cells::checked_grid(cell_box, rc_, N, num_bins, "cluster");
 
   CHECK(gpuMemset(out_ints_.data(), 0, sizeof(int) * 3));
   CHECK(gpuMemset(out_ulls_.data(), 0, sizeof(unsigned long long) * 2));
@@ -417,24 +366,16 @@ void Cluster::find_clusters(
   const double rc_cell_list = 0.5 * rc_;
   const double rc_inv_cell_list = 1.0 / rc_cell_list;
 
-  find_cell_list(
-    N,
-    rc_cell_list,
-    num_bins,
-    cell_box,
-    position,
-    cell_scan_,
-    cell_count_,
-    cell_count_sum_,
-    cell_contents_);
+  auto& workspace = sample_->cells();
+  workspace.build(N, rc_cell_list, num_bins, cell_box, position);
 
   gpu_unite_clusters<<<grid_size, BLOCK_SIZE>>>(
     N,
     rc_ * rc_,
     cell_box,
-    cell_count_.data(),
-    cell_count_sum_.data(),
-    cell_contents_.data(),
+    workspace.counts.data(),
+    workspace.offsets.data(),
+    workspace.contents.data(),
     num_bins[0],
     num_bins[1],
     num_bins[2],
@@ -472,19 +413,18 @@ void Cluster::pre_run(
   Box& box,
   Force&)
 {
+  sample_every(sampling_interval_);
   if (sampling_interval_ > number_of_steps) {
     PRINT_INPUT_ERROR("Cluster sampling interval should not exceed the number of MD steps.\n");
   }
   Box cell_box = box;
   int num_bins[3];
-  prepare_cluster_cell_grid(cell_box, rc_, atom.number_of_atoms, num_bins);
+  Structure_Cells::checked_grid(cell_box, rc_, atom.number_of_atoms, num_bins, "cluster");
 
   const int alloc_size = std::max(1, atom.number_of_atoms);
   parent_.resize(alloc_size);
   cluster_size_.resize(alloc_size);
-  cell_count_.resize(alloc_size);
-  cell_count_sum_.resize(alloc_size);
-  cell_contents_.resize(alloc_size);
+  sample_->prepare_cells(alloc_size);
   out_ints_.resize(3, 0);
   out_ulls_.resize(2, 0ULL);
 
@@ -536,9 +476,6 @@ void Cluster::end_of_step(
   GPU_Vector<double>&,
   Force&)
 {
-  if ((step + 1) % sampling_interval_ != 0) {
-    return;
-  }
 
   const int* group_label = (grouping_method_ >= 0) ? group[grouping_method_].label.data() : nullptr;
 
@@ -616,7 +553,7 @@ void Cluster::parse(
     PRINT_INPUT_ERROR("compute_cluster should have at least 2 parameters.\n");
   }
 
-  if (!is_valid_int(tokens[1].c_str(), &sampling_interval_)) {
+  if (!is_valid_int(tokens[1], &sampling_interval_)) {
     PRINT_INPUT_ERROR("sampling interval for compute_cluster should be an integer.\n");
   }
   if (sampling_interval_ <= 0) {
@@ -624,10 +561,10 @@ void Cluster::parse(
   }
   printf("    cluster sample interval is %d steps.\n", sampling_interval_);
 
-  if (!is_valid_real(tokens[2].c_str(), &rc_)) {
+  if (!is_valid_real(tokens[2], &rc_)) {
     PRINT_INPUT_ERROR("radial cutoff for compute_cluster should be a number.\n");
   }
-  if (!std::isfinite(rc_) || rc_ <= 0.0) {
+  if (rc_ <= 0.0) {
     PRINT_INPUT_ERROR("radial cutoff for compute_cluster should be positive.\n");
   }
   printf("    cluster cutoff is %g A.\n", rc_);
@@ -646,7 +583,7 @@ void Cluster::parse(
       if (min_size_set) {
         PRINT_INPUT_ERROR("Option 'min_size' is specified more than once in compute_cluster.\n");
       }
-      if (k + 1 >= num_param || !is_valid_int(tokens[k + 1].c_str(), &min_size_)) {
+      if (k + 1 >= num_param || !is_valid_int(tokens[k + 1], &min_size_)) {
         PRINT_INPUT_ERROR("min_size for compute_cluster should be an integer.\n");
       }
       if (min_size_ < 1) {
@@ -659,7 +596,7 @@ void Cluster::parse(
       if (histo_set) {
         PRINT_INPUT_ERROR("Option 'histo' is specified more than once in compute_cluster.\n");
       }
-      if (k + 1 >= num_param || !is_valid_int(tokens[k + 1].c_str(), &histo_bins_)) {
+      if (k + 1 >= num_param || !is_valid_int(tokens[k + 1], &histo_bins_)) {
         PRINT_INPUT_ERROR("histo bin count for compute_cluster should be an integer.\n");
       }
       if (histo_bins_ < 1 || histo_bins_ > MAX_HISTO_BINS) {

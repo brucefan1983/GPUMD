@@ -13,12 +13,10 @@
     along with GPUMD.  If not, see <https://www.gnu.org/licenses/>.
 */
 
-/*
-Spin noise implementation.
-
-Contributors:
-  Chengbing Chen: 1747193328@qq.com
-*/
+/*----------------------------------------------------------------------------80
+Major contributors:
+  Chengbing Chen: Initial Implementation.
+------------------------------------------------------------------------------*/
 
 #pragma once
 #include "utilities/common.cuh"
@@ -59,4 +57,4 @@ __device__ inline double gaussian(
   return sqrt(-2.0 * log(u1)) * cos(2.0 * PI * u2);
 }
 
-} // namespace
+}

@@ -5,55 +5,71 @@
 ``compute_phonon``
 ======================
 
-This keyword can be used to compute the phonon dispersions using the finite-displacement method.
+Compute phonon modes or a dispersion by finite displacements.
 
 Syntax
 ------
 
-This keyword is used as follows::
+::
 
-  compute_phonon <displacement>
+  compute_phonon <displacement> [<cutoff>]
 
 Parameters
 ----------
 
-``displacement`` is the displacement (in units of Å) for calculating the force constants using the finite-displacement method.
+* ``displacement`` is a positive displacement in Å.
+* ``cutoff`` is the positive force-constant cutoff in Å.
+  The default is twice the largest potential cutoff, with a minimum of 8 Å.
+  An explicit value overrides this minimum.
+
+.. index::
+   single: kpoints.in
+
+.. _kpoints_in:
+
+``kpoints.in``
+^^^^^^^^^^^^^^
+
+Give one point per line as ``k_x k_y k_z label``, using fractional coordinates in the reciprocal basis of the cell before replication.
+For a single :math:`\Gamma` point, write ``0 0 0 G``.
+For a dispersion, give at least two points per path and separate disconnected paths with a blank line.
+Each segment is divided into 100 equal intervals.
+
+.. _phonon_output:
 
 Output
 ------
 
-For a path containing multiple k points, the results are written to the :ref:`D.out output file <D_out>` and the :ref:`omega2.out output file <omega2_out>`.
-With a single Gamma point, the output is instead ``eigenvector.out``; see :ref:`eigenvector.in <eigenvector_in>` for its binary format and use in modal analysis.
+* Single :math:`\Gamma` point — ``eigenvector.out`` in the binary :ref:`eigenvector.in <eigenvector_in>` format.
+* Dispersion path — dynamical matrices in :ref:`D.out <D_out>` and squared angular frequencies in :ref:`omega2.out <omega2_out>`.
 
 Examples
 --------
 
-For example, the command::
+Start ``run.in`` with :ref:`replicate <kw_replicate>`.
+This example uses the `Si Tersoff potential <https://github.com/brucefan1983/GPUMD/blob/master/potentials/tersoff/Si_Tersoff_1989.txt>`_ and a displacement of 0.005 Å.
 
-    compute_phonon 0.01
+::
 
-means that one wants to compute the phonon dispersion using a displacement of 0.01 Å.
+   replicate 6 6 6
+   potential Si_Tersoff_1989.txt
+   compute_phonon 0.005
+
+For two disconnected paths, use this ``kpoints.in`` file::
+
+   0 0 0 G
+   0.5 0 0.5 X
+
+   0.375 0.375 0.75 K
+   0 0 0 G
+
+This gives 201 points. The path length excludes the gap between X and K.
+The first point after X is 1% of the way from K to G.
 
 Notes
 -----
 
-This keyword should occur after all the ``potential`` keywords.
-
-For two-body potentials, the cutoff distance for force constants can be the same as that for force evaluations.
-However, for many-body potentials, the cutoff distance for force constants usually needs to be twice of the potential cutoff distance.
-Also make sure that the box size in any direction is at least twice of this force constant cutoff distance.
-
-To use this keyword, please make sure the following files have been prepared in the input directory:
-
-.. list-table::
-   :header-rows: 1
-   :width: 100%
-   :widths: auto
-
-   * - Input filename
-     - Brief description
-   * - ``kpoints.in``
-     - Specify the :math:`\boldsymbol{k}`-points along the high-symmetry paths
-
-The :ref:`replicate keyword <kw_replicate>` must be the first command in ``run.in``.
-Use ``replicate 1 1 1`` when the input cell itself is the desired phonon basis.
+* The atoms in ``model.xyz`` define the basis. Use ``replicate 1 1 1`` for the full input cell without replication.
+* Choose a supercell at least twice as thick as the force-constant cutoff in each periodic direction.
+  For pair potentials the potential cutoff may suffice. For short-range many-body potentials use twice that cutoff.
+  For :ref:`DFT-D3 <kw_dftd3>` and other long-range interactions, set ``cutoff`` explicitly and check convergence.

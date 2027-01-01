@@ -26,8 +26,8 @@
 #include <memory>
 
 struct NEP_VDW_Data {
-  GPU_Vector<float> descriptors; // descriptors
-  GPU_Vector<float> Fp;          // gradient of descriptors
+  GPU_Vector<float> descriptors;
+  GPU_Vector<float> Fp;
   GPU_Vector<float> C6;
   GPU_Vector<float> C6_derivative;
   GPU_Vector<float> D_C6;
@@ -41,21 +41,22 @@ struct NEP_VDW_Data {
   GPU_Vector<float> S_imag;
   GPU_Vector<int> kpoint_offset;
   const Dataset* kpoint_dataset = nullptr;
-  GPU_Vector<float> parameters; // parameters to be optimized
+  GPU_Vector<float> parameters;
 };
 
 class NEP_VDW : public Potential
 {
 public:
   struct ParaMB {
-    float rc_radial[NUM_ELEMENTS];  // radial cutoff
-    float rc_angular[NUM_ELEMENTS]; // angular cutoff
+    float rc_radial[NUM_ELEMENTS];
+    float rc_angular[NUM_ELEMENTS];
     float c6_ref_sqrt[NUM_ELEMENTS];
+    int smooth_cutoff = 1;
     int basis_size_radial = 0;
     int basis_size_angular = 0;
-    int n_max_radial = 0;  // n_radial = 0, 1, 2, ..., n_max_radial
-    int n_max_angular = 0; // n_angular = 0, 1, 2, ..., n_max_angular
-    int L_max = 0;         // l = 1, 2, ..., L_max
+    int n_max_radial = 0;
+    int n_max_angular = 0;
+    int L_max = 0;
     int dim_angular;
     int has_q_222;
     int has_q_1111;
@@ -69,12 +70,12 @@ public:
   };
 
   struct ANN {
-    int dim = 0;                   // dimension of the descriptor
-    int num_neurons1 = 0;          // number of neurons in the hidden layer
-    int one_ann_no_bias = 0;       // number of parameters in the ANN without bias
-    const float* wb[NUM_ELEMENTS]; // weights and biases for the hidden layer
-    const float* b;                // bias for the output layer
-    const float* c;                // for elements in descriptor
+    int dim = 0;
+    int num_neurons1 = 0;
+    int one_ann_no_bias = 0;
+    const float* wb[NUM_ELEMENTS];
+    const float* b;
+    const float* c;
   };
 
   struct VDW_Para {

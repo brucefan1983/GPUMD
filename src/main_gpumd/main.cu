@@ -18,9 +18,6 @@ Major contributors:
   Zheyong Fan: Initial implementation.
 ------------------------------------------------------------------------------*/
 
-#include "deposition.cuh"
-#include "integrate/replica/replica.cuh"
-#include "mc/gcmc_driver.cuh"
 #include "run.cuh"
 #include "utilities/error.cuh"
 #include "utilities/gpu_macro.cuh"
@@ -29,16 +26,12 @@ Major contributors:
 #include <chrono>
 #include <cstdio>
 #include <cstdlib>
-#include <cstring>
-#include <ctime>
-
-void print_welcome_information();
 
 int main()
 {
-  print_welcome_information();
+  print_welcome_banner("gpumd");
   print_compile_information();
-  print_gpu_information();
+  print_gpu_information(false);
 
   print_line_1();
   printf("Started running GPUMD.\n");
@@ -48,25 +41,10 @@ int main()
   const auto time_begin = std::chrono::high_resolution_clock::now();
 
   RunInput run_input("run.in");
-  Deposition deposition;
-  if (has_multi_replica(run_input)) {
-    run_replica(run_input);
-  } else if (has_gcmc(run_input)) {
-    run_gcmc(run_input);
-  } else if (!deposition.has_deposition(run_input)) {
-    Run run(run_input);
-  } else {
-    if (run_input.contains("add_indenter")) {
-      PRINT_INPUT_ERROR("add_indenter is not supported with deposit.");
-    }
-    deposition.initialize(run_input);
-    for (int i = 0; i < deposition.num_subruns; ++i) {
-      RunInput subrun_input = deposition.prepare_subrun(i);
-      Run run(subrun_input);
-    }
-  }
+  run_gpumd(run_input);
 
   CHECK(gpuDeviceSynchronize());
+  check_gpu_errors();
   const auto time_finish = std::chrono::high_resolution_clock::now();
   const std::chrono::duration<double> time_used = time_finish - time_begin;
 
@@ -79,16 +57,4 @@ int main()
   print_line_2();
 
   return EXIT_SUCCESS;
-}
-
-void print_welcome_information()
-{
-  printf("\n");
-  printf("***************************************************************\n");
-  printf("*                 Welcome to use GPUMD                        *\n");
-  printf("*     (Graphics Processing Units Molecular Dynamics)          *\n");
-  printf("*                   version 5.9.1                             *\n");
-  printf("*              This is the gpumd executable                   *\n");
-  printf("***************************************************************\n");
-  printf("\n");
 }

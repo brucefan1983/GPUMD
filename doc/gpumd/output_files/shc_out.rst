@@ -5,32 +5,30 @@
 ``shc.out``
 ===========
 
-This file contains the nonequilibrium virial-velocity correlation function :math:`K(t)` and the spectral heat current (:term:`SHC`) :math:`J_q(\omega)`, in a given direction, for a group of atoms, as defined in Eq. (18) and the left part of Eq. (20) of [Fan2019]_.
-It is generated when invoking the :ref:`compute_shc keyword <kw_compute_shc>`.
+Each run of :ref:`compute_shc <kw_compute_shc>` appends a comment header and one data block per selected group.
+For ``group_id`` of ``-1``, blocks follow ascending group ID starting at 1.
 
 File format
 -----------
 
-For each run, there are 3 columns and ``2*Nc-1 + num_omega`` rows.
-Here, ``Nc`` is the number of correlation steps and ``num_omega`` is the number of frequency points.
+Each block has three columns. Add columns 2 and 3 to combine in-plane (:math:`x,y`) and out-of-plane (:math:`z`) velocity contributions [Fan2017]_.
 
-In the first ``2*Nc-1`` rows:
+* The first ``2*Nc-1`` rows give the correlation time in ps, from negative to positive, and the two components of the Hann-windowed correlation :math:`K(t)` in Å eV/ps.
+* In the next ``num_omega`` rows, ``omega_THz`` gives the angular frequency :math:`\omega` in rad/ps.
+  Columns 2 and 3 give the two components of the spectral heat current :math:`J_q(\omega)` in Å eV/ps/THz.
+  The spectrum includes the factor of two for positive frequencies [Fan2019]_.
+  Integrate over ordinary frequency :math:`f=\omega/(2\pi)` in THz.
 
-* column 1: correlation time :math:`t` from negative to positive, in units of ps
-* column 2: :math:`K^{\rm in}(t)` in units of Å eV/ps
-* column 3: :math:`K^{\rm out}(t)` in units of Å eV/ps
+For a region of volume :math:`V`, convert the potential heat current spectrum to conductance per unit area (NEMD) or conductivity (HNEMD):
 
-:math:`K^{\rm in}(t) + K^{\rm out}(t) = K(t)` is exactly the expression in Eq. (18) of [Fan2019]_.
-The in-out decomposition follows the definition in [Fan2017]_, which is useful for 2D materials but is not necessary for 3D materials.
+.. math::
 
-In the next ``num_omega`` rows:
+   G(\omega)=\frac{J_q(\omega)}{V\Delta T},
+   \qquad
+   \kappa(\omega)=\frac{J_q(\omega)}{VT F_{\rm e}}.
 
-* column 1: angular frequency :math:`\omega` in units of THz
-* column 2: :math:`J_q^{\rm in}(\omega)` in units of Å eV/ps/THz
-* column 3: :math:`J_q^{\rm out}(\omega)` in units of Å eV/ps/THz
-
-:math:`J_q^{\rm in}(\omega) + J_q^{\rm out}(\omega) = J_q(\omega)` is exactly the left expression in Eq. (20) of [Fan2019]_.
-
-Only the potential part of the heat current has been included.
-
-If ``group_id`` is -1, then the file follows the above rules and will contain :math:`K(t)` and :math:`J_q(\omega)` for each group id except for group id 0. The group blocks are arranged in ascending order of ``group_id``.
+For NEMD, use the volume of the sampled region and the full source-to-sink temperature difference :math:`\Delta T`.
+For HNEMD, use the temperature :math:`T` and the magnitude :math:`F_{\rm e}` of a positive single-axis field.
+With :math:`V` in Å³, temperatures in K and :math:`F_{\rm e}` in Å\ :sup:`-1`,
+multiply the two results by :math:`1.60218\times10^{13}` and :math:`1.60218\times10^3`, respectively,
+to obtain W/(m² K THz) and W/(m K THz).

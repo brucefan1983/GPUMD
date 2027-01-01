@@ -1,24 +1,37 @@
+``D.out`` and ``omega2.out``
+============================
+
+For a dispersion, :ref:`compute_phonon <kw_compute_phonon>` writes both files in the order of the points along the :ref:`path <kpoints_in>`.
+Let :math:`N` be the number of atoms before replication.
+
 .. _D_out:
+
+``D.out``
+---------
+
 .. index::
    single: D.out (output file)
 
-``D.out``
-=========
+Each point has one dynamical matrix with :math:`3N` rows and :math:`6N` columns.
+The first :math:`3N` columns contain the real part of the matrix and the remaining :math:`3N` its imaginary part.
+Both parts are in eV Å\ :sup:`-2` amu\ :sup:`-1`.
+Rows and columns in each part follow :math:`x_0,y_0,z_0,x_1,y_1,z_1,\ldots`, with atoms numbered in ``model.xyz`` order.
 
+.. _omega2_out:
 
-This file contains the dynamical matrices :math:`D(\boldsymbol{k})` at different :math:`\boldsymbol{k}`-points.
+``omega2.out``
+--------------
 
-File format
------------
+.. index::
+   single: omega2.out (output file)
 
-The file contains ``3 * N_basis * N_kpoints`` rows and ``6 * N_basis`` columns, where ``N_basis`` is the number of basis atoms in the unit cell defined and ``N_kpoints`` is the number of :math:`\boldsymbol{k}`-points from :ref:`kpoints.in input file <kpoints_in>` created.
+The first line begins with ``#`` and lists the cumulative path coordinates of the high-symmetry points, followed by their labels.
+Labels for separate paths are separated by ``|``.
 
-Each consecutive ``3 * N_basis`` rows correspond to one :math:`\boldsymbol{k}`-point.
-For each :math:`\boldsymbol{k}`-point, the first ``3*N_basis`` columns correspond to the real part and the second ``3*N_basis`` columns correspond to the imaginary part.
-Schematically, the file is organized as::
+Each data row corresponds to one point on the path.
 
-  D_real(k_0) D_imag(k_0)
-  D_real(k_1) D_imag(k_1)
-  ...
- 
-The matrix elements are in units of eV Å\ :math:`^{-2}` amu\ :math:`^{-1}`.
+* Column 1 gives the cumulative path length in Å\ :sup:`-1`.
+* The remaining :math:`3N` columns give the squared angular frequencies in ps\ :sup:`-2` in ascending order.
+
+To obtain the ordinary frequency in THz for a nonnegative eigenvalue, use :math:`\nu = \sqrt{\omega^2}/(2\pi)`.
+A negative value of :math:`\omega^2` corresponds to an imaginary frequency, with magnitude :math:`\sqrt{-\omega^2}/(2\pi)` in THz.

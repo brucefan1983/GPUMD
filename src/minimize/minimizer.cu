@@ -14,115 +14,145 @@
 */
 
 /*----------------------------------------------------------------------------80
-The abstract base class (ABC) for the minimizer classes.
-
 Major contributors:
   Zheyong Fan: Initial implementation.
 ------------------------------------------------------------------------------*/
 
+#include "force/force.cuh"
 #include "minimizer.cuh"
+#include "model/local_atoms.cuh"
 #include "utilities/gpu_macro.cuh"
+#include <algorithm>
+#include <cmath>
 
-namespace
+constexpr int width_max = 11;
+
+static __global__ void reduce_properties(
+  int n, const double* force, const double* energy, const double* virial, double* totals)
 {
-
-__global__ void gpu_calculate_total_potential(
-  const int size,
-  const int number_of_rounds,
-  const double* potential_per_atom,
-  const double* potential_per_atom_temp,
-  double* total_potential)
-{
-  __shared__ double s_potential[1024];
-  const double* energies = blockIdx.x == 0 ? potential_per_atom : potential_per_atom_temp;
-
-  double potential = 0.0;
-
-  for (int round = 0; round < number_of_rounds; ++round) {
-    const int n = threadIdx.x + round * 1024;
-    if (n < size) {
-      potential += energies[n];
+  const int column = blockIdx.x;
+  const int t = threadIdx.x;
+  __shared__ double sums[1024];
+  double sum = 0;
+  if (column == 0) {
+    for (int i = t; i < 3 * n; i += 1024) {
+      const double f = force[i];
+      sum = fmax(sum, isfinite(f) ? fabs(f) : INFINITY);
     }
+  } else {
+    const double* input = column == 1 ? energy : virial + (column - 2) * n;
+    for (int i = t; i < n; i += 1024)
+      sum += input[i];
   }
-
-  s_potential[threadIdx.x] = potential;
+  sums[t] = sum;
   __syncthreads();
-
-  for (int offset = blockDim.x >> 1; offset > 0; offset >>= 1) {
-    if (threadIdx.x < offset) {
-      s_potential[threadIdx.x] += s_potential[threadIdx.x + offset];
-    }
+  for (int offset = 512; offset; offset >>= 1) {
+    if (t < offset)
+      sums[t] = column == 0 ? fmax(sums[t], sums[t + offset]) : sums[t] + sums[t + offset];
     __syncthreads();
   }
+  if (!t)
+    totals[column] = sums[0];
+}
 
-  if (threadIdx.x == 0) {
-    total_potential[blockIdx.x] = s_potential[0];
+void Minimizer::run(Force& force, Box& box, Atom& atom, std::vector<Group>& group)
+{
+  auto* multi = atom.partitions;
+  if (multi) {
+    multi->synchronize();
+    totals_.resize(multi->number_of_partitions());
+  }
+  compute(force, box, atom, atom.position_per_atom, group);
+  if (multi) {
+    multi->check_box(box);
+    multi->synchronize();
   }
 }
 
-__global__ void gpu_calculate_force_square_max(
-  const int size,
-  const int number_of_rounds,
-  const double* force_per_atom,
-  double* force_square_max)
+void Minimizer::initialize_reduction(int width, bool pinned)
 {
-  const int tid = threadIdx.x;
+  if (totals_.empty())
+    totals_.resize(1);
+  const int count = static_cast<int>(totals_.size());
+  if (count > 1 || pinned)
+    partial_.resize(width * count);
+  Local_Atom_Range::resize_partials(totals_, width);
+}
 
-  __shared__ double s_force_square[1024];
-  s_force_square[tid] = 0.0;
+void Minimizer::collect(int p, int width, gpuStream_t stream)
+{
+  if (stream)
+    totals_[p].copy_to_host_async(partial_.data() + p * totals_[p].size(), width, stream);
+}
 
-  double force_square = 0.0;
-
-  for (int round = 0; round < number_of_rounds; ++round) {
-    const int n = tid + round * 1024;
-    if (n < size) {
-      const double f = force_per_atom[n];
-      if (f * f > force_square)
-        force_square = f * f;
+void Minimizer::combine(
+  Atom& atom, int width, double* result, gpuStream_t stream, std::initializer_list<int> maxima)
+{
+  std::fill_n(result, width, 0.0);
+  if (!atom.partitions && !stream) {
+    if (atom.number_of_atoms)
+      totals_[0].copy_to_host(result, width);
+    return;
+  }
+  for (auto local_atoms : get_local_atoms(atom, stream)) {
+    if (!local_atoms.atom.number_of_atoms)
+      continue;
+    CHECK(gpuStreamSynchronize(local_atoms.stream));
+    check_gpu_errors();
+    const double* values = partial_.data() + local_atoms.index * totals_[local_atoms.index].size();
+    for (int i = 0; i < width; ++i) {
+      const bool maximum = std::find(maxima.begin(), maxima.end(), i) != maxima.end();
+      result[i] = maximum ? std::max(result[i], values[i]) : result[i] + values[i];
     }
   }
-
-  s_force_square[tid] = force_square;
-  __syncthreads();
-
-  for (int offset = blockDim.x >> 1; offset > 0; offset >>= 1) {
-    if (tid < offset) {
-      if (s_force_square[tid + offset] > s_force_square[tid]) {
-        s_force_square[tid] = s_force_square[tid + offset];
-      }
-    }
-    __syncthreads();
-  }
-
-  if (tid == 0) {
-    force_square_max[0] = s_force_square[0];
-  }
 }
 
-} // namespace
-
-void Minimizer::calculate_total_potential(
-  const GPU_Vector<double>& potential_per_atom, bool include_trial)
+Minimizer::Properties Minimizer::measure(Atom& atom, bool cell, gpuStream_t stream)
 {
-  const int size = potential_per_atom.size();
-  const int number_of_rounds = (size - 1) / 1024 + 1;
-  const int count = include_trial ? 2 : 1;
-  gpu_calculate_total_potential<<<count, 1024>>>(
-    size,
-    number_of_rounds,
-    potential_per_atom.data(),
-    potential_per_atom_temp_.data(),
-    total_potential_.data());
-
-  total_potential_.copy_to_host(cpu_total_potential_.data(), count);
+  const int width = cell ? width_max : 2;
+  for (auto local_atoms : get_local_atoms(atom, stream)) {
+    const auto& atom_data = local_atoms.atom;
+    if (!atom_data.number_of_atoms)
+      continue;
+    reduce_properties<<<width, 1024, 0, local_atoms.stream>>>(
+      atom_data.number_of_atoms,
+      atom_data.force_per_atom.data(),
+      atom_data.potential_per_atom.data(),
+      atom_data.virial_per_atom.data(),
+      totals_[local_atoms.index].data());
+    GPU_CHECK_KERNEL
+    collect(local_atoms.index, width, local_atoms.stream);
+  }
+  double result[width_max];
+  combine(atom, width, result, stream, {0});
+  Properties values = {};
+  values.force_max = result[0];
+  values.energy = result[1];
+  if (cell)
+    std::copy_n(result + 2, 9, values.virial);
+  return values;
 }
 
-void Minimizer::calculate_force_square_max(const GPU_Vector<double>& force_per_atom)
+Minimizer::Properties Minimizer::evaluate(
+  Force& force,
+  Box& box,
+  Atom& atom,
+  GPU_Vector<double>& position_per_atom,
+  std::vector<Group>& group,
+  bool cell)
 {
-  const int size = force_per_atom.size();
-  const int number_of_rounds = (size - 1) / 1024 + 1;
-  gpu_calculate_force_square_max<<<1, 1024>>>(
-    size, number_of_rounds, force_per_atom.data(), force_square_max_.data());
-
-  force_square_max_.copy_to_host(cpu_force_square_max_.data());
+  if (atom.partitions) {
+    force.compute(box, atom, group, Force::Evaluation::Minimization);
+    return measure(atom, cell);
+  }
+  force.compute(
+    atom.number_of_atoms,
+    box,
+    position_per_atom,
+    atom.type,
+    group,
+    atom.potential_per_atom,
+    atom.force_per_atom,
+    atom.virial_per_atom);
+  return measure(atom, cell);
 }

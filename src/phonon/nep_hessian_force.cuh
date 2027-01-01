@@ -60,7 +60,7 @@ static __global__ void radial_force(
     const float rc = (paramb.rc_radial[t1] + paramb.rc_radial[t2]) * 0.5f;
     const float rcinv = 1.0f / rc;
     float fc, fcp, fn[MAX_NUM_N], fnp[MAX_NUM_N];
-    find_fc_and_fcp(rc, rcinv, d12, fc, fcp);
+    find_fc_and_fcp(rc, rcinv, d12, fc, fcp, paramb.smooth_cutoff);
     find_fn_and_fnp(paramb.basis_size_radial, rcinv, d12, fc, fcp, fn, fnp);
     float f12[3] = {}, f21[3] = {};
     for (int n = 0; n <= paramb.n_max_radial; ++n) {
@@ -133,7 +133,7 @@ static __global__ void angular_force(
     const float rc = (paramb.rc_angular[t1] + paramb.rc_angular[t2]) * 0.5f;
     const float rcinv = 1.0f / rc;
     float fc, fcp, fn[MAX_NUM_N], fnp[MAX_NUM_N];
-    find_fc_and_fcp(rc, rcinv, d12, fc, fcp);
+    find_fc_and_fcp(rc, rcinv, d12, fc, fcp, paramb.smooth_cutoff);
     find_fn_and_fnp(paramb.basis_size_angular, rcinv, d12, fc, fcp, fn, fnp);
     float f12[3] = {};
     for (int n = 0; n <= paramb.n_max_angular; ++n) {
@@ -178,8 +178,13 @@ static __global__ void angular_force(
   }
 }
 
-static __global__ void
-gather_angular_force(int N, const int* count, const int* list, const float* partial, double* force)
+static __global__ void gather_angular_force(
+  int N,
+  const int* count,
+  const int* list,
+  const float* partial,
+  double* force,
+  Neighbor_Error* error)
 {
   const int i = blockIdx.x * blockDim.x + threadIdx.x;
   if (i >= N)
@@ -188,19 +193,12 @@ gather_angular_force(int N, const int* count, const int* list, const float* part
   for (int slot = 0; slot < count[i]; ++slot) {
     const size_t edge = size_t(slot) * N + i;
     const int j = list[edge];
-    int lo = 0, hi = count[j];
-    while (lo < hi) {
-      const int mid = lo + (hi - lo) / 2;
-      if (list[size_t(mid) * N + j] < i)
-        lo = mid + 1;
-      else
-        hi = mid;
-    }
-    const size_t reverse = size_t(lo) * N + j;
-    if (lo == count[j] || list[reverse] != i) {
-      printf("Analytic Hessian: missing reverse angular neighbor for atoms %d and %d.\n", i, j);
+    const int offset = find_reverse_neighbor(i, j, N, count, list);
+    if (offset < 0) {
+      error->record(Neighbor_Error::Missing, i, j, 0);
       return;
     }
+    const size_t reverse = size_t(offset) * N + j;
     for (int d = 0; d < 3; ++d)
       sum[d] += partial[3 * edge + d] - partial[3 * reverse + d];
   }
@@ -241,7 +239,8 @@ static __global__ void zbl_force(
       const int lo = min(t1, t2);
       const int hi = max(t1, t2);
       const int index = lo * zbl.num_types - lo * (lo - 1) / 2 + hi - lo;
-      find_f_and_fp_zbl(zbl.para + 10 * index, zizj, a_inv, d12, d12inv, f, fp);
+      find_f_and_fp_zbl(
+        zbl.para + 10 * index, zizj, a_inv, d12, d12inv, f, fp, paramb.smooth_cutoff);
     } else {
       float rc_inner = zbl.rc_inner;
       float rc_outer = zbl.rc_outer;
@@ -251,7 +250,7 @@ static __global__ void zbl_force(
           rc_outer);
         rc_inner = 0.0f;
       }
-      find_f_and_fp_zbl(zizj, a_inv, rc_inner, rc_outer, d12, d12inv, f, fp);
+      find_f_and_fp_zbl(zizj, a_inv, rc_inner, rc_outer, d12, d12inv, f, fp, paramb.smooth_cutoff);
     }
     const float f2 = fp * d12inv * 0.5f;
     const float f12[3] = {r12[0] * f2, r12[1] * f2, r12[2] * f2};
@@ -304,7 +303,7 @@ static void compute_forces(
   GPU_CHECK_KERNEL
   if (!angular.image) {
     gather_angular_force<<<grid, block>>>(
-      N, angular.count, angular.list, partial.data(), force.data());
+      N, angular.count, angular.list, partial.data(), force.data(), neighbor_error_buffer());
     GPU_CHECK_KERNEL
   }
   if (model.zbl.enabled) {
@@ -314,4 +313,4 @@ static void compute_forces(
   }
 }
 
-} // namespace nep_hessian
+}

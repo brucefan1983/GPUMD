@@ -29,7 +29,6 @@ struct BlockPattern {
   std::vector<int> row_offsets;
   std::vector<int> columns;
 
-  size_t block_count() const { return columns.size(); }
   size_t value_count() const { return columns.size() * 9; }
 
   int find_block(const int row, const int column) const
@@ -79,9 +78,6 @@ inline BlockPattern build_pattern_from_neighbors(
     radial_capacity > radial_list.size() / static_cast<size_t>(atoms) ||
     angular_capacity > angular_list.size() / static_cast<size_t>(atoms))
     PRINT_INPUT_ERROR("invalid sparse Hessian neighbor lists");
-  // Store each unique environment once and map atoms back to its centers.
-  // Row assembly below uses reusable marks rather than retaining repeated
-  // copies of every environment in every row.
   std::vector<std::vector<int>> environments(atoms), centers_for_atom(atoms);
   for (int center = 0; center < atoms; ++center) {
     auto& environment = environments[center];
@@ -179,4 +175,4 @@ __device__ __forceinline__ void atomic_add_any(
   atomic_add(values, row_offsets, columns, atoms, row, column, value);
 }
 
-} // namespace sparse_hessian
+}

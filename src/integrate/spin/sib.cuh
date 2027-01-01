@@ -13,10 +13,6 @@
     along with GPUMD.  If not, see <https://www.gnu.org/licenses/>.
 */
 
-/*
-Spin sib implementation.
-*/
-
 #pragma once
 
 #include "integrator.cuh"
@@ -28,17 +24,15 @@ class Atom;
 class Spin_SIB : public Spin_Integrator
 {
 public:
-  Spin_SIB(double alpha, double gamma, double spin_temperature, int seed, Atom& atom);
+  Spin_SIB(double alpha, double gamma, double spin_temperature, int seed, Local_Atom_Range atoms);
 
-  void compute1(const double time_step, Atom& atom) override;
-  void compute2(const double time_step, Atom& atom) override;
+  void compute1(const double time_step) override;
+  void compute2(const double time_step) override;
 
 private:
   double alpha_;
-  double gamma_;            // (eV ps)^-1
-  double spin_temperature_; // -1: no noise, 0: follow ensemble, >0: fixed K
+  double gamma_;
+  double spin_temperature_;
   std::uint64_t seed_;
   std::uint64_t step_ = 0;
-  GPU_Vector<double> spin_start_;
-  GPU_Vector<double> noise_increment_;
 };

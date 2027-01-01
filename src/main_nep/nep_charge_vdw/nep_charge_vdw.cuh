@@ -30,14 +30,15 @@ class NEP_Charge_VDW : public Potential
 {
 public:
   struct ParaMB {
-    float rc_radial[NUM_ELEMENTS];  // radial cutoff for each atom type
-    float rc_angular[NUM_ELEMENTS]; // angular cutoff for each atom type
+    float rc_radial[NUM_ELEMENTS];
+    float rc_angular[NUM_ELEMENTS];
     float c6_ref_sqrt[NUM_ELEMENTS];
+    int smooth_cutoff = 1;
     int basis_size_radial = 0;
     int basis_size_angular = 0;
-    int n_max_radial = 0;  // n_radial = 0, 1, 2, ..., n_max_radial
-    int n_max_angular = 0; // n_angular = 0, 1, 2, ..., n_max_angular
-    int L_max = 0;         // l = 1, 2, ..., L_max
+    int n_max_radial = 0;
+    int n_max_angular = 0;
+    int L_max = 0;
     int dim_angular;
     int has_q_222;
     int has_q_1111;
@@ -51,25 +52,25 @@ public:
   };
 
   struct ANN {
-    int dim = 0;                   // dimension of the descriptor
-    int num_neurons1 = 0;          // number of neurons in the hidden layer
-    const float* w0[NUM_ELEMENTS]; // weight from the input layer to the hidden layer
-    const float* b0[NUM_ELEMENTS]; // bias for the hidden layer
-    const float* w1[NUM_ELEMENTS]; // weight from the hidden layer to the output layer
-    const float* sqrt_epsilon_inf; // sqrt(epsilon_inf) related to BEC
-    const float* b1;               // bias for the output layer
-    const float* c;                // for elements in descriptor
+    int dim = 0;
+    int num_neurons1 = 0;
+    const float* w0[NUM_ELEMENTS];
+    const float* b0[NUM_ELEMENTS];
+    const float* w1[NUM_ELEMENTS];
+    const float* sqrt_epsilon_inf;
+    const float* b1;
+    const float* c;
   };
 
   struct NEP_Charge_VDW_Data {
-    GPU_Vector<float> descriptors;       // descriptors
-    GPU_Vector<float> charge_derivative; // derivative of charge with respect to descriptor
+    GPU_Vector<float> descriptors;
+    GPU_Vector<float> charge_derivative;
     GPU_Vector<float> C6;
     GPU_Vector<float> C6_derivative;
     GPU_Vector<float> D_C6;
-    GPU_Vector<float> Fp; // derivative of energy with respect to descriptor
+    GPU_Vector<float> Fp;
     GPU_Vector<float> sum_fxyz;
-    GPU_Vector<float> parameters; // parameters to be optimized
+    GPU_Vector<float> parameters;
     GPU_Vector<float> kx;
     GPU_Vector<float> ky;
     GPU_Vector<float> kz;
@@ -84,8 +85,8 @@ public:
   };
 
   struct Charge_Para {
-    float alpha = 0.5f;        // 1 / (2 Angstrom)
-    float alpha_factor = 1.0f; // 1 / (4 * alpha * alpha)
+    float alpha = 0.5f;
+    float alpha_factor = 1.0f;
   };
 
   explicit NEP_Charge_VDW(const ParameterInput& input);

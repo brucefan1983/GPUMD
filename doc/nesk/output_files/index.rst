@@ -5,8 +5,9 @@
 Output files
 ============
 
-Training produces the following files in the run directory.
-The band file and model are written when training finishes, using the final parameters.
+Training writes the band file and model at the end of the run using the final parameters.
+:ref:`Prediction <kw_nesk_prediction>` writes only ``band_train.out``.
+Each run overwrites its output files.
 
 .. list-table::
    :header-rows: 1
@@ -20,16 +21,11 @@ The band file and model are written when training finishes, using the final para
    * - :ref:`nesk.txt <nesk_txt>`
      - Trained model and descriptor scalers for prediction.
    * - :ref:`band_train.out <nesk_band_out>`
-     - Predicted and reference bands for all training structures and k-points.
-
-In :ref:`prediction mode <kw_nesk_prediction>`, ``nesk.txt`` is read and ``band_train.out`` is written for the structures in ``train.xyz``.
-Reference columns are included only when the prediction data contain reference bands.
-Prediction does not write ``loss.out`` or update ``nesk.txt``.
-Files written by a run replace existing files with the same names; files that the run does not write can remain from an earlier run.
+     - Predicted bands and any supplied reference bands at all k-points in ``train.xyz``.
 
 .. toctree::
    :maxdepth: 1
-   :caption: Contents
+   :hidden:
 
    loss_out
    nesk_txt

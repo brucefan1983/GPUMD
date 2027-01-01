@@ -2,7 +2,7 @@
 
 import pytest
 
-from input_validation_helpers import CU_INPUTS, POTENTIAL, assert_rejected_input
+from input_validation_helpers import CU_INPUTS, POTENTIAL, REPO_ROOT, assert_rejected_input
 
 
 def _unknown_keyword_input(token_count):
@@ -34,8 +34,13 @@ def _unknown_keyword_input(token_count):
         ),
         pytest.param(
             _unknown_keyword_input(33),
-            'The number of parameters should be less than 32.',
-            id='parser_33_tokens_rejected',
+            "'unknown_33' is an invalid keyword.",
+            id='parser_33_tokens_dispatches',
+        ),
+        pytest.param(
+            POTENTIAL + 'velocity 300' + ' 0' * 31 + '\n',
+            'velocity should have 1 or 3 parameters.',
+            id='parser_long_velocity_rejected',
         ),
     ],
 )
@@ -64,9 +69,9 @@ def test_parser_rejection(tmp_path, gpumd_command, run_input, expected_stderr):
             id='replicate_after_velocity',
         ),
         pytest.param(
+            'velocity 300 seed 20260920\n'
             'change_box 6\n'
             'potential potential.txt\n'
-            'velocity 300 seed 20260920\n'
             'time_step 0.1\n'
             '\n'
             'ensemble nve\n'
@@ -93,4 +98,51 @@ def test_replicate_rejection(tmp_path, gpumd_command, run_input, expected_stderr
     assert_rejected_input(
         tmp_path, gpumd_command, run_input, expected_stderr, CU_INPUTS,
         expected_stdout=expected_stdout,
+    )
+
+
+@pytest.mark.parametrize('direction', ['x', 'y', 'z'])
+@pytest.mark.parametrize('model', ['nep', 'nep_spin'])
+def test_obsolete_nep_partition_direction(tmp_path, gpumd_command, model, direction):
+    if model == 'nep_spin':
+        from spin_fixtures import FIXTURE, load_fixture, write_xyz
+
+        _, reference = load_fixture()
+        write_xyz(tmp_path / 'model.xyz', reference['cases']['noncollinear'])
+        inputs = {'potential.txt': FIXTURE / 'c3l2s2_fege.nep'}
+    else:
+        inputs = {
+            'model.xyz': REPO_ROOT / 'tests/regression/gpumd/fixtures/systems/t10_diamond_si.xyz',
+            'potential.txt': REPO_ROOT / 'potentials/nep/Si_2022_NEP4_3body.txt',
+        }
+    assert_rejected_input(
+        tmp_path, gpumd_command,
+        f'potential potential.txt {direction}\nensemble nve\nrun 1\n',
+        'Remove the partition direction.', inputs,
+    )
+
+
+@pytest.mark.parametrize('command', [
+    'change_box 0', 'velocity_ramp vx 0 0 x 0 12', 'correct_velocity 1',
+    'add_random_force 0.05', 'minimize sd 1e-6 1', 'ensemble nve', 'run 1',
+])
+def test_velocity_order(tmp_path, gpumd_command, command):
+    assert_rejected_input(
+        tmp_path, gpumd_command, POTENTIAL + command + '\nvelocity 300\n',
+        'velocity must appear before', CU_INPUTS,
+    )
+
+
+def test_velocity_once(tmp_path, gpumd_command):
+    assert_rejected_input(
+        tmp_path, gpumd_command, POTENTIAL + 'velocity 300\nvelocity 400\n',
+        'velocity can only appear once', CU_INPUTS,
+    )
+
+
+@pytest.mark.parametrize('command', ['minimize sd 1e-6 1', 'ensemble nve\ndump_thermo 1\nrun 1'])
+def test_all_potentials_before_calculation(tmp_path, gpumd_command, command):
+    assert_rejected_input(
+        tmp_path, gpumd_command, POTENTIAL + command + '\n' + POTENTIAL,
+        'all potential commands must appear before the first minimize or run', CU_INPUTS,
     )

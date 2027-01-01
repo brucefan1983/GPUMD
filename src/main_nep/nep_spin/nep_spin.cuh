@@ -82,6 +82,10 @@ private:
     struct Frame {
       const Structure& geometry;
       Spin_Data::FrameInput& label;
+      static bool by_coordinate(const Frame* left, const Frame* right)
+      {
+        return left->label.spin_response_coordinate < right->label.spin_response_coordinate;
+      }
     };
     void derive_spin_response_tangents(std::vector<Frame>&);
     Spin_Parameters& parameters_;
@@ -159,6 +163,10 @@ private:
   void initialize_device(const Spin_Parameters&, int, int);
   void initialize_compiled_kernel(const Spin_Parameters&);
   void initialize_spin(Spin_Parameters&, int, int);
+  template <int Capacity, bool Wide>
+  void launch_spin_ann(Spin_Parameters&, Dataset&, int);
+  template <bool Force>
+  struct Spin_Launch;
   void find_force(Spin_Parameters&, const float*, std::vector<Dataset>&, bool, int);
   Spin_Data& magnetic(Dataset& dataset);
   void find_additional_descriptors(Spin_Parameters&, Dataset&, int);

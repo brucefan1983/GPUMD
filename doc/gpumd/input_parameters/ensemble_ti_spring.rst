@@ -3,52 +3,55 @@
 ``ensemble`` (TI_Spring)
 ============================
 
-This keyword is used to set up a nonequilibrium thermodynamic integration integrator. See [Freitas2016]_ for more details.
+Calculate the free energy of a solid by switching between its interatomic potential and an Einstein crystal at fixed volume [Freitas2016]_.
 
 Syntax
 ------
 
 ::
 
-    ensemble ti_spring temp <temperature> tperiod <tau_temperature> tequil <equilibrium_time> tswitch <switch_time> press <pressure> spring <element_name> <spring_constant>
+  ensemble ti_spring temp <T> [tperiod <tau_T>] [tequil <E> tswitch <S>] [press <P>] [spring <element> <k> ...]
 
 Parameters
 ----------
 
-- ``<temperature>``: The temperature of the simulation.
-- ``<tau_temperature>``: Thermostat coupling period in time steps; optional, with a default of ``100``.
-- ``<equilibrium_time>``: The number of time steps to equilibrate the system.
-- ``<switch_time>``: The number of time steps to vary lambda from 0 to 1.
-- ``<element_name>`` and ``<spring_constant>``: Specify the spring constants of elements.
-- ``<pressure>``: Although this is an NVT ensemble, you can assign a pressure value to help GPUMD compute the Gibbs free energy. It does not affect the simulation process.
+* Use a positive temperature ``T`` in K and a positive thermostat period ``tau_T`` in steps (default 100).
+* Supply ``press`` in GPa (default 0) at the equilibrated volume to calculate the Gibbs free energy. It does not change the dynamics.
+* Put ``spring`` last and specify a positive spring constant in eV/Å² for each element.
+  Omit ``spring`` to estimate the constants from atomic mean square displacements during initial equilibration. This requires ``tequil > 0``.
 
-Please note that the spring constants should be placed at the end of the command. If the ``spring`` keyword is omitted, the spring constants are estimated from the atomic MSD during the initial equilibration, which requires ``tequil`` greater than zero.
-Specify both ``tequil`` and ``tswitch``, or omit both.
-``tequil`` must be a non-negative integer and ``tswitch`` a positive integer.
-When omitted, they are set to ``floor(0.1 * N)`` and ``floor(0.4 * N)``, respectively, where ``N`` is the number of run steps; the resulting ``tswitch`` must still be positive.
-The run must contain at least ``2 * (tequil + tswitch)`` steps.
+.. _ti_switching_schedule:
+
+Switching schedule
+^^^^^^^^^^^^^^^^^^
+
+For ``ti_spring``, ``ti_liquid``, ``ti_nep``, ``ti_as`` and ``ti_rs``, specify both ``tequil`` and ``tswitch`` or omit both.
+
+* ``tequil`` is the number of equilibration steps at each endpoint (integer, at least 0).
+* ``tswitch`` is the number of switching steps in each direction (integer, at least 2).
+* For a run of ``N`` steps, the defaults are ``floor(0.1 * N)`` and ``floor(0.4 * N)``, respectively. The same lower bounds apply.
+
+The system equilibrates, switches forward, equilibrates at the other endpoint and switches back.
+Allow at least ``2 * (tequil + tswitch)`` steps.
+
+.. _ti_spring_output:
 
 Output
 ------
 
-This command produces ``ti_spring.csv``. The columns are lambda, dlambda, potential energy and spring energy (eV/atom).
+Each run overwrites two files.
 
-It also produces ``ti_spring.yaml``, which contains the free energies in eV/atom, temperature ``T`` in K, pressure ``P`` in eV/Å³, volume ``V`` in Å³/atom, and reference-system information. The ``press`` input is in GPa; use the pressure corresponding to the equilibrated volume when calculating Gibbs free energy.
+* ``ti_spring.csv`` records ``lambda,dlambda,pe,espring`` during switching.
+  The columns give the coupling, its derivative per step and the original and reference potential energies in eV/atom.
+* ``ti_spring.yaml`` gives the Helmholtz and Gibbs free energies ``F`` and ``G`` in eV/atom, temperature ``T`` in K, pressure ``P`` in eV/Å³ and volume ``V`` in Å³/atom, plus the reference free energy and free energy difference.
 
 Examples
 --------
 
-.. code-block:: text
+Switch in 4000 steps each way with explicit spring constants::
 
-    ensemble ti_spring temp 300 tequil 1000 tswitch 4000 spring Si 6 O 5
-
-Each switching stage lasts 4000 time steps and each equilibration stage lasts 1000 time steps. The spring constant is 6 eV/Å² for Si and 5 eV/Å² for O.
-
-.. code-block:: text
-
-    ensemble ti_spring temp 300 tequil 1000 tswitch 4000
-
-This command calculates spring constants automatically.
+  ensemble ti_spring temp 300 tequil 1000 tswitch 4000 spring Si 6 O 5
+  run 10000
 
 Notes
 -----

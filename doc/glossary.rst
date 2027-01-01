@@ -9,13 +9,13 @@ Glossary
         atomic cluster expansion [Drautz2019]_
 
    ADF
-        angular distribution function
+        :ref:`angular distribution function <kw_compute_adf>`
 
    ADP
         angular-dependent potential [Mishin2005]_
 
    ARDF
-        angular-dependent radial distribution function
+        :ref:`angular-dependent radial distribution function <kw_compute_angular_rdf>`
 
    BDP
         :ref:`Bussi-Donadio-Parrinello thermostat <bdp_thermostat>` [Bussi2007b]_
@@ -57,31 +57,31 @@ Glossary
         :ref:`homogeneous nonequilibrium molecular dynamics Evans-Cummings algorithm <hnemdec>`
 
    IC
-        ionic conductivity
+        :ref:`ionic conductivity <kw_compute_ic>`
 
    ILP
-        interlayer potential for van der Waals materials [Ouyang2018]_ [Ouyang2020]_
+        :ref:`interlayer potential <potential_ilp>` for van der Waals materials
 
    LJ
         :ref:`Lennard-Jones <lennard_jones_potential>` potential
 
    LSQT
-        linear-scaling quantum transport
+        :ref:`linear-scaling quantum transport <kw_compute_lsqt>`
 
    MC
-        Monte Carlo
+        :ref:`Monte Carlo <kw_mc>`
 
    MD
         molecular dynamics
 
    MSD
-        mean-square displacement
+        :ref:`mean-square displacement <kw_compute_msd>`
 
    MSST
         :ref:`multiscale shock technique <msst>` [Reed2003]_
 
    MTTK
-        :ref:`Martyna-Tuckerman-Tobias-Klein integrator <mttk>` [Martyna1994]_
+        :ref:`Martyna-Tuckerman-Tobias-Klein integrator <mttk>` [Martyna1996]_
 
    NEMD
         :ref:`nonequilibrium molecular dynamics <nemd>`
@@ -99,19 +99,19 @@ Glossary
         neural network
 
    PDOS
-        phonon density of states
+        :ref:`phonon density of states <kw_compute_dos>`
 
    PIMD
-        path-integral molecular dynamics
+        :ref:`path-integral molecular dynamics <kw_ensemble_pimd>`
 
    RDF
-        radial distribution function
+        :ref:`radial distribution function <kw_compute_rdf>`
 
    RMSE
         `root-mean-square error <https://en.wikipedia.org/wiki/Root-mean-square_deviation>`_
 
    RPMD
-        ring-polymer molecular dynamics
+        :ref:`ring-polymer molecular dynamics <kw_ensemble_pimd>`
 
    RTC
         :ref:`running thermal conductivity <running_thermal_conductivity>`
@@ -120,13 +120,13 @@ Glossary
         :ref:`stochastic cell rescaling barostat <stochastic_cell_rescaling>` [Bernetti2020]_
 
    SDC
-        self-diffusion coefficient
+        :ref:`self-diffusion coefficient <kw_compute_sdc>`
 
    SGC
         semi-grand canonical
 
    SHC
-        spectral heat current
+        :ref:`spectral heat current <kw_compute_shc>`
 
    SNES
         separable natural evolution strategy [Schaul2011]_
@@ -135,10 +135,10 @@ Glossary
         :ref:`stochastic velocity rescaling thermostat <svr_thermostat>` [Bussi2007b]_
 
    SW
-        Stillinger-Weber potential [Stillinger1985]_
+        :ref:`Stillinger-Weber potential <sw>`
 
    TRPMD
-        thermostatted ring-polymer molecular dynamics
+        :ref:`thermostatted ring-polymer molecular dynamics <kw_ensemble_pimd>`
 
    VAC
         velocity autocorrelation

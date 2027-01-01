@@ -1,0 +1,102 @@
+/*
+    Copyright 2017 Zheyong Fan and GPUMD development team
+    This file is part of GPUMD.
+    GPUMD is free software: you can redistribute it and/or modify
+    it under the terms of the GNU Lesser General Public License as published by
+    the Free Software Foundation, either version 3 of the License, or
+    (at your option) any later version.
+    GPUMD is distributed in the hope that it will be useful,
+    but WITHOUT ANY WARRANTY; without even the implied warranty of
+    MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
+    GNU Lesser General Public License for more details.
+    You should have received a copy of the GNU Lesser General Public License
+    along with GPUMD.  If not, see <https://www.gnu.org/licenses/>.
+*/
+
+#pragma once
+
+#include "force/neighbor.cuh"
+#include "utilities/gpu_scan.cuh"
+#include "utilities/gpu_vector.cuh"
+
+struct Pair_Search {
+  Candidate_List list;
+  const int *counts, *offsets, *contents;
+  int nx, ny, nz;
+  double inverse_width;
+};
+
+struct Pair_Row {
+  int x, y, z, i, j, k, ix, iy, ex, ey, ez;
+  int pos = 0, end = 0;
+
+  __device__ Pair_Row(const Pair_Search& grid, const Box& box, double rx, double ry, double rz)
+  {
+    if (grid.list.NN)
+      return;
+    int cell;
+    find_cell_id(box, rx, ry, rz, grid.inverse_width, grid.nx, grid.ny, grid.nz, x, y, z, cell);
+    get_neighbor_cell_offset_range(box.pbc_x, grid.nx, ix, ex);
+    get_neighbor_cell_offset_range(box.pbc_y, grid.ny, iy, ey);
+    get_neighbor_cell_offset_range(box.pbc_z, grid.nz, k, ez);
+    i = ix;
+    j = iy;
+  }
+
+  __device__ int next(const Pair_Search& grid, int center)
+  {
+    if (grid.list.NN)
+      return pos < grid.list.NN[center] ? grid.list.NL[center + grid.list.stride * pos++] : -1;
+    while (pos == end) {
+      if (k == ez)
+        return -1;
+      const int cell = get_neighbor_cell_index(x, i, grid.nx) +
+                       grid.nx * (get_neighbor_cell_index(y, j, grid.ny) +
+                                  grid.ny * get_neighbor_cell_index(z, k, grid.nz));
+      pos = grid.offsets[cell];
+      end = pos + grid.counts[cell];
+      if (++i == ex) {
+        i = ix;
+        if (++j == ey) {
+          j = iy;
+          ++k;
+        }
+      }
+    }
+    return grid.contents[pos++];
+  }
+};
+
+static __device__ bool comes_before(double d1, int i, double d2, int j, const int* global_id)
+{
+  if (d1 != d2)
+    return d1 < d2;
+  return global_id ? global_id[i] < global_id[j] : i < j;
+}
+
+struct Structure_Cells {
+  Candidate_List candidates{};
+  const int* global_id = nullptr;
+  Pair_Search pairs(double cutoff, Box& box, const GPU_Vector<double>& position);
+  GPU_Exclusive_Scan scan;
+  GPU_Vector<int> counts, offsets, contents, status;
+  const double* source = nullptr;
+  double cell_width = 0;
+  int atoms = 0;
+  int shape[3] = {};
+  static void checked_grid(Box& box, double cutoff, int num_atoms, int bins[3], const char* name);
+  void build(
+    int n,
+    double width,
+    const int* bins,
+    Box& box,
+    const GPU_Vector<double>& position,
+    gpuStream_t stream = nullptr);
+  void neighbors(
+    int n,
+    double cutoff,
+    Box& box,
+    const GPU_Vector<double>& position,
+    GPU_Vector<int>& NN,
+    GPU_Vector<int>& NL);
+};

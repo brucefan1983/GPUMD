@@ -13,15 +13,10 @@
     along with GPUMD.  If not, see <https://www.gnu.org/licenses/>.
 */
 
-/*
-Spin minimizer spin fire implementation.
-*/
-
 #pragma once
 #include "minimizer.cuh"
 #include <string>
 
-// Spherical or Cartesian spins, optionally coupled to atoms and cell strain.
 class Minimizer_Spin_FIRE : public Minimizer
 {
 public:
@@ -29,7 +24,8 @@ public:
   void compute(Force&, Box&, Atom&, GPU_Vector<double>&, std::vector<Group>&) override;
 
 private:
-  // FIRE controls in fictitious optimization time, not physical MD time.
+  struct Workspace;
+
   static constexpr double f_inc_ = 1.1;
   static constexpr double f_dec_ = 0.5;
   static constexpr double alpha_start_ = 0.1;
@@ -38,16 +34,14 @@ private:
   static constexpr double dt_max_spin_ = 1.0;
   static constexpr double dt_max_joint_ = 0.2;
   static constexpr double dt_min_ = 1.0e-12;
-  static constexpr int N_min_ = 5; // Grow dt after more than N_min_ positive-power steps.
+  static constexpr int N_min_ = 5;
 
-  // Per-step limits and the zero-pressure convergence target.
-  static constexpr double max_spin_angle_ = 0.1;        // rad, fixed magnitude
-  static constexpr double max_spin_displacement_ = 0.1; // mu_B, variable magnitude
-  static constexpr double max_atom_displacement_ = 0.1; // angstrom, nonaffine
-  static constexpr double max_cell_strain_ = 0.01;      // Frobenius norm
+  static constexpr double max_spin_angle_ = 0.1;
+  static constexpr double max_spin_displacement_ = 0.1;
+  static constexpr double max_atom_displacement_ = 0.1;
+  static constexpr double max_cell_strain_ = 0.01;
   static constexpr double stress_tolerance_gpa_ = 1.0e-4;
 
-  // Stagnation detection; these do not relax the requested force tolerance.
   static constexpr double tiny_update_epsilon_factor_ = 8.0;
   static constexpr int max_tiny_updates_ = 20;
   static constexpr double residual_progress_ratio_ = 0.99;

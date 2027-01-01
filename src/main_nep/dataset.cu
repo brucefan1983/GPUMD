@@ -205,7 +205,7 @@ static __global__ void gpu_find_neighbor_number(
         for (int ib = 0; ib < num_cell[1]; ++ib) {
           for (int ic = 0; ic < num_cell[2]; ++ic) {
             if (ia == 0 && ib == 0 && ic == 0 && n1 == n2) {
-              continue; // exclude self
+              continue;
             }
             float delta_x = box_original[0] * ia + box_original[1] * ib + box_original[2] * ic;
             float delta_y = box_original[3] * ia + box_original[4] * ib + box_original[5] * ic;
@@ -279,7 +279,7 @@ static __global__ void gpu_find_neighbor_list(
         for (int ib = 0; ib < num_cell[1]; ++ib) {
           for (int ic = 0; ic < num_cell[2]; ++ic) {
             if (ia == 0 && ib == 0 && ic == 0 && n1 == n2) {
-              continue; // exclude self
+              continue;
             }
             float delta_x = box_original[0] * ia + box_original[1] * ib + box_original[2] * ic;
             float delta_y = box_original[3] * ia + box_original[4] * ib + box_original[5] * ic;
@@ -321,7 +321,6 @@ static __global__ void gpu_find_neighbor_list(
 
 void NEP_Neighbor::prepare(NEP_Parameters& para, Dataset& dataset, int device_id)
 {
-  // Training datasets and their positions are immutable after construction.
   if (neighbor_dataset_ == &dataset) {
     return;
   }
@@ -456,23 +455,6 @@ void Dataset::find_neighbor(NEP_Parameters& para)
   printf("    Minimum number of neighbors for one atom = %d.\n", min_NN_angular);
   printf("    Maximum number of neighbors for one atom = %d.\n", max_NN_angular);
   printf("    Average number of neighbors for one atom = %g.\n", total_NN_angular / float(N));
-#ifdef OUTPUT_NEIGHBOR_FOR_TRAIN
-  FILE* fid = fopen("neighbor.txt", "a");
-  for (int nc = 0; nc < Nc; ++nc) {
-    int max_NN_radial = -1;
-    int max_NN_angular = -1;
-    for (int n = Na_sum_cpu[nc]; n < Na_sum_cpu[nc] + Na_cpu[nc]; ++n) {
-      if (max_NN_radial < NN_radial_cpu[n]) {
-        max_NN_radial = NN_radial_cpu[n];
-      }
-      if (max_NN_angular < NN_angular_cpu[n]) {
-        max_NN_angular = NN_angular_cpu[n];
-      }
-    }
-    fprintf(fid, "%d %d\n", max_NN_radial, max_NN_angular);
-  }
-  fclose(fid);
-#endif
 }
 
 void Dataset::construct(

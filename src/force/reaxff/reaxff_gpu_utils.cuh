@@ -195,4 +195,4 @@ static __device__ __forceinline__ void add_pair_force_virial(
   }
 }
 
-} // namespace reaxff
+}

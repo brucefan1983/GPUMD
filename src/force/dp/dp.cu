@@ -14,8 +14,6 @@
 */
 
 /*----------------------------------------------------------------------------80
-The class dealing with the Deep Potential(DP).
-
 Major contributors:
   Ke Xu: Initial DP support and periodic-image force corrections.
   Hekai Bu: DP interface rewrite with ghost-atom handling.
@@ -40,20 +38,14 @@ Major contributors:
 #include <thrust/reduce.h>
 
 #define BLOCK_SIZE_FORCE 128
-#define MAX_NEIGH_NUM_DP 512 // max neighbor number of an atom for DP
+#define MAX_NEIGH_NUM_DP 512
 
 DP::DP(const char* filename_dp, int num_atoms)
 {
-  // DP setting
   set_dp_coeff();
 
-  // init DP from potential file
   initialize_dp(filename_dp);
 
-  // Global neighbor list at rc + skin (Neighbor owns the cell-list and
-  // reference-position buffers); MAX_NEIGH_NUM_DP is the rc-cutoff estimate
-  // that Neighbor pads by (rc + skin)^3 / rc^3. The per-step rc-filtered list
-  // reuses the same column-major (stride N) layout.
   dp_neighbor_.initialize(rc, num_atoms, MAX_NEIGH_NUM_DP);
   dp_NN_local_.resize(num_atoms);
   dp_NL_local_.resize(dp_neighbor_.NL.size());
@@ -85,21 +77,26 @@ void DP::initialize_dp(const char* filename_dp)
   printf("---------------------------------------------------------------\n");
 }
 
-DP::~DP(void)
-{
-  // none
-}
+DP::~DP(void) {}
 
 void DP::set_dp_coeff(void)
 {
-  ener_unit_cvt_factor_ = 1; // 1.0 / 8.617343e-5;
-  dist_unit_cvt_factor_ = 1; // gpumd: angstrom, dp: angstrom;
+  ener_unit_cvt_factor_ = 1;
+  dist_unit_cvt_factor_ = 1;
   force_unit_cvt_factor_ = ener_unit_cvt_factor_ / dist_unit_cvt_factor_;
-  virial_unit_cvt_factor_ = 1; // ener_unit_cvt_factor_
+  virial_unit_cvt_factor_ = 1;
 }
 
 namespace
 {
+double cross_norm(double u0, double u1, double u2, double v0, double v1, double v2)
+{
+  double c0 = u1 * v2 - u2 * v1;
+  double c1 = u2 * v0 - u0 * v2;
+  double c2 = u0 * v1 - u1 * v0;
+  return sqrt(c0 * c0 + c1 * c1 + c2 * c2);
+}
+
 template <typename T>
 void grow_gpu(GPU_Vector<T>& values, const size_t count)
 {
@@ -110,7 +107,7 @@ void grow_gpu(GPU_Vector<T>& values, const size_t count)
 
 static __global__ void dp_position_transpose(const double* position, double* position_trans, int N)
 {
-  int n1 = blockIdx.x * blockDim.x + threadIdx.x; // particle index
+  int n1 = blockIdx.x * blockDim.x + threadIdx.x;
   if (n1 < N) {
     position_trans[n1 * 3] = position[n1];
     position_trans[n1 * 3 + 1] = position[n1 + N];
@@ -118,7 +115,6 @@ static __global__ void dp_position_transpose(const double* position, double* pos
   }
 }
 
-// Simplified transpose kernel for fully-periodic path (no ghost atoms to fold back)
 static __global__ void transpose_and_update_unit_no_ghost(
   const double* e_f_v_in,
   double* e_out,
@@ -143,8 +139,6 @@ static __global__ void transpose_and_update_unit_no_ghost(
     f_out[n1 + N] = fy * f_factor;
     f_out[n1 + N * 2] = fz * f_factor;
 
-    // virial layout from DeePMD atomic virial (same convention as old path):
-    // Index mapping: xx=0, yy=4, zz=8, xy=3, xz=6, yz=7, yx=1, zx=2, zy=5
     double vxx = e_f_v_in[v_in_offset + n1 * 9] * v_factor;
     double vyy = e_f_v_in[v_in_offset + n1 * 9 + 4] * v_factor;
     double vzz = e_f_v_in[v_in_offset + n1 * 9 + 8] * v_factor;
@@ -155,7 +149,6 @@ static __global__ void transpose_and_update_unit_no_ghost(
     double vzx = e_f_v_in[v_in_offset + n1 * 9 + 2] * v_factor;
     double vzy = e_f_v_in[v_in_offset + n1 * 9 + 5] * v_factor;
 
-    // GPUMD virial_per_atom layout (SoA): xx, yy, zz, xy, xz, yz, yx, zx, zy
     v_out[n1] = vxx;
     v_out[n1 + N] = vyy;
     v_out[n1 + N * 2] = vzz;
@@ -168,15 +161,6 @@ static __global__ void transpose_and_update_unit_no_ghost(
   }
 }
 
-// force and virial need transpose from dp to gpumd
-// Periodic cell grids with fewer cells than the five-cell search stencil can
-// visit the same wrapped cell more than once.  The global-list sorter ranks
-// equal atom indices at the same position, so such duplicates are not
-// guaranteed to remain adjacent: colliding writes can leave older valid
-// neighbor entries in the intervening slots.  Compact the whole DP-local list
-// by atom index before turning it into graph edges.  The GPU-edge path is only
-// used when each periodic box thickness exceeds twice the neighbor cutoff, so
-// distinct periodic images of the same atom cannot be valid separate edges.
 static __global__ void dp_compact_duplicate_neighbors(const int N, const int nloc, int* NN, int* NL)
 {
   const int n1 = blockIdx.x * blockDim.x + threadIdx.x;
@@ -200,12 +184,6 @@ static __global__ void dp_compact_duplicate_neighbors(const int N, const int nlo
   }
 }
 
-// Materialize the compact edge schema from GPUMD's neighbor list (NN, NL).
-// For each local atom n1 and each of its NN[n1] neighbors n2 (a local index),
-// emit one edge (src = n2, dst = n1) with the minimum-image bond vector
-// r(n2) - r(n1).  ``edge_index`` is the flattened [2, nedge] graph:
-// [0, nedge) holds the source row, [nedge, 2 * nedge) the destination row.
-// Displacement stays in double precision and is converted when it is stored.
 template <typename Vec>
 static __global__ void dp_fill_edges(
   const int N,
@@ -244,10 +222,6 @@ static __global__ void dp_fill_edges(
   }
 }
 
-// Build the compact canonical graph ABI used by compressed DPA4C artifacts.
-// The neighbor list is already destination-major (one contiguous row per
-// center), so its exclusive offsets are the destination CSR.  This kernel
-// writes the uint32 source row, float32 bond vectors, and per-source counts.
 static __global__ void dp_fill_canonical_edges(
   const int N,
   const int* __restrict__ NN,
@@ -347,12 +321,6 @@ static __global__ void dp_fill_canonical_guards(
   }
 }
 
-// Scatter the device model outputs into GPUMD's per-atom arrays.  Force and
-// virial are converted from the model's row-major layout to GPUMD's
-// structure-of-arrays layout, applying the unit-conversion factors.  The
-// virial index map mirrors the standalone path: model column-major
-// (xx, yx, zx, xy, yy, zy, xz, yz, zz) -> GPUMD (xx, yy, zz, xy, xz, yz, yx,
-// zx, zy).
 static __global__ void dp_scatter_outputs(
   const int nloc,
   const double* __restrict__ atom_energy,
@@ -386,29 +354,19 @@ static __global__ void dp_scatter_outputs(
   }
 }
 
-} // namespace
+}
 
-void DP::compute_gpu_edges(
-  const int N,
-  Box& box,
-  const GPU_Vector<int>& type,
-  const GPU_Vector<double>& position_per_atom,
-  GPU_Vector<double>& potential_per_atom,
-  GPU_Vector<double>& force_per_atom,
-  GPU_Vector<double>& virial_per_atom)
+void DP::compute_gpu_edges(const Force_Input& input)
 {
+  const int N = input.number_of_atoms;
+  auto& box = input.box;
+  const auto& position_per_atom = input.position;
   const int grid_size = (N - 1) / BLOCK_SIZE_FORCE + 1;
 
-  // Reuse the buffered list while the skin covers atomic motion and box deformation,
-  // then filter to the true cutoff rc for this step's edges.
   dp_neighbor_.find_neighbor_global(N, rc, box, position_per_atom);
   dp_neighbor_.find_local_neighbor_from_global(
     N, rc, box, position_per_atom, dp_NN_local_, dp_NL_local_);
 
-  // find_neighbor_global uses cells of width (rc + skin) / 2 and a five-cell
-  // stencil.  Wrapped cells can alias only when a periodic direction has
-  // fewer than five cells; avoid the quadratic compaction cost for the common
-  // non-aliasing case.
   int num_bins[3];
   box.get_num_bins(0.5 * (rc + NEIGHBOR_SKIN), num_bins);
   const bool wrapped_cells_alias = (box.pbc_x && num_bins[0] < 5) ||
@@ -419,8 +377,6 @@ void DP::compute_gpu_edges(
     GPU_CHECK_KERNEL
   }
 
-  // Exclusive scan of the per-atom neighbor counts gives each atom's edge
-  // offset; the total edge count is the reduction of the counts.
   grow_gpu(dp_edge_offset_, static_cast<size_t>(N));
   edge_scan_.run(dp_NN_local_.data(), dp_edge_offset_.data(), N, nullptr);
   const int nedge = thrust::reduce(
@@ -431,18 +387,6 @@ void DP::compute_gpu_edges(
   grow_gpu(dp_atom_virial_gpu_, static_cast<size_t>(N) * 9);
 
   if (deep_pot_.uses_canonical_graph_inference()) {
-    // Compact canonical ABI (compressed DPA1 / DPA4C and the same family).
-    // Single rank, no domain halo: nall == nloc and the halo exchange is null.
-    // Source indices stay 32-bit because the neighbor list itself is int.
-    // Source CSR positions are int64. Scratch buffers are reused by width:
-    //   dp_position_gpu_trans_  int64 atom type
-    //   dp_position_gpu_        int64 destination row pointer
-    //   e_f_v_gpu_              int64 source row pointer
-    //   dp_edge_index_          uint32 source index
-    //   dp_edge_vec_            float32 bond vector
-    //   source_order_           int64 source order
-    //   canonical_coord_        float64 coordinates, only if the model has a
-    //                          long-range module
     const int edge_storage = nedge < 2 ? 2 : nedge;
     if (
       deepmd_compat::canonical_index_width(static_cast<std::int64_t>(N)) != DP_CANONICAL_INDEX32) {
@@ -464,7 +408,7 @@ void DP::compute_gpu_edges(
     float* edge_vec = reinterpret_cast<float*>(dp_edge_vec_.data());
 
     dp_prepare_canonical_nodes<<<grid_size, BLOCK_SIZE_FORCE>>>(
-      N, nedge, type.data(), dp_edge_offset_.data(), model_type, destination_row_ptr);
+      N, nedge, input.type.data(), dp_edge_offset_.data(), model_type, destination_row_ptr);
     GPU_CHECK_KERNEL
     CHECK(gpuMemset(source_count_.data(), 0, sizeof(int) * N));
     if (nedge > 0) {
@@ -499,10 +443,6 @@ void DP::compute_gpu_edges(
       GPU_CHECK_KERNEL
     }
 
-    // A long-range module reads node positions. Its cell argument is the
-    // lattice of a fully periodic system, or null for a fully open system.
-    // A slab cannot be represented: the edge list would honor the periodic
-    // directions while the long-range module would see no lattice.
     double* d_coord = nullptr;
     double host_box[9];
     const double* box_ptr = nullptr;
@@ -539,9 +479,6 @@ void DP::compute_gpu_edges(
       }
     }
 
-    // Per-atom virial is what GPUMD reduces into the stress, so the source
-    // CSR is passed whenever the artifact can consume it. The total virial
-    // is left null; GPUMD sums the atomic contribution itself.
     deep_pot_.compute_canonical_graph_gpu(
       dp_atom_energy_gpu_.data(),
       dp_force_rowmajor_.data(),
@@ -563,8 +500,6 @@ void DP::compute_gpu_edges(
       static_cast<std::int64_t>(edge_storage),
       nullptr);
   } else {
-    // Transpose positions from GPUMD SoA (x1..xN, y1..yN, z1..zN) to the
-    // row-major (x1, y1, z1, ...) layout the edge model consumes.
     grow_gpu(dp_position_gpu_trans_, static_cast<size_t>(N) * 3);
     dp_position_transpose<<<grid_size, BLOCK_SIZE_FORCE>>>(
       position_per_atom.data(), dp_position_gpu_trans_.data(), N);
@@ -611,7 +546,7 @@ void DP::compute_gpu_edges(
         dp_force_rowmajor_.data(),
         dp_atom_virial_gpu_.data(),
         dp_position_gpu_trans_.data(),
-        type.data(),
+        input.type.data(),
         dp_edge_index_.data(),
         nedge > 0 ? reinterpret_cast<const float*>(dp_edge_vec_.data()) : nullptr,
         N,
@@ -624,7 +559,7 @@ void DP::compute_gpu_edges(
         dp_force_rowmajor_.data(),
         dp_atom_virial_gpu_.data(),
         dp_position_gpu_trans_.data(),
-        type.data(),
+        input.type.data(),
         dp_edge_index_.data(),
         dp_edge_vec_.data(),
         N,
@@ -632,7 +567,6 @@ void DP::compute_gpu_edges(
     }
   }
 
-  // Scatter the device outputs into GPUMD's per-atom arrays.
   dp_scatter_outputs<<<grid_size, BLOCK_SIZE_FORCE>>>(
     N,
     dp_atom_energy_gpu_.data(),
@@ -641,56 +575,30 @@ void DP::compute_gpu_edges(
     ener_unit_cvt_factor_,
     force_unit_cvt_factor_,
     virial_unit_cvt_factor_,
-    potential_per_atom.data(),
-    force_per_atom.data(),
-    virial_per_atom.data());
+    input.potential.data(),
+    input.force.data(),
+    input.virial.data());
   GPU_CHECK_KERNEL
 }
 
-void DP::compute(
-  const int number_of_atoms,
-  Box& box,
-  const GPU_Vector<int>& type,
-  const GPU_Vector<double>& position_per_atom,
-  GPU_Vector<double>& potential_per_atom,
-  GPU_Vector<double>& force_per_atom,
-  GPU_Vector<double>& virial_per_atom,
-  const std::vector<Group>&,
-  const float)
+void DP::compute(const Force_Input& input)
 {
+  const int number_of_atoms = input.number_of_atoms;
+  const auto& box = input.box;
   if (number_of_atoms <= 0)
     return;
   int grid_size = (number_of_atoms - 1) / BLOCK_SIZE_FORCE + 1;
 
-  // The GPU-edge path uses a buffered minimum-image neighbor list.
-  // Smaller periodic cells use DeePMD's internal neighbor construction below.
   if (!box.is_small_box(rc + NEIGHBOR_SKIN) && deep_pot_.supports_device_edge_inference()) {
-    compute_gpu_edges(
-      number_of_atoms,
-      box,
-      type,
-      position_per_atom,
-      potential_per_atom,
-      force_per_atom,
-      virial_per_atom);
+    compute_gpu_edges(input);
     return;
   }
 
   dp_neighbor_.invalidate();
-  // Always use DeePMD's internal neighbor list construction (bypass path).
-  // This avoids ghost atom construction which causes force inconsistency
-  // for message-passing networks on both bulk and slab systems.
-  //
-  // For non-periodic directions, we inflate the box and center atoms so that
-  // DeePMD's internal PBC won't create spurious periodic images in those directions.
-  // DeePMD's C++ API only supports box=all-zero (cluster) or box=non-zero (full PBC).
-  // We choose the latter and ensure non-periodic directions have sufficient vacuum.
   {
-    // Transpose positions from GPUMD layout (x1..xN, y1..yN, z1..zN) to
-    // row-major (x1,y1,z1, x2,y2,z2, ...)
     grow_gpu(dp_position_gpu_trans_, static_cast<size_t>(number_of_atoms) * 3);
     dp_position_transpose<<<grid_size, BLOCK_SIZE_FORCE>>>(
-      position_per_atom.data(), dp_position_gpu_trans_.data(), number_of_atoms);
+      input.position.data(), dp_position_gpu_trans_.data(), number_of_atoms);
     GPU_CHECK_KERNEL
     dp_position_cpu_.resize(static_cast<size_t>(number_of_atoms) * 3);
     CHECK(gpuMemcpy(
@@ -699,31 +607,16 @@ void DP::compute(
       sizeof(double) * static_cast<size_t>(number_of_atoms) * 3,
       gpuMemcpyDeviceToHost));
 
-    // Copy types to CPU (type is const, so use gpuMemcpy directly)
     type_cpu_.resize(number_of_atoms);
     CHECK(gpuMemcpy(
-      type_cpu_.data(), type.data(), sizeof(int) * number_of_atoms, gpuMemcpyDeviceToHost));
+      type_cpu_.data(), input.type.data(), sizeof(int) * number_of_atoms, gpuMemcpyDeviceToHost));
 
-    // Build the box for DeePMD, handling non-periodic directions.
-    // For non-periodic directions, inflate box vectors so that the effective
-    // thickness in that direction >= atom_extent + 4*rc, preventing DeePMD
-    // from finding periodic-image neighbors across the free boundary.
-    // We also shift atoms to be centered in the inflated box.
-    //
-    // Box matrix layout in GPUMD (column-major lattice vectors):
-    //   a = (cpu_h[0], cpu_h[3], cpu_h[6])  -- 1st lattice vector
-    //   b = (cpu_h[1], cpu_h[4], cpu_h[7])  -- 2nd lattice vector
-    //   c = (cpu_h[2], cpu_h[5], cpu_h[8])  -- 3rd lattice vector
-    // Thickness of direction d = Volume / Area(d).
-
-    double dp_h[9]; // local copy of box matrix for DeePMD
+    double dp_h[9];
     for (int i = 0; i < 9; ++i)
       dp_h[i] = box.cpu_h[i];
 
     if (box.pbc_x == 0 || box.pbc_y == 0 || box.pbc_z == 0) {
       if (box.is_orthogonal) {
-        // Orthogonal box: use simple Cartesian shift approach.
-        // pbc_x/y/z directly maps to Cartesian x/y/z axes for orthogonal boxes.
         double xmin = 1e30, xmax = -1e30;
         double ymin = 1e30, ymax = -1e30;
         double zmin = 1e30, zmax = -1e30;
@@ -775,16 +668,12 @@ void DP::compute(
           shift_z = dp_h[8] * 0.5 - (zmin + zmax) * 0.5;
         }
 
-        // Apply shifts only to non-periodic directions
         for (int i = 0; i < number_of_atoms; ++i) {
           dp_position_cpu_[i * 3] += shift_x;
           dp_position_cpu_[i * 3 + 1] += shift_y;
           dp_position_cpu_[i * 3 + 2] += shift_z;
         }
       } else {
-        // Triclinic box: use fractional coordinate approach.
-        // pbc_x/y/z maps to lattice vector a/b/c directions, not Cartesian axes.
-        // We must work in fractional space to correctly inflate the right direction.
         for (int i = 0; i < number_of_atoms; ++i) {
           double x = dp_position_cpu_[i * 3];
           double y = dp_position_cpu_[i * 3 + 1];
@@ -806,12 +695,6 @@ void DP::compute(
           }
         }
 
-        auto cross_norm = [](double u0, double u1, double u2, double v0, double v1, double v2) {
-          double c0 = u1 * v2 - u2 * v1;
-          double c1 = u2 * v0 - u0 * v2;
-          double c2 = u0 * v1 - u1 * v0;
-          return sqrt(c0 * c0 + c1 * c1 + c2 * c2);
-        };
         double volume = fabs(
           dp_h[0] * (dp_h[4] * dp_h[8] - dp_h[5] * dp_h[7]) +
           dp_h[1] * (dp_h[5] * dp_h[6] - dp_h[3] * dp_h[8]) +
@@ -848,7 +731,6 @@ void DP::compute(
           }
         }
 
-        // Convert back to Cartesian using (possibly inflated) dp_h
         for (int i = 0; i < number_of_atoms; ++i) {
           double sx = dp_position_cpu_[i * 3];
           double sy = dp_position_cpu_[i * 3 + 1];
@@ -860,8 +742,6 @@ void DP::compute(
       }
     }
 
-    // Construct dp_box in DeePMD row-major format from (possibly inflated) dp_h
-    // DeePMD box layout: row0=a, row1=b, row2=c (each as x,y,z)
     if (fallback_box_.size() != 9) {
       fallback_box_.assign(9, 0.0);
     }
@@ -875,14 +755,12 @@ void DP::compute(
     fallback_box_[7] = dp_h[5];
     fallback_box_[8] = dp_h[8];
 
-    // Allocate output buffers
     dp_ene_all_.resize(1, 0.0);
     dp_ene_atom_.resize(number_of_atoms, 0.0);
     dp_force_.resize(number_of_atoms * 3, 0.0);
     dp_vir_all_.resize(9, 0.0);
     dp_vir_atom_.resize(number_of_atoms * 9, 0.0);
 
-    // Call DeePMD compute WITHOUT neighbor list — DeePMD handles PBC internally
     deep_pot_.compute(
       dp_ene_all_,
       dp_force_,
@@ -893,19 +771,16 @@ void DP::compute(
       type_cpu_,
       fallback_box_);
 
-    // Copy results to GPU. The 13*N packed buffer is allocated on first use.
-    // Memory layout of e_f_v_gpu_: e1..eN, fx1,fy1,fz1,...fxN,fyN,fzN, vxx1...
     grow_gpu(e_f_v_gpu_, static_cast<size_t>(number_of_atoms) * (1 + 3 + 9));
     e_f_v_gpu_.copy_from_host(dp_ene_atom_.data(), number_of_atoms, 0);
     e_f_v_gpu_.copy_from_host(dp_force_.data(), number_of_atoms * 3, number_of_atoms);
     e_f_v_gpu_.copy_from_host(dp_vir_atom_.data(), number_of_atoms * 9, number_of_atoms * 4);
 
-    // Transpose forces/virials from DeePMD layout to GPUMD layout (no ghost folding)
     transpose_and_update_unit_no_ghost<<<grid_size, BLOCK_SIZE_FORCE>>>(
       e_f_v_gpu_.data(),
-      potential_per_atom.data(),
-      force_per_atom.data(),
-      virial_per_atom.data(),
+      input.potential.data(),
+      input.force.data(),
+      input.virial.data(),
       ener_unit_cvt_factor_,
       force_unit_cvt_factor_,
       virial_unit_cvt_factor_,

@@ -107,7 +107,17 @@ cutoff <r1> <a1> <r2> <a2> ... <rT> <aT> <max_radial_neighbors> <max_angular_nei
 
 where `T` is the number of elements.
 
-For types `i` and `j`, the pair cutoffs are `(ri + rj) / 2` and `(ai + aj) / 2`. The final two integers are the largest radial and angular neighbor counts encountered during training. Cutoff distances are in angstroms.
+For types `i` and `j`, the pair cutoffs are `(ri + rj) / 2` and `(ai + aj) / 2`. Cutoff distances are in angstroms.
+The final two integers set the radial and angular neighbor limits.
+`nep` writes the maximum counts across the training set and any test set.
+
+### 3.3.1 `smooth_cutoff` (optional)
+
+```text
+smooth_cutoff <order>
+```
+
+Optional integer in `[1, 4]` selecting the continuity order `p` of the radial, angular, and piecewise ZBL cutoff envelope (`1` = default `C^1` cosine, `2` = `C^2` quintic smoothstep, `3` = `C^3` septic smoothstep, `4` = `C^4` nonic smoothstep). Supported by non-spin NEP-family models (`nep_spin` rejects `smooth_cutoff > 1`). Omitted when `order = 1`.
 
 ### 3.4 `n_max`
 
@@ -154,6 +164,7 @@ l_max 4 2 1 0 0 0 0
 The last four flags may be omitted when they are zero.
 
 `q_222` is represented by `0` or `2`. The other optional many-body terms are represented by `0` or `1`.
+`q_123` and `q_233` require `L_max >= 3`, and `q_134` requires `L_max >= 4`.
 
 The angular descriptor dimension is
 
@@ -162,7 +173,8 @@ The angular descriptor dimension is
 (L_max + number_of_enabled_optional_many_body_terms)
 ```
 
-and must not exceed 135. The full ANN input dimension must not exceed 150.
+For non-spin models, the file reader accepts up to 135 angular components and 150 ANN inputs.
+Training with `nep` allows up to 90 angular components. See Section 5.1 for spin models.
 
 ### 3.7 `ann`
 
@@ -531,8 +543,7 @@ all are required except `spin_type` and `spin_wall`.
 
 Entries in `spin_type` must be distinct elements from the first line. This
 selection does not change the element order or the sizes of parameter arrays.
-All atom types are energy centers. For descriptor definitions and units, see
-[the Spin potential documentation](../../doc/potentials/nep_spin.rst).
+All atom types are energy centers.
 
 A `spin_wall` record contains exactly `4*T` finite nonnegative numbers. For
 each element on the first line, write
@@ -543,9 +554,7 @@ Zero stiffness disables the corresponding side, which is written as `0 0`.
 Elements excluded by `spin_type` have both sides disabled (`0 0 0 0`). Each
 enabled side requires a positive threshold. If both sides are enabled for an
 element, its lower threshold must be strictly below its upper threshold.
-Omitting the record disables all walls. The record adds no parameters or
-scalers. See [the spin wall documentation](../../doc/nep/input_parameters/spin_wall.rst)
-for the energy and magnetic-force formulas.
+Omitting the record disables all walls. The record adds no parameters or scalers.
 
 Version 1 requires one hidden layer (`ann H 0`, `1 <= H <= 120`) and uniform
 structural cutoffs with `3 <= rc_angular <= rc_radial <= 100`. Structural

@@ -22,14 +22,15 @@ Major contributors:
 
 #include <cstring>
 
-#ifdef USE_HIP // HIP for AMD card
+#ifdef USE_HIP
 #include <hip/hip_runtime.h>
 #include <hipfft/hipfft.h>
 
-// memory manipulation
 #define gpuMalloc hipMalloc
 #define gpuHostAlloc hipHostMalloc
 #define gpuHostAllocDefault hipHostMallocDefault
+#define gpuHostAllocMapped hipHostMallocMapped
+#define gpuHostGetDevicePointer hipHostGetDevicePointer
 #define gpuFree hipFree
 #define gpuFreeHost hipHostFree
 #define gpuMemcpy hipMemcpy
@@ -47,14 +48,12 @@ Major contributors:
 #define gpuMemsetAsync hipMemsetAsync
 #define gpuMemGetInfo hipMemGetInfo
 
-// error handling
 #define gpuError_t hipError_t
 #define gpuSuccess hipSuccess
 #define gpuErrorMemoryAllocation hipErrorOutOfMemory
 #define gpuGetErrorString hipGetErrorString
 #define gpuGetLastError hipGetLastError
 
-// device manipulation
 #define gpuSetDevice hipSetDevice
 #define gpuGetDevice hipGetDevice
 #define gpuGetDeviceCount hipGetDeviceCount
@@ -67,7 +66,6 @@ Major contributors:
 #define gpuDeviceSetLimit hipDeviceSetLimit
 #define gpuLimitStackSize hipLimitStackSize
 
-// stream
 #define gpuStream_t hipStream_t
 #define gpuStreamCreate hipStreamCreate
 #define gpuStreamCreateWithFlags hipStreamCreateWithFlags
@@ -76,7 +74,6 @@ Major contributors:
 #define gpuStreamWaitEvent hipStreamWaitEvent
 #define gpuStreamNonBlocking hipStreamNonBlocking
 
-// event
 #define gpuEvent_t hipEvent_t
 #define gpuEventCreateWithFlags hipEventCreateWithFlags
 #define gpuEventDestroy hipEventDestroy
@@ -84,14 +81,12 @@ Major contributors:
 #define gpuEventSynchronize hipEventSynchronize
 #define gpuEventDisableTiming hipEventDisableTiming
 
-// random numbers
 #define gpurandState hiprandState
 #define gpurand_normal_double hiprand_normal_double
 #define gpurand_normal hiprand_normal
 #define gpurand_uniform hiprand_uniform
 #define gpurand_init hiprand_init
 
-// blas
 #define gpublasHandle_t hipblasHandle_t
 #define gpublasStatus_t hipblasStatus_t
 #define GPUBLAS_STATUS_SUCCESS HIPBLAS_STATUS_SUCCESS
@@ -104,7 +99,6 @@ Major contributors:
 #define GPUBLAS_SIDE_LEFT HIPBLAS_SIDE_LEFT
 #define GPUBLAS_OP_N HIPBLAS_OP_N
 
-// lapack
 #define gpuFloatComplex hipFloatComplex
 #define gpuDoubleComplex hipDoubleComplex
 #define gpusolverDnHandle_t hipsolverDnHandle_t
@@ -127,7 +121,6 @@ Major contributors:
 #define gpusolverDnZheevjBatched_bufferSize hipsolverDnZheevjBatched_bufferSize
 #define gpusolverDnZheevjBatched hipsolverDnZheevjBatched
 
-// FFT
 #define gpufftHandle hipfftHandle
 #define gpufftComplex hipfftComplex
 #define gpufftExecC2C hipfftExecC2C
@@ -140,9 +133,8 @@ Major contributors:
 #define GPUFFT_FORWARD HIPFFT_FORWARD
 #define GPUFFT_INVERSE HIPFFT_BACKWARD
 
-#else // CUDA for Nvidia card
+#else
 
-// Double-precision atomicAdd is native only on SM 60 and later.
 #if defined(__CUDA_ARCH__) && (__CUDA_ARCH__ < 600)
 static __device__ __inline__ double atomicAdd(double* address, double val)
 {
@@ -152,16 +144,16 @@ static __device__ __inline__ double atomicAdd(double* address, double val)
     assumed = old;
     old =
       atomicCAS(address_as_ull, assumed, __double_as_longlong(val + __longlong_as_double(assumed)));
-    // Compare integer bits so a stored NaN does not keep the loop running.
   } while (assumed != old);
   return __longlong_as_double(old);
 }
 #endif
 
-// memory manipulation
 #define gpuMalloc cudaMalloc
 #define gpuHostAlloc cudaHostAlloc
 #define gpuHostAllocDefault cudaHostAllocDefault
+#define gpuHostAllocMapped cudaHostAllocMapped
+#define gpuHostGetDevicePointer cudaHostGetDevicePointer
 #define gpuFree cudaFree
 #define gpuFreeHost cudaFreeHost
 #define gpuMemcpy cudaMemcpy
@@ -179,14 +171,12 @@ static __device__ __inline__ double atomicAdd(double* address, double val)
 #define gpuMemsetAsync cudaMemsetAsync
 #define gpuMemGetInfo cudaMemGetInfo
 
-// error handling
 #define gpuError_t cudaError_t
 #define gpuSuccess cudaSuccess
 #define gpuErrorMemoryAllocation cudaErrorMemoryAllocation
 #define gpuGetErrorString cudaGetErrorString
 #define gpuGetLastError cudaGetLastError
 
-// device manipulation
 #define gpuSetDevice cudaSetDevice
 #define gpuGetDevice cudaGetDevice
 #define gpuGetDeviceCount cudaGetDeviceCount
@@ -199,7 +189,6 @@ static __device__ __inline__ double atomicAdd(double* address, double val)
 #define gpuDeviceSetLimit cudaDeviceSetLimit
 #define gpuLimitStackSize cudaLimitStackSize
 
-// stream
 #define gpuStream_t cudaStream_t
 #define gpuStreamCreate cudaStreamCreate
 #define gpuStreamCreateWithFlags cudaStreamCreateWithFlags
@@ -208,7 +197,6 @@ static __device__ __inline__ double atomicAdd(double* address, double val)
 #define gpuStreamWaitEvent cudaStreamWaitEvent
 #define gpuStreamNonBlocking cudaStreamNonBlocking
 
-// event
 #define gpuEvent_t cudaEvent_t
 #define gpuEventCreateWithFlags cudaEventCreateWithFlags
 #define gpuEventDestroy cudaEventDestroy
@@ -216,14 +204,12 @@ static __device__ __inline__ double atomicAdd(double* address, double val)
 #define gpuEventSynchronize cudaEventSynchronize
 #define gpuEventDisableTiming cudaEventDisableTiming
 
-// random numbers
 #define gpurandState curandState
 #define gpurand_normal_double curand_normal_double
 #define gpurand_normal curand_normal
 #define gpurand_uniform curand_uniform
 #define gpurand_init curand_init
 
-// blas
 #define gpublasHandle_t cublasHandle_t
 #define gpublasStatus_t cublasStatus_t
 #define GPUBLAS_STATUS_SUCCESS CUBLAS_STATUS_SUCCESS
@@ -239,18 +225,17 @@ static __device__ __inline__ double atomicAdd(double* address, double val)
 #define GPUBLAS_SIDE_LEFT CUBLAS_SIDE_LEFT
 #define GPUBLAS_OP_N CUBLAS_OP_N
 
-// lapack
 #define gpuFloatComplex cuComplex
 #define gpuDoubleComplex cuDoubleComplex
 #define gpusolverDnHandle_t cusolverDnHandle_t
 #define gpusolverDnCreate cusolverDnCreate
 #define gpusolverDnDestroy cusolverDnDestroy
 #define gpusolverEigMode_t cusolverEigMode_t
-#define gpusolverFillMode_t cublasFillMode_t // why cublas?
+#define gpusolverFillMode_t cublasFillMode_t
 #define GPUSOLVER_EIG_MODE_NOVECTOR CUSOLVER_EIG_MODE_NOVECTOR
 #define GPUSOLVER_EIG_MODE_VECTOR CUSOLVER_EIG_MODE_VECTOR
-#define GPUSOLVER_FILL_MODE_LOWER CUBLAS_FILL_MODE_LOWER // why cublas?
-#define gpusolverSyevjInfo_t syevjInfo_t                 // why not cusolverSyevjInfo_t?
+#define GPUSOLVER_FILL_MODE_LOWER CUBLAS_FILL_MODE_LOWER
+#define gpusolverSyevjInfo_t syevjInfo_t
 #define gpusolverDnCreateSyevjInfo cusolverDnCreateSyevjInfo
 #define gpusolverDnDestroySyevjInfo cusolverDnDestroySyevjInfo
 #define gpusolverDnZheevd_bufferSize cusolverDnZheevd_bufferSize
@@ -262,7 +247,6 @@ static __device__ __inline__ double atomicAdd(double* address, double val)
 #define gpusolverDnZheevjBatched_bufferSize cusolverDnZheevjBatched_bufferSize
 #define gpusolverDnZheevjBatched cusolverDnZheevjBatched
 
-// FFT
 #define gpufftHandle cufftHandle
 #define gpufftComplex cufftComplex
 #define gpufftExecC2C cufftExecC2C

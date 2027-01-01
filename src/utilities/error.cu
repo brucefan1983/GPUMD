@@ -19,6 +19,7 @@ Major contributors:
 ------------------------------------------------------------------------------*/
 
 #include "error.cuh"
+#include <cctype>
 #include <cmath>
 #include <cstddef>
 #include <cstring>
@@ -52,6 +53,13 @@ FILE* my_fopen(const char* filename, const char* mode)
     exit(EXIT_FAILURE);
   }
   return fid;
+}
+
+void convert_to_lowercase(std::string& text)
+{
+  for (char& c : text) {
+    c = static_cast<char>(std::tolower(static_cast<unsigned char>(c)));
+  }
 }
 
 static std::string remove_spaces_step1(const std::string& line)
@@ -144,28 +152,20 @@ std::vector<std::string> get_tokens_without_unwanted_spaces(std::ifstream& input
 
 std::vector<std::string> get_tokens_without_unwanted_spaces(const std::string& line)
 {
-  auto line_without_unwanted_spaces = remove_spaces(line);
-  std::istringstream iss(line_without_unwanted_spaces);
-  std::vector<std::string> tokens{
-    std::istream_iterator<std::string>{iss}, std::istream_iterator<std::string>{}};
-  return tokens;
+  return get_tokens(remove_spaces(line));
 }
 
 std::vector<std::string> get_tokens(std::istream& input)
 {
   std::string line;
   std::getline(input, line);
-  std::istringstream iss(line);
-  std::vector<std::string> tokens{
-    std::istream_iterator<std::string>{iss}, std::istream_iterator<std::string>{}};
-  return tokens;
+  return get_tokens(line);
 }
 
 std::vector<std::string> get_tokens_without_comments(const std::string& line)
 {
   std::vector<std::string> tokens = get_tokens(line);
   for (size_t n = 0; n < tokens.size(); ++n) {
-    // A token beginning with '#' starts a comment.
     if (tokens[n][0] == '#') {
       tokens.resize(n);
       break;

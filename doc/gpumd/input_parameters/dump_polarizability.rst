@@ -5,8 +5,7 @@
 ``dump_polarizability``
 ===========================
 
-Predicts the polarizability for the current configuration of atoms during MD using a separate ``nep_polarizability`` model.
-The response model is read by this keyword and is independent of the potential used to run the MD.
+Predict the polarizability during MD using a response model independent of the potential driving the simulation.
 
 Syntax
 ------
@@ -18,29 +17,33 @@ Syntax
 Parameters
 ----------
 
-``interval`` parameter is a positive integer giving the output interval (number of steps) for evaluating and writing the polarizability.
+``interval`` is the positive number of MD steps between predictions.
 
 ``nep_file`` is a :ref:`NEP model file <nep_txt>` with ``model nep_polarizability``.
+
+.. _gpumd_polarizability_out:
 
 Output
 ------
 
-The time step and predicted polarizability are written to :ref:`polarizability.out <gpumd_polarizability_out>`.
+.. index::
+   single: polarizability.out (output file)
+
+Each run appends a ``#`` header and one row per sample to ``polarizability.out``::
+
+   step pol_xx pol_yy pol_zz pol_xy pol_yz pol_zx
+
+The step index starts at zero within each run, so an interval of 100 gives 99 as the first value.
+The polarizability components are sums over all atoms in the units used to train the response model.
 
 Examples
 --------
 
-Example 1
-^^^^^^^^^
-To use `nep.txt` to propagate the MD and `nep_polarizability.txt` to compute and write the polarizability every 100 steps, write::
+Predict the polarizability every 100 steps::
 
-  potential nep.txt
-  ...
-  dump_polarizability 100 nep_polarizability.txt
-
-before the :ref:`run keyword <kw_run>`. This will generate a `polarizability.out` output file containing the time step and predicted polarizability at that time step.
+   dump_polarizability 100 nep_polarizability.txt
 
 Notes
 -----
 
-* Repeat this command before each run that needs it.
+None.

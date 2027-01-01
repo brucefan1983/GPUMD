@@ -15,21 +15,20 @@
 
 #pragma once
 #include "measure/action.cuh"
+#include "transport_buffer.cuh"
 #include "utilities/gpu_vector.cuh"
 
 class HNEMD : public Action
 {
 public:
-  int compute = 0;
-  int output_interval; // average the data every so many time steps
+  int output_interval;
 
-  // the driving "force" vector (in units of 1/A)
   double fe_x = 0.0;
   double fe_y = 0.0;
   double fe_z = 0.0;
-  double fe = 0.0; // magnitude of the driving "force" vector
+  double fe = 0.0;
 
-  GPU_Vector<double> heat_all;
+  TransportBuffer heat_all;
 
   void pre_run(
     const int number_of_steps,
@@ -60,16 +59,9 @@ public:
     GPU_Vector<double>& thermo,
     Force& force) override;
 
-  void post_run(
-    const int number_of_steps,
-    const double time_step,
-    Integrate& integrate,
-    Atom& atom,
-    Box& box) override;
-
   void parse(const std::vector<std::string>& tokens);
   HNEMD(const std::vector<std::string>& tokens);
 
 private:
-  GPU_Vector<double> force_sum_;
+  TransportBuffer force_sum_;
 };

@@ -14,10 +14,10 @@
 */
 
 /*----------------------------------------------------------------------------80
-The neuroevolution potential (NEP)
-Ref: Zheyong Fan et al., Neuroevolution machine learning potentials:
+Reference:
+Zheyong Fan et al., Neuroevolution machine learning potentials:
 Combining high accuracy and low cost in atomistic simulations and application to
-heat transport, Phys. Rev. B. 104, 104309 (2021).
+heat transport, Phys. Rev. B 104, 104309 (2021).
 
 Major contributors:
   Zheyong Fan: Initial implementation.
@@ -58,6 +58,7 @@ void NEP::initialize_model(const NEP_Potential_Parameters& para)
   }
   paramb_.n_max_radial = para.n_max_radial;
   paramb_.n_max_angular = para.n_max_angular;
+  paramb_.smooth_cutoff = para.smooth_cutoff;
   paramb_.L_max = para.L_max;
   paramb_.has_q_222 = para.has_q_222;
   paramb_.has_q_1111 = para.has_q_1111;
@@ -100,7 +101,7 @@ NEP_Compile_Config make_compile_config(const NEP_Potential_Parameters& para)
   config.source_file = "main_nep/nep/nep_specialized.cu";
   return config;
 }
-} // namespace
+}
 
 void NEP::initialize_compiled_kernel(const NEP_Potential_Parameters& para)
 {
@@ -147,6 +148,13 @@ void NEP::find_force(
       compiled_kernel_.get());
 
     if (para.prediction == 1 && para.output_descriptor >= 1) {
+      if (para.model_type == 3) {
+        temperature_data_.get(dataset[device_id])
+          .temperature.copy_to_device(
+            nep_data_[device_id].descriptors.data() +
+            (annmb_[device_id].dim - 1) * dataset[device_id].N);
+        para.q_scaler_cpu.back() = 0.001f;
+      }
       output_nep_descriptors(
         dataset[device_id],
         annmb_[device_id].dim,
@@ -296,7 +304,7 @@ private:
     temperatures_.push_back(temperature);
   }
 };
-} // namespace
+}
 
 NEP::NEP(const ParameterInput& input) : model_parameters_(new NEP_Potential_Parameters)
 {
@@ -377,7 +385,6 @@ void NEP::report_error(const TrainingReport& report)
   Dataset& train_data = training_->train_set[report.batch][0];
   NEP_Energy_Error train =
     energy_loss_.get_error(para, train_data, energy_difference_, true, report.batch);
-  // Correct the last bias parameter in the energy network before evaluating the test set.
   report.parameters[para.number_of_variables_ann - 1] += train.energy_shift;
   NEP_Energy_Error test;
   if (training_->has_test_set) {

@@ -19,6 +19,8 @@ Major contributors:
 ------------------------------------------------------------------------------*/
 
 #include "nep_file.cuh"
+#include "utilities/common.cuh"
+#include "utilities/elements.cuh"
 #include <algorithm>
 #include <cmath>
 #include <iomanip>
@@ -74,22 +76,25 @@ static bool fail(std::string& error, const std::string& message, std::size_t lin
   return false;
 }
 
-static std::string element_symbol(const std::string& token)
+int NEP_File::atomic_number(const std::string& token)
 {
-  static const char* const symbols[] = {
-    "H",  "He", "Li", "Be", "B",  "C",  "N",  "O",  "F",  "Ne", "Na", "Mg", "Al", "Si", "P",  "S",
-    "Cl", "Ar", "K",  "Ca", "Sc", "Ti", "V",  "Cr", "Mn", "Fe", "Co", "Ni", "Cu", "Zn", "Ga", "Ge",
-    "As", "Se", "Br", "Kr", "Rb", "Sr", "Y",  "Zr", "Nb", "Mo", "Tc", "Ru", "Rh", "Pd", "Ag", "Cd",
-    "In", "Sn", "Sb", "Te", "I",  "Xe", "Cs", "Ba", "La", "Ce", "Pr", "Nd", "Pm", "Sm", "Eu", "Gd",
-    "Tb", "Dy", "Ho", "Er", "Tm", "Yb", "Lu", "Hf", "Ta", "W",  "Re", "Os", "Ir", "Pt", "Au", "Hg",
-    "Tl", "Pb", "Bi", "Po", "At", "Rn", "Fr", "Ra", "Ac", "Th", "Pa", "U",  "Np", "Pu"};
-  const std::string name = lower(token);
-  for (const char* symbol : symbols) {
-    if (lower(symbol) == name) {
-      return symbol;
-    }
+  auto symbol = lower(token);
+  if (!symbol.empty() && symbol[0] >= 'a' && symbol[0] <= 'z') {
+    symbol[0] -= 'a' - 'A';
   }
-  return "";
+  const int number = find_atomic_number(symbol);
+  return number <= NUM_ELEMENTS ? number : 0;
+}
+
+const char* NEP_File::angular_rank_error(int rank, int q123, int q233, int q134)
+{
+  if ((q123 || q233) && rank < 3) {
+    return "q_123 and q_233 require structural l_max >= 3.";
+  }
+  if (q134 && rank < 4) {
+    return "q_134 requires structural l_max >= 4.";
+  }
+  return nullptr;
 }
 
 static int next_line(std::istream& input, std::string& line)
@@ -144,10 +149,11 @@ bool NEP_File::validate(std::string& error)
   }
   std::set<std::string> seen_elements;
   for (std::string& element : elements) {
-    const std::string symbol = element_symbol(element);
-    if (symbol.empty()) {
+    const int number = atomic_number(element);
+    if (!number) {
       return fail(error, "unknown element '" + element + "'.", 1);
     }
+    const std::string symbol = element_symbol(number);
     if (!seen_elements.insert(symbol).second) {
       return fail(error, "duplicate element '" + symbol + "'.", 1);
     }
@@ -337,18 +343,49 @@ bool NEP_File::read(std::istream& input, std::string& error)
   return read_impl(input, error, false);
 }
 
-bool NEP_File::read_model_name(std::istream& input, std::string& name, std::string& error)
+bool NEP_File::read_model_name(
+  std::istream& input, std::string& name, std::string& error, float* radial_cutoff)
 {
   name.clear();
   NEP_File file;
-  if (!file.read_impl(input, error, true)) {
+  if (!file.read_impl(input, error, true, radial_cutoff)) {
     return false;
   }
   name = file.find_field("model")->values[0];
   return true;
 }
 
-bool NEP_File::read_impl(std::istream& input, std::string& error, bool model_only)
+static bool read_radial_cutoff(
+  const NEP_File::Field& field, std::size_t types, float& cutoff, std::string& error)
+{
+  const auto& values = field.values;
+  const std::size_t count = values.size() == 4 ? 1 : types;
+  if (values.size() != 2 * count + 2)
+    return fail(error, "invalid number of cutoff values.", field.line);
+  for (std::size_t i = 0; i < 2 * count; i += 2) {
+    double radial, angular;
+    if (
+      !NEP_File::parse_double(values[i], radial) ||
+      !NEP_File::parse_double(values[i + 1], angular) ||
+      std::abs(radial) > std::numeric_limits<float>::max() ||
+      std::abs(angular) > std::numeric_limits<float>::max())
+      return fail(error, "invalid cutoff radius.", field.line);
+    const float r = static_cast<float>(radial);
+    const float a = static_cast<float>(angular);
+    if (a < 3 || a > r || r > 100)
+      return fail(error, "cutoff requires 3 <= angular <= radial <= 100.", field.line);
+    cutoff = std::max(cutoff, r);
+  }
+  for (std::size_t i = 2 * count; i < values.size(); ++i) {
+    std::size_t n;
+    if (!NEP_File::parse_size(values[i], n) || n > std::numeric_limits<int>::max())
+      return fail(error, "invalid cutoff neighbor count.", field.line);
+  }
+  return true;
+}
+
+bool NEP_File::read_impl(
+  std::istream& input, std::string& error, bool model_only, float* radial_cutoff)
 {
   *this = NEP_File();
   error.clear();
@@ -369,6 +406,8 @@ bool NEP_File::read_impl(std::istream& input, std::string& error, bool model_onl
   parsed.elements.assign(tokens.begin() + 2, tokens.end());
   std::size_t line_number = 1;
   std::size_t remaining = 0;
+  bool have_model = false;
+  float cutoff = 0.0f;
   while ((status = next_line(input, line)) > 0) {
     ++line_number;
     if (!tokenize(line, tokens)) {
@@ -417,12 +456,23 @@ bool NEP_File::read_impl(std::istream& input, std::string& error, bool model_onl
         if (field.values.size() != 1 || !identifier(field.values[0])) {
           return fail(error, "model requires one identifier.", line_number);
         }
+        if (have_model)
+          return fail(error, "duplicate record 'model'.", field.line);
         field.values[0] = lower(field.values[0]);
-        parsed.fields.push_back(std::move(field));
+        have_model = true;
+      } else if (radial_cutoff && field.name == "cutoff") {
+        if (cutoff > 0)
+          return fail(error, "duplicate record 'cutoff'.", field.line);
+        if (!read_radial_cutoff(field, num_types, cutoff, error))
+          return false;
+      }
+      parsed.fields.push_back(std::move(field));
+      if (have_model && (!radial_cutoff || cutoff > 0)) {
+        if (radial_cutoff)
+          *radial_cutoff = cutoff;
         *this = std::move(parsed);
         return true;
       }
-      parsed.fields.push_back(std::move(field));
     }
   }
   if (status < 0) {
@@ -432,6 +482,8 @@ bool NEP_File::read_impl(std::istream& input, std::string& error, bool model_onl
     return fail(
       error, "truncated block '" + parsed.blocks.back().name + "'.", parsed.blocks.back().line);
   }
+  if (radial_cutoff && have_model)
+    return fail(error, "missing cutoff.");
   if (!parsed.validate(error)) {
     return false;
   }

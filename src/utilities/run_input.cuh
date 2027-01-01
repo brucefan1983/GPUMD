@@ -22,6 +22,8 @@ struct RunInputLine {
   std::string raw_line;
   std::vector<std::string> tokens;
   int line_number = 0;
+
+  bool first_subrun_only() const;
 };
 
 class RunInput

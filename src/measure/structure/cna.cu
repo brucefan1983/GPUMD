@@ -13,20 +13,21 @@
     along with GPUMD.  If not, see <https://www.gnu.org/licenses/>.
 */
 
-/*-----------------------------------------------------------------------------------------------100
-Calculate on-the-fly Common Neighbor Analysis (CNA) crystal structure counts
-  - Fixed-cutoff CNA: Faken and Jonsson, Comput. Mater. Sci. 2, 279-286 (1994).
+/*----------------------------------------------------------------------------80
+References:
+  - Fixed-cutoff CNA: Faken and Jónsson, Comput. Mater. Sci. 2, 279-286 (1994).
   - Adaptive CNA (a-CNA): Stukowski, Model. Simul. Mater. Sci. Eng. 20, 045021 (2012).
   - Extended diamond identification: Maras et al., Comput. Phys. Commun. 205, 13-21 (2016).
 
 Major contributors:
   Jian Cao: Initial implementation.
---------------------------------------------------------------------------------------------------*/
+------------------------------------------------------------------------------*/
 
 #include "cna.cuh"
 #include "force/neighbor.cuh"
 #include "integrate/integrate.cuh"
 #include "measure/parse_utilities.cuh"
+#include "measure/sample.cuh"
 #include "model/atom.cuh"
 #include "model/box.cuh"
 #include "model/group.cuh"
@@ -34,6 +35,7 @@ Major contributors:
 #include "utilities/error.cuh"
 #include "utilities/gpu_macro.cuh"
 #include "utilities/read_file.cuh"
+#include <algorithm>
 #include <cmath>
 #include <cstddef>
 #include <limits>
@@ -55,59 +57,8 @@ constexpr int NUM_BASE_PHASES = PHASE_ICO + 1;
 constexpr const char* PHASE_NAMES[NUM_DIAMOND_PHASES] = {
   "OTHER", "FCC", "HCP", "BCC", "ICO", "CUBIC_DIAMOND", "HEX_DIAMOND"};
 constexpr int MAX_CNA_NEIGHBORS = 14;
-constexpr double CNA_12_FACTOR = 1.2071067811865475;      // (1 + sqrt(2)) / 2
-constexpr double CNA_INV_SQRT3_HALF = 1.1547005383792517; // 2 / sqrt(3)
-// Cell storage grows with the cell count. Allow at least 2^24 cells, or 64 cells per atom.
-constexpr long long MIN_CELL_LIMIT = 1LL << 24;
-constexpr long long CELLS_PER_ATOM_LIMIT = 64;
-
-void prepare_cna_cell_grid(Box& box, const double cutoff, const int num_atoms, int num_bins[3])
-{
-  if (box.is_small_box(cutoff)) {
-    PRINT_INPUT_ERROR("The box has a thickness <= 2 CNA radial cutoffs in a periodic direction.\n"
-                      "Please increase the box size or reduce the CNA cutoff.");
-  }
-
-  const double cell_width = 0.5 * cutoff;
-  if (!std::isfinite(1.0 / cell_width)) {
-    PRINT_INPUT_ERROR("The CNA search cutoff is too small for cell binning.");
-  }
-
-  // Box::get_num_bins and find_cell_list use int dimensions, cell IDs, and cell counts.
-  // Check the grid before either helper converts or multiplies those dimensions.
-  constexpr int max_bins = std::numeric_limits<int>::max();
-  const long long atom_limit = CELLS_PER_ATOM_LIMIT * (num_atoms > 0 ? num_atoms : 1);
-  const long long cell_limit = atom_limit > MIN_CELL_LIMIT ? atom_limit : MIN_CELL_LIMIT;
-  const int max_cells = cell_limit < max_bins ? static_cast<int>(cell_limit) : max_bins;
-  const int periodic[3] = {box.pbc_x, box.pbc_y, box.pbc_z};
-  const double volume = box.get_volume();
-  int num_cells = 1;
-  for (int d = 0; d < 3; ++d) {
-    if (!periodic[d]) {
-      continue;
-    }
-    const double bins = std::floor((volume / box.get_area(d)) / cell_width);
-    // Leave room for the neighbor search's +2 offset before wrapping each index.
-    if (!(bins >= 1.0 && bins <= max_bins - 2) || static_cast<int>(bins) > max_cells / num_cells) {
-      PRINT_INPUT_ERROR("The CNA cell grid exceeds the supported number of bins.\n"
-                        "Please increase the CNA search cutoff.");
-    }
-    num_cells *= static_cast<int>(bins);
-  }
-
-  box.get_num_bins(cell_width, num_bins);
-  // The shared cell-ID routine uses these scales even for the single nonperiodic bin.
-  if (!box.pbc_x) {
-    box.thickness_x = 0.0;
-  }
-  if (!box.pbc_y) {
-    box.thickness_y = 0.0;
-  }
-  if (!box.pbc_z) {
-    box.thickness_z = 0.0;
-  }
-}
-
+constexpr double CNA_12_FACTOR = 1.2071067811865475;
+constexpr double CNA_INV_SQRT3_HALF = 1.1547005383792517;
 struct Vec3 {
   double x, y, z;
 };
@@ -119,11 +70,8 @@ struct Positions {
 };
 
 struct CellList {
-  const int* counts;
-  const int* offsets;
-  const int* atoms;
-  int nx, ny, nz;
-  double inverse_width;
+  Pair_Search pairs;
+  const int* global_id;
   double cutoff_sq;
 };
 
@@ -150,7 +98,6 @@ build_bond_graph(const Vec3* shell, const int size, const double cutoff_sq, unsi
 {
   for (int p = 0; p < size; ++p) {
     for (int q = p + 1; q < size; ++q) {
-      // Both vectors already refer to the same center and periodic image.
       if (norm_squared(difference(shell[p], shell[q])) <= cutoff_sq) {
         adjacency[p] |= 1u << q;
         adjacency[q] |= 1u << p;
@@ -159,8 +106,6 @@ build_bond_graph(const Vec3* shell, const int size, const double cutoff_sq, unsi
   }
 }
 
-// Return the number of bonds in the largest connected bond set among the common neighbors
-// when it identifies a 421, 422, 444, 555, or 666 signature, and 0 otherwise.
 __device__ __forceinline__ int common_neighbor_bond_signature(
   const unsigned int* adjacency,
   const unsigned int common,
@@ -183,16 +128,12 @@ __device__ __forceinline__ int common_neighbor_bond_signature(
     return 0;
   }
   if (expected_bonds == 2) {
-    // Two separate edges touch four vertices. A connected pair touches three.
     return __popc(bonded) == 4 ? 1 : 2;
   }
-  // A graph of fewer than six vertices with every degree equal to two is one cycle.
   if (all_degree_two && n_common < 6) {
     return expected_bonds;
   }
 
-  // For the 444, 555 and 666 signatures, all bonds must be in the same component.
-  // Isolated common neighbors do not contribute to that component.
   unsigned int reached = bonded & (0u - bonded);
   for (unsigned int frontier = reached; frontier;) {
     const int node = __ffs(frontier) - 1;
@@ -257,12 +198,6 @@ __device__ __forceinline__ int classify_14_shell(const Vec3* shell, const double
   return n_444 == 6 && n_666 == 8 ? PHASE_BCC : PHASE_OTHER;
 }
 
-__device__ __forceinline__ int offset_cell(const int cell, const int offset, const int bins)
-{
-  const int index = cell + offset;
-  return index < 0 ? index + bins : (index >= bins ? index - bins : index);
-}
-
 template <int Capacity, bool Sorted>
 __device__ __forceinline__ int find_neighbors(
   const Box& box,
@@ -272,67 +207,40 @@ __device__ __forceinline__ int find_neighbors(
   int (&ids)[Capacity],
   double (&distances_sq)[Capacity])
 {
-  int cx, cy, cz, cell_id;
-  find_cell_id(
-    box,
-    pos.x[center],
-    pos.y[center],
-    pos.z[center],
-    cells.inverse_width,
-    cells.nx,
-    cells.ny,
-    cells.nz,
-    cx,
-    cy,
-    cz,
-    cell_id);
-  int x_begin, x_end, y_begin, y_end, z_begin, z_end;
-  get_neighbor_cell_offset_range(box.pbc_x, cells.nx, x_begin, x_end);
-  get_neighbor_cell_offset_range(box.pbc_y, cells.ny, y_begin, y_end);
-  get_neighbor_cell_offset_range(box.pbc_z, cells.nz, z_begin, z_end);
-
+  if (cells.pairs.list.NN && center >= cells.pairs.list.num_rows)
+    return 0;
+  Pair_Row row(cells.pairs, box, pos.x[center], pos.y[center], pos.z[center]);
   int count = 0;
-  for (int z = z_begin; z < z_end; ++z) {
-    const int layer = cells.nx * cells.ny * offset_cell(cz, z, cells.nz);
-    for (int y = y_begin; y < y_end; ++y) {
-      const int row = layer + cells.nx * offset_cell(cy, y, cells.ny);
-      for (int x = x_begin; x < x_end; ++x) {
-        const int cell = row + offset_cell(cx, x, cells.nx);
-        const int offset = cells.offsets[cell];
-        for (int i = offset; i < offset + cells.counts[cell]; ++i) {
-          const int neighbor = cells.atoms[i];
-          if (neighbor == center) {
-            continue;
-          }
-          const double d2 = norm_squared(displacement(box, pos, center, neighbor));
-          if (!(d2 > 0.0 && d2 <= cells.cutoff_sq)) {
-            continue;
-          }
-          if (!Sorted) {
-            if (count == Capacity) {
-              return Capacity + 1;
-            }
-            ids[count++] = neighbor;
-            continue;
-          }
-
-          // Strict lexicographic order makes the result independent of cell-list fill order.
-          int rank = count;
-          while (rank > 0 && (d2 < distances_sq[rank - 1] ||
-                              (d2 == distances_sq[rank - 1] && neighbor < ids[rank - 1]))) {
-            --rank;
-          }
-          if (rank < Capacity) {
-            count += count < Capacity;
-            for (int j = count - 1; j > rank; --j) {
-              ids[j] = ids[j - 1];
-              distances_sq[j] = distances_sq[j - 1];
-            }
-            ids[rank] = neighbor;
-            distances_sq[rank] = d2;
-          }
-        }
+  for (int neighbor = row.next(cells.pairs, center); neighbor >= 0;
+       neighbor = row.next(cells.pairs, center)) {
+    if (neighbor == center) {
+      continue;
+    }
+    const double d2 = norm_squared(displacement(box, pos, center, neighbor));
+    if (!(d2 > 0.0 && d2 <= cells.cutoff_sq)) {
+      continue;
+    }
+    if (!Sorted) {
+      if (count == Capacity) {
+        return Capacity + 1;
       }
+      ids[count++] = neighbor;
+      continue;
+    }
+
+    int rank = count;
+    while (rank > 0 &&
+           comes_before(d2, neighbor, distances_sq[rank - 1], ids[rank - 1], cells.global_id)) {
+      --rank;
+    }
+    if (rank < Capacity) {
+      count += count < Capacity;
+      for (int j = count - 1; j > rank; --j) {
+        ids[j] = ids[j - 1];
+        distances_sq[j] = distances_sq[j - 1];
+      }
+      ids[rank] = neighbor;
+      distances_sq[rank] = d2;
     }
   }
   return count;
@@ -385,7 +293,6 @@ classify_diamond(const Box& box, const Positions pos, const int center, const in
       if (b == back) {
         continue;
       }
-      // Follow both minimum-image legs; rewrapping the sum would change the cage.
       const Vec3 second_leg = displacement(box, pos, neighbor, next[b]);
       const Vec3 second{
         first_leg.x + second_leg.x, first_leg.y + second_leg.y, first_leg.z + second_leg.z};
@@ -483,60 +390,41 @@ __global__ void gpu_compute_cna(
     atomicAdd(&phase_counts[threadIdx.x], counts[threadIdx.x]);
   }
 }
-} // namespace
+}
 
-void CNA::find_cna(
-  const int N,
-  const Box& box,
-  const GPU_Vector<double>& position,
-  const int num_selected,
-  const int* selected_atoms)
+void CNA::find_cna(int total, const Box& box, const Structure_Data& data, Workspace& work)
 {
+  const int N = data.type.size();
+  const int num_selected = data.count;
+  const int* selected_atoms = data.centers;
+  const auto& position = data.position;
+  auto& grid = data.cells;
   Box cell_box = box;
   int num_bins[3];
-  prepare_cna_cell_grid(cell_box, rc_, N, num_bins);
+  Structure_Cells::checked_grid(cell_box, rc_, total, num_bins, "CNA");
 
   const int num_phases = diamond_ ? NUM_DIAMOND_PHASES : NUM_BASE_PHASES;
-  CHECK(gpuMemset(phase_counts_.data(), 0, sizeof(int) * num_phases));
+  auto* counts = work.phase_counts.data();
+  CHECK(gpuMemset(counts, 0, sizeof(int) * num_phases));
   if (num_selected <= 0 || N <= 0) {
     return;
   }
 
-  const double cell_width = 0.5 * rc_;
-  find_cell_list(
-    N,
-    cell_width,
-    num_bins,
-    cell_box,
-    position,
-    cell_scan_,
-    cell_count_,
-    cell_count_sum_,
-    cell_contents_);
   const Positions pos{
     position.data(), position.data() + N, position.data() + 2 * static_cast<size_t>(N)};
-  const CellList cells{
-    cell_count_.data(),
-    cell_count_sum_.data(),
-    cell_contents_.data(),
-    num_bins[0],
-    num_bins[1],
-    num_bins[2],
-    1.0 / cell_width,
-    rc_ * rc_};
-
+  const CellList cells{grid.pairs(rc_, cell_box, position), grid.global_id, rc_ * rc_};
   const int blocks = (num_selected - 1) / 256 + 1;
   if (diamond_) {
-    gpu_find_nn4<<<(N - 1) / 256 + 1, 256>>>(N, cell_box, pos, cells, nn4_idx_.data());
+    gpu_find_nn4<<<(N - 1) / 256 + 1, 256>>>(N, cell_box, pos, cells, work.nn4_idx.data());
     GPU_CHECK_KERNEL
     gpu_compute_cna<true, true><<<blocks, 256>>>(
-      num_selected, selected_atoms, cell_box, pos, cells, nn4_idx_.data(), phase_counts_.data());
+      num_selected, selected_atoms, cell_box, pos, cells, work.nn4_idx.data(), counts);
   } else if (adaptive_) {
-    gpu_compute_cna<true, false><<<blocks, 256>>>(
-      num_selected, selected_atoms, cell_box, pos, cells, nullptr, phase_counts_.data());
+    gpu_compute_cna<true, false>
+      <<<blocks, 256>>>(num_selected, selected_atoms, cell_box, pos, cells, nullptr, counts);
   } else {
-    gpu_compute_cna<false, false><<<blocks, 256>>>(
-      num_selected, selected_atoms, cell_box, pos, cells, nullptr, phase_counts_.data());
+    gpu_compute_cna<false, false>
+      <<<blocks, 256>>>(num_selected, selected_atoms, cell_box, pos, cells, nullptr, counts);
   }
   GPU_CHECK_KERNEL
 }
@@ -550,21 +438,22 @@ void CNA::pre_run(
   Box& box,
   Force&)
 {
+  sample_structure(sampling_interval_, diamond_ ? 2 * rc_ : rc_);
   if (sampling_interval_ > number_of_steps) {
     PRINT_INPUT_ERROR("CNA sampling interval should not exceed the number of MD steps.\n");
   }
   Box cell_box = box;
   int num_bins[3];
-  prepare_cna_cell_grid(cell_box, rc_, atom.number_of_atoms, num_bins);
+  Structure_Cells::checked_grid(cell_box, rc_, atom.number_of_atoms, num_bins, "CNA");
 
   const int num_phases = diamond_ ? NUM_DIAMOND_PHASES : NUM_BASE_PHASES;
-  phase_counts_.resize(num_phases, 0);
-  cell_count_.resize(atom.number_of_atoms);
-  cell_count_sum_.resize(atom.number_of_atoms);
-  cell_contents_.resize(atom.number_of_atoms);
-
-  if (diamond_) {
-    nn4_idx_.resize(static_cast<size_t>(atom.number_of_atoms) * 4);
+  counts_.resize(num_phases);
+  work_.resize(local_count());
+  if (!distributed()) {
+    work_[0].phase_counts.resize(num_phases);
+    sample_->prepare_cells(atom.number_of_atoms);
+    if (diamond_)
+      work_[0].nn4_idx.resize(static_cast<size_t>(atom.number_of_atoms) * 4);
   }
 
   fid_ = my_fopen("cna.out", "a");
@@ -598,29 +487,28 @@ void CNA::end_of_step(
   GPU_Vector<double>&,
   Force&)
 {
-  if ((step + 1) % sampling_interval_ != 0) {
-    return;
-  }
-
-  int num_selected = atom.number_of_atoms;
-  const int* selected_atoms = nullptr;
-  if (grouping_method_ >= 0) {
-    num_selected = group[grouping_method_].cpu_size[group_id_];
-    selected_atoms =
-      group[grouping_method_].contents.data() + group[grouping_method_].cpu_size_sum[group_id_];
-  }
-
-  const auto& position =
-    is_pimd(integrate.get_type()) ? atom.position_beads[0] : atom.position_per_atom;
-  find_cna(atom.number_of_atoms, box, position, num_selected, selected_atoms);
-
   const int num_phases = diamond_ ? NUM_DIAMOND_PHASES : NUM_BASE_PHASES;
-  int h_counts[NUM_DIAMOND_PHASES];
-  phase_counts_.copy_to_host(h_counts);
+  std::fill(counts_.begin(), counts_.end(), 0);
+  for (auto local_atoms : get_local_atoms(atom)) {
+    if (!local_atoms.atom.number_of_atoms)
+      continue;
+    auto data = sample_->structure_data(
+      atom, box, local_atoms.index, Structure_Data::Indexed, is_pimd(integrate.get_type()));
+    data.select(group, grouping_method_, group_id_);
+    if (!data.count)
+      continue;
+    auto& work = work_[local_atoms.index];
+    if (!work.phase_counts.size())
+      work.phase_counts.resize(num_phases);
+    if (diamond_ && work.nn4_idx.size() < data.type.size() * 4)
+      work.nn4_idx.resize_reuse(data.type.size() * 4);
+    find_cna(atom.number_of_atoms, box, data, work);
+    data.collect(work.phase_counts, counts_, partial_);
+  }
 
   fprintf(fid_, "%d", step + 1);
   for (int p = 0; p < num_phases; ++p) {
-    fprintf(fid_, " %d", h_counts[p]);
+    fprintf(fid_, " %d", counts_[p]);
   }
   fprintf(fid_, "\n");
   fflush(fid_);
@@ -648,7 +536,7 @@ void CNA::parse(const std::vector<std::string>& tokens, const std::vector<Group>
     PRINT_INPUT_ERROR("compute_cna should have at least 2 parameters.\n");
   }
 
-  if (!is_valid_int(tokens[1].c_str(), &sampling_interval_)) {
+  if (!is_valid_int(tokens[1], &sampling_interval_)) {
     PRINT_INPUT_ERROR("sampling interval for compute_cna should be an integer.\n");
   }
   if (sampling_interval_ <= 0) {
@@ -666,7 +554,7 @@ void CNA::parse(const std::vector<std::string>& tokens, const std::vector<Group>
     if (num_param < 4) {
       PRINT_INPUT_ERROR("cutoff mode in compute_cna requires a cutoff distance.\n");
     }
-    if (!is_valid_real(tokens[3].c_str(), &rc_)) {
+    if (!is_valid_real(tokens[3], &rc_)) {
       PRINT_INPUT_ERROR("radial cutoff for compute_cna should be a number.\n");
     }
     if (rc_ <= 0.0) {
@@ -690,7 +578,7 @@ void CNA::parse(const std::vector<std::string>& tokens, const std::vector<Group>
       if (rc_max_set) {
         PRINT_INPUT_ERROR("Option 'rc_max' is specified more than once in compute_cna.\n");
       }
-      if (k + 1 >= num_param || !is_valid_real(tokens[k + 1].c_str(), &rc_)) {
+      if (k + 1 >= num_param || !is_valid_real(tokens[k + 1], &rc_)) {
         PRINT_INPUT_ERROR("rc_max for compute_cna should be a number.\n");
       }
       if (rc_ <= 0.0) {

@@ -11,12 +11,11 @@ Reference bands are included when supplied. The file is written after training o
 File format
 -----------
 
-The first header line lists the selected reference-band indices and their weights.
-The second header line names the data columns.
-For example, with ``band_range 2 5`` and unit weights::
+The header gives reference-band indices and weights, followed by the column names.
+For example, ``band_range 4 10`` with unit weights gives::
 
-  # band_weights 2:1 3:1 4:1
-  # structure kpoint kx ky kz nesk_0 nesk_1 nesk_2 ref_2 ref_3 ref_4
+  # band_weights 4:1 5:1 6:1 7:1 8:1 9:1
+  # structure kpoint kx ky kz nesk_0 nesk_1 nesk_2 nesk_3 nesk_4 nesk_5 ref_4 ref_5 ref_6 ref_7 ref_8 ref_9
 
 Let :math:`B` be the number of selected bands.
 Each subsequent row corresponds to one k-point and contains:

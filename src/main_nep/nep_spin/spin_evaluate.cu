@@ -24,7 +24,6 @@ Major contributors:
 #include "spin_parameters.cuh"
 #include "utilities/error.cuh"
 #include "utilities/gpu_macro.cuh"
-#include <algorithm>
 
 #include "spin_compile.cuh"
 #include "spin_training_kernels.cuh"
@@ -38,8 +37,7 @@ void NEP_Spin_Model::initialize_spin(Spin_Parameters& para, int N, int device_co
     para.number_of_variables_descriptor - para.number_of_variables_spin_projection;
   num_types_ = para.num_types;
   const auto& walls = para.spin_walls();
-  const bool has_wall =
-    std::any_of(walls.begin(), walls.end(), [](const Spin_Walls& wall) { return wall.enabled(); });
+  const bool has_wall = has_spin_wall(walls);
 
   for (int device_id = 0; device_id < device_count; ++device_id) {
     CHECK(gpuSetDevice(device_id));
@@ -87,36 +85,58 @@ void NEP_Spin_Model::initialize_spin(Spin_Parameters& para, int N, int device_co
   }
 }
 
-void NEP_Spin_Model::find_additional_descriptors(
-  Spin_Parameters& para, Dataset& dataset, int device_id)
+template <class Real>
+static void stage_spin_radial(int count, const float* projection, Real* radial)
 {
-  const int spin_channels = para.spin_n_max + 1;
-  auto& data = spin_data_[device_id];
-  auto& magnetic_data = magnetic(dataset);
-  const int plane_size = dataset.N * magnetic_data.max_NN_spin;
-  const float* projection = annmb_[device_id].c + spin_projection_offset_;
-  const int count = num_types_ * num_types_ * spin_channels * (para.spin_basis_size + 1);
-  const size_t edge_count = spin_descriptor_jit_ && para.spin_l_max == 2 && para.spin_order == 2
-                              ? size_t(2) * spin_channels * plane_size
-                              : 0;
-  auto stage_radial = [&](auto* radial) {
-    nep_spin::copy_spin_radial<<<(count + 127) / 128, 128>>>(count, projection, radial);
-    GPU_CHECK_KERNEL
-  };
-  if (data.wide_radial.size()) {
-    stage_radial(data.wide_radial.data());
-  } else {
-    if (data.radial_coefficients.size() < size_t(count) + edge_count)
-      data.radial_coefficients.resize(size_t(count) + edge_count);
-    stage_radial(data.radial_coefficients.data());
-  }
-  if (!spin_descriptor_jit_) {
-    auto launch = [&](auto layout, auto* radial, auto* output, int offset) {
+  nep_spin::copy_spin_radial<<<(count + 127) / 128, 128>>>(count, projection, radial);
+  GPU_CHECK_KERNEL
+}
+
+template <bool Force>
+struct NEP_Spin_Model::Spin_Launch {
+  const Spin_Parameters& para;
+  Dataset& dataset;
+  const Spin_Data& magnetic_data;
+  Spin_Workspace& data;
+  NEP_Data& work;
+  const float* projection;
+  int plane_size, struct_dim, num_types;
+
+  template <class Layout, class Real>
+  void launch(Layout layout, const Real* radial, Real* output, int offset) const
+  {
+    const int spin_channels = para.spin_n_max + 1;
+    if (Force) {
+      nep_spin::forces<<<(dataset.N * spin_channels + 63) / 64, 64>>>(
+        layout,
+        dataset.N,
+        struct_dim,
+        num_types,
+        para.spin_basis_size,
+        Box{},
+        dataset.type.data(),
+        data.spin_type_active.data(),
+        magnetic_data.r_spin.data(),
+        magnetic_data.spin.data(),
+        magnetic_data.NN_spin.data(),
+        magnetic_data.NL_spin.data(),
+        magnetic_data.r12_spin.data(),
+        plane_size,
+        data.spin_cutoff_pair.data(),
+        radial,
+        projection,
+        data.spin_moments.data(),
+        work.Fp.data(),
+        data.force.data(),
+        data.mforce.data(),
+        data.virial.data(),
+        true);
+    } else {
       nep_spin::descriptors<<<(dataset.N * spin_channels + 63) / 64, 64>>>(
         layout,
         dataset.N,
         offset,
-        num_types_,
+        num_types,
         para.spin_basis_size,
         Box{},
         dataset.type.data(),
@@ -132,18 +152,60 @@ void NEP_Spin_Model::find_additional_descriptors(
         projection,
         data.spin_moments.data(),
         output);
-    };
-    float* q = nep_data_[device_id].descriptors.data();
-    if (data.wide_spin_descriptors.size())
+    }
+  }
+
+  template <class Layout>
+  void operator()(Layout layout) const
+  {
+    launch(layout, data.radial_coefficients.data(), work.descriptors.data(), struct_dim);
+  }
+
+  void run() const
+  {
+    if (Force ? data.wide_radial.size() : data.wide_spin_descriptors.size()) {
       launch(
         nep_spin::WideLayout(data.spin_layout.view),
         data.wide_radial.data(),
         data.wide_spin_descriptors.data(),
         0);
-    else
-      nep_spin::launch_runtime_layout(data.spin_layout.view, [&](auto layout) {
-        launch(layout, data.radial_coefficients.data(), q, struct_dim_);
-      });
+    } else {
+      nep_spin::launch_runtime_layout(data.spin_layout.view, *this);
+    }
+  }
+};
+
+void NEP_Spin_Model::find_additional_descriptors(
+  Spin_Parameters& para, Dataset& dataset, int device_id)
+{
+  const int spin_channels = para.spin_n_max + 1;
+  auto& data = spin_data_[device_id];
+  auto& magnetic_data = magnetic(dataset);
+  const int plane_size = dataset.N * magnetic_data.max_NN_spin;
+  const float* projection = annmb_[device_id].c + spin_projection_offset_;
+  const int count = num_types_ * num_types_ * spin_channels * (para.spin_basis_size + 1);
+  const size_t edge_count = spin_descriptor_jit_ && para.spin_l_max == 2 && para.spin_order == 2
+                              ? size_t(2) * spin_channels * plane_size
+                              : 0;
+  if (data.wide_radial.size()) {
+    stage_spin_radial(count, projection, data.wide_radial.data());
+  } else {
+    if (data.radial_coefficients.size() < size_t(count) + edge_count)
+      data.radial_coefficients.resize(size_t(count) + edge_count);
+    stage_spin_radial(count, projection, data.radial_coefficients.data());
+  }
+  if (!spin_descriptor_jit_) {
+    const Spin_Launch<false> launch{
+      para,
+      dataset,
+      magnetic_data,
+      data,
+      nep_data_[device_id],
+      projection,
+      plane_size,
+      struct_dim_,
+      num_types_};
+    launch.run();
     GPU_CHECK_KERNEL
     return;
   }
@@ -193,7 +255,6 @@ void NEP_Spin_Model::initialize_additional_outputs(Dataset& dataset, int device_
 
 void NEP_Spin_Model::find_additional_force(Spin_Parameters& para, Dataset& dataset, int device_id)
 {
-  const int spin_channels = para.spin_n_max + 1;
   auto& data = spin_data_[device_id];
   auto& magnetic_data = magnetic(dataset);
   const int block_size = 128;
@@ -201,38 +262,17 @@ void NEP_Spin_Model::find_additional_force(Spin_Parameters& para, Dataset& datas
   const int plane_size = dataset.N * magnetic_data.max_NN_spin;
   const float* projection = annmb_[device_id].c + spin_projection_offset_;
   if (!spin_force_jit_) {
-    auto launch = [&](auto layout, auto* radial) {
-      nep_spin::forces<<<(dataset.N * spin_channels + 63) / 64, 64>>>(
-        layout,
-        dataset.N,
-        struct_dim_,
-        num_types_,
-        para.spin_basis_size,
-        Box{},
-        dataset.type.data(),
-        data.spin_type_active.data(),
-        magnetic_data.r_spin.data(),
-        magnetic_data.spin.data(),
-        magnetic_data.NN_spin.data(),
-        magnetic_data.NL_spin.data(),
-        magnetic_data.r12_spin.data(),
-        plane_size,
-        data.spin_cutoff_pair.data(),
-        radial,
-        projection,
-        data.spin_moments.data(),
-        nep_data_[device_id].Fp.data(),
-        data.force.data(),
-        data.mforce.data(),
-        data.virial.data(),
-        true);
-    };
-    if (data.wide_radial.size())
-      launch(nep_spin::WideLayout(data.spin_layout.view), data.wide_radial.data());
-    else
-      nep_spin::launch_runtime_layout(data.spin_layout.view, [&](auto layout) {
-        launch(layout, data.radial_coefficients.data());
-      });
+    const Spin_Launch<true> launch{
+      para,
+      dataset,
+      magnetic_data,
+      data,
+      nep_data_[device_id],
+      projection,
+      plane_size,
+      struct_dim_,
+      num_types_};
+    launch.run();
     add_spin_training_outputs<<<grid_size, block_size>>>(
       dataset.N,
       data.force.data(),

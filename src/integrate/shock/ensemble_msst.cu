@@ -14,8 +14,6 @@
 */
 
 /*----------------------------------------------------------------------------80
-The NVE ensemble integrator.
-
 Major contributors:
   Shuning Pan: Initial implementation.
 ------------------------------------------------------------------------------*/
@@ -27,7 +25,6 @@ namespace
 {
 static __global__ void gpu_get_vsum(const int N, const double* g_vector, double* g_scalar)
 {
-  //<<<1, 1024>>>
   int tid = threadIdx.x;
   int batch, n;
   int number_of_batches = (N - 1) / 1024 + 1;
@@ -65,12 +62,13 @@ static __global__ void gpu_msst_v(
   const int shock_direction,
   const double omega,
   const double* g_vsum,
+  double total_vsum,
   const double volume,
   double dthalf)
 {
   const int n = threadIdx.x + blockIdx.x * blockDim.x;
   if (n < N) {
-    const double vsum = g_vsum[0];
+    const double vsum = g_vsum ? g_vsum[0] : total_vsum;
     double mass = g_mass[n];
     double mass_inv = 1.0 / mass;
     double C[3] = {g_f[n] * mass_inv, g_f[n + N] * mass_inv, g_f[n + 2 * N] * mass_inv};
@@ -99,12 +97,11 @@ gpu_remap(const int N, const double dilation, double* g_position, double* g_velo
     g_velocity[n] = g_velocity[n] * dilation;
   }
 }
-} // namespace
+}
 
 Ensemble_MSST::Ensemble_MSST(const std::vector<std::string>& tokens)
 {
   const int num_params = tokens.size();
-  // the first 2 keywords must be <direction> <vs>
   if (num_params < 4) {
     PRINT_INPUT_ERROR("ensemble msst requires a direction and a shock velocity.");
   }
@@ -183,14 +180,12 @@ Ensemble_MSST::Ensemble_MSST(const std::vector<std::string>& tokens)
     mu);
   vs *= 0.01;
   vs *= TIME_UNIT_CONVERSION;
-  gpu_vsum.resize(1);
 }
 
 void Ensemble_MSST::find_thermo(
   const Box& box, const std::vector<Group>& group, const Atom& atom, GPU_Vector<double>& thermo)
 {
-  Ensemble::find_thermo(box.get_volume(), group, atom, thermo);
-  thermo.copy_to_host(thermo_cpu.data());
+  Ensemble::find_thermo(box.get_volume(), group, atom, thermo, thermo_cpu.data(), 8);
   ke = 1.5 * kB * N * thermo_cpu[0];
   etotal = ke + thermo_cpu[1];
   vol = box.get_volume();
@@ -210,7 +205,13 @@ void Ensemble_MSST::init(
   N = atom.number_of_atoms;
   dthalf = initial_time_step / 2;
   thermo_cpu.resize(thermo.size());
-  gpu_v_backup.resize(atom.cpu_velocity_per_atom.size());
+  const auto atoms = get_local_atoms(atom);
+  gpu_vsum.resize(atoms.size());
+  gpu_v_backup.resize(atoms.size());
+  for (auto local_atoms : atoms) {
+    const int p = local_atoms.index;
+    gpu_vsum[p].resize(1);
+  }
   find_thermo(box, group, atom, thermo);
   if (!v0_given)
     v0 = vol;
@@ -220,20 +221,29 @@ void Ensemble_MSST::init(
     p0 = p_current;
   printf("    MSST V0: %g A^3, E0: %g eV, P0: %g GPa\n", v0, e0, p0 * PRESSURE_UNIT_CONVERSION);
 
-  // compute total mass
   for (const double mass : atom.cpu_mass)
     total_mass += mass;
 
   omega = -sqrt(tscale * total_mass / qmass * ke);
 
-  scale_velocity_global(sqrt(1.0 - tscale), atom.velocity_per_atom);
+  scale_velocity_global(sqrt(1.0 - tscale), atom);
 
   printf("    Initial strain rate %f, reduce temperature by %f\n", omega / v0, tscale);
 }
 
-void Ensemble_MSST::get_vsum(const Atom& atom)
+void Ensemble_MSST::get_vsum(Atom& atom)
 {
-  gpu_get_vsum<<<1, 1024>>>(N, atom.velocity_per_atom.data(), gpu_vsum.data());
+  const auto atoms = get_local_atoms(atom);
+  for (auto local_atoms : atoms) {
+    const int n = local_atoms.atom.number_of_atoms;
+    if (!n)
+      continue;
+    gpu_get_vsum<<<1, 1024, 0, local_atoms.stream>>>(
+      n, local_atoms.atom.velocity_per_atom.data(), gpu_vsum[local_atoms.index].data());
+    GPU_CHECK_KERNEL
+  }
+  if (atoms.size() > 1)
+    atoms.reduce_sum(gpu_vsum.data(), &total_vsum, 1);
 }
 
 void Ensemble_MSST::remap(const double dilation, Box& box, Atom& atom)
@@ -241,12 +251,17 @@ void Ensemble_MSST::remap(const double dilation, Box& box, Atom& atom)
   box.cpu_h[shock_direction * 4] *= dilation;
   box.get_inverse();
 
-  gpu_remap<<<(N - 1) / 128 + 1, 128>>>(
-    N,
-    dilation,
-    atom.position_per_atom.data() + shock_direction * N,
-    atom.velocity_per_atom.data() + shock_direction * N);
-  GPU_CHECK_KERNEL
+  for (auto local_atoms : get_local_atoms(atom)) {
+    const int n = local_atoms.atom.number_of_atoms;
+    if (!n)
+      continue;
+    gpu_remap<<<(n - 1) / 128 + 1, 128, 0, local_atoms.stream>>>(
+      n,
+      dilation,
+      local_atoms.atom.position_per_atom.data() + shock_direction * n,
+      local_atoms.atom.velocity_per_atom.data() + shock_direction * n);
+    GPU_CHECK_KERNEL
+  }
 }
 
 void Ensemble_MSST::get_conserved(
@@ -254,12 +269,10 @@ void Ensemble_MSST::get_conserved(
 {
   find_thermo(box, group, atom, thermo);
 
-  // compute msst energy
   e_msst = 0.5 * qmass * omega * omega / total_mass;
   e_msst -= 0.5 * total_mass * vs * vs * (1.0 - vol / v0) * (1.0 - vol / v0);
   e_msst -= p0 * (v0 - vol);
 
-  // conserved quantity
   e_conserved = etotal + e_msst;
 
   dhugo = (0.5 * (p_current + p0) * (v0 - vol)) + e0 - etotal;
@@ -272,16 +285,13 @@ void Ensemble_MSST::get_conserved(
 
 void Ensemble_MSST::get_omega()
 {
-  // propagate the time derivative of the volume 1/2 step at fixed vol, r, rdot
   double p_msst = vs * vs * total_mass * (v0 - vol) / (v0 * v0);
   double A = total_mass * (p_current - p0 - p_msst) / qmass;
   double B = total_mass * mu / (qmass * vol);
 
-  // prevent blow-up of the volume
   if (vol > v0 && A > 0.0)
     A = -A;
 
-  // use Taylor expansion to avoid singularity at B = 0
   if (B * dthalf > 1.0e-06)
     omega = (omega + A * (exp(B * dthalf) - 1.0) / B) * exp(-B * dthalf);
   else
@@ -290,18 +300,26 @@ void Ensemble_MSST::get_omega()
 
 void Ensemble_MSST::msst_v(Atom& atom)
 {
-  // propagate particle velocities 1/2 step
-  gpu_msst_v<<<(N - 1) / 128 + 1, 128>>>(
-    N,
-    atom.force_per_atom.data(),
-    atom.velocity_per_atom.data(),
-    atom.mass.data(),
-    mu,
-    shock_direction,
-    omega,
-    gpu_vsum.data(),
-    vol,
-    dthalf);
+  const auto atoms = get_local_atoms(atom);
+  for (auto local_atoms : atoms) {
+    const int p = local_atoms.index;
+    const int n = local_atoms.atom.number_of_atoms;
+    if (!n)
+      continue;
+    gpu_msst_v<<<(n - 1) / 128 + 1, 128, 0, local_atoms.stream>>>(
+      n,
+      local_atoms.atom.force_per_atom.data(),
+      local_atoms.atom.velocity_per_atom.data(),
+      local_atoms.atom.mass.data(),
+      mu,
+      shock_direction,
+      omega,
+      atoms.size() > 1 ? nullptr : gpu_vsum[p].data(),
+      total_vsum,
+      vol,
+      dthalf);
+    GPU_CHECK_KERNEL
+  }
 }
 
 void Ensemble_MSST::initialize_run(const double time_step, Atom&, Box&, const std::vector<Group>&)
@@ -320,6 +338,24 @@ void Ensemble_MSST::initialize_before_first_step(
   init(box, group, atom, thermo);
 }
 
+void Ensemble_MSST::save_velocity(Atom& atom, bool restore)
+{
+  for (auto local_atoms : get_local_atoms(atom)) {
+    const int p = local_atoms.index;
+    auto& v = local_atoms.atom.velocity_per_atom;
+    if (!v.size())
+      continue;
+    auto& backup = gpu_v_backup[p];
+    if (backup.size() != v.size())
+      backup.resize(v.size());
+    if (restore) {
+      v.copy_from_device_async(backup.data(), local_atoms.stream);
+    } else {
+      backup.copy_from_device_async(v.data(), local_atoms.stream);
+    }
+  }
+}
+
 void Ensemble_MSST::compute1(
   const double,
   const int step,
@@ -333,38 +369,23 @@ void Ensemble_MSST::compute1(
   get_omega();
 
   get_vsum(atom);
-  CHECK(gpuMemcpy(
-    gpu_v_backup.data(),
-    atom.velocity_per_atom.data(),
-    sizeof(double) * gpu_v_backup.size(),
-    gpuMemcpyDeviceToDevice));
+  save_velocity(atom, false);
 
-  // propagate velocity sum 1/2 step by temporarily propagating the velocities
   msst_v(atom);
   get_vsum(atom);
 
-  // reset the velocities
-  CHECK(gpuMemcpy(
-    atom.velocity_per_atom.data(),
-    gpu_v_backup.data(),
-    sizeof(double) * gpu_v_backup.size(),
-    gpuMemcpyDeviceToDevice));
+  save_velocity(atom, true);
 
-  // propagate velocities 1/2 step using the new velocity sum
   msst_v(atom);
 
-  // propagate the volume 1/2 step
   double vol1 = vol + omega * dthalf;
 
-  // rescale positions and change box size
   remap(vol1 / vol, box, atom);
 
   velocity_verlet_x(initial_time_step, group, atom);
 
-  // propagate the volume 1/2 step
   double vol2 = vol1 + omega * dthalf;
 
-  // rescale positions and change box size
   remap(vol2 / vol1, box, atom);
 
   int output_interval = number_of_steps / 10;

@@ -24,7 +24,14 @@ Default
 
 ``seed 2024``
 
+Examples
+--------
+
+::
+
+  seed 42
+
 Notes
 -----
 
-For reproducible comparisons, keep the seed, input data, training settings, executable, and execution environment fixed.
+None.

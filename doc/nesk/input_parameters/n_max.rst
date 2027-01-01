@@ -25,3 +25,15 @@ Default
 -------
 
 ``n_max 6 6``
+
+Examples
+--------
+
+::
+
+  n_max 8 4
+
+Notes
+-----
+
+None.

@@ -19,6 +19,8 @@ Major contributors:
 ------------------------------------------------------------------------------*/
 
 #include "hnemd_force.cuh"
+#include "measure/transport/reduction.cuh"
+#include "transport_buffer.cuh"
 #include "utilities/error.cuh"
 #include "utilities/gpu_macro.cuh"
 #include <cmath>
@@ -58,77 +60,17 @@ static __global__ void gpu_add_hnemd_force(
   }
 }
 
-static __global__ void gpu_sum_force(int N, double* g_fx, double* g_fy, double* g_fz, double* g_f)
-{
-  int tid = threadIdx.x;
-  int bid = blockIdx.x;
-  int number_of_batches = (N - 1) / 1024 + 1;
-  __shared__ double s_f[1024];
-  double f = 0.0;
-
-  switch (bid) {
-    case 0:
-      for (int batch = 0; batch < number_of_batches; ++batch) {
-        int n = tid + batch * 1024;
-        if (n < N)
-          f += g_fx[n];
-      }
-      break;
-    case 1:
-      for (int batch = 0; batch < number_of_batches; ++batch) {
-        int n = tid + batch * 1024;
-        if (n < N)
-          f += g_fy[n];
-      }
-      break;
-    case 2:
-      for (int batch = 0; batch < number_of_batches; ++batch) {
-        int n = tid + batch * 1024;
-        if (n < N)
-          f += g_fz[n];
-      }
-      break;
-  }
-  s_f[tid] = f;
-  __syncthreads();
-
-  for (int offset = blockDim.x >> 1; offset > 0; offset >>= 1) {
-    if (tid < offset) {
-      s_f[tid] += s_f[tid + offset];
-    }
-    __syncthreads();
-  }
-
-  if (tid == 0) {
-    g_f[bid] = s_f[0];
-  }
-}
-
-static __global__ void
-gpu_correct_force(int N, double one_over_N, double* g_fx, double* g_fy, double* g_fz, double* g_f)
-{
-  int i = blockIdx.x * blockDim.x + threadIdx.x;
-  if (i < N) {
-    g_fx[i] -= g_f[0] * one_over_N;
-    g_fy[i] -= g_f[1] * one_over_N;
-    g_fz[i] -= g_f[2] * one_over_N;
-  }
-}
-
-void apply_hnemd_force(
+static void add_hnemd_force(
   const int number_of_atoms,
   const double fe_x,
   const double fe_y,
   const double fe_z,
   GPU_Vector<double>& virial_per_atom,
   GPU_Vector<double>& force_per_atom,
-  GPU_Vector<double>& force_sum)
+  GPU_Vector<double>& force_sum,
+  gpuStream_t stream)
 {
-  // the virial tensor:
-  // xx xy xz    0 3 4
-  // yx yy yz    6 1 5
-  // zx zy zz    7 8 2
-  gpu_add_hnemd_force<<<(number_of_atoms - 1) / 128 + 1, 128>>>(
+  gpu_add_hnemd_force<<<(number_of_atoms - 1) / 128 + 1, 128, 0, stream>>>(
     number_of_atoms,
     fe_x,
     fe_y,
@@ -146,20 +88,35 @@ void apply_hnemd_force(
     force_per_atom.data() + number_of_atoms,
     force_per_atom.data() + 2 * number_of_atoms);
 
-  gpu_sum_force<<<3, 1024>>>(
-    number_of_atoms,
-    force_per_atom.data(),
-    force_per_atom.data() + number_of_atoms,
-    force_per_atom.data() + 2 * number_of_atoms,
-    force_sum.data());
-  GPU_CHECK_KERNEL
+  sum_components(number_of_atoms, 3, force_per_atom.data(), force_sum.data(), 1, stream);
+}
 
-  gpu_correct_force<<<(number_of_atoms - 1) / 128 + 1, 128>>>(
-    number_of_atoms,
-    1.0 / number_of_atoms,
-    force_per_atom.data(),
-    force_per_atom.data() + number_of_atoms,
-    force_per_atom.data() + 2 * number_of_atoms,
-    force_sum.data());
-  GPU_CHECK_KERNEL
+void apply_hnemd_force(
+  const Local_Atom_Range& atoms, double fe_x, double fe_y, double fe_z, TransportBuffer& force_sum)
+{
+  for (const auto& local_atoms : atoms) {
+    auto& atom_data = local_atoms.atom;
+    if (!atom_data.number_of_atoms)
+      continue;
+    add_hnemd_force(
+      atom_data.number_of_atoms,
+      fe_x,
+      fe_y,
+      fe_z,
+      atom_data.virial_per_atom,
+      atom_data.force_per_atom,
+      force_sum[local_atoms.index],
+      local_atoms.stream);
+  }
+  force_sum.sum_to_all(atoms);
+  for (const auto& local_atoms : atoms) {
+    auto& atom_data = local_atoms.atom;
+    if (atom_data.number_of_atoms)
+      remove_mean_force(
+        atom_data.number_of_atoms,
+        atoms.number_of_atoms(),
+        atom_data.force_per_atom.data(),
+        force_sum[local_atoms.index].data(),
+        local_atoms.stream);
+  }
 }

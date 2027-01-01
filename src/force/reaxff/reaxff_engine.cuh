@@ -27,6 +27,8 @@ Major contributors:
 #include "reaxff_types.cuh"
 #include "utilities/gpu_vector.cuh"
 
+struct Force_Input;
+
 namespace reaxff
 {
 
@@ -41,14 +43,8 @@ public:
     const std::vector<float>& init_charges);
   ~ReaxFFEngine() = default;
 
-  void compute(
-    const int N,
-    Box& box,
-    const GPU_Vector<int>& type,
-    const GPU_Vector<double>& position,
-    GPU_Vector<double>& potential,
-    GPU_Vector<double>& force,
-    GPU_Vector<double>& virial);
+  void compute(const Force_Input& input);
+  void reset_state() { qeq_hist_count_ = 0; }
 
   GPU_Vector<float>& get_charge_reference() { return charge_float_; }
 
@@ -58,7 +54,6 @@ private:
   bool has_torsions_ = true;
   bool has_hbonds_ = true;
 
-  ForceFieldTyped<real> ff_typed_;
   DeviceParamsT<real> d_params_{};
 
   GPU_Vector<SingleBodyParamsT<real>> d_sbp_;
@@ -93,8 +88,7 @@ private:
   GPU_Vector<real> qeq_H_diag_inv_;
   GPU_Vector<real> qeq_s_;
   GPU_Vector<real> qeq_t_;
-  GPU_Vector<real> qeq_s_hist_;
-  GPU_Vector<real> qeq_t_hist_;
+  GPU_Vector<real> qeq_history_;
   GPU_Vector<real> qeq_r_s_;
   GPU_Vector<real> qeq_r_t_;
   GPU_Vector<real> qeq_d_s_;
@@ -106,37 +100,16 @@ private:
   GPU_Vector<double> qeq_scalars_;
   int qeq_hist_count_ = 0;
 
-  void upload_parameters();
-  void allocate_buffers(int num_atoms);
-
-  void solve_qeq(
-    Box& box,
-    const GPU_Vector<int>& type,
-    const GPU_Vector<double>& position,
-    const GPU_Vector<int>& NN,
-    const GPU_Vector<int>& NL);
-
-  void compute_bond_orders(
-    Box& box,
-    const GPU_Vector<int>& type,
-    const GPU_Vector<double>& position,
-    const GPU_Vector<int>& NN,
-    const GPU_Vector<int>& NL);
-
-  void
-  compute_bonded_terms(Box& box, const GPU_Vector<int>& type, const GPU_Vector<double>& position);
-
-  void compute_bond_order_forces();
-
-  void compute_nonbonded_and_flush(
-    Box& box,
-    const GPU_Vector<int>& type,
-    const GPU_Vector<double>& position,
-    const GPU_Vector<int>& NN,
-    const GPU_Vector<int>& NL,
-    GPU_Vector<double>& potential,
-    GPU_Vector<double>& force,
-    GPU_Vector<double>& virial);
+  void upload_parameters(const ForceFieldTyped<real>& ff);
+  void initialize_buffers(int num_atoms, gpuStream_t stream);
+  void clear_properties(gpuStream_t stream);
+  void solve_qeq(const Force_Domain& domain, const Candidate_List& candidates);
+  void compute_bond_orders(const Force_Domain& domain, const Candidate_List& candidates);
+  void correct_bond_orders(const Force_Domain& domain);
+  void compute_bonded_terms(const Force_Domain& domain);
+  void compute_bond_order_forces(const Force_Domain& domain);
+  void compute_bond_forces(const Force_Domain& domain);
+  void compute_nonbonded_and_flush(const Force_Domain& domain, const Candidate_List& candidates);
 };
 
-} // namespace reaxff
+}

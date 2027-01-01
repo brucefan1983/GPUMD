@@ -5,7 +5,7 @@
 ``lambda_f``
 ================
 
-This keyword sets the weight :math:`\lambda_f` of the loss term associated with the **forces** in the :ref:`loss function <nep_loss_function>`.
+Set the weight of the force-component RMSE in the :ref:`training loss <nep_loss_function>`.
 
 Syntax
 ------
@@ -17,7 +17,7 @@ Syntax
 Parameters
 ----------
 
-Here, ``<weight>`` represents :math:`\lambda_f`, which must satisfy :math:`\lambda_f \geq 0` and defaults to :math:`\lambda_f = 2.0`.
+For energy models, give a non-negative weight (default 2).
 
 Output
 ------

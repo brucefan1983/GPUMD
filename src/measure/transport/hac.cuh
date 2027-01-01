@@ -15,6 +15,7 @@
 
 #pragma once
 #include "measure/action.cuh"
+#include "transport_buffer.cuh"
 #include "utilities/gpu_vector.cuh"
 
 class HAC : public Action
@@ -22,10 +23,9 @@ class HAC : public Action
 public:
   HAC(const std::vector<std::string>& tokens);
 
-  int compute = 0;
-  int sample_interval; // sample interval for heat current
-  int Nc;              // number of correlation points
-  int output_interval; // only output Nc/output_interval data
+  int sample_interval;
+  int Nc;
+  int output_interval;
 
   void pre_run(
     const int number_of_steps,
@@ -57,5 +57,5 @@ public:
   void parse(const std::vector<std::string>& tokens);
 
 private:
-  GPU_Vector<double> heat_all_;
+  TransportBuffer heat_all_;
 };

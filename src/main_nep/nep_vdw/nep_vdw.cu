@@ -14,10 +14,10 @@
 */
 
 /*----------------------------------------------------------------------------80
-The neuroevolution potential (NEP)
-Ref: Zheyong Fan et al., Neuroevolution machine learning potentials:
+Reference for the underlying NEP model:
+Zheyong Fan et al., Neuroevolution machine learning potentials:
 Combining high accuracy and low cost in atomistic simulations and application to
-heat transport, Phys. Rev. B. 104, 104309 (2021).
+heat transport, Phys. Rev. B 104, 104309 (2021).
 
 Major contributors:
   Zheyong Fan: Initial implementation.
@@ -70,7 +70,7 @@ static __global__ void find_descriptors_radial(
       int t2 = g_type[n2];
       float rc = (paramb.rc_radial[t1] + paramb.rc_radial[t2]) * 0.5f;
       float rcinv = 1.0f / rc;
-      find_fc(rc, rcinv, d12, fc12);
+      find_fc(rc, rcinv, d12, fc12, paramb.smooth_cutoff);
 
       float fn12[MAX_NUM_N];
       find_fn(paramb.basis_size_radial, rcinv, d12, fc12, fn12);
@@ -124,7 +124,7 @@ static __global__ void find_descriptors_angular(
         int t2 = g_type[n2];
         float rc = (paramb.rc_angular[t1] + paramb.rc_angular[t2]) * 0.5f;
         float rcinv = 1.0f / rc;
-        find_fc(rc, rcinv, d12, fc12);
+        find_fc(rc, rcinv, d12, fc12, paramb.smooth_cutoff);
         float fn12[MAX_NUM_N];
         find_fn(paramb.basis_size_angular, rcinv, d12, fc12, fn12);
         float gn12 = 0.0f;
@@ -188,6 +188,7 @@ void NEP_VDW::initialize_model(const NEP_Energy_Parameters& para)
   paramb_.n_max_radial = para.n_max_radial;
   paramb_.n_max_angular = para.n_max_angular;
   paramb_.L_max = para.L_max;
+  paramb_.smooth_cutoff = para.smooth_cutoff;
   paramb_.has_q_222 = para.has_q_222;
   paramb_.has_q_1111 = para.has_q_1111;
   paramb_.has_q_112 = para.has_q_112;
@@ -236,7 +237,7 @@ NEP_Compile_Config make_compile_config(const NEP_Energy_Parameters& para, const 
     make_nep_compile_array(std::vector<float>(c6_ref_sqrt, c6_ref_sqrt + para.num_types)) + ";\n";
   return config;
 }
-} // namespace
+}
 
 NEP_VDW::Compiled_Kernel::Compiled_Kernel(const NEP_Compile_Config& config) : library(config)
 {
@@ -382,12 +383,10 @@ static __global__ void apply_ann_vdw(
   if (n1 < N) {
     int type = g_type[n1];
 
-    // get descriptors
     float q[MAX_DIM] = {0.0f};
     for (int d = 0; d < annmb.dim; ++d) {
       q[d] = g_descriptors[n1 + d * N] * g_q_scaler[d];
     }
-    // get energy, C6, and their gradients
     float F = 0.0f, Fp[MAX_DIM] = {0.0f};
     float C6 = 0.0f;
     float C6_derivative[MAX_DIM] = {0.0f};
@@ -457,7 +456,7 @@ static __global__ void find_force_radial(
       float fc12, fcp12;
       float rc = (paramb.rc_radial[t1] + paramb.rc_radial[t2]) * 0.5f;
       float rcinv = 1.0f / rc;
-      find_fc_and_fcp(rc, rcinv, d12, fc12, fcp12);
+      find_fc_and_fcp(rc, rcinv, d12, fc12, fcp12, paramb.smooth_cutoff);
       float fn12[MAX_NUM_N];
       float fnp12[MAX_NUM_N];
       float f12[3] = {0.0f};
@@ -555,7 +554,7 @@ static __global__ void find_force_angular(
       int t2 = g_type[n2];
       float rc = (paramb.rc_angular[t1] + paramb.rc_angular[t2]) * 0.5f;
       float rcinv = 1.0f / rc;
-      find_fc_and_fcp(rc, rcinv, d12, fc12, fcp12);
+      find_fc_and_fcp(rc, rcinv, d12, fc12, fcp12, paramb.smooth_cutoff);
       float f12[3] = {0.0f};
 
       float fn12[MAX_NUM_N];
@@ -643,7 +642,7 @@ static __global__ void find_k_and_G(
   float* g_G_vdw,
   float* g_G_vdw_virial)
 {
-  int nc = threadIdx.x + blockIdx.x * blockDim.x; // structure index
+  int nc = threadIdx.x + blockIdx.x * blockDim.x;
   if (nc < Nc) {
     if (!g_pbc[nc]) {
       if (g_kpoint_count != nullptr) {
@@ -697,7 +696,6 @@ static __global__ void find_k_and_G(
               g_kz[nc_nk] = kz;
               const float sqrt_pi = 1.77245385f;
               if (ksq == 0.0f) {
-                // k=0 occurs once, unlike each nonzero +/-k pair.
                 g_G_vdw[nc_nk] = -abs(two_pi_over_det) * sqrt_pi * alpha * alpha * alpha / 12.0f;
                 g_G_vdw_virial[nc_nk] = 0.0f;
               } else {
@@ -728,7 +726,6 @@ void NEP_VDW::prepare_kpoints(Dataset& dataset, int device_id)
 {
   NEP_VDW_Data& data = nep_data_[device_id];
 
-  // Training datasets and their boxes are immutable after construction.
   if (data.kpoint_dataset == &dataset) {
     return;
   }
@@ -1013,7 +1010,6 @@ void NEP_VDW::find_force(
 
     evaluate_ann(ann, data, storage, para.q_scaler_gpu[device_id].data());
 
-    // Long range: reciprocal-space Ewald for PPP and direct summation for FFF.
     prepare_kpoints(data, device_id);
 
     compute_nep_structure_factor(
@@ -1106,7 +1102,7 @@ private:
     print_nep_boundaries(structures);
   }
 };
-} // namespace
+}
 
 NEP_VDW::NEP_VDW(const ParameterInput& input) : model_parameters_(new NEP_Energy_Parameters)
 {
@@ -1186,7 +1182,6 @@ void NEP_VDW::report_error(const TrainingReport& report)
   Dataset& train_data = training_->train_set[report.batch][0];
   NEP_Energy_Error train =
     energy_loss_.get_error(para, train_data, energy_difference_, true, report.batch);
-  // Correct the last bias parameter in the energy network before evaluating the test set.
   report.parameters[para.number_of_variables_ann - 1] += train.energy_shift;
   NEP_Energy_Error test;
   if (training_->has_test_set) {

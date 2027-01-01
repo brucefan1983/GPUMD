@@ -25,10 +25,10 @@
 #include <memory>
 
 struct TNEP_Data {
-  GPU_Vector<float> descriptors; // descriptors
-  GPU_Vector<float> Fp;          // gradient of descriptors
+  GPU_Vector<float> descriptors;
+  GPU_Vector<float> Fp;
   GPU_Vector<float> sum_fxyz;
-  GPU_Vector<float> parameters; // parameters to be optimized
+  GPU_Vector<float> parameters;
 };
 
 class TNEP_Parameters : public NEP_Parameters
@@ -50,13 +50,14 @@ class TNEP : public Potential
 {
 public:
   struct ParaMB {
-    float rc_radial[NUM_ELEMENTS];  // radial cutoff
-    float rc_angular[NUM_ELEMENTS]; // angular cutoff
+    float rc_radial[NUM_ELEMENTS];
+    float rc_angular[NUM_ELEMENTS];
+    int smooth_cutoff = 1;
     int basis_size_radial = 0;
     int basis_size_angular = 0;
-    int n_max_radial = 0;  // n_radial = 0, 1, 2, ..., n_max_radial
-    int n_max_angular = 0; // n_angular = 0, 1, 2, ..., n_max_angular
-    int L_max = 0;         // l = 1, 2, ..., L_max
+    int n_max_radial = 0;
+    int n_max_angular = 0;
+    int L_max = 0;
     int dim_angular;
     int has_q_222;
     int has_q_1111;
@@ -70,16 +71,13 @@ public:
   };
 
   struct ANN {
-    int dim = 0;                   // dimension of the descriptor
-    int num_neurons1 = 0;          // number of neurons in the hidden layer
-    int one_ann_no_bias = 0;       // number of parameters in the ANN without bias
-    const float* wb[NUM_ELEMENTS]; // weight from the input layer to the hidden layer for dipole
-    const float* b;                // bias for the output layer for dipole
-    // for the scalar part of polarizability
-    const float*
-      wb_pol[NUM_ELEMENTS]; // weight from the input layer to the hidden layer for polarizability
-    const float* b_pol;     // bias for the output layer for polarizability
-    // for elements in descriptor
+    int dim = 0;
+    int num_neurons1 = 0;
+    int one_ann_no_bias = 0;
+    const float* wb[NUM_ELEMENTS];
+    const float* b;
+    const float* wb_pol[NUM_ELEMENTS];
+    const float* b_pol;
     const float* c;
   };
 
@@ -188,7 +186,6 @@ private:
   void initialize_compiled_kernel(const TNEP_Parameters& para);
   void bind_parameters(const TNEP_Parameters& para, const float* parameters, ANN& ann);
 
-  // Evaluation stages use the device selected by find_force().
   void compute_descriptors(
     const ANN& ann, const Dataset& dataset, const NEP_Neighbor& neighbor, TNEP_Data& data);
   void evaluate_ann(

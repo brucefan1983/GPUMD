@@ -29,8 +29,8 @@ void calculate_nep_model_parameters(
 {
   para.ann_count = ann_count;
   para.global_parameters = global_parameters;
-  para.dim_radial = para.n_max_radial + 1;                  // 2-body descriptors q^i_n
-  para.dim_angular = (para.n_max_angular + 1) * para.L_max; // 3-body descriptors q^i_nl
+  para.dim_radial = para.n_max_radial + 1;
+  para.dim_angular = (para.n_max_angular + 1) * para.L_max;
   if (para.has_q_222) {
     para.dim_angular += para.n_max_angular + 1;
   }

@@ -21,21 +21,30 @@ Parameters
 
 * ``interval_thermo`` and ``interval_exyz`` are the output intervals in MD steps for the thermodynamic and extended XYZ files, respectively.
 * Set ``has_velocity`` and ``has_force`` to 1 to include velocities and forces, respectively, in the extended XYZ files. Set a flag to 0 to omit that quantity.
-* ``nep2``, ``nep3``, ... are the optional filenames of up to 27 auxiliary NEP energy models.
+* ``nep2``, ``nep3``, ... are optional filenames of auxiliary NEP energy models.
   Each must cover the active species. GPUMD matches elements by symbol.
+
+.. _observer_out:
+.. _observer_xyz:
 
 Output
 ------
 
-Whenever either output is due, GPUMD evaluates every model at the current positions and cell.
-With just the main model, it writes :ref:`observer.out <observer_out>` and :ref:`observer.xyz <observer_xyz>`.
-With auxiliary models, GPUMD writes the results of the main model to ``observer0.out`` and ``observer0.xyz``.
-The auxiliary models are numbered from 1 in the order listed on the ``dump_observer`` line.
+.. index::
+   single: observer.out (output file)
+   single: observer.xyz (output file)
 
-The energy, virial and forces in each file are those of the respective potential alone.
-The `stress` field in the extended XYZ files holds the pressure tensor in eV/Å³, which adds the kinetic contribution of the velocities to the virial of the respective potential.
-The forces exclude those that other keywords add to the atoms, such as `add_force` and `add_efield`.
-Evaluating the potentials leaves the molecular dynamics run unchanged.
+Whenever either output is due, GPUMD evaluates every model at the current positions and cell.
+GPUMD appends results to two files per model.
+
+* ``observer.out`` contains the 18 columns of :ref:`thermo.out <thermo_out>` without a ``#`` header.
+  For PIMD, temperature and kinetic energy use centroid velocities, and potential energy and pressure are evaluated at the centroid.
+* ``observer.xyz`` contains extended XYZ frames with positions and optional velocities and forces.
+  Energy, virial and forces come from the corresponding model alone, excluding external forces.
+  The pressure tensor ``stress`` (eV/Å³) includes the kinetic contribution.
+
+With auxiliary models, the main model's files are named ``observer0.out`` and ``observer0.xyz``.
+The auxiliary models are numbered from 1 in the order listed on the ``dump_observer`` line.
 
 Examples
 --------
@@ -57,7 +66,5 @@ To evaluate only the main model, omit the auxiliary filenames::
 Notes
 -----
 
-* Repeat this command before each run that needs it. Each run appends to the output files.
-* This command requires one visible GPU and a single NEP energy model as the main potential.
-  Spin models, WPE and :ref:`ti_nep <kw_ensemble_ti_nep>` are not supported.
+* Use a single NEP energy model as the main potential.
 * To drive the dynamics with a sum or average of NEP models, use :ref:`potential_mode <kw_potential_mode>`.

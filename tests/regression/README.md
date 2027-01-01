@@ -15,7 +15,7 @@ expected behavior rather than a baseline executable; they are in
 | `gpumd/` | 142 simulation cases and their fixtures |
 | `nep/` | 24 training and prediction cases and their fixtures |
 | `nesk/` | 32 NeSK training cases and 4 fixed-model prediction cases with their own comparison runner |
-| `multigpu/` | Opt-in NEP89 single-GPU partition correctness and performance checks |
+| `multigpu/` | Correctness and performance checks for logical and physical GPU partitions |
 | `manifest.json` | Shared schema version and default timeout |
 | `run_regression.py` | Shared command-line entry, execution, comparison, and reporting |
 | `../common/` | Shared output checks, device selection, and independent numerical oracles |
@@ -31,9 +31,11 @@ using the commands in [nesk/README.md](nesk/README.md). The shared `--suite full
 command covers the 166 GPUMD/NEP differential cases.
 
 The [multi-GPU package](multigpu/README.md) has a separate standard-library
-runner for CUDA and HIP. It compares ordinary NEP and `-DZHEYONG` (three
-partitions) on one physical GPU, prints results on screen, and removes all
-temporary run files. It is not part of `--suite full` or a requirement for every PR.
+runner for CUDA and HIP. It compares single-device calculations with logical
+partitions on one GPU or physical partitions on multiple GPUs. Logical tests
+use a separate `-DZHEYONG` build and select one to eight partitions per case.
+The runner keeps a JSON report and preserves failed runs. Run these checks
+separately from `--suite full`.
 
 ## Running the tests
 
@@ -324,11 +326,11 @@ boundary. Pending non-immediate settings are consumed by the next `run`, and
 compatibility cases preserve that supported behavior.
 
 For canonical and compatibility inputs, `replicate`, when present, is the
-first effective command; comments and blank lines may precede it. `dftd3` and
-`kspace` may each occur at most once. Canonical inputs keep a contiguous
-potential block before the first run. Compatibility inputs may append another
-potential between completed runs. Velocity initialization remains before the
-first run.
+first effective command. Comments and blank lines may precede it. `dftd3`,
+`kspace` and `velocity` may each occur at most once. Declare all potentials
+before the first `minimize` or `run`. Canonical inputs keep a contiguous
+potential block. Place `velocity` before `velocity_ramp`, `correct_velocity`,
+`change_box`, `add_random_force`, `minimize`, `ensemble` and `run`.
 
 ## Reports and retained work
 

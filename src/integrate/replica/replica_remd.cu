@@ -14,11 +14,6 @@
 */
 
 /*----------------------------------------------------------------------------80
-Replica-exchange molecular dynamics. Each visible GPU owns one potential model.
-Independent replica states on that GPU use separate streams. NVT exchanges
-temperatures with the BDP thermostat; NPT exchanges temperature-pressure
-conditions with the BDP thermostat and the SCR barostat.
-
 Reference for temperature-pressure exchange:
 T. Okabe, M. Kawata, Y. Okamoto, and M. Mikami, Chem. Phys. Lett. 335, 435 (2001).
 
@@ -29,6 +24,7 @@ Major contributors:
 ------------------------------------------------------------------------------*/
 
 #include "main_gpumd/velocity.cuh"
+#include "measure/dump/xyz_output.cuh"
 #include "model/read_xyz.cuh"
 #include "replica.cuh"
 #include "replica_common.cuh"
@@ -58,8 +54,8 @@ namespace
 using namespace replica;
 
 constexpr double target_acceptance = 0.2;
-constexpr int restart_format_version = 5;     // existing NVT checkpoints
-constexpr int npt_restart_format_version = 6; // ensemble and independent SCR states
+constexpr int restart_format_version = 5;
+constexpr int npt_restart_format_version = 6;
 constexpr const char* npt_exchange_marker = "# GPUMD REMD NPT exchange output format 1";
 constexpr const char* npt_status_marker = "# GPUMD REMD NPT condition status output format 1";
 constexpr const char* npt_thermo_marker = "# GPUMD REMD NPT thermodynamic output format 1";
@@ -77,7 +73,7 @@ int next_periodic_event(
 }
 
 struct REMD_Pair {
-  int direction; // 0: temperature, 1: pressure
+  int direction;
   int first;
   int second;
 };
@@ -90,7 +86,7 @@ struct REMD_Config {
   int exchange_interval = 0;
   int equilibration_steps = 0;
   int dump_interval = 0;
-  int pcouple_interval = 10; // NPT: MD steps between barostat updates
+  int pcouple_interval = 10;
   bool is_npt = false;
   bool resume = false;
   bool dump_xyz = false;
@@ -101,7 +97,7 @@ struct REMD_Config {
   std::string dump_prefix;
   std::vector<double> temperatures;
   int num_pressures = 1;
-  std::vector<double> pressure_table; // GPa; row-major [temperature][pressure]
+  std::vector<double> pressure_table;
   std::vector<double> betas;
   unsigned int internal_seed = 1;
 
@@ -147,8 +143,6 @@ struct REMD_Config {
     return {};
   }
 
-  // Exchange pairs of one round. Temperature and pressure edges alternate, each with
-  // even and odd phases; an axis with two conditions has only the even phase.
   std::vector<REMD_Pair> pairs(long long round) const
   {
     std::vector<std::pair<int, int>> phases;
@@ -192,8 +186,6 @@ struct REMD_Config {
   }
 };
 
-// Logarithm of the acceptance ratio for exchanging the states i and j between the
-// conditions a and b (pressures in eV/A^3).
 double remd_log_ratio(
   const double temperature_a,
   const double temperature_b,
@@ -210,11 +202,6 @@ double remd_log_ratio(
          (beta_a * pressure_a - beta_b * pressure_b) * (volume_i - volume_j);
 }
 
-bool is_finite_real(const char* text, double* value)
-{
-  return is_valid_real(text, value) && std::isfinite(*value);
-}
-
 void read_ladder_file(const std::string& name, std::vector<double>& values)
 {
   std::ifstream input(name);
@@ -224,7 +211,7 @@ void read_ladder_file(const std::string& name, std::vector<double>& values)
     const auto tokens = get_tokens(input);
     for (const auto& token : tokens) {
       double value = 0;
-      if (!is_finite_real(token.c_str(), &value))
+      if (!is_valid_real(token, &value))
         PRINT_INPUT_ERROR("REMD conditions must be finite numbers.");
       values.push_back(value);
     }
@@ -256,7 +243,7 @@ void REMD_Config::parse(
       option == "equilibration_steps") {
       int& value = option == "exchange" ? exchange_interval : equilibration_steps;
       if (
-        i >= command.size() || !is_valid_int(command[i++].c_str(), &value) ||
+        i >= command.size() || !is_valid_int(command[i++], &value) ||
         (option == "exchange" ? value <= 0 : value < 0))
         PRINT_INPUT_ERROR("Invalid REMD exchange or equilibration interval.");
     } else if (option == "temp" || option == "pressure") {
@@ -272,13 +259,11 @@ void REMD_Config::parse(
       double& maximum = temperature ? t_max : p_max;
       int& count = temperature ? nt : num_pressures;
       auto& values = temperature ? temperatures : pressures;
-      if (is_finite_real(command[i].c_str(), &minimum)) {
+      if (is_valid_real(command[i], &minimum)) {
         range = true;
-        if (++i >= command.size() || !is_finite_real(command[i++].c_str(), &maximum))
+        if (++i >= command.size() || !is_valid_real(command[i++], &maximum))
           PRINT_INPUT_ERROR("REMD range requires finite minimum and maximum values.");
-        if (
-          is_npt &&
-          (i >= command.size() || !is_valid_int(command[i++].c_str(), &count) || count < 1))
+        if (is_npt && (i >= command.size() || !is_valid_int(command[i++], &count) || count < 1))
           PRINT_INPUT_ERROR("NPT REMD ranges require a positive condition count.");
         if (
           is_npt &&
@@ -297,7 +282,7 @@ void REMD_Config::parse(
       pressure_grid = command[i++];
     } else if (option == "pcouple_interval") {
       if (
-        !is_npt || i >= command.size() || !is_valid_int(command[i++].c_str(), &pcouple_interval) ||
+        !is_npt || i >= command.size() || !is_valid_int(command[i++], &pcouple_interval) ||
         pcouple_interval <= 0)
         PRINT_INPUT_ERROR("pcouple_interval requires ensemble npt_scr and a positive integer.");
     } else if (option == "spacing") {
@@ -316,7 +301,6 @@ void REMD_Config::parse(
   if (replicas < 2 || exchange_interval <= 0 || !has_temperature)
     PRINT_INPUT_ERROR("REMD requires replicas, exchange, and temp options.");
   if (is_npt && !has_pressure) {
-    // Without a pressure ladder, every replica uses the npt_scr pressure.
     pressures.assign(1, ensemble_pressure);
     num_pressures = 1;
   }
@@ -352,7 +336,7 @@ void REMD_Config::parse(
           PRINT_INPUT_ERROR("REMD pressure_grid rows must have the same length.");
         for (const auto& token : tokens) {
           double value = 0;
-          if (!is_finite_real(token.c_str(), &value))
+          if (!is_valid_real(token, &value))
             PRINT_INPUT_ERROR("REMD pressure_grid must contain finite pressures.");
           pressure_table.push_back(value);
         }
@@ -386,7 +370,7 @@ void REMD_Config::parse(
   internal_seed = draw_internal_seed();
 }
 
-class REMD_Driver
+class REMD_Driver : private Replica_Runtime::Slot_Initializer
 {
 public:
   REMD_Driver(
@@ -396,25 +380,23 @@ public:
     Box& source_box,
     std::vector<Group>& source_group);
 
-  ~REMD_Driver();
+  ~REMD_Driver() override;
   void run();
 
 private:
-  // ensemble npt_scr <T_1> <T_2> <T_coup> <p_hydro> <C_hydro> <p_coup>
   struct Barostat_Input {
-    double temperature_1 = 0.0;        // K
-    double temperature_2 = 0.0;        // K
-    double temperature_coupling = 0.0; // MD steps
-    double pressure = 0.0;             // GPa
-    double bulk_modulus = 0.0;         // GPa
-    double pressure_coupling = 0.0;    // MD steps
+    double temperature_1 = 0.0;
+    double temperature_2 = 0.0;
+    double temperature_coupling = 0.0;
+    double pressure = 0.0;
+    double bulk_modulus = 0.0;
+    double pressure_coupling = 0.0;
   };
 
   REMD_Config config_;
   Barostat_Input barostat_input_;
   std::vector<std::string> restart_scr_states_;
   long long restart_scr_counter_ = -1;
-  const std::vector<std::vector<std::string>>& potential_commands_;
   const std::vector<std::string>& ensemble_command_;
   std::string kspace_method_;
   Atom& source_atom_;
@@ -434,6 +416,8 @@ private:
   std::vector<double> exchange_probability_sum_;
   Replica_Runtime runtime_;
   std::vector<FILE*> trajectory_files_;
+  XYZ_Output xyz_;
+  std::vector<double> trajectory_force_, trajectory_potential_, trajectory_virial_;
 
   void validate_input();
   void parse_npt_ensemble();
@@ -465,7 +449,7 @@ private:
   }
   void write_npt_checkpoint(FILE* file) const;
   void read_npt_checkpoint(std::istream& input);
-  void initialize_slot(Replica_Slot& slot);
+  void initialize_slot(Replica_Slot& slot) override;
   void set_temperature(Replica_Slot& slot, int temperature_label);
   void equilibrate();
   void attempt_exchanges(long long global_step, FILE* exchange_file);
@@ -491,15 +475,14 @@ REMD_Driver::REMD_Driver(
   Atom& source_atom,
   Box& source_box,
   std::vector<Group>& source_group)
-  : potential_commands_(input.potential_commands),
-    ensemble_command_(input.ensemble_command),
+  : ensemble_command_(input.ensemble_command),
     kspace_method_(input.kspace_method),
     source_atom_(source_atom),
     source_box_(source_box),
     time_step_(input.time_step),
     number_of_steps_(input.number_of_steps),
-    runtime_(
-      input.model_commands, run_input, source_atom, source_box, source_group, input.time_step)
+    potential_hash_(input.potential_hash),
+    runtime_(input, run_input, source_atom, source_box, source_group)
 {
   if (
     ensemble_command_.size() < 2 ||
@@ -519,26 +502,22 @@ REMD_Driver::~REMD_Driver()
 
 void REMD_Driver::parse_npt_ensemble()
 {
-  // Same parameters as the isotropic form of npt_scr in ordinary MD. The pressure
-  // ladder, if any, is given by multi_replica remd.
   const auto& e = ensemble_command_;
   if (e.size() != 8)
     PRINT_INPUT_ERROR("NPT REMD supports only the isotropic npt_scr form: "
                       "ensemble npt_scr <T_1> <T_2> <T_coup> <p_hydro> <C_hydro> <p_coup>.");
   auto& b = barostat_input_;
   if (
-    !is_finite_real(e[2].c_str(), &b.temperature_1) ||
-    !is_finite_real(e[3].c_str(), &b.temperature_2) ||
-    !is_finite_real(e[4].c_str(), &b.temperature_coupling) || b.temperature_coupling < 1.0)
+    !is_valid_real(e[2], &b.temperature_1) || !is_valid_real(e[3], &b.temperature_2) ||
+    !is_valid_real(e[4], &b.temperature_coupling) || b.temperature_coupling < 1.0)
     PRINT_INPUT_ERROR("Invalid npt_scr temperatures or T_coup (at least 1) for NPT REMD.");
-  if (!is_finite_real(e[5].c_str(), &b.pressure))
+  if (!is_valid_real(e[5], &b.pressure))
     PRINT_INPUT_ERROR("npt_scr p_hydro should be a finite number (GPa).");
-  if (!is_finite_real(e[6].c_str(), &b.bulk_modulus) || b.bulk_modulus <= 0.0)
+  if (!is_valid_real(e[6], &b.bulk_modulus) || b.bulk_modulus <= 0.0)
     PRINT_INPUT_ERROR("npt_scr C_hydro should be positive (GPa).");
-  // npt_scr does not change the box for an elastic modulus above 2000 GPa.
   if (b.bulk_modulus > 2.0e3)
     PRINT_INPUT_ERROR("NPT REMD requires an active barostat: C_hydro should not exceed 2000 GPa.");
-  if (!is_finite_real(e[7].c_str(), &b.pressure_coupling) || b.pressure_coupling < 1.0)
+  if (!is_valid_real(e[7], &b.pressure_coupling) || b.pressure_coupling < 1.0)
     PRINT_INPUT_ERROR("npt_scr p_coup should be at least 1 step.");
 }
 
@@ -548,12 +527,11 @@ void REMD_Driver::validate_input()
     PRINT_INPUT_ERROR("REMD run steps should be positive.");
   if (source_atom_.number_of_atoms <= 0)
     PRINT_INPUT_ERROR("REMD requires a non-empty model.");
-  potential_hash_ = validate_potential(potential_commands_, source_box_, "REMD", kspace_method_);
   double input_temperature_1 = 0.0;
   double input_temperature_2 = 0.0;
   if (config_.is_npt) {
-    if (source_atom_.number_of_atoms < 2 || kspace_method_ != "none")
-      PRINT_INPUT_ERROR("NPT REMD requires at least two atoms and an energy NEP model (no qNEP).");
+    if (source_atom_.number_of_atoms < 2)
+      PRINT_INPUT_ERROR("NPT REMD requires at least two atoms.");
     const auto& b = barostat_input_;
     temperature_coupling_ = b.temperature_coupling;
     if (
@@ -678,7 +656,6 @@ void REMD_Driver::initialize_slot(Replica_Slot& slot)
     } else {
       Velocity velocity;
       velocity.initialize_cpu(
-        false,
         config_.temperatures[slot.replica_id],
         slot.atom,
         true,
@@ -825,7 +802,6 @@ void REMD_Driver::attempt_exchanges(const long long global_step, FILE* exchange_
     set_temperature(low, high_label);
     set_temperature(high, low_label);
     if (config_.is_npt && temperature_of(low_label) != temperature_of(high_label)) {
-      // Include the rescaled velocities in a pending pressure measurement.
       for (Replica_Slot* slot : {&low, &high})
         slot->barostat->refresh_pending_pressure(
           slot->box, slot->atom, *slot->thermostat, slot->thermo, slot->stream);
@@ -1012,7 +988,7 @@ void REMD_Driver::close_trajectory_files()
 {
   for (FILE* file : trajectory_files_) {
     if (file)
-      fclose(file);
+      close_xyz(file);
   }
   trajectory_files_.clear();
 }
@@ -1024,26 +1000,26 @@ void REMD_Driver::write_trajectories(const long long step)
   const Replica_XYZ_Fields& quantities = config_.dump_fields;
   const bool velocity = config_.dump_velocity;
   const int n = source_atom_.number_of_atoms;
-  const int tensor_order[9] = {0, 3, 4, 6, 1, 5, 7, 8, 2}; // xx xy xz yx yy yz zx zy zz
-  std::vector<double> force, potential, virial;
+  if (quantities.force)
+    trajectory_force_.resize(static_cast<size_t>(n) * 3);
+  if (quantities.potential)
+    trajectory_potential_.resize(n);
+  if (quantities.virial)
+    trajectory_virial_.resize(static_cast<size_t>(n) * 9);
   for (Replica_Slot* slot : runtime_.slots()) {
     CHECK(gpuSetDevice(slot->device_id));
-    slot->stream.synchronize();
-    slot->atom.position_per_atom.copy_to_host(slot->atom.cpu_position_per_atom.data());
+    auto& atom = slot->atom;
+    const auto stream = slot->stream.get();
+    atom.position_per_atom.copy_to_host_async(atom.cpu_position_per_atom.data(), stream);
     if (velocity)
-      slot->atom.velocity_per_atom.copy_to_host(slot->atom.cpu_velocity_per_atom.data());
-    if (quantities.force) {
-      force.resize(n * 3);
-      slot->atom.force_per_atom.copy_to_host(force.data());
-    }
-    if (quantities.potential) {
-      potential.resize(n);
-      slot->atom.potential_per_atom.copy_to_host(potential.data());
-    }
-    if (quantities.virial) {
-      virial.resize(n * 9);
-      slot->atom.virial_per_atom.copy_to_host(virial.data());
-    }
+      atom.velocity_per_atom.copy_to_host_async(atom.cpu_velocity_per_atom.data(), stream);
+    if (quantities.force)
+      atom.force_per_atom.copy_to_host_async(trajectory_force_.data(), stream);
+    if (quantities.potential)
+      atom.potential_per_atom.copy_to_host_async(trajectory_potential_.data(), stream);
+    if (quantities.virial)
+      atom.virial_per_atom.copy_to_host_async(trajectory_virial_.data(), stream);
+    slot->stream.synchronize();
     FILE* file = trajectory_files_[slot->replica_id];
     fprintf(
       file,
@@ -1070,31 +1046,19 @@ void REMD_Driver::write_trajectories(const long long step)
       quantities.force ? ":forces:R:3" : "",
       quantities.potential ? ":energy_atom:R:1" : "",
       quantities.virial ? ":virial:R:9" : "");
-    for (int i = 0; i < n; ++i) {
-      fprintf(
-        file,
-        "%s %.16g %.16g %.16g",
-        slot->atom.get_symbol(i).c_str(),
-        slot->atom.cpu_position_per_atom[i],
-        slot->atom.cpu_position_per_atom[i + n],
-        slot->atom.cpu_position_per_atom[i + 2 * n]);
-      if (quantities.mass)
-        fprintf(file, " %.16g", source_atom_.cpu_mass[i]);
-      if (velocity)
-        for (int d = 0; d < 3; ++d)
-          fprintf(
-            file, " %.16g", slot->atom.cpu_velocity_per_atom[i + d * n] / TIME_UNIT_CONVERSION);
-      if (quantities.force)
-        for (int d = 0; d < 3; ++d)
-          fprintf(file, " %.16g", force[i + d * n]);
-      if (quantities.potential)
-        fprintf(file, " %.16g", potential[i]);
-      if (quantities.virial)
-        for (int d = 0; d < 9; ++d)
-          fprintf(file, " %.16g", virial[i + tensor_order[d] * n]);
-      fprintf(file, "\n");
-    }
-    fflush(file);
+    xyz_.begin(n, atom.type_symbols, atom.cpu_type, 16);
+    xyz_.add(atom.cpu_position_per_atom.data(), 3);
+    if (quantities.mass)
+      xyz_.mass(source_atom_.cpu_mass.data());
+    if (velocity)
+      xyz_.velocity(atom.cpu_velocity_per_atom.data(), true);
+    if (quantities.force)
+      xyz_.add(trajectory_force_.data(), 3);
+    if (quantities.potential)
+      xyz_.add(trajectory_potential_.data());
+    if (quantities.virial)
+      xyz_.virial(trajectory_virial_.data(), VIRIAL_ROW_MAJOR);
+    xyz_.write(file);
   }
 }
 
@@ -1236,7 +1200,6 @@ void REMD_Driver::read_restart_metadata()
   read_restart_value(input, "REMD", "potential_hash", stored_hash);
   if (stored_hash != potential_hash_)
     PRINT_INPUT_ERROR("REMD restart potential file does not match the input.");
-  // The method, followed by the PPPM spacing when it is given in run.in.
   if (read_restart_line(input, "REMD", "kspace") != kspace_method_)
     PRINT_INPUT_ERROR("REMD restart kspace does not match the input.");
 
@@ -1379,9 +1342,7 @@ void REMD_Driver::run()
 {
   validate_input();
   const auto initialization_begin = std::chrono::high_resolution_clock::now();
-  runtime_.initialize(config_.replicas, config_.replicas_per_gpu, [this](Replica_Slot& slot) {
-    initialize_slot(slot);
-  });
+  runtime_.initialize(config_.replicas, config_.replicas_per_gpu, *this);
   runtime_.start_workers();
   if (!config_.resume)
     equilibrate();
@@ -1504,7 +1465,7 @@ void REMD_Driver::run()
   print_line_2();
 }
 
-} // namespace
+}
 
 void replica::run_remd(
   const Replica_Input& input,

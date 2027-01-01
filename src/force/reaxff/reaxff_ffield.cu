@@ -14,8 +14,6 @@
 */
 
 /*----------------------------------------------------------------------------80
-ReaxFF interface for GPUMD
-
 Major contributors:
   Benrui Tang: Initial implementation.
 ------------------------------------------------------------------------------*/
@@ -132,9 +130,32 @@ bool check_cols(
   return true;
 }
 
-} // namespace
+int idx2(int a, int b, int ntypes) { return a * ntypes + b; }
 
-bool parse_ffield_file(const std::string& filename, ForceFieldHost& ff, std::string& err)
+int idx3(int a, int b, int c, int ntypes) { return (a * ntypes + b) * ntypes + c; }
+
+void set_torsion(
+  ForceFieldHost& ff,
+  std::vector<char>& tor_flag,
+  const FourBodyParamT<double>& prm,
+  int a,
+  int b,
+  int c,
+  int d,
+  int priority)
+{
+  const int ntypes = ff.num_ff_types;
+  const size_t id = idx3(a, b, c, ntypes) * ntypes + d;
+  if (tor_flag[id] <= priority) {
+    tor_flag[id] = priority;
+    ff.fbp[id].cnt = 1;
+    ff.fbp[id].prm[0] = prm;
+  }
+}
+
+}
+
+static bool parse_ffield_file(const std::string& filename, ForceFieldHost& ff, std::string& err)
 {
   std::ifstream in(filename);
   if (!in.is_open()) {
@@ -164,7 +185,6 @@ bool parse_ffield_file(const std::string& filename, ForceFieldHost& ff, std::str
           ": unsupported n_global = " + std::to_string(n_global);
     return false;
   }
-  ff.n_global = n_global;
   for (int i = 0; i < MAX_GLOBAL_PARAMS; ++i)
     ff.gp[i] = 0.0;
 
@@ -209,12 +229,6 @@ bool parse_ffield_file(const std::string& filename, ForceFieldHost& ff, std::str
   ff.hbp.assign(nt * nt * nt, HBondParamsT<double>{});
   for (auto& hb : ff.hbp)
     hb.r0_hb = -1.0;
-
-  auto idx2 = [ntypes](int a, int b) { return a * ntypes + b; };
-  auto idx3 = [ntypes](int a, int b, int c) { return (a * ntypes + b) * ntypes + c; };
-  auto idx4 = [ntypes](int a, int b, int c, int d) {
-    return ((a * ntypes + b) * ntypes + c) * ntypes + d;
-  };
 
   int detected_vdw_type = 0;
   bool vdw_type_mismatch = false;
@@ -393,8 +407,8 @@ bool parse_ffield_file(const std::string& filename, ForceFieldHost& ff, std::str
         return false;
     }
     if (j < ntypes && k < ntypes) {
-      auto& tjk = ff.tbp[idx2(j, k)];
-      auto& tkj = ff.tbp[idx2(k, j)];
+      auto& tjk = ff.tbp[idx2(j, k, ntypes)];
+      auto& tkj = ff.tbp[idx2(k, j, ntypes)];
       tjk.De_s = tkj.De_s = bvals[0];
       tjk.De_p = tkj.De_p = bvals[1];
       tjk.De_pp = tkj.De_pp = bvals[2];
@@ -418,8 +432,8 @@ bool parse_ffield_file(const std::string& filename, ForceFieldHost& ff, std::str
         return false;
     }
     if (j < ntypes && k < ntypes) {
-      auto& tjk = ff.tbp[idx2(j, k)];
-      auto& tkj = ff.tbp[idx2(k, j)];
+      auto& tjk = ff.tbp[idx2(j, k, ntypes)];
+      auto& tkj = ff.tbp[idx2(k, j, ntypes)];
       tjk.p_be2 = tkj.p_be2 = b2[0];
       tjk.p_bo3 = tkj.p_bo3 = b2[1];
       tjk.p_bo4 = tkj.p_bo4 = b2[2];
@@ -433,8 +447,8 @@ bool parse_ffield_file(const std::string& filename, ForceFieldHost& ff, std::str
     for (int j = i; j < ntypes; ++j) {
       const auto& si = ff.sbp[i];
       const auto& sj = ff.sbp[j];
-      auto& tij = ff.tbp[idx2(i, j)];
-      auto& tji = ff.tbp[idx2(j, i)];
+      auto& tij = ff.tbp[idx2(i, j, ntypes)];
+      auto& tji = ff.tbp[idx2(j, i, ntypes)];
 
       tij.r_s = tji.r_s = (si.r_s > 0.0 && sj.r_s > 0.0) ? 0.5 * (si.r_s + sj.r_s) : 0.0;
       tij.r_p = tji.r_p = (si.r_pi > 0.0 && sj.r_pi > 0.0) ? 0.5 * (si.r_pi + sj.r_pi) : 0.0;
@@ -497,8 +511,8 @@ bool parse_ffield_file(const std::string& filename, ForceFieldHost& ff, std::str
         return false;
     }
     if (j >= 0 && k >= 0 && j < ntypes && k < ntypes) {
-      auto& tjk = ff.tbp[idx2(j, k)];
-      auto& tkj = ff.tbp[idx2(k, j)];
+      auto& tjk = ff.tbp[idx2(j, k, ntypes)];
+      auto& tkj = ff.tbp[idx2(k, j, ntypes)];
       if (ovals[0] > 0.0)
         tjk.D = tkj.D = ovals[0];
       if (ovals[1] > 0.0)
@@ -562,7 +576,7 @@ bool parse_ffield_file(const std::string& filename, ForceFieldHost& ff, std::str
       return false;
     }
     if (j >= 0 && k >= 0 && l >= 0 && j < ntypes && k < ntypes && l < ntypes) {
-      auto& h1 = ff.thbp[idx3(j, k, l)];
+      auto& h1 = ff.thbp[idx3(j, k, l, ntypes)];
       if (h1.cnt >= MAX_3BODY_PARAM) {
         err = filename + ":" + std::to_string(lineno) +
               ": too many valence angle entries for triplet " + std::string(ff.sbp[j].name) + "-" +
@@ -570,7 +584,7 @@ bool parse_ffield_file(const std::string& filename, ForceFieldHost& ff, std::str
               std::to_string(MAX_3BODY_PARAM) + ")";
         return false;
       }
-      if (j != l && ff.thbp[idx3(l, k, j)].cnt >= MAX_3BODY_PARAM) {
+      if (j != l && ff.thbp[idx3(l, k, j, ntypes)].cnt >= MAX_3BODY_PARAM) {
         err = filename + ":" + std::to_string(lineno) +
               ": too many valence angle entries for triplet " + std::string(ff.sbp[l].name) + "-" +
               std::string(ff.sbp[k].name) + "-" + std::string(ff.sbp[j].name) + " (maximum " +
@@ -579,7 +593,7 @@ bool parse_ffield_file(const std::string& filename, ForceFieldHost& ff, std::str
       }
       h1.prm[h1.cnt++] = prm;
       if (j != l) {
-        auto& h2 = ff.thbp[idx3(l, k, j)];
+        auto& h2 = ff.thbp[idx3(l, k, j, ntypes)];
         h2.prm[h2.cnt++] = prm;
       }
     }
@@ -633,34 +647,24 @@ bool parse_ffield_file(const std::string& filename, ForceFieldHost& ff, std::str
       return false;
     }
 
-    // Priority in tor_flag: 2 = exact (j,k,l,m), 1 = single-sided wildcard, 0 = unset/double
-    // wildcard
-    auto set_tor = [&](int a, int b, int c, int d, int prio) {
-      const size_t id = idx4(a, b, c, d);
-      if (tor_flag[id] <= prio) {
-        tor_flag[id] = prio;
-        ff.fbp[id].cnt = 1;
-        ff.fbp[id].prm[0] = prm;
-      }
-    };
     if (j >= 0 && m >= 0) {
-      set_tor(j, k, l, m, 2);
-      set_tor(m, l, k, j, 2);
+      set_torsion(ff, tor_flag, prm, j, k, l, m, 2);
+      set_torsion(ff, tor_flag, prm, m, l, k, j, 2);
     } else if (j < 0 && m >= 0) {
       for (int p = 0; p < ntypes; ++p) {
-        set_tor(p, k, l, m, 1);
-        set_tor(m, l, k, p, 1);
+        set_torsion(ff, tor_flag, prm, p, k, l, m, 1);
+        set_torsion(ff, tor_flag, prm, m, l, k, p, 1);
       }
     } else if (j >= 0 && m < 0) {
       for (int o = 0; o < ntypes; ++o) {
-        set_tor(j, k, l, o, 1);
-        set_tor(o, l, k, j, 1);
+        set_torsion(ff, tor_flag, prm, j, k, l, o, 1);
+        set_torsion(ff, tor_flag, prm, o, l, k, j, 1);
       }
     } else {
       for (int p = 0; p < ntypes; ++p) {
         for (int o = 0; o < ntypes; ++o) {
-          set_tor(p, k, l, o, 0);
-          set_tor(o, l, k, p, 0);
+          set_torsion(ff, tor_flag, prm, p, k, l, o, 0);
+          set_torsion(ff, tor_flag, prm, o, l, k, p, 0);
         }
       }
     }
@@ -707,7 +711,7 @@ bool parse_ffield_file(const std::string& filename, ForceFieldHost& ff, std::str
         return false;
       }
       if (j >= 0 && k >= 0 && l >= 0 && j < ntypes && k < ntypes && l < ntypes) {
-        auto& hb = ff.hbp[idx3(j, k, l)];
+        auto& hb = ff.hbp[idx3(j, k, l, ntypes)];
         hb.r0_hb = r0;
         hb.p_hb1 = p1;
         hb.p_hb2 = p2;
@@ -726,7 +730,7 @@ bool parse_ffield_file(const std::string& filename, ForceFieldHost& ff, std::str
   return true;
 }
 
-bool parse_wrapper_and_ffield(
+bool parse_wrapper(
   FILE* fid, int num_types, const std::string& wrapper_dir, ForceFieldHost& ff, std::string& err)
 {
   if (num_types <= 0 || num_types > MAX_GPUMD_TYPES) {
@@ -746,11 +750,9 @@ bool parse_wrapper_and_ffield(
   }
 
   char buf[1024];
-  bool has_ffield = false;
-  bool override_nonb_cut = false;
-  bool override_nonb_low = false;
-  double custom_nonb_cut = 10.0;
-  double custom_nonb_low = 0.0;
+  ff.ffield_path.clear();
+  ff.ctrl.nonb_cut = -1.0;
+  ff.ctrl.nonb_low = -1.0;
   int wline = 1;
   const std::string wname = "reaxff wrapper";
 
@@ -777,7 +779,6 @@ bool parse_wrapper_and_ffield(
 
     if (key == "ffield") {
       ff.ffield_path = val;
-      has_ffield = true;
     } else if (key == "precision") {
       const std::string lv = to_lower(val);
       if (lv == "single" || lv == "float" || lv == "fp32") {
@@ -868,8 +869,7 @@ bool parse_wrapper_and_ffield(
         err = "ReaxFF 'nonb_cut' must be > 0";
         return false;
       }
-      custom_nonb_cut = dval;
-      override_nonb_cut = true;
+      ff.ctrl.nonb_cut = dval;
     } else if (key == "nonb_low") {
       if (!parse_double(val, wname, wline, dval, err))
         return false;
@@ -877,8 +877,7 @@ bool parse_wrapper_and_ffield(
         err = "ReaxFF 'nonb_low' must be >= 0";
         return false;
       }
-      custom_nonb_low = dval;
-      override_nonb_low = true;
+      ff.ctrl.nonb_low = dval;
     } else if (key == "max_nbrs") {
       if (!parse_int(val, wname, wline, ival, err))
         return false;
@@ -917,24 +916,32 @@ bool parse_wrapper_and_ffield(
     }
   }
 
-  if (!has_ffield) {
+  if (ff.ffield_path.empty()) {
     err = "ReaxFF wrapper file must specify 'ffield <path_to_ffield.reax>'";
     return false;
   }
 
-  std::string resolved_path = ff.ffield_path;
-  if (!wrapper_dir.empty() && !resolved_path.empty() && resolved_path[0] != '/') {
-    std::ifstream probe(resolved_path);
+  if (!wrapper_dir.empty() && ff.ffield_path[0] != '/') {
+    std::ifstream probe(ff.ffield_path);
     if (!probe.is_open())
-      resolved_path = wrapper_dir + "/" + ff.ffield_path;
+      ff.ffield_path = wrapper_dir + "/" + ff.ffield_path;
   }
+  return true;
+}
 
+bool parse_wrapper_and_ffield(
+  FILE* fid, int num_types, const std::string& wrapper_dir, ForceFieldHost& ff, std::string& err)
+{
+  if (!parse_wrapper(fid, num_types, wrapper_dir, ff, err))
+    return false;
+  const double custom_nonb_low = ff.ctrl.nonb_low;
+  const double custom_nonb_cut = ff.ctrl.nonb_cut;
+  const auto& resolved_path = ff.ffield_path;
   if (!parse_ffield_file(resolved_path, ff, err))
     return false;
-
-  if (override_nonb_low)
+  if (custom_nonb_low >= 0.0)
     ff.ctrl.nonb_low = custom_nonb_low;
-  if (override_nonb_cut)
+  if (custom_nonb_cut > 0.0)
     ff.ctrl.nonb_cut = custom_nonb_cut;
   if (ff.ctrl.nonb_low < 0.0 || ff.ctrl.nonb_cut <= ff.ctrl.nonb_low) {
     err = "Invalid ReaxFF nonbonded taper cutoffs: require 0 <= nonb_low < nonb_cut";
@@ -956,8 +963,6 @@ bool parse_wrapper_and_ffield(
     ff.type_map[n] = found;
   }
 
-  // Validate vdW denominators only for active GPUMD element pairs (leaves unused placeholders
-  // untouched)
   const int vdw_type = ff.ctrl.vdw_type;
   if ((vdw_type == 1 || vdw_type == 3) && (!std::isfinite(ff.gp[28]) || ff.gp[28] <= 0.0)) {
     err = resolved_path + ": invalid general parameter gp[28] (p_vdW1) for shielded vdW";
@@ -989,4 +994,4 @@ bool parse_wrapper_and_ffield(
   return true;
 }
 
-} // namespace reaxff
+}

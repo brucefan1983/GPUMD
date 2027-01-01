@@ -17,19 +17,13 @@ Syntax
 Parameters
 ----------
 
-``<mode>`` must be 0 or 1.
+* ``0`` trains on :ref:`train.xyz <nesk_train_xyz>`.
+* ``1`` reads the model and its settings from :ref:`nesk.txt <nesk_txt>`, predicts bands at every k-point in ``train.xyz`` and writes :ref:`band_train.out <nesk_band_out>`.
+  Reference bands are optional. If supplied, the screen also shows RMSE and MAE in eV.
 
-* ``0`` trains a model using ``train.xyz``.
-* ``1`` reads :ref:`nesk.txt <nesk_txt>` and predicts bands at all supplied k-points in ``train.xyz``.
-  Reference bands may be supplied for comparison or omitted.
-  With reference bands, the prediction RMSE and MAE in eV are printed to the screen.
-  The results are written to :ref:`band_train.out <nesk_band_out>`.
-
-In prediction mode, ``nesk.in`` accepts only ``prediction 1`` and an optional :ref:`band_range <kw_nesk_band_range>`.
-All selected bands have equal weights.
-To assess a trained model on independent data, supply those data as ``train.xyz`` in a separate prediction directory.
-To evaluate the same band range used in training, specify the same ``band_range`` in prediction mode.
-A wider band range can be selected to assess the extrapolation capability of the model.
+Include only ``prediction 1`` and an optional :ref:`band_range <kw_nesk_band_range>` in ``nesk.in``.
+Repeat the training range to evaluate the same bands.
+Prediction gives all selected bands equal weights.
 
 Default
 -------
@@ -42,3 +36,8 @@ Examples
 ::
 
   prediction 1
+
+Notes
+-----
+
+None.

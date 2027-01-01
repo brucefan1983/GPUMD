@@ -13,13 +13,11 @@
     along with GPUMD.  If not, see <https://www.gnu.org/licenses/>.
 */
 
-/*-----------------------------------------------------------------------------------------------100
-Dump thermo data to a file at a given interval.
-
+/*----------------------------------------------------------------------------80
 Major contributors:
   Zheyong Fan: Initial implementation.
   Paul Erhart: Corrected kinetic-energy output with moving atom groups.
---------------------------------------------------------------------------------------------------*/
+------------------------------------------------------------------------------*/
 
 #include "dump_thermo.cuh"
 #include "integrate/integrate.cuh"
@@ -34,6 +32,7 @@ Dump_Thermo::Dump_Thermo(const std::vector<std::string>& tokens)
 {
   parse(tokens);
   action_name = "dump_thermo";
+  sync_after_end_of_step_ = false;
 }
 
 void Dump_Thermo::parse(const std::vector<std::string>& tokens)
@@ -53,14 +52,12 @@ void Dump_Thermo::parse(const std::vector<std::string>& tokens)
 
 void write_thermo_row(
   FILE* fid,
-  GPU_Vector<double>& gpu_thermo,
+  const double* thermo,
   const bool thermo_holds_kinetic_energy,
   const double temperature_target,
   const int number_of_atoms_for_temperature,
   const Box& box)
 {
-  double thermo[8];
-  gpu_thermo.copy_to_host(thermo, 8);
   double energy_kin, temperature;
   if (thermo_holds_kinetic_energy) {
     energy_kin = thermo[0];
@@ -70,7 +67,6 @@ void write_thermo_row(
     temperature = thermo[0];
   }
 
-  // stress components are in Voigt notation: xx, yy, zz, yz, xz, xy
   fprintf(
     fid,
     "%20.10e%20.10e%20.10e%20.10e%20.10e%20.10e%20.10e%20.10e%20.10e",
@@ -108,6 +104,7 @@ void Dump_Thermo::pre_run(
   Box&,
   Force&)
 {
+  sample_every(dump_interval_, Sample::Thermo);
   fid_ = my_fopen("thermo.out", "a");
   fprintf(fid_, "# dump_thermo %d\n", dump_interval_);
   fprintf(fid_, "# format_version 1\n");
@@ -124,7 +121,7 @@ void Dump_Thermo::pre_run(
 
 void Dump_Thermo::end_of_step(
   const int,
-  const int step,
+  const int,
   const double,
   Integrate& integrate,
   std::vector<Group>& group,
@@ -133,12 +130,9 @@ void Dump_Thermo::end_of_step(
   GPU_Vector<double>& gpu_thermo,
   Force&)
 {
-  if ((step + 1) % dump_interval_ != 0)
-    return;
-
   write_thermo_row(
     fid_,
-    gpu_thermo,
+    integrate.read_thermo(gpu_thermo),
     is_pimd(integrate.get_type()),
     integrate.get_target_temperature_of_step(),
     integrate.get_number_of_atoms_for_temperature(atom.number_of_atoms, group),

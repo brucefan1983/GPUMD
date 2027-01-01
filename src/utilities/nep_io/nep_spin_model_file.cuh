@@ -18,11 +18,9 @@
 #include <string>
 #include <vector>
 
-// Current Spin model data. Parameter order is identical to the training arrays
-// and the @ parameters block.
 struct NEP_Spin_Model_File {
-  static constexpr int COMPACT_ANN_DIM = 199; // Preserve the existing common-shape workspace.
-  static constexpr int MAX_DIM_SPIN = 339;    // structural 103 + magnetic 236 (C9/L4/O4, no SOC)
+  static constexpr int COMPACT_ANN_DIM = 199;
+  static constexpr int MAX_DIM_SPIN = 339;
   std::vector<std::string> elements;
   float rc_radial = 0, rc_angular = 0;
   int max_radial = 0, max_angular = 0;
@@ -39,15 +37,6 @@ struct NEP_Spin_Model_File {
   std::vector<double> energy_reference;
   std::vector<float> parameters, q_scaler;
 
-  static const char* angular_rank_error(int rank, int q123, int q233, int q134)
-  {
-    if ((q123 || q233) && rank < 3)
-      return "q_123 and q_233 require structural l_max >= 3.";
-    if (q134 && rank < 4)
-      return "q_134 requires structural l_max >= 4.";
-    return nullptr;
-  }
-  static bool is_spin_model(const std::string& filename);
   bool read(std::istream& input, std::string& error);
 };
 

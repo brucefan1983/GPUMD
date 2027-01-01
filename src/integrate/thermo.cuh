@@ -27,7 +27,20 @@ public:
     const GPU_Vector<double>& velocity_per_atom,
     const GPU_Vector<double>& virial_per_atom,
     GPU_Vector<double>& thermo,
-    const gpuStream_t stream = nullptr);
+    const gpuStream_t stream = nullptr,
+    int properties = 8);
+
+  static void compute_batch(
+    const int count,
+    const int atoms_per_system,
+    const int degrees_of_freedom,
+    const double volume,
+    const GPU_Vector<double>& mass,
+    const GPU_Vector<double>& potential,
+    const GPU_Vector<double>& velocity,
+    const GPU_Vector<double>& virial,
+    GPU_Vector<double>& thermo,
+    const gpuStream_t stream);
 
 private:
   GPU_Vector<double> partial_;

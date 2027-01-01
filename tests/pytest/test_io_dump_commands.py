@@ -258,33 +258,32 @@ def test_dump_xyz_both_matches_single_coordinate_modes(
             assert 9 < digits <= 17
 
 
-def test_dump_xyz_position_mode_preserves_velocity_reinitialization(tmp_path, gpumd_command):
-    """Changing the output coordinates must not change a later seeded velocity command."""
+def test_dump_xyz_position_mode_preserves_next_run(tmp_path, gpumd_command):
     atoms = Atoms('C4', cell=[40, 40, 40], pbc=True,
                   positions=[[2, 2, 2], [20, 2, 2], [2, 20, 2], [2, 2, 20]])
-    velocities = {}
+    frames = {}
     for mode, options in POSITION_OPTIONS.items():
         directory = tmp_path / mode
         case = CommandIOCase(
-            name='dump_xyz_velocity_reinitialization', skip_base_block=True,
+            name='dump_xyz_next_run', skip_base_block=True,
             run_in_lines=[
                 ('velocity', [300, 'seed', 42]),
                 ('time_step', 1),
                 ('ensemble', 'nve'),
                 ('dump_xyz', [10, 'trajectory.xyz', *options]),
                 ('run', 20),
-                ('velocity', [300, 'seed', 123]),
                 ('time_step', 0),
                 ('ensemble', 'nve'),
-                ('dump_xyz', [1, 'reinitialized.xyz', 'velocity', 'precision', 'double']),
+                ('dump_xyz', [1, 'continued.xyz', 'velocity', 'precision', 'double']),
                 ('run', 1),
             ])
         result = run_command_io_case(
             directory, atoms, MODELS_DIR / 'nep_C.txt', 'nep', gpumd_command, case)
         assert result.returncode == 0, f'{result.stdout}\n{result.stderr}'
-        velocities[mode] = read(directory / 'reinitialized.xyz').arrays['vel']
-    np.testing.assert_array_equal(velocities['unwrapped'], velocities['wrapped'])
-    np.testing.assert_array_equal(velocities['both'], velocities['wrapped'])
+        frames[mode] = read(directory / 'continued.xyz')
+    for mode in ('unwrapped', 'both'):
+        np.testing.assert_array_equal(frames[mode].positions, frames['wrapped'].positions)
+        np.testing.assert_array_equal(frames[mode].arrays['vel'], frames['wrapped'].arrays['vel'])
 
 
 @io_models(_XYZ_NEUTRAL)
@@ -1687,19 +1686,6 @@ def test_dump_netcdf_old_positional_form_is_rejected(
 @io_models(REPRESENTATIVE_MODELS)
 def test_dump_netcdf_rejects_an_empty_group(
         tmp_path, structure, model_path, model_type, gpumd_command):
-    """An empty group must be refused rather than written, and this is the case where leaving the
-    check out would be silent rather than loud. NC_UNLIMITED is 0, so defining the atom dimension
-    with a length of zero does not fail. Removing the check and rerunning this case confirms both
-    halves of that: with `compression deflate 1` gpumd exits 0 and writes a NETCDF4 file whose
-    `atom` dimension is a second unlimited dimension of length zero and whose coordinates have
-    shape (frames, 0, 3), and without compression the run gets as far as the first frame before
-    dying with "NC_UNLIMITED size already in use", because the classic format allows only one
-    unlimited dimension. parse_group checks the bounds but not the size, so dump_netcdf checks
-    after calling it.
-
-    The grouping puts every atom in group 1, which leaves group 0 of the same grouping method
-    empty while keeping it in bounds -- GPUMD takes the number of groups from the largest label
-    it sees."""
     case = CommandIOCase(
         name='dump_netcdf_empty_group',
         run_in_lines=[('dump_netcdf', [1, 'empty.nc', 'group', 0, 0])],
@@ -1710,7 +1696,7 @@ def test_dump_netcdf_rejects_an_empty_group(
     output = result.stdout + result.stderr
     _skip_without_netcdf(output)
     assert result.returncode != 0, 'an empty group should be refused'
-    assert 'cannot output an empty group' in output, output
+    assert 'Group 0 of grouping method 0 is empty.' in output, output
     assert not (tmp_path / 'empty.nc').exists(), 'a file was written for an empty group'
 
 

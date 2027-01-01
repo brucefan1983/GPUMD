@@ -14,12 +14,19 @@
 */
 
 #pragma once
+#include "model/local_atoms.cuh"
+#include "utilities/gpu_pinned_vector.cuh"
 #include "utilities/gpu_vector.cuh"
+#include <initializer_list>
 #include <vector>
 class Box;
 class Group;
 class Force;
 class Atom;
+
+struct FIRE_Strain {
+  double h[9];
+};
 
 class Minimizer
 {
@@ -32,22 +39,15 @@ public:
     const double force_tolerance)
     : fixed_group_(fixed_group),
       fixed_grouping_method_(fixed_grouping_method),
-      number_of_atoms_(number_of_atoms),
       number_of_steps_(number_of_steps),
+      number_of_atoms_(number_of_atoms),
       force_tolerance_(force_tolerance)
   {
-    position_per_atom_temp_.resize(number_of_atoms * 3);
-    potential_per_atom_temp_.resize(number_of_atoms);
-    force_per_atom_temp_.resize(number_of_atoms * 3);
-
-    force_square_max_.resize(1);
-    total_potential_.resize(2);
-
-    cpu_force_square_max_.resize(1);
-    cpu_total_potential_.resize(2);
   }
 
   virtual ~Minimizer() = default;
+
+  void run(Force& force, Box& box, Atom& atom, std::vector<Group>& group);
 
   virtual void compute(
     Force& force,
@@ -57,22 +57,41 @@ public:
     std::vector<Group>& group) = 0;
 
 protected:
-  void calculate_total_potential(
-    const GPU_Vector<double>& potential_per_atom, bool include_trial = false);
+  struct Properties {
+    double force_max;
+    double energy;
+    double virial[9];
+  };
 
-  void calculate_force_square_max(const GPU_Vector<double>& force_per_atom);
+  Local_Atom_Range get_local_atoms(Atom& atom, gpuStream_t stream = nullptr) const
+  {
+    return make_atom_range(atom, stream);
+  }
+  void initialize_reduction(int width, bool pinned = false);
+  Properties evaluate(
+    Force& force,
+    Box& box,
+    Atom& atom,
+    GPU_Vector<double>& position_per_atom,
+    std::vector<Group>& group,
+    bool cell = false);
+  Properties measure(Atom& atom, bool cell = false, gpuStream_t stream = nullptr);
+  void collect(int p, int width, gpuStream_t stream);
+  void combine(
+    Atom& atom,
+    int width,
+    double* result,
+    gpuStream_t stream,
+    std::initializer_list<int> maxima = {});
+  int output_interval() const { return number_of_steps_ < 10 ? 1 : number_of_steps_ / 10; }
 
   int fixed_group_ = -1;
   int fixed_grouping_method_ = 0;
   int number_of_steps_ = 1000;
   int number_of_atoms_ = 0;
   double force_tolerance_ = 1.0e-6;
+  std::vector<GPU_Vector<double>> totals_;
 
-  GPU_Vector<double> position_per_atom_temp_;
-  GPU_Vector<double> potential_per_atom_temp_;
-  GPU_Vector<double> force_per_atom_temp_;
-  GPU_Vector<double> force_square_max_;
-  GPU_Vector<double> total_potential_;
-  std::vector<double> cpu_force_square_max_;
-  std::vector<double> cpu_total_potential_;
+private:
+  GPU_Pinned_Vector<double> partial_;
 };

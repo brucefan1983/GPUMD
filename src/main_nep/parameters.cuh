@@ -15,7 +15,6 @@
 
 #pragma once
 
-// Settings used by the optimizer and scheduler, independent of the model.
 class Parameters
 {
 public:
@@ -23,20 +22,19 @@ public:
   bool parse_keyword(const char** param, int num_param);
   void set_regularization_defaults();
 
-  int batch_size;             // number of configurations in one batch
-  int num_types;              // number of atom types
-  int population_size;        // population size for SNES
-  int seed;                   // seed of the SNES random draws; negative keeps the built-in seeds
-  int maximum_generation;     // maximum number of generations for SNES;
-  int save_potential;         // number of generations between writing a checkpoint nep.txt file.
-  int save_potential_format;  // format of checkpoint nep.txt file name
-  int save_potential_restart; // if restart files should be written or not. 0=no, 1=yes
-  int output_interval; // number of generations between writing loss.out, nep.txt, nep.restart and
-                       // related output
-  float lambda_1;      // weight parameter for L1 regularization loss
-  float lambda_2;      // weight parameter for L2 regularization loss
-  int prediction;      // 0=no, 1=yes
-  float sigma0;
+  int batch_size;
+  int num_types;
+  int population_size;
+  int seed;
+  int maximum_generation;
+  int save_potential;
+  int save_potential_format;
+  int save_potential_restart;
+  int output_interval;
+  float lambda_1;
+  float lambda_2;
+  int prediction;
+  static constexpr float sigma0 = 0.1f;
   bool is_prediction_set;
   bool is_lambda_1_set;
   bool is_lambda_2_set;
@@ -46,7 +44,7 @@ public:
   bool is_generation_set;
   bool is_save_potential_set;
   bool is_output_interval_set;
-  int number_of_variables; // total number of parameters (NN and descriptor)
+  int number_of_variables;
 
 private:
   void parse_prediction(const char** param, int num_param);
@@ -58,5 +56,4 @@ private:
   void parse_generation(const char** param, int num_param);
   void parse_save_potential(const char** param, int num_param);
   void parse_output_interval(const char** param, int num_param);
-  void parse_sigma0(const char** param, int num_param);
 };

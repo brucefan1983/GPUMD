@@ -7,33 +7,23 @@
 ``ensemble`` (MSST)
 =======================
 
-This keyword is used to set up a multi-scale shock technique (:term:`MSST`) integrator.
-Please check [Reed2003]_ for more details.
+Use the multi-scale shock technique (:term:`MSST`) to simulate a shock at a prescribed speed [Reed2003]_.
 
 Syntax
 ------
 
-The parameters can be specified as follows::
+::
 
-    ensemble msst <direction> <shock_velocity> qmass <qmass_value> mu <mu_value> tscale <tscale_value> p0 <p0> v0 <v0> e0 <e0>
+  ensemble msst <direction> <speed> qmass <Q> mu <mu> [tscale <fraction>] [p0 <P>] [v0 <V>] [e0 <E>]
 
 Parameters
 ----------
 
-- ``<direction>``: The direction of the shock wave. It can be ``x``, ``y`` or ``z``.
-- ``<shock_velocity>``: The shock velocity of the shock wave in km/s.
-- ``<qmass_value>``: The mass of the simulation cell.
-  It affects the compression speed.
-  Its unit is :math:`\mathrm{amu}^2/\mathrm{Å}^4`.
-- ``<mu_value>``: The artificial viscosity.
-  It improves convergence.
-  Its unit is :math:`\sqrt{\mathrm{amu} \times \mathrm{eV}}/\mathrm{Å}^2`.
-- ``<tscale_value>``: The ratio of kinetic energy that turns into cell kinetic energy.
-  This helps speed up the simulation.
-  This keyword is optional, and the default value is ``0``.
-
-If keywords ``<p0>``, ``<v0>`` or ``<e0>`` are not supplied, these quantities will be calculated on the first step.
-In most cases, you don't need to specify these quantities.
+* Choose ``x``, ``y`` or ``z`` perpendicular to the transverse plane and give the shock speed in km/s.
+* ``qmass`` sets the positive cell mass in :math:`\mathrm{amu}^2/\mathrm{Å}^4` and controls the compression rate.
+* ``mu`` sets the nonnegative artificial viscosity in :math:`\sqrt{\mathrm{amu}\,\mathrm{eV}}/\mathrm{Å}^2`.
+* ``tscale`` transfers a fraction of the kinetic energy to cell motion. Use a value from 0 (default) to less than 1.
+* The reference pressure ``p0`` (GPa), cell volume ``v0`` (Å³) and total energy ``e0`` (eV) default to their initial values.
 
 Output
 ------
@@ -43,13 +33,11 @@ None.
 Examples
 --------
 
-.. code-block:: rst
+Drive a 15 km/s shock along x::
 
-    ensemble msst x 15 qmass 10000 mu 10
-
-This command performs an :term:`MSST` simulation with a shock wave velocity of 15 km/s in the x direction.
+  ensemble msst x 15 qmass 10000 mu 10
 
 Notes
 -----
 
-None.
+Use a fixed :ref:`time step <kw_time_step>`.

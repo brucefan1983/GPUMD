@@ -5,7 +5,7 @@
 ``compute``
 ===============
 
-This keyword is used to compute and output space and time averaged quantities.
+Compute time averages of selected quantities for each atom group.
 
 Syntax
 ------
@@ -17,42 +17,40 @@ Syntax
 Parameters
 ----------
 
-The first parameter ``grouping_method`` refers to the grouping method defined in the :ref:`simulation model file <model_xyz>`.
-This parameter should be an integer and a number :math:`m` means the :math:`m`-th grouping method (we count from 0) in the :ref:`simulation model file <model_xyz>`.
-
-The second parameter ``sample_interval`` means sampling the quantities every so many time steps.
-
-The third parameter ``output_interval`` means averaging over so many sampled data before giving one output.
-
-Starting from the fourth parameter, one can list the quantities to be computed.
-The allowed names for ``quantity`` are:
-
-* ``temperature``, which yields the temperature
-* ``potential``, which yields the potential energy
-* ``force``, which yields the force vector
-* ``virial``, which yields all virial components
-* ``jp``, which yields the potential part of the heat current vector
-* ``jk``, which yields the kinetic part of the heat current vector
-* ``momentum``, which yields the momentum
-
-One can write one or more (distinct) names in any order.
+* ``grouping_method`` selects a grouping method in :ref:`model.xyz <model_xyz>`, counting from 0.
+* ``sample_interval`` is the positive number of MD steps between samples.
+* ``output_interval`` is the positive number of samples per output row.
+  An incomplete final block is discarded.
+* List one or more quantities in any order: ``temperature``, ``potential``, ``force``, ``virial``,
+  ``jp`` (potential heat current), ``jk`` (convective heat current) or ``momentum``.
 
 Output
 ------
 
-The results are written to the :ref:`compute.out output file <compute_out>`.
+The results are appended to :ref:`compute.out <compute_out>`.
 
 Examples
 --------
 
-For example::
+Sample group temperatures every 100 steps and write a ten-sample average every 1000 steps::
 
   compute 0 100 10 temperature
 
-means using the 0-th grouping method defined in the :ref:`simulation model file <model_xyz>`, sampling ``temperature`` every 100 time steps and averaging over 10 data points before writing to file.
-That is, there is only one output every :math:`100 \times 10=1000` time steps.
+Record both parts of the heat current every 10 steps without time averaging::
+
+  compute 0 10 1 jp jk
 
 Notes
 -----
 
-None.
+For each group, the ``jp`` and ``jk`` heat currents are [Fan2015]_ [Gabourie2021]_
+
+.. math::
+
+   \boldsymbol J^{\rm pot} = \sum_i \mathbf W_i \cdot \boldsymbol v_i,
+   \qquad
+   \boldsymbol J^{\rm conv} = \sum_i \left(U_i + \tfrac12 m_i |\boldsymbol v_i|^2\right)\boldsymbol v_i.
+
+Here :math:`\mathbf W_i` is the :ref:`per-atom virial <per_atom_virial>`, :math:`U_i` the site energy,
+:math:`m_i` the mass and :math:`\boldsymbol v_i` the velocity.
+Add both vectors to obtain the total heat current. Divide by the volume to obtain the heat flux.

@@ -14,8 +14,6 @@
 */
 
 /*----------------------------------------------------------------------------80
-Use the separable natural evolution strategy (SNES) to fit potential parameters.
-
 Reference:
 
 T. Schaul, T. Glasmachers, and J. Schmidhuber,
@@ -61,7 +59,7 @@ SNES::SNES(Parameters& para, Potential& potential) : potential_(potential)
   utility_.resize(population_size_);
   initialize_rng(para.seed);
 
-  gpuSetDevice(0); // normally use GPU-0
+  gpuSetDevice(0);
   gpu_type_of_variable_.resize(number_of_variables_);
   gpu_index_.resize(population_size_ * (para.num_types + 1));
   gpu_utility_.resize(population_size_);
@@ -75,7 +73,7 @@ SNES::SNES(Parameters& para, Potential& potential) : potential_(potential)
   GPU_CHECK_KERNEL
 
   potential.initialize_parameters(rng_, mu_, sigma_);
-  gpuSetDevice(0); // normally use GPU-0
+  gpuSetDevice(0);
   gpu_mu_.copy_from_host(mu_.data());
   gpu_sigma_.copy_from_host(sigma_.data());
 
@@ -139,7 +137,7 @@ void SNES::run(Parameters& para, Fitness* fitness_function)
     fitness_function->report_error(
       para,
       n,
-      fitness_total_[para.num_types * population_size_ + 0], // already sorted, hence 0
+      fitness_total_[para.num_types * population_size_ + 0],
       best_index,
       population_.data() + number_of_variables_ * best_index,
       checkpoint_base);
@@ -149,7 +147,6 @@ void SNES::run(Parameters& para, Fitness* fitness_function)
       const char* filename = "nep.restart";
       output_mu_and_sigma(filename);
     }
-    // Optionally save the nep.restart file at the same time as save_potential
     if (!checkpoint_base.empty() && para.save_potential_restart) {
       const std::string restart_file = checkpoint_base + ".restart";
       output_mu_and_sigma(restart_file.c_str());
@@ -179,7 +176,7 @@ static __global__ void gpu_create_population(
 
 void SNES::create_population()
 {
-  gpuSetDevice(0); // normally use GPU-0
+  gpuSetDevice(0);
   const int N = population_size_ * number_of_variables_;
   gpu_create_population<<<(N - 1) / 128 + 1, 128>>>(
     N,
@@ -252,7 +249,7 @@ static __global__ void gpu_update_mu_and_sigma(
 
 void SNES::update_mu_and_sigma()
 {
-  gpuSetDevice(0); // normally use GPU-0
+  gpuSetDevice(0);
   gpu_index_.copy_from_host(index_.data());
   gpu_update_mu_and_sigma<<<(number_of_variables_ - 1) / 128 + 1, 128>>>(
     population_size_,
@@ -269,7 +266,7 @@ void SNES::update_mu_and_sigma()
 
 void SNES::output_mu_and_sigma(const char* filename)
 {
-  gpuSetDevice(0); // normally use GPU-0
+  gpuSetDevice(0);
   gpu_mu_.copy_to_host(mu_.data());
   gpu_sigma_.copy_to_host(sigma_.data());
   potential_.write_restart(filename, mu_, sigma_);

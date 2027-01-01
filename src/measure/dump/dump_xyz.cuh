@@ -65,8 +65,8 @@ private:
   int grouping_method_ = -1;
   int group_id_ = -1;
   int dump_interval_ = 1;
-  int precision_ = 1;                   // 1 = single precision, 2 = double
-  bool use_unwrapped_position_ = false; // coordinates written in the pos columns
+  int precision_ = 1;
+  bool use_unwrapped_position_ = false;
   DumpQuantities quantities_;
   bool has_spin_ = false;
   bool has_mforce_ = false;
@@ -78,17 +78,6 @@ private:
   std::string fmt_;
   FILE* fid_ = nullptr;
 
-  std::vector<double> cpu_unwrapped_position_;
-  std::vector<double> cpu_force_per_atom_;
-  std::vector<double> cpu_spin_per_atom_;
-  std::vector<double> cpu_mforce_per_atom_;
-  std::vector<double> cpu_spin_velocity_per_atom_;
-  std::vector<double> cpu_potential_per_atom_;
-  std::vector<double> cpu_virial_per_atom_;
-  GPU_Vector<double> gpu_total_virial_;
-  std::vector<double> cpu_total_virial_;
-  std::vector<float> cpu_bec_;
-
   void print_tensor(const char* name, const double* tensor);
 
   void output_line2(
@@ -96,5 +85,5 @@ private:
     const Box& box,
     std::vector<Group>& group,
     GPU_Vector<double>& virial_per_atom,
-    GPU_Vector<double>& gpu_thermo);
+    const double* cpu_thermo);
 };

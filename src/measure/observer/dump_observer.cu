@@ -12,51 +12,26 @@
    Lesser General Public License along with GPUMD.  If not, see <https://www.gnu.org/licenses/>.
 */
 
-/*-----------------------------------------------------------------------------------------------100
-Dump energy/force/virial with all loaded potentials at a given interval.
-
+/*----------------------------------------------------------------------------80
 Major contributors:
   Eric Lindgren: Initial implementation.
   Paul Erhart: Potential comparisons without changing the MD state.
   Zheyong Fan: Independent auxiliary models and shared potential evaluation.
---------------------------------------------------------------------------------------------------*/
+------------------------------------------------------------------------------*/
 
 #include "dump_observer.cuh"
 #include "force/force.cuh"
 #include "integrate/integrate.cuh"
 #include "measure/dump/dump_thermo.cuh"
 #include "measure/parse_utilities.cuh"
+#include "measure/sample.cuh"
 #include "model/box.cuh"
 #include "potential_evaluator.cuh"
 #include "utilities/common.cuh"
 #include "utilities/error.cuh"
-#include "utilities/gpu_macro.cuh"
 #include "utilities/gpu_vector.cuh"
 #include "utilities/read_file.cuh"
 #include <vector>
-
-static __global__ void gpu_sum(const int N, const double* g_data, double* g_data_sum)
-{
-  int number_of_rounds = (N - 1) / 1024 + 1;
-  __shared__ double s_data[1024];
-  s_data[threadIdx.x] = 0.0;
-  for (int round = 0; round < number_of_rounds; ++round) {
-    int n = threadIdx.x + round * 1024;
-    if (n < N) {
-      s_data[threadIdx.x] += g_data[n + blockIdx.x * N];
-    }
-  }
-  __syncthreads();
-  for (int offset = blockDim.x >> 1; offset > 0; offset >>= 1) {
-    if (threadIdx.x < offset) {
-      s_data[threadIdx.x] += s_data[threadIdx.x + offset];
-    }
-    __syncthreads();
-  }
-  if (threadIdx.x == 0) {
-    g_data_sum[blockIdx.x] = s_data[0];
-  }
-}
 
 Dump_Observer::Dump_Observer(
   const std::vector<std::string>& tokens,
@@ -116,6 +91,8 @@ void Dump_Observer::parse(const std::vector<std::string>& tokens)
 void Dump_Observer::pre_run(
   const int, const double, Integrate&, std::vector<Group>&, Atom& atom, Box&, Force&)
 {
+  sample_->xyz();
+  sample_every(dump_interval_thermo_, Sample::Atoms, dump_interval_exyz_);
   const int number_of_files = 1 + auxiliary_potentials_.size();
   for (int i = 0; i < number_of_files; i++) {
     const std::string file_number = (number_of_files == 1) ? "" : std::to_string(i);
@@ -124,7 +101,6 @@ void Dump_Observer::pre_run(
     std::string thermo_filename = "observer" + file_number + ".out";
     thermo_files_.push_back(my_fopen(thermo_filename.c_str(), "a"));
   }
-  gpu_total_virial_.resize(6);
   cpu_total_virial_.resize(6);
   if (has_force_) {
     cpu_force_per_atom_.resize(atom.number_of_atoms * 3);
@@ -143,10 +119,8 @@ void Dump_Observer::end_of_step(
   GPU_Vector<double>&,
   Force& force)
 {
-  const bool write_thermo_now = (step + 1) % dump_interval_thermo_ == 0;
-  const bool write_exyz_now = (step + 1) % dump_interval_exyz_ == 0;
-  if (!write_thermo_now && !write_exyz_now)
-    return;
+  const bool write_thermo_now = due(step, dump_interval_thermo_);
+  const bool write_exyz_now = due(step, dump_interval_exyz_);
 
   const int number_of_atoms_for_temperature =
     integrate.get_number_of_atoms_for_temperature(atom.number_of_atoms, group);
@@ -157,23 +131,19 @@ void Dump_Observer::end_of_step(
   for (int potential_index = 0; potential_index < number_of_potentials; potential_index++) {
     Potential& potential =
       potential_index == 0 ? force.get_potential(0) : *auxiliary_potentials_[potential_index - 1];
-    evaluator_.compute(potential, box, positions, atom, group, force.get_temperature());
+    evaluator_.compute(
+      potential, box, positions, atom, group, force.get_temperature(), potential_index == 0);
     evaluator_.find_thermo(integrate, box, atom, group);
+    double cpu_thermo[8];
+    evaluator_.get_thermo().copy_to_host(cpu_thermo);
     if (write_exyz_now) {
       write_exyz(
-        global_time,
-        box,
-        atom,
-        evaluator_.get_force_per_atom(),
-        evaluator_.get_virial_per_atom(),
-        evaluator_.get_thermo(),
-        potential_index);
+        global_time, box, atom, evaluator_.get_force_per_atom(), cpu_thermo, potential_index);
     }
     if (write_thermo_now) {
-      // Ensemble::find_thermo stores the temperature, also under PIMD.
       write_thermo_row(
         thermo_files_[potential_index],
-        evaluator_.get_thermo(),
+        cpu_thermo,
         false,
         temperature_target,
         number_of_atoms_for_temperature,
@@ -183,20 +153,13 @@ void Dump_Observer::end_of_step(
 }
 
 void Dump_Observer::output_line2(
-  const double time,
-  const Box& box,
-  GPU_Vector<double>& virial_per_atom,
-  GPU_Vector<double>& gpu_thermo,
-  FILE* fid_)
+  const double time, const Box& box, const double* cpu_thermo, FILE* fid_)
 {
-  // time
-  fprintf(fid_, "Time=%.8f", time * TIME_UNIT_CONVERSION); // output time is in units of fs
+  fprintf(fid_, "Time=%.8f", time * TIME_UNIT_CONVERSION);
 
-  // PBC
   fprintf(
     fid_, " pbc=\"%c %c %c\"", box.pbc_x ? 'T' : 'F', box.pbc_y ? 'T' : 'F', box.pbc_z ? 'T' : 'F');
 
-  // box
   fprintf(
     fid_,
     " Lattice=\"%.8f %.8f %.8f %.8f %.8f %.8f %.8f %.8f %.8f\"",
@@ -210,12 +173,7 @@ void Dump_Observer::output_line2(
     box.cpu_h[5],
     box.cpu_h[8]);
 
-  // energy and virial (symmetric tensor) in eV, and stress (symmetric tensor) in eV/A^3
-  double cpu_thermo[8];
-  gpu_thermo.copy_to_host(cpu_thermo, 8);
-  const int N = virial_per_atom.size() / 9;
-  gpu_sum<<<6, 1024>>>(N, virial_per_atom.data(), gpu_total_virial_.data());
-  gpu_total_virial_.copy_to_host(cpu_total_virial_.data());
+  evaluator_.sum_virial(cpu_total_virial_.data());
 
   fprintf(fid_, " energy=%.8f", cpu_thermo[1]);
   fprintf(
@@ -243,7 +201,6 @@ void Dump_Observer::output_line2(
     cpu_thermo[7],
     cpu_thermo[4]);
 
-  // Properties
   fprintf(fid_, " Properties=species:S:1:pos:R:3");
 
   if (has_velocity_) {
@@ -253,7 +210,6 @@ void Dump_Observer::output_line2(
     fprintf(fid_, ":forces:R:3");
   }
 
-  // Over
   fprintf(fid_, "\n");
 }
 
@@ -262,53 +218,35 @@ void Dump_Observer::write_exyz(
   const Box& box,
   Atom& atom,
   GPU_Vector<double>& force_per_atom,
-  GPU_Vector<double>& virial_per_atom,
-  GPU_Vector<double>& gpu_thermo,
+  const double* cpu_thermo,
   const int file_index)
 {
   const int num_atoms_total = atom.position_per_atom.size() / 3;
   FILE* fid_ = exyz_files_[file_index];
-  atom.position_per_atom.copy_to_host(atom.cpu_position_per_atom.data());
-  if (has_velocity_) {
-    atom.velocity_per_atom.copy_to_host(atom.cpu_velocity_per_atom.data());
-  }
+  const auto& position = sample_->position.get(atom);
+  const auto& velocity = sample_->velocity.get(atom, has_velocity_);
   if (has_force_) {
     force_per_atom.copy_to_host(cpu_force_per_atom_.data());
   }
 
-  // line 1
+  auto& xyz = sample_->xyz();
+  xyz.begin(num_atoms_total, atom.type_symbols, atom.cpu_type, 8);
   fprintf(fid_, "%d\n", num_atoms_total);
 
-  // line 2
-  output_line2(global_time, box, virial_per_atom, gpu_thermo, fid_);
+  output_line2(global_time, box, cpu_thermo, fid_);
 
-  for (int n = 0; n < num_atoms_total; n++) {
-    fprintf(fid_, "%s", atom.get_symbol(n).c_str());
-    for (int d = 0; d < 3; ++d) {
-      fprintf(fid_, " %.8f", atom.cpu_position_per_atom[n + num_atoms_total * d]);
-    }
-    if (has_velocity_) {
-      const double natural_to_A_per_fs = 1.0 / TIME_UNIT_CONVERSION;
-      for (int d = 0; d < 3; ++d) {
-        fprintf(
-          fid_, " %.8f", atom.cpu_velocity_per_atom[n + num_atoms_total * d] * natural_to_A_per_fs);
-      }
-    }
-    if (has_force_) {
-      for (int d = 0; d < 3; ++d) {
-        fprintf(fid_, " %.8f", cpu_force_per_atom_[n + num_atoms_total * d]);
-      }
-    }
-    fprintf(fid_, "\n");
-  }
-
-  fflush(fid_);
+  xyz.add(position.data(), 3);
+  if (has_velocity_)
+    xyz.velocity(velocity.data());
+  if (has_force_)
+    xyz.add(cpu_force_per_atom_.data(), 3);
+  xyz.write(fid_);
 }
 
 void Dump_Observer::post_run(const int, const double, Integrate&, Atom&, Box&)
 {
   for (auto* fid : exyz_files_) {
-    fclose(fid);
+    close_xyz(fid);
   }
   for (auto* fid : thermo_files_) {
     fclose(fid);

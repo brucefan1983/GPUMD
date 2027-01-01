@@ -7,6 +7,7 @@ from pathlib import Path
 import numpy as np
 import pytest
 
+from conftest import MODELS_DIR, STRUCTURES_DIR
 from input_validation_helpers import CU_INPUTS, POTENTIAL, assert_rejected_input
 
 
@@ -93,6 +94,18 @@ def test_adaptive_time_step_incompatible_measurement(tmp_path, gpumd_command, ac
     assert_rejected_input(
         tmp_path, gpumd_command, run,
         action.split()[0] + ' requires a fixed time step.', CU_INPUTS,
+    )
+
+
+def test_adaptive_time_step_rejects_dpdt(tmp_path, gpumd_command):
+    inputs = {
+        'model.xyz': STRUCTURES_DIR / 'BaTiO3-nat40-rattled.xyz',
+        'potential.txt': MODELS_DIR / 'qnep_mode1_BaTiO3.txt',
+    }
+    run = 'replicate 3 3 3\n' + POTENTIAL + 'kspace ewald\nvelocity 300 seed 20260918\n'
+    run += NVE + 'compute_dpdt 1\ntime_step 0.2 0.005\nrun 1\n'
+    assert_rejected_input(
+        tmp_path, gpumd_command, run, 'compute_dpdt requires a fixed time step.', inputs,
     )
 
 
@@ -190,6 +203,18 @@ def test_canonical_mc_respects_fixed_group(tmp_path, gpumd_command, selection, a
         _assert_error(result, 'mc canonical cannot exchange fixed and mobile atoms within a run.')
 
 
+@pytest.mark.parametrize('labels,method,missing', [
+    (['1', '1', '1'], 0, 0),
+    (['0 2', '1 0', '0 2'], 1, 1),
+])
+def test_model_rejects_empty_groups(tmp_path, gpumd_command, labels, method, missing):
+    rows = [f'Cu {5 + 2 * i} 5 5 {label}' for i, label in enumerate(labels)]
+    _write_grouped_atoms(tmp_path / 'model.xyz', rows, len(labels[0].split()))
+    result = _execute(tmp_path, gpumd_command, POTENTIAL + NVE + 'run 1\n',
+                      {'potential.txt': CU_INPUTS['potential.txt']})
+    _assert_error(result, f'Group {missing} of grouping method {method} is empty.')
+
+
 def test_dump_cg_requires_nonempty_beads(tmp_path, gpumd_command):
     _write_grouped_atoms(tmp_path / 'model.xyz', [
         'Cu 5 5 5 0', 'Cu 7.5 5 5 2', 'Cu 10 5 5 2',
@@ -197,5 +222,113 @@ def test_dump_cg_requires_nonempty_beads(tmp_path, gpumd_command):
     (tmp_path / 'bead_name.txt').write_text('Cu\nCu\nCu\n')
     run = POTENTIAL + 'velocity 300 seed 20260916\n' + NVE + 'dump_cg 1 0\nrun 1\n'
     result = _execute(tmp_path, gpumd_command, run, {'potential.txt': CU_INPUTS['potential.txt']})
-    _assert_error(result, 'dump_cg requires consecutive bead labels starting from zero.')
+    _assert_error(result, 'Group 1 of grouping method 0 is empty.')
     assert not (tmp_path / 'train.xyz').exists()
+
+
+@pytest.mark.parametrize('x2,tolerance,steps,expected_x', [
+    (5, -1, 1, [2, 5]),
+    (5, 0, 1, [2, 5]),
+    (2.2, 1e-8, 1, [2, 2.2]),
+    (2.2, 1e-8, 2, [2.02, 2.18]),
+])
+def test_sd_zero_force_and_rejected_trial(tmp_path, gpumd_command, x2, tolerance, steps, expected_x):
+    _write_grouped_atoms(tmp_path / 'model.xyz', ['Ar 2 2 2 0', f'Ar {x2} 2 2 0'], 1)
+    (tmp_path / 'potential.txt').write_text('lj 1 Ar\n1 0.14 2\n')
+    run = POTENTIAL + f'minimize sd {tolerance} {steps}\ntime_step 0\n' + NVE
+    run += 'dump_xyz 1 relaxed.xyz precision double\nrun 1\n'
+    _assert_success(_execute(tmp_path, gpumd_command, run, {}))
+    positions = np.loadtxt(tmp_path / 'relaxed.xyz', skiprows=2, usecols=(1, 2, 3))
+    np.testing.assert_allclose(positions, [[x, 2, 2] for x in expected_x], rtol=0, atol=1e-12)
+
+
+def test_sd_rejects_nonfinite_initial_state(tmp_path, gpumd_command):
+    _write_grouped_atoms(tmp_path / 'model.xyz', ['Ar 2 2 2 0'] * 2, 1)
+    (tmp_path / 'potential.txt').write_text('lj 1 Ar\n1 1 2\n')
+    result = _execute(tmp_path, gpumd_command, POTENTIAL + 'minimize sd 1e-5 1\n', {})
+    _assert_error(result, 'SD minimization encountered a non-finite value.')
+
+
+def test_fixed_cell_fire_last_update(tmp_path, gpumd_command):
+    _write_grouped_atoms(tmp_path / 'model.xyz', ['Ar 2 2 2 0', 'Ar 3 2 2 0'], 1)
+    (tmp_path / 'potential.txt').write_text('lj 1 Ar\n1 1 2\n')
+    result = _execute(tmp_path, gpumd_command, POTENTIAL + 'minimize fire 20 1\n', {})
+    _assert_success(result)
+    steps = [line.split() for line in result.stdout.splitlines() if 'step 1: total_potential =' in line]
+    assert len(steps) == 1, result.stdout
+    assert float(steps[0][4]) == pytest.approx(-0.35407347, abs=2e-6)
+    assert float(steps[0][8]) == pytest.approx(17.09851, abs=5e-5)
+
+
+def test_fixed_cell_fire_rejects_nonfinite_last_update(tmp_path, gpumd_command):
+    _write_grouped_atoms(tmp_path / 'model.xyz', ['Ar 2 2 2 0', 'Ar 3.25 2 2 0'], 1)
+    (tmp_path / 'potential.txt').write_text('lj 1 Ar\n721 1 2\n')
+    result = _execute(tmp_path, gpumd_command, POTENTIAL + 'minimize fire 1e-5 1\n', {})
+    _assert_error(result, 'FIRE minimization encountered a non-finite value.')
+    assert 'step 0: total_potential =' in result.stdout, result.stdout
+
+
+def _run_variable_cell_fire(tmp_path, gpumd_command, epsilon, hydrostatic, x2=3.12245):
+    (tmp_path / 'model.xyz').write_text(
+        '2\nLattice="16 0 0 0 16 0 0 0 16" pbc="T T T" Properties=species:S:1:pos:R:3\n'
+        f'Ar 2 2 2\nAr {x2} 2 2\n')
+    (tmp_path / 'potential.txt').write_text(f'lj 1 Ar\n{epsilon} 1 2\n')
+    run = POTENTIAL + f'minimize fire 0.02 1 1 {hydrostatic}\ntime_step 0\n' + NVE
+    run += 'dump_xyz 1 relaxed.xyz precision double\nrun 1\n'
+    return _execute(tmp_path, gpumd_command, run, {})
+
+
+@pytest.mark.parametrize('epsilon,hydrostatic,distance,converged', [
+    (18, 1, 1.122459, True),
+    (18, 0, 1.122459, False),
+    (24, 0, 1.122462, True),
+])
+def test_variable_cell_fire_last_update(tmp_path, gpumd_command, epsilon, hydrostatic, distance,
+                                        converged):
+    result = _run_variable_cell_fire(tmp_path, gpumd_command, epsilon, hydrostatic)
+    _assert_success(result)
+    assert 'step 1: total_potential =' in result.stdout, result.stdout
+    assert ('Converged!' in result.stdout) == converged, result.stdout
+    x = np.loadtxt(tmp_path / 'relaxed.xyz', skiprows=2, usecols=1)
+    assert x[1] - x[0] == pytest.approx(distance, abs=1e-6)
+
+
+@pytest.mark.parametrize('hydrostatic', [0, 1])
+def test_variable_cell_fire_rejects_nonfinite(tmp_path, gpumd_command, hydrostatic):
+    result = _run_variable_cell_fire(tmp_path, gpumd_command, 18, hydrostatic, x2=2)
+    _assert_error(result, 'Variable-cell FIRE encountered a non-finite value.')
+
+
+def test_deposition_initializes_only_the_first_subrun(tmp_path, gpumd_command):
+    fixtures = REPO_ROOT / 'tests/regression/gpumd/fixtures'
+    inputs = {
+        'model.xyz': fixtures / 'systems/deposition_lj_no_velocity.xyz',
+        'potential.txt': fixtures / 'potentials/neighbor_alias_lj.txt',
+        'add_atoms.txt': fixtures / 'deposition/add_atoms_ar.txt',
+    }
+    run_input = (
+        'deposit 1 -1 0 file add_atoms.txt\n'
+        'potential potential.txt\n'
+        'velocity 300 seed 20260918\n'
+        'change_box 1\n'
+        'minimize sd 1e-6 1\n'
+        'velocity_ramp vx 0 0 x 0 12\n'
+        'time_step 1e-20\n'
+        'ensemble nve\n'
+        'run 1\n'
+    )
+    result = _execute(tmp_path, gpumd_command, run_input, inputs)
+    _assert_success(result)
+    assert result.stdout.count('Energy minimization started.') == 1
+    assert result.stdout.count('Change box:') == 1
+    assert result.stdout.count('Add a linear velocity ramp once.') == 1
+    assert result.stdout.count('Initialized velocities with input T') == 1
+    assert (tmp_path / 'run.in.original').read_text() == run_input
+    final = (tmp_path / 'run.in').read_text().splitlines()
+    assert [line.split()[0] for line in final if line.strip()] == [
+        'potential', 'time_step', 'ensemble', 'dump_xyz', 'run',
+    ]
+    for index in (0, 1):
+        lines = (tmp_path / f'deposited_{index}.xyz').read_text().splitlines()
+        assert int(lines[0]) == 2 + index
+        assert 'vel:R:3' in lines[1]

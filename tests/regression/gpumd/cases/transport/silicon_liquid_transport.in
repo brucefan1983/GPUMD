@@ -1,5 +1,5 @@
 potential   potential.txt
-velocity    2500
+velocity    2500 seed 20260918
 
 time_step   2
 

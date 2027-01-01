@@ -14,9 +14,8 @@
 */
 
 /*----------------------------------------------------------------------------80
-NEP4 descriptor projection used by compute_extrapolation.
-The descriptor and B-projection expressions are copied from the original NEP4
-implementation. This class is independent of force/NEP.
+Source of the descriptor and B-projection expressions:
+  Original GPUMD NEP4 implementation.
 
 Major contributors:
   Zheyong Fan: Original NEP descriptor evaluation.
@@ -29,48 +28,34 @@ Major contributors:
 #include "utilities/gpu_macro.cuh"
 #include "utilities/nep_io/nep_model_file.cuh"
 #include "utilities/nep_utilities.cuh"
-#include "utilities/read_file.cuh"
 #include <cmath>
-#include <fstream>
-#include <iostream>
 #include <vector>
 
-static __device__ void apply_ann_one_layer(
-  const int N_des,
-  const int N_neu,
-  const float* w0,
-  const float* b0,
-  const float* w1,
-  const float* b1,
-  float* q,
-  float& energy,
-  float* energy_derivative,
-  double* B_projection)
+static __device__ __forceinline__ void
+compute_B_projection(const NEP_Extrapolation::ANN& annmb, int type, float* q, double* B_projection)
 {
-  for (int n = 0; n < N_neu; ++n) {
-    float w0_times_q = 0.0f;
-    for (int d = 0; d < N_des; ++d) {
-      w0_times_q += w0[n * N_des + d] * q[d];
-    }
-    float x1 = tanh(w0_times_q - b0[n]);
-    float tanh_der = 1.0f - x1 * x1;
-
-    // calculate B_projection:
-    // dE/dw0
-    for (int d = 0; d < N_des; ++d)
-      B_projection[n * (N_des + 2) + d] = tanh_der * q[d] * w1[n];
-    // dE/db0
-    B_projection[n * (N_des + 2) + N_des] = -tanh_der * w1[n];
-    // dE/dw1
-    B_projection[n * (N_des + 2) + N_des + 1] = x1;
-
-    energy += w1[n] * x1;
-    for (int d = 0; d < N_des; ++d) {
-      float y1 = tanh_der * w0[n * N_des + d];
-      energy_derivative[d] += w1[n] * y1;
-    }
+  const int dim = annmb.dim;
+  const float* w0 = annmb.w0[type];
+  const float* b0 = annmb.b0[type];
+  const float* w1 = annmb.w1[type];
+  for (int d = 0; d < dim; ++d) {
+    q[d] *= annmb.q_scaler[d];
   }
-  energy -= b1[0];
+
+  for (int n = 0; n < annmb.num_neurons1; ++n) {
+    float w0_times_q = 0.0f;
+    for (int d = 0; d < dim; ++d) {
+      w0_times_q += w0[n * dim + d] * q[d];
+    }
+    const float x1 = tanh(w0_times_q - b0[n]);
+    const float tanh_der = 1.0f - x1 * x1;
+    double* row = B_projection + n * (dim + 2);
+    for (int d = 0; d < dim; ++d) {
+      row[d] = tanh_der * q[d] * w1[n];
+    }
+    row[dim] = -tanh_der * w1[n];
+    row[dim + 1] = x1;
+  }
 }
 
 #include "nep_extrapolation_small_box.cuh"
@@ -90,10 +75,6 @@ static __global__ void find_descriptor(
   const double* __restrict__ g_x,
   const double* __restrict__ g_y,
   const double* __restrict__ g_z,
-  double* g_pe,
-  float* g_Fp,
-  float* g_sum_fxyz,
-  bool need_B_projection,
   double* B_projection,
   int B_projection_size)
 {
@@ -105,19 +86,16 @@ static __global__ void find_descriptor(
     double z1 = g_z[n1];
     float q[MAX_DIM] = {0.0f};
 
-    // get radial descriptors
     for (int i1 = 0; i1 < g_NN[n1]; ++i1) {
       int n2 = g_NL[static_cast<size_t>(N) * i1 + n1];
-      float x12 = g_x[n2] - x1;
-      float y12 = g_y[n2] - y1;
-      float z12 = g_z[n2] - z1;
-      apply_mic(box, x12, y12, z12);
+      float x12, y12, z12;
+      apply_mic_and_cast_to_float(box, g_x[n2] - x1, g_y[n2] - y1, g_z[n2] - z1, x12, y12, z12);
       float d12 = sqrt(x12 * x12 + y12 * y12 + z12 * z12);
       float fc12;
       int t2 = g_type[n2];
       float rc = (paramb.rc_radial[t1] + paramb.rc_radial[t2]) * 0.5f;
       float rcinv = 1.0f / rc;
-      find_fc(rc, rcinv, d12, fc12);
+      find_fc(rc, rcinv, d12, fc12, paramb.smooth_cutoff);
       float fn12[MAX_NUM_N];
 
       find_fn(paramb.basis_size_radial, rcinv, d12, fc12, fn12);
@@ -132,21 +110,18 @@ static __global__ void find_descriptor(
       }
     }
 
-    // get angular descriptors
     for (int n = 0; n <= paramb.n_max_angular; ++n) {
       float s[NUM_OF_ABC] = {0.0f};
       for (int i1 = 0; i1 < g_NN_angular[n1]; ++i1) {
         int n2 = g_NL_angular[static_cast<size_t>(N) * i1 + n1];
-        float x12 = g_x[n2] - x1;
-        float y12 = g_y[n2] - y1;
-        float z12 = g_z[n2] - z1;
-        apply_mic(box, x12, y12, z12);
+        float x12, y12, z12;
+        apply_mic_and_cast_to_float(box, g_x[n2] - x1, g_y[n2] - y1, g_z[n2] - z1, x12, y12, z12);
         float d12 = sqrt(x12 * x12 + y12 * y12 + z12 * z12);
         float fc12;
         int t2 = g_type[n2];
         float rc = (paramb.rc_angular[t1] + paramb.rc_angular[t2]) * 0.5f;
         float rcinv = 1.0f / rc;
-        find_fc(rc, rcinv, d12, fc12);
+        find_fc(rc, rcinv, d12, fc12, paramb.smooth_cutoff);
         float fn12[MAX_NUM_N];
         find_fn(paramb.basis_size_angular, rcinv, d12, fc12, fn12);
         float gn12 = 0.0f;
@@ -174,130 +149,33 @@ static __global__ void find_descriptor(
         n,
         s,
         q + (paramb.n_max_radial + 1));
-      for (int abc = 0; abc < (paramb.L_max + 1) * (paramb.L_max + 1) - 1; ++abc) {
-        g_sum_fxyz
-          [static_cast<size_t>(N) * (n * ((paramb.L_max + 1) * (paramb.L_max + 1) - 1) + abc) +
-           n1] = s[abc];
-      }
     }
 
-    // normalize descriptor
-    for (int d = 0; d < annmb.dim; ++d) {
-      q[d] = q[d] * annmb.q_scaler[d];
-    }
-
-    // get energy and energy gradient
-    float F = 0.0f, Fp[MAX_DIM] = {0.0f};
-
-    if (!need_B_projection)
-      apply_ann_one_layer(
-        annmb.dim,
-        annmb.num_neurons1,
-        annmb.w0[t1],
-        annmb.b0[t1],
-        annmb.w1[t1],
-        annmb.b1,
-        q,
-        F,
-        Fp);
-    else
-      apply_ann_one_layer(
-        annmb.dim,
-        annmb.num_neurons1,
-        annmb.w0[t1],
-        annmb.b0[t1],
-        annmb.w1[t1],
-        annmb.b1,
-        q,
-        F,
-        Fp,
-        B_projection + n1 * B_projection_size);
-    g_pe[n1] += F;
-
-    for (int d = 0; d < annmb.dim; ++d) {
-      g_Fp[static_cast<size_t>(N) * d + n1] = Fp[d] * annmb.q_scaler[d];
-    }
+    compute_B_projection(annmb, t1, q, B_projection + n1 * B_projection_size);
   }
 }
 
 NEP_Extrapolation::NEP_Extrapolation(const char* file_potential, const Atom& atom)
   : num_atoms_(atom.number_of_atoms)
 {
-  std::ifstream input(file_potential);
-  if (!input.is_open()) {
-    const std::string error = "Cannot open potential file " + std::string(file_potential) + ".";
-    PRINT_INPUT_ERROR(error.c_str());
-  }
-  NEP_Model_File model;
-  std::string error;
-  if (!model.read(input, error) || !model.validate_md(error)) {
-    PRINT_INPUT_ERROR(error.c_str());
-  }
+  const auto model = read_nep_measurement(file_potential);
   if (model.name != "nep" && model.name != "nep_dipole" && model.name != "nep_polarizability") {
     PRINT_INPUT_ERROR(
       "compute_extrapolation supports model nep, nep_dipole or nep_polarizability.");
   }
-  paramb_.num_types = model.num_types;
-
-  const auto mapped_type = atom.map_types(model.elements);
-  for (const int t : mapped_type) {
-    if (t < 0) {
-      PRINT_INPUT_ERROR("There is atom in model.xyz that is not allowed in the extrapolation NEP.");
-    }
-  }
-  type_.resize(num_atoms_);
-  type_.copy_from_host(mapped_type.data());
-
-  for (int n = 0; n < paramb_.num_types; ++n) {
-    paramb_.rc_radial[n] = model.rc_radial[n];
-    paramb_.rc_angular[n] = model.rc_angular[n];
-    if (paramb_.rc_radial[n] > paramb_.rc_radial_max) {
-      paramb_.rc_radial_max = paramb_.rc_radial[n];
-    }
-  }
-  paramb_.MN_radial = model.max_radial;
-  paramb_.MN_angular = model.max_angular;
-
-  paramb_.n_max_radial = model.n_max_radial;
-  paramb_.n_max_angular = model.n_max_angular;
-  paramb_.basis_size_radial = model.basis_size_radial;
-  paramb_.basis_size_angular = model.basis_size_angular;
-  paramb_.L_max = model.L_max;
-  paramb_.has_q_222 = 2 * model.has_q_222;
-  paramb_.has_q_1111 = model.has_q_1111;
-  paramb_.has_q_112 = model.has_q_112;
-  paramb_.has_q_123 = model.has_q_123;
-  paramb_.has_q_233 = model.has_q_233;
-  paramb_.has_q_134 = model.has_q_134;
-
+  paramb_.initialize(model);
+  data_.initialize(
+    model,
+    paramb_,
+    atom,
+    "There is atom in model.xyz that is not allowed in the extrapolation NEP.");
   annmb_.num_neurons1 = model.num_neurons1;
   annmb_.dim = model.layout.dim;
-  paramb_.num_types_sq = paramb_.num_types * paramb_.num_types;
-  // Polarizability stores two complete ANNs before the descriptor coefficients.
   annmb_.num_para_ann = model.layout.number_of_variables_ann * model.layout.ann_count;
   annmb_.num_para = model.layout.number_of_variables;
-  paramb_.num_c_radial =
-    paramb_.num_types_sq * (paramb_.n_max_radial + 1) * (paramb_.basis_size_radial + 1);
-
-  // Store ANN parameters, type-pair-major descriptor coefficients and scalers in one buffer.
-  data_.parameters.resize(annmb_.num_para + annmb_.dim);
-  data_.parameters.copy_from_host(model.parameters.data(), model.parameters.size());
-  data_.parameters.copy_from_host(model.q_scaler.data(), model.q_scaler.size(), annmb_.num_para);
   update_potential(data_.parameters.data());
   annmb_.q_scaler = data_.parameters.data() + annmb_.num_para;
 
-  neighbor_error_.resize(1, {});
-  neighbor_.initialize(paramb_.rc_radial_max, num_atoms_, paramb_.MN_radial);
-  data_.NN_radial.resize(num_atoms_);
-  data_.NL_radial.resize(static_cast<size_t>(num_atoms_) * paramb_.MN_radial);
-  data_.NN_angular.resize(num_atoms_);
-  data_.NL_angular.resize(static_cast<size_t>(num_atoms_) * paramb_.MN_angular);
-  data_.Fp.resize(static_cast<size_t>(num_atoms_) * annmb_.dim);
-  data_.sum_fxyz.resize(
-    static_cast<size_t>(num_atoms_) * (paramb_.n_max_angular + 1) *
-    ((paramb_.L_max + 1) * (paramb_.L_max + 1) - 1));
-
-  potential_per_atom_.resize(num_atoms_);
   B_size_per_atom_ = annmb_.num_neurons1 * (annmb_.dim + 2);
   B_projection_.resize(static_cast<size_t>(num_atoms_) * B_size_per_atom_);
 }
@@ -313,7 +191,6 @@ void NEP_Extrapolation::update_potential(float* parameters)
     annmb_.w1[t] = pointer;
     pointer += annmb_.num_neurons1;
   }
-  annmb_.b1 = pointer;
   annmb_.c_type_pair = parameters + annmb_.num_para_ann;
 }
 
@@ -323,7 +200,8 @@ void NEP_Extrapolation::compute_large_box(Box& box, const GPU_Vector<double>& po
   const int N = num_atoms_;
   const int grid_size = (N - 1) / BLOCK_SIZE + 1;
 
-  find_nep_neighbors_large_box(paramb_, N, box, type_, position, neighbor_, data_, neighbor_error_);
+  find_nep_neighbors_large_box(
+    paramb_, N, box, data_.type, position, data_.neighbor, data_, data_.neighbor_error);
 
   find_descriptor<<<grid_size, BLOCK_SIZE>>>(
     paramb_,
@@ -336,14 +214,10 @@ void NEP_Extrapolation::compute_large_box(Box& box, const GPU_Vector<double>& po
     data_.NL_radial.data(),
     data_.NN_angular.data(),
     data_.NL_angular.data(),
-    type_.data(),
+    data_.type.data(),
     position.data(),
     position.data() + N,
     position.data() + N * 2,
-    potential_per_atom_.data(),
-    data_.Fp.data(),
-    data_.sum_fxyz.data(),
-    true,
     B_projection_.data(),
     B_size_per_atom_);
   GPU_CHECK_KERNEL
@@ -357,7 +231,7 @@ void NEP_Extrapolation::compute_small_box(Box& box, const GPU_Vector<double>& po
   const size_t size_x12 = small_box_data_.r12.size() / 6;
 
   find_nep_neighbors_small_box(
-    paramb_, N, box, ebox_, type_, position, small_box_data_, neighbor_error_);
+    paramb_, N, box, ebox_, data_.type, position, small_box_data_, data_.neighbor_error);
 
   find_descriptor_small_box<<<grid_size, BLOCK_SIZE>>>(
     paramb_,
@@ -369,17 +243,13 @@ void NEP_Extrapolation::compute_small_box(Box& box, const GPU_Vector<double>& po
     small_box_data_.NL_radial.data(),
     small_box_data_.NN_angular.data(),
     small_box_data_.NL_angular.data(),
-    type_.data(),
+    data_.type.data(),
     small_box_data_.r12.data(),
     small_box_data_.r12.data() + size_x12,
     small_box_data_.r12.data() + size_x12 * 2,
     small_box_data_.r12.data() + size_x12 * 3,
     small_box_data_.r12.data() + size_x12 * 4,
     small_box_data_.r12.data() + size_x12 * 5,
-    potential_per_atom_.data(),
-    data_.Fp.data(),
-    data_.sum_fxyz.data(),
-    true,
     B_projection_.data(),
     B_size_per_atom_);
   GPU_CHECK_KERNEL
@@ -387,19 +257,10 @@ void NEP_Extrapolation::compute_small_box(Box& box, const GPU_Vector<double>& po
 
 void NEP_Extrapolation::compute(Box& box, const GPU_Vector<double>& position)
 {
-  potential_per_atom_.fill(0.0);
-
   const bool is_small_box = get_nep_expanded_box(num_atoms_, paramb_.rc_radial_max, box, ebox_);
   if (is_small_box) {
-    neighbor_.invalidate();
-    if (small_box_data_.NN_radial.size() != static_cast<size_t>(num_atoms_)) {
-      const size_t size_x12 = get_nep_plane_size(num_atoms_, paramb_.MN_radial, paramb_.MN_angular);
-      small_box_data_.NN_radial.resize(num_atoms_);
-      small_box_data_.NL_radial.resize(size_x12);
-      small_box_data_.NN_angular.resize(num_atoms_);
-      small_box_data_.NL_angular.resize(size_x12);
-      small_box_data_.r12.resize(size_x12 * 6);
-    }
+    data_.neighbor.invalidate();
+    small_box_data_.resize(num_atoms_, paramb_.MN_radial, paramb_.MN_angular);
     compute_small_box(box, position);
   } else {
     compute_large_box(box, position);

@@ -14,7 +14,7 @@
 */
 
 #pragma once
-#include "integrate/ensemble_mttk.cuh"
+#include "integrate/ensemble/ensemble_mttk.cuh"
 #include "model/box.cuh"
 #include "utilities/common.cuh"
 #include "utilities/error.cuh"
@@ -39,9 +39,7 @@ public:
     Atom& atom,
     GPU_Vector<double>& thermo) override;
 
-  void init(const int number_of_steps, const GPU_Vector<double>& thermo);
-  void find_ti_thermo(
-    const Box& box, const std::vector<Group>& group, const Atom& atom, GPU_Vector<double>& thermo);
+  void init(const int number_of_steps);
   void get_target_pressure(
     const int step,
     const int number_of_steps,
@@ -53,8 +51,7 @@ public:
 protected:
   FILE* output_file_ = nullptr;
   int t_switch_ = -1, t_equil_ = -1;
-  double p_min_, p_max_, pressure_;
-  std::vector<double> thermo_cpu_;
+  double p_min_, p_max_;
   bool auto_switch_ = true;
 
 private:

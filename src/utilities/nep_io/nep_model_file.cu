@@ -21,6 +21,7 @@ Major contributors:
 #include "nep_file.cuh"
 #include "nep_model_file.cuh"
 #include "utilities/nep_utilities.cuh"
+#include <algorithm>
 #include <cmath>
 #include <limits>
 #include <utility>
@@ -157,6 +158,15 @@ bool NEP_Model_File::read_descriptor(
     !read_integer(*field, 2 * count + 1, 0, max_count, max_angular, error)) {
     return false;
   }
+  if (const NEP_File::Field* smooth_field = document.find_field("smooth_cutoff")) {
+    if (smooth_field->values.size() != 1) {
+      return fail(error, "'smooth_cutoff' requires 1 integer value.", smooth_field->line);
+    }
+    if (!read_integer(*smooth_field, 0, 1, 4, smooth_cutoff, error)) {
+      return false;
+    }
+    handled.push_back("smooth_cutoff");
+  }
   field = require_field(document, "n_max", 2, 2, handled, error);
   if (
     field == nullptr || !read_integer(*field, 0, 0, 15, n_max_radial, error) ||
@@ -188,6 +198,9 @@ bool NEP_Model_File::read_descriptor(
   has_q_123 = flags[3];
   has_q_233 = flags[4];
   has_q_134 = flags[5];
+  if (const char* message = NEP_File::angular_rank_error(L_max, has_q_123, has_q_233, has_q_134)) {
+    return fail(error, message, field->line);
+  }
   layout.dim_radial = n_max_radial + 1;
   layout.dim_angular = (n_max_angular + 1) * (L_max + has_q_222 + has_q_1111 + has_q_112 +
                                               has_q_123 + has_q_233 + has_q_134);
@@ -319,6 +332,33 @@ bool NEP_Model_File::validate_md(std::string& error) const
     max_angular > std::numeric_limits<int>::max() / 2) {
     error = "Invalid neighbor capacities for native MD.";
     return false;
+  }
+  if (
+    !enable_zbl ||
+    (!flexible_zbl && zbl_rc_outer <= *std::min_element(rc_angular.begin(), rc_angular.end())))
+    return true;
+  std::vector<float> radii;
+  if (use_typewise_cutoff_zbl) {
+    float radius[sizeof(COVALENT_RADIUS) / sizeof(float)];
+    if (gpuMemcpyFromSymbol(radius, COVALENT_RADIUS, sizeof(radius)) != gpuSuccess)
+      return fail(error, "cannot read covalent radii for ZBL.");
+    for (const auto& element : elements)
+      radii.push_back(radius[NEP_File::atomic_number(element) - 1]);
+  }
+  int index = 0;
+  for (int i = 0; i < num_types; ++i) {
+    for (int j = i; j < num_types; ++j, index += 10) {
+      float outer = zbl_rc_outer;
+      if (flexible_zbl)
+        outer = zbl_parameters[index + 1];
+      else if (use_typewise_cutoff_zbl)
+        outer = std::min(outer, (radii[i] + radii[j]) * typewise_cutoff_zbl_factor);
+      if (outer > (rc_angular[i] + rc_angular[j]) * 0.5f)
+        return fail(
+          error,
+          "The outer ZBL cutoff for " + elements[i] + "-" + elements[j] +
+            " must not exceed the angular cutoff.");
+    }
   }
   return true;
 }

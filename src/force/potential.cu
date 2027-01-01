@@ -14,292 +14,206 @@
 */
 
 /*----------------------------------------------------------------------------80
-The abstract base class (ABC) for the potential classes.
-
 Major contributors:
   Zheyong Fan: Initial implementation.
   Hekai Bu: Binary search for reverse neighbors in the single-precision force kernel.
 ------------------------------------------------------------------------------*/
 
+#include "neighbor.cuh"
 #include "potential.cuh"
 #include "utilities/error.cuh"
 #include "utilities/gpu_macro.cuh"
 #define BLOCK_SIZE_FORCE 64
 #include <cstring>
-#include <thrust/execution_policy.h>
-#include <thrust/scan.h>
+#include <string>
 
-Potential::Potential(void) { rc = 0.0; }
+Potential::Potential(const char* name, bool check_skin) : name_(name), check_skin_(check_skin) {}
 
 Potential::~Potential() = default;
 
+void Potential::reset_state()
+{
+  if (neighbors_)
+    neighbors_->invalidate();
+}
+
+Candidate_List Force_Input::neighbors(NeighborManager& manager) const
+{
+  if (
+    request && request->list.NN && request->coverage == manager.cutoff() &&
+    request->list.num_rows == number_of_atoms)
+    return request->list;
+  const bool publish = request && !request->list.NN;
+  manager.update(
+    number_of_atoms,
+    box,
+    position,
+    stream,
+    atoms_per_system,
+    pending_error,
+    publish ? request->cutoff : 0.0);
+  auto list = candidate_list(manager, number_of_atoms);
+  if (publish) {
+    request->list = list;
+    request->coverage = std::max(manager.cutoff(), request->cutoff);
+  }
+  return list;
+}
+
+void Potential::compute(const Force_Input& input)
+{
+  if (!name_)
+    PRINT_INPUT_ERROR("Missing full-system potential implementation.");
+  const double cutoff = domain_cutoff();
+  if (input.box.is_small_box(check_skin_ ? cutoff + NEIGHBOR_SKIN : cutoff)) {
+    PRINT_INPUT_ERROR((std::string("Cannot use small box for ") + name_ + ".").c_str());
+  }
+  const int n = input.number_of_atoms;
+  if (!neighbors_)
+    neighbors_ = std::make_unique<NeighborManager>();
+  if (neighbors_->get_candidate_stride() != static_cast<size_t>(n)) {
+    neighbors_->initialize_auto(cutoff, n);
+  }
+  neighbors_->check_cutoff(cutoff);
+  compute_domain(input.domain(), input.neighbors(*neighbors_), input.context());
+}
+
+void Potential::compute_domain(
+  const Force_Domain& domain, const Candidate_List& candidates, const Force_Context& context)
+{
+  if (!(domain_cutoff() > 0.0))
+    PRINT_INPUT_ERROR("This potential requires a full system.");
+  if (!domain.num_owned)
+    return;
+  if (!valid_force_domain(domain, candidates))
+    PRINT_INPUT_ERROR("Invalid force domain or candidate list.");
+  compute_forces(domain, candidates, context);
+}
+
+void Potential::compute_forces(const Force_Domain&, const Candidate_List&, const Force_Context&)
+{
+  PRINT_INPUT_ERROR("Missing domain force implementation.");
+}
+
+template <typename T>
 static __global__ void gpu_find_force_many_body(
   const size_t number_of_particles,
+  const int num_centers,
   const Box box,
   const int* g_neighbor_number,
   const int* g_neighbor_list,
-  const double* __restrict__ g_f12x,
-  const double* __restrict__ g_f12y,
-  const double* __restrict__ g_f12z,
+  const T* __restrict__ g_f12x,
+  const T* __restrict__ g_f12y,
+  const T* __restrict__ g_f12z,
   const double* __restrict__ g_x,
   const double* __restrict__ g_y,
   const double* __restrict__ g_z,
   double* g_fx,
   double* g_fy,
   double* g_fz,
-  double* g_virial)
+  double* g_virial,
+  Neighbor_Error* error)
 {
-  int n1 = blockIdx.x * blockDim.x + threadIdx.x;
-  double s_fx = 0.0;  // force_x
-  double s_fy = 0.0;  // force_y
-  double s_fz = 0.0;  // force_z
-  double s_sxx = 0.0; // virial_stress_xx
-  double s_sxy = 0.0; // virial_stress_xy
-  double s_sxz = 0.0; // virial_stress_xz
-  double s_syx = 0.0; // virial_stress_yx
-  double s_syy = 0.0; // virial_stress_yy
-  double s_syz = 0.0; // virial_stress_yz
-  double s_szx = 0.0; // virial_stress_zx
-  double s_szy = 0.0; // virial_stress_zy
-  double s_szz = 0.0; // virial_stress_zz
+  const int n1 = blockIdx.x * blockDim.x + threadIdx.x;
+  if (n1 >= number_of_particles) {
+    return;
+  }
 
-  if (n1 < number_of_particles) {
-    int neighbor_number = g_neighbor_number[n1];
-    double x1 = g_x[n1];
-    double y1 = g_y[n1];
-    double z1 = g_z[n1];
-
-    for (int i1 = 0; i1 < neighbor_number; ++i1) {
-      size_t index = i1 * number_of_particles + n1;
-      int n2 = g_neighbor_list[index];
-      int neighbor_number_2 = g_neighbor_number[n2];
-
-      double x12 = g_x[n2] - x1;
-      double y12 = g_y[n2] - y1;
-      double z12 = g_z[n2] - z1;
-      apply_mic(box, x12, y12, z12);
-
-      double f12x = g_f12x[index];
-      double f12y = g_f12y[index];
-      double f12z = g_f12z[index];
-      int offset = 0;
-      for (int k = 0; k < neighbor_number_2; ++k) {
-        if (n1 == g_neighbor_list[n2 + number_of_particles * k]) {
-          offset = k;
-          break;
-        }
-      }
-      index = offset * number_of_particles + n2;
-      double f21x = g_f12x[index];
-      double f21y = g_f12y[index];
-      double f21z = g_f12z[index];
-
-      // per atom force
-      s_fx += f12x - f21x;
-      s_fy += f12y - f21y;
-      s_fz += f12z - f21z;
-
-      // per-atom virial
-      s_sxx += x12 * f21x;
-      s_sxy += x12 * f21y;
-      s_sxz += x12 * f21z;
-      s_syx += y12 * f21x;
-      s_syy += y12 * f21y;
-      s_syz += y12 * f21z;
-      s_szx += z12 * f21x;
-      s_szy += z12 * f21y;
-      s_szz += z12 * f21z;
+  const size_t center_stride = num_centers;
+  const int count = g_neighbor_number[n1];
+  const double x1 = g_x[n1];
+  const double y1 = g_y[n1];
+  const double z1 = g_z[n1];
+  T s_fx = 0, s_fy = 0, s_fz = 0;
+  T s_sxx = 0, s_syy = 0, s_szz = 0;
+  T s_sxy = 0, s_sxz = 0, s_syz = 0;
+  T s_syx = 0, s_szx = 0, s_szy = 0;
+  for (int i1 = 0; i1 < count; ++i1) {
+    const size_t index = i1 * center_stride + n1;
+    const int n2 = g_neighbor_list[index];
+    const int reverse =
+      find_reverse_neighbor(n1, n2, num_centers, g_neighbor_number, g_neighbor_list);
+    if (reverse < 0) {
+      error->record(Neighbor_Error::Missing, n1, n2, 0);
+      return;
     }
 
-    g_fx[n1] += s_fx;
-    g_fy[n1] += s_fy;
-    g_fz[n1] += s_fz;
+    double dx = g_x[n2] - x1;
+    double dy = g_y[n2] - y1;
+    double dz = g_z[n2] - z1;
+    apply_mic(box, dx, dy, dz);
+    const T x12 = static_cast<T>(dx);
+    const T y12 = static_cast<T>(dy);
+    const T z12 = static_cast<T>(dz);
 
-    // xx xy xz    0 3 4
-    // yx yy yz    6 1 5
-    // zx zy zz    7 8 2
-    g_virial[n1 + 0 * number_of_particles] += s_sxx;
-    g_virial[n1 + 1 * number_of_particles] += s_syy;
-    g_virial[n1 + 2 * number_of_particles] += s_szz;
-    g_virial[n1 + 3 * number_of_particles] += s_sxy;
-    g_virial[n1 + 4 * number_of_particles] += s_sxz;
-    g_virial[n1 + 5 * number_of_particles] += s_syz;
-    g_virial[n1 + 6 * number_of_particles] += s_syx;
-    g_virial[n1 + 7 * number_of_particles] += s_szx;
-    g_virial[n1 + 8 * number_of_particles] += s_szy;
+    const size_t reverse_index = reverse * center_stride + n2;
+    const T f21x = g_f12x[reverse_index];
+    const T f21y = g_f12y[reverse_index];
+    const T f21z = g_f12z[reverse_index];
+
+    s_fx += g_f12x[index] - f21x;
+    s_fy += g_f12y[index] - f21y;
+    s_fz += g_f12z[index] - f21z;
+
+    s_sxx += x12 * f21x;
+    s_syy += y12 * f21y;
+    s_szz += z12 * f21z;
+    s_sxy += x12 * f21y;
+    s_sxz += x12 * f21z;
+    s_syx += y12 * f21x;
+    s_syz += y12 * f21z;
+    s_szx += z12 * f21x;
+    s_szy += z12 * f21y;
   }
+
+  g_fx[n1] += s_fx;
+  g_fy[n1] += s_fy;
+  g_fz[n1] += s_fz;
+
+  g_virial[n1 + 0 * number_of_particles] += s_sxx;
+  g_virial[n1 + 1 * number_of_particles] += s_syy;
+  g_virial[n1 + 2 * number_of_particles] += s_szz;
+  g_virial[n1 + 3 * number_of_particles] += s_sxy;
+  g_virial[n1 + 4 * number_of_particles] += s_sxz;
+  g_virial[n1 + 5 * number_of_particles] += s_syz;
+  g_virial[n1 + 6 * number_of_particles] += s_syx;
+  g_virial[n1 + 7 * number_of_particles] += s_szx;
+  g_virial[n1 + 8 * number_of_particles] += s_szy;
 }
 
+template <typename T>
 void Potential::find_properties_many_body(
-  const int number_of_atoms,
-  Box& box,
+  const Force_Domain& domain,
   const int* NN,
   const int* NL,
-  const double* f12x,
-  const double* f12y,
-  const double* f12z,
-  const GPU_Vector<double>& position_per_atom,
-  GPU_Vector<double>& force_per_atom,
-  GPU_Vector<double>& virial_per_atom)
+  const T* f12x,
+  const T* f12y,
+  const T* f12z)
 {
-  const size_t stride = number_of_atoms;
-  int grid_size = (number_of_atoms - 1) / BLOCK_SIZE_FORCE + 1;
-
-  gpu_find_force_many_body<<<grid_size, BLOCK_SIZE_FORCE>>>(
+  const size_t stride = domain.num_owned;
+  const int blocks = (domain.num_owned - 1) / BLOCK_SIZE_FORCE + 1;
+  gpu_find_force_many_body<<<blocks, BLOCK_SIZE_FORCE, 0, domain.stream>>>(
     stride,
-    box,
+    domain.num_centers,
+    domain.box,
     NN,
     NL,
     f12x,
     f12y,
     f12z,
-    position_per_atom.data(),
-    position_per_atom.data() + stride,
-    position_per_atom.data() + 2 * stride,
-    force_per_atom.data(),
-    force_per_atom.data() + stride,
-    force_per_atom.data() + 2 * stride,
-    virial_per_atom.data());
+    domain.position,
+    domain.position + domain.position_stride,
+    domain.position + 2 * domain.position_stride,
+    domain.force,
+    domain.force + stride,
+    domain.force + 2 * stride,
+    domain.virial,
+    neighbor_error_buffer(domain));
   GPU_CHECK_KERNEL
 }
 
-static __global__ void gpu_find_force_many_body(
-  const size_t number_of_particles,
-  const Box box,
-  const int* g_neighbor_number,
-  const int* g_neighbor_list,
-  const float* __restrict__ g_f12x,
-  const float* __restrict__ g_f12y,
-  const float* __restrict__ g_f12z,
-  const double* __restrict__ g_x,
-  const double* __restrict__ g_y,
-  const double* __restrict__ g_z,
-  double* g_fx,
-  double* g_fy,
-  double* g_fz,
-  double* g_virial)
-{
-  int n1 = blockIdx.x * blockDim.x + threadIdx.x;
-  float s_fx = 0.0f;  // force_x
-  float s_fy = 0.0f;  // force_y
-  float s_fz = 0.0f;  // force_z
-  float s_sxx = 0.0f; // virial_stress_xx
-  float s_sxy = 0.0f; // virial_stress_xy
-  float s_sxz = 0.0f; // virial_stress_xz
-  float s_syx = 0.0f; // virial_stress_yx
-  float s_syy = 0.0f; // virial_stress_yy
-  float s_syz = 0.0f; // virial_stress_yz
-  float s_szx = 0.0f; // virial_stress_zx
-  float s_szy = 0.0f; // virial_stress_zy
-  float s_szz = 0.0f; // virial_stress_zz
+template void Potential::find_properties_many_body(
+  const Force_Domain&, const int*, const int*, const double*, const double*, const double*);
 
-  if (n1 < number_of_particles) {
-    int neighbor_number = g_neighbor_number[n1];
-    double x1 = g_x[n1];
-    double y1 = g_y[n1];
-    double z1 = g_z[n1];
-
-    for (int i1 = 0; i1 < neighbor_number; ++i1) {
-      size_t index = i1 * number_of_particles + n1;
-      int n2 = g_neighbor_list[index];
-
-      double x12double = g_x[n2] - x1;
-      double y12double = g_y[n2] - y1;
-      double z12double = g_z[n2] - z1;
-      apply_mic(box, x12double, y12double, z12double);
-      float x12 = float(x12double);
-      float y12 = float(y12double);
-      float z12 = float(z12double);
-
-      float f12x = g_f12x[index];
-      float f12y = g_f12y[index];
-      float f12z = g_f12z[index];
-
-      int l = 0;
-      int r = g_neighbor_number[n2];
-      int m = 0;
-      int tmp_value = 0;
-      while (l < r) {
-        m = (l + r) >> 1;
-        tmp_value = g_neighbor_list[n2 + number_of_particles * m];
-        if (tmp_value < n1) {
-          l = m + 1;
-        } else if (tmp_value > n1) {
-          r = m - 1;
-        } else {
-          break;
-        }
-      }
-      index = ((l + r) >> 1) * number_of_particles + n2;
-      float f21x = g_f12x[index];
-      float f21y = g_f12y[index];
-      float f21z = g_f12z[index];
-
-      // per atom force
-      s_fx += f12x - f21x;
-      s_fy += f12y - f21y;
-      s_fz += f12z - f21z;
-
-      // per-atom virial
-      s_sxx += x12 * f21x;
-      s_syy += y12 * f21y;
-      s_szz += z12 * f21z;
-      s_sxy += x12 * f21y;
-      s_sxz += x12 * f21z;
-      s_syx += y12 * f21x;
-      s_syz += y12 * f21z;
-      s_szx += z12 * f21x;
-      s_szy += z12 * f21y;
-    }
-
-    g_fx[n1] += s_fx;
-    g_fy[n1] += s_fy;
-    g_fz[n1] += s_fz;
-
-    // xx xy xz    0 3 4
-    // yx yy yz    6 1 5
-    // zx zy zz    7 8 2
-    g_virial[n1 + 0 * number_of_particles] += s_sxx;
-    g_virial[n1 + 1 * number_of_particles] += s_syy;
-    g_virial[n1 + 2 * number_of_particles] += s_szz;
-    g_virial[n1 + 3 * number_of_particles] += s_sxy;
-    g_virial[n1 + 4 * number_of_particles] += s_sxz;
-    g_virial[n1 + 5 * number_of_particles] += s_syz;
-    g_virial[n1 + 6 * number_of_particles] += s_syx;
-    g_virial[n1 + 7 * number_of_particles] += s_szx;
-    g_virial[n1 + 8 * number_of_particles] += s_szy;
-  }
-}
-
-void Potential::find_properties_many_body(
-  const int number_of_atoms,
-  Box& box,
-  const int* NN,
-  const int* NL,
-  const float* f12x,
-  const float* f12y,
-  const float* f12z,
-  const GPU_Vector<double>& position_per_atom,
-  GPU_Vector<double>& force_per_atom,
-  GPU_Vector<double>& virial_per_atom)
-{
-  const size_t stride = number_of_atoms;
-  int grid_size = (number_of_atoms - 1) / BLOCK_SIZE_FORCE + 1;
-
-  gpu_find_force_many_body<<<grid_size, BLOCK_SIZE_FORCE>>>(
-    stride,
-    box,
-    NN,
-    NL,
-    f12x,
-    f12y,
-    f12z,
-    position_per_atom.data(),
-    position_per_atom.data() + stride,
-    position_per_atom.data() + 2 * stride,
-    force_per_atom.data(),
-    force_per_atom.data() + stride,
-    force_per_atom.data() + 2 * stride,
-    virial_per_atom.data());
-  GPU_CHECK_KERNEL
-}
+template void Potential::find_properties_many_body(
+  const Force_Domain&, const int*, const int*, const float*, const float*, const float*);

@@ -18,9 +18,8 @@ Parameters
 ----------
 
 ``<number_of_epochs>`` must be a positive integer no smaller than the number of bands selected by :ref:`band_range <kw_nesk_band_range>`.
-Training starts with the lowest selected band and adds one band per epoch until the full selected band range is reached.
 The number of AdamW updates per epoch is estimated from the dataset and :ref:`batch size <kw_nesk_batch>`.
-After this stage, training stops early if the automatic learning-rate scheduler reaches its minimum learning rate.
+Training can stop early when the learning rate reaches its minimum.
 
 Default
 -------
@@ -33,3 +32,8 @@ Examples
 ::
 
   epoch 1000
+
+Notes
+-----
+
+None.

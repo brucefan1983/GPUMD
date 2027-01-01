@@ -17,7 +17,7 @@ Syntax
 Parameters
 ----------
 
-Here, ``<population_size>`` sets the population size :math:`N_\mathrm{pop}`, which must satisfy :math:`10 \leq N_\mathrm{pop}\leq 200` and defaults to :math:`N_\mathrm{pop}=50`.
+Give an integer from 10 to 200 (default 50).
 
 Output
 ------
@@ -34,5 +34,4 @@ Examples
 Notes
 -----
 
-If the population size is not divisible by the number of GPUs used for training, it is increased to the next multiple of that number.
-This also applies to the default population size.
+The population size, including the default, is rounded up to a multiple of the number of GPUs used for training.

@@ -137,9 +137,6 @@ float NEP_Spin_Model::ResponseLoss::value() const
   double mean_loss = 0.0;
   for (const auto& item : groups) {
     const auto& members = item.second;
-    // Equal group weighting also requires a group-local target scale: a strong
-    // exchange scan must not suppress a weak anisotropy scan. Retain the
-    // absolute floor for zero/near-zero reference responses.
     double target_power = 0.0;
     for (const auto* point : members)
       target_power += point->target * point->target;

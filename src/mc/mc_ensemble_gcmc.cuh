@@ -54,18 +54,7 @@ public:
   void set_seed(unsigned seed);
 
 private:
-  GPU_Vector<int> NN_ij_;
-  GPU_Vector<int> NL_ij_;
   GPU_Vector<unsigned int> candidate_min_d2_;
-  GPU_Vector<int> NN_radial_after_;
-  GPU_Vector<int> NN_angular_after_;
-  GPU_Vector<float> x12_radial_after_;
-  GPU_Vector<float> y12_radial_after_;
-  GPU_Vector<float> z12_radial_after_;
-  GPU_Vector<float> x12_angular_after_;
-  GPU_Vector<float> y12_angular_after_;
-  GPU_Vector<float> z12_angular_after_;
-
   std::vector<std::string> gcmc_species_;
   std::vector<int> gcmc_types_;
   std::vector<double> gcmc_mu_;
@@ -87,6 +76,8 @@ private:
   GPU_Vector<int> cl_cell_contents_;
 
   double compute_isolated_atom_energy(int type);
+  bool
+  has_overlap(const Atom& atom, const Box& box, int site, double x, double y, double z, int type);
   void gcmc_phase(
     int md_step, double temperature, Atom& atom, Box& box, const std::vector<char>& deletable);
   void gcmc_phase_parallel(

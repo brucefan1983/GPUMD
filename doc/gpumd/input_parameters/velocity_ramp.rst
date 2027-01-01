@@ -6,7 +6,6 @@
 =================
 
 Add a position-dependent linear velocity profile to the current atomic velocities once.
-The existing velocities are preserved and the specified increment is added.
 
 Syntax
 ------
@@ -19,36 +18,27 @@ Parameters
 ----------
 
 * ``vdim`` is the velocity component: ``vx``, ``vy``, or ``vz``.
-* ``vlo`` and ``vhi`` are the endpoint velocity increments in Å/fs. Both may be positive, zero, or negative.
+* ``vlo`` and ``vhi`` are the endpoint velocity increments in Å/fs.
 * ``dim`` is the Cartesian position component: ``x``, ``y``, or ``z``.
 * ``clo`` and ``chi`` are the lower and upper Cartesian coordinates in Å, with ``chi > clo``.
-* The optional ``group`` restricts the operation to one group in the specified grouping method in ``model.xyz``.
-  Without it, the operation applies to every atom. An empty selected group is a no-op.
+* ``group`` restricts the profile to one :ref:`group <grouping_methods>` (default all atoms).
 
-For each selected atom, let :math:`r` be its current Cartesian coordinate in direction ``dim``.
-The increment added to the selected velocity component is
+The velocity increment varies linearly from ``vlo`` at ``clo`` to ``vhi`` at ``chi``.
+Outside this interval, GPUMD uses the nearer endpoint value.
 
-.. math::
+Output
+------
 
-   s = \min\left(1, \max\left(0, \frac{r-c_{\mathrm{lo}}}{c_{\mathrm{hi}}-c_{\mathrm{lo}}}\right)\right),
-   \qquad \Delta v = (1-s)v_{\mathrm{lo}}+s v_{\mathrm{hi}}.
-
-Coordinates outside the interval use the corresponding endpoint increment.
-Other velocity components, unselected atoms, and all positions are unchanged.
+None.
 
 Examples
 --------
 
-Add a shear-like initial velocity field to all atoms:
-
-::
+Add a shear velocity profile to all atoms::
 
   velocity_ramp vx -0.001 0.001 y 10 90
 
-For boundary-driven tensile loading, use grouping method 0 with group 0 fixed,
-group 1 moving, and group 2 containing the free atoms:
-
-::
+For tensile loading, fix group 0, move group 1 and add a ramp to group 2::
 
   fix 0
   move 1 0.0001 0 0
@@ -56,13 +46,7 @@ group 1 moving, and group 2 containing the free atoms:
   ensemble nvt_bdp 1 1 100
   run 100000
 
-Output
-------
-
-None.
-
 Notes
 -----
 
-The command executes immediately when read, including between successive runs.
-Each occurrence adds the velocity profile once.
+This command executes immediately, including between successive runs.

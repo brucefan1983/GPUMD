@@ -14,8 +14,6 @@
 */
 
 /*----------------------------------------------------------------------------80
-The driver class for minimizers.
-
 Major contributors:
   Zheyong Fan: Initial implementation.
 ------------------------------------------------------------------------------*/
@@ -129,8 +127,6 @@ void Minimize::parse_minimize(
         number_of_steps,
         force_tolerance));
 
-      minimizer->compute(force, box, atom, atom.position_per_atom, group);
-
       break;
     case 1:
       printf("\nStart to do an energy minimization.\n");
@@ -140,8 +136,6 @@ void Minimize::parse_minimize(
       printf("    for maximally %d steps.\n", number_of_steps);
 
       minimizer.reset(new Minimizer_FIRE(atom.number_of_atoms, number_of_steps, force_tolerance));
-
-      minimizer->compute(force, box, atom, atom.position_per_atom, group);
 
       break;
     case 2:
@@ -157,17 +151,14 @@ void Minimize::parse_minimize(
       minimizer.reset(new Minimizer_FIRE_Box_Change(
         atom.number_of_atoms, number_of_steps, force_tolerance, hydrostatic_strain));
 
-      minimizer->compute(force, box, atom, atom.position_per_atom, group);
-
       break;
     case 3:
       minimizer.reset(new Minimizer_Spin_FIRE(tokens, fixed_group, atom, box));
-
-      minimizer->compute(force, box, atom, atom.position_per_atom, group);
 
       break;
     default:
       PRINT_INPUT_ERROR("Invalid minimizer.");
       break;
   }
+  minimizer->run(force, box, atom, group);
 }

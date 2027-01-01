@@ -81,7 +81,7 @@ extern "C" __global__ void descriptor_radial_jit(
     const float rc = get_rc_radial_jit(t1, t2);
     const float rcinv = 1.0f / rc;
     float fc12;
-    find_fc(rc, rcinv, d12, fc12);
+    find_fc(rc, rcinv, d12, fc12, SMOOTH_CUTOFF_JIT);
     float fn12[BASIS_SIZE_RADIAL_JIT + 1];
     find_fn(BASIS_SIZE_RADIAL_JIT, rcinv, d12, fc12, fn12);
 
@@ -140,7 +140,7 @@ extern "C" __global__ void descriptor_angular_jit(
       const float rc = get_rc_angular_jit(t1, t2);
       const float rcinv = 1.0f / rc;
       float fc12;
-      find_fc(rc, rcinv, d12, fc12);
+      find_fc(rc, rcinv, d12, fc12, SMOOTH_CUTOFF_JIT);
       float fn12[BASIS_SIZE_ANGULAR_JIT + 1];
       find_fn(BASIS_SIZE_ANGULAR_JIT, rcinv, d12, fc12, fn12);
 
@@ -259,7 +259,7 @@ extern "C" __global__ void force_radial_jit(
     const float rc = get_rc_radial_jit(t1, t2);
     const float rcinv = 1.0f / rc;
     float fc12, fcp12;
-    find_fc_and_fcp(rc, rcinv, d12, fc12, fcp12);
+    find_fc_and_fcp(rc, rcinv, d12, fc12, fcp12, SMOOTH_CUTOFF_JIT);
 
     float fn12[BASIS_SIZE_RADIAL_JIT + 1];
     float fnp12[BASIS_SIZE_RADIAL_JIT + 1];
@@ -321,13 +321,10 @@ extern "C" __global__ void force_radial_jit(
   virial[n1 + 2 * N] += szz;
 
 #if INITIALIZE_RADIAL_SHEAR_JIT
-  // These paths zero only the diagonal virial before radial force,
-  // so radial force initializes the shear components.
   virial[n1 + 3 * N] = sxy;
   virial[n1 + 4 * N] = syz;
   virial[n1 + 5 * N] = szx;
 #else
-  // qNEP/vdW paths can already contain long-range virial contributions.
   virial[n1 + 3 * N] += sxy;
   virial[n1 + 4 * N] += syz;
   virial[n1 + 5 * N] += szx;
@@ -398,7 +395,7 @@ extern "C" __global__ void force_angular_jit(
     const float rc = get_rc_angular_jit(t1, t2);
     const float rcinv = 1.0f / rc;
     float fc12, fcp12;
-    find_fc_and_fcp(rc, rcinv, d12, fc12, fcp12);
+    find_fc_and_fcp(rc, rcinv, d12, fc12, fcp12, SMOOTH_CUTOFF_JIT);
 
     float fn12[BASIS_SIZE_ANGULAR_JIT + 1];
     float fnp12[BASIS_SIZE_ANGULAR_JIT + 1];

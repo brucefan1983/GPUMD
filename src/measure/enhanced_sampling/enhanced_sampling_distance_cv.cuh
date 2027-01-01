@@ -27,7 +27,7 @@ public:
   EnhancedSamplingDistanceCV(EnhancedSamplingDistanceCV&&) = delete;
   EnhancedSamplingDistanceCV& operator=(EnhancedSamplingDistanceCV&&) = delete;
 
-  void prepare(const int number_of_atoms) override;
+  void prepare(const int number_of_atoms, std::vector<int>* ids = nullptr) override;
 
   void
   compute(const Box& box, const GPU_Vector<double>& position_per_atom, double* g_value) override;
@@ -48,7 +48,7 @@ private:
   int atom_i_;
   int atom_j_;
   bool use_pbc_;
-  int number_of_atoms_;
+  int index_i_, index_j_;
   GPU_Vector<double> distance_data_;
   GPU_Vector<int> invalid_distance_;
 };

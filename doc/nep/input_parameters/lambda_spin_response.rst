@@ -17,25 +17,28 @@ Syntax
 Parameters
 ----------
 
-The weight must be finite and non-negative and defaults to 0. A positive value
-requires ``model nep_spin`` and a valid :ref:`response.xyz <response_xyz>` in
-the working directory. With weight 0, the file is not opened. See that file's
-page for required labels, group metadata, and data-splitting rules.
+Use a non-negative weight (default 0) with ``model nep_spin``.
+For a positive weight, supply complete rotation paths in ``response.xyz`` during training.
 
-All complete groups are evaluated for every candidate in every SNES generation
-after initialization. Ordinary :ref:`batch <kw_batch>` settings do not split
-response groups. Response frames contribute only this loss and reuse the
-energy reference and scaler obtained from ordinary training data. Test
-reporting and model selection are unchanged; no separate response validation
-loss is added.
+.. index::
+   single: response.xyz (input file)
 
-The loss compares predicted and target generalized magnetic responses along
-each path. Each group has equal weight. Its uncentered target-response RMS,
-floored at :math:`10^{-6}`, normalizes a centered-shape Huber term and a
-group-mean Huber term; the latter has weight 0.25. Coordinates do not add a
-separate reliability weight. This objective supplements per-component
-magnetic-force RMSE when relative response along a controlled rotation path
-matters. See :ref:`nep_spin_response` for the response and tangent definitions.
+.. _response_xyz:
+
+``response.xyz``
+^^^^^^^^^^^^^^^^
+
+Use the :ref:`NEP-spin XYZ format <train_test_xyz>` with ``mforce:R:3`` in every frame.
+Give the final converged constrained-DFT moments in ``spin:R:3``.
+Add ``response_probe=rotation``, a path identifier ``response_group`` and a finite ``response_coordinate`` to each frame header.
+Use radians for angles.
+
+Within each group, keep the atom order, species, positions and cell fixed.
+Provide at least three frames with distinct coordinates and vary at least one :ref:`active moment <kw_spin_type>`.
+Keep angular separations within each three-point stencil below :math:`\pi`.
+
+Keep the group names and frames in ``response.xyz`` separate from those in ``test.xyz``.
+To include a response frame in the ordinary training loss, also put it in ``train.xyz``.
 
 Output
 ------
@@ -45,11 +48,31 @@ None.
 Examples
 --------
 
-::
+In ``nep.in``::
 
   lambda_spin_response 1.0
+
+For three frames on the same path, add the following fields to their respective headers in ``response.xyz``::
+
+  response_probe=rotation response_group=scan-a response_coordinate=0.0
+  response_probe=rotation response_group=scan-a response_coordinate=0.1
+  response_probe=rotation response_group=scan-a response_coordinate=0.2
 
 Notes
 -----
 
-None.
+.. _nep_spin_response:
+
+Response along a rotation path
+^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+
+For a path parameterized by :math:`\theta`, the loss compares predicted and reference responses
+
+.. math::
+
+   G = -\frac{\partial U}{\partial\theta}
+     = \sum_i \boldsymbol{M}_i \cdot
+       \frac{\partial \boldsymbol{s}_i}{\partial\theta}.
+
+``nep`` sorts each path by coordinate and estimates the derivatives of the active moments from adjacent frames, including changes in magnitude.
+The loss compares the mean response and the centered curve for each group. All groups have equal weight.

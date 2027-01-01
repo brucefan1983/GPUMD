@@ -48,7 +48,6 @@ namespace
 
 #ifdef _WIN32
 
-// Use the same ANSI code page as std::ofstream's narrow filenames on Windows.
 std::wstring windows_path(const std::string& path)
 {
   const int size = MultiByteToWideChar(CP_ACP, 0, path.c_str(), -1, nullptr, 0);
@@ -63,8 +62,6 @@ std::wstring windows_path(const std::string& path)
 void check_windows_output_path(const std::string& path)
 {
   const std::wstring filename = windows_path(path);
-  // A colon is allowed only after a drive letter, also in an extended path.
-  // In particular, file::$DATA aliases file even before either file exists.
   size_t drive = 0;
   if (
     filename.size() >= 4 && filename[0] == L'\\' && filename[1] == L'\\' &&
@@ -119,8 +116,6 @@ std::wstring canonical_output_path(const std::string& path)
   const DWORD error = GetLastError();
   if (error != ERROR_FILE_NOT_FOUND && error != ERROR_PATH_NOT_FOUND)
     PRINT_INPUT_ERROR(("Cannot inspect Hessian path: " + path).c_str());
-  // A dangling reparse point is not a new output file. Reject it rather than
-  // risk missing an alias to another output whose target does not yet exist.
   const DWORD attributes = GetFileAttributesW(filename.c_str());
   if (attributes != INVALID_FILE_ATTRIBUTES && (attributes & FILE_ATTRIBUTE_REPARSE_POINT))
     PRINT_INPUT_ERROR(("Cannot resolve Hessian reparse point: " + path).c_str());
@@ -520,7 +515,7 @@ void write_structure_snapshot(
     PRINT_INPUT_ERROR("Failed to write Hessian structure_output.");
 }
 
-} // namespace
+}
 
 void NEP_Hessian_Command::parse(const std::vector<std::string>& tokens)
 {
@@ -564,11 +559,10 @@ void NEP_Hessian_Command::compute(
 {
   if (force.get_number_of_potentials() != 1)
     PRINT_INPUT_ERROR("compute_hessian requires exactly one potential.");
-  if (!force.supports_analytic_hessian())
-    PRINT_INPUT_ERROR(
-      "compute_hessian requires an ordinary, temperature-independent single-GPU NEP model.");
   if (run_input.contains("dftd3"))
     PRINT_INPUT_ERROR("compute_hessian does not support the DFT-D3 dispersion correction.");
+  if (!force.is_short_range_nep())
+    PRINT_INPUT_ERROR("compute_hessian requires an ordinary, temperature-independent NEP model.");
   if (potential_filename.empty())
     PRINT_INPUT_ERROR("compute_hessian could not locate the potential file.");
   const int N = atom.number_of_atoms;
@@ -602,8 +596,6 @@ void NEP_Hessian_Command::compute(
   if (!passed && (matrix.empty() || !raw_diagnostics.finite))
     PRINT_INPUT_ERROR(error.c_str());
 
-  // Finite raw matrices remain useful when symmetry/translation checks fail.
-  // Only explicitly requested diagnostic files are written on this path.
   if (!raw_output_.empty()) {
     const std::string kind = passed ? "analytic_raw" : "analytic_raw_failed_validation";
     if (sparse)

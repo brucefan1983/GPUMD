@@ -13,13 +13,9 @@
     along with GPUMD.  If not, see <https://www.gnu.org/licenses/>.
 */
 
-/*
-Spin ensemble implementation.
-*/
-
 #pragma once
-#include "force/nep_spin/nep_spin.cuh"
 #include "integrate/ensemble.cuh"
+#include "integrate/langevin_state.cuh"
 #include "model/box.cuh"
 #include <memory>
 #include <string>
@@ -30,8 +26,9 @@ class Spin_Ensemble final : public Ensemble
 {
 public:
   static bool supports(const std::string& name);
-  Spin_Ensemble(const std::vector<std::string>&, const Atom&, const std::vector<Group>&, Force&);
+  Spin_Ensemble(const std::vector<std::string>&, const Atom&, const std::vector<Group>&);
   ~Spin_Ensemble() override;
+  bool repeats_force() const override { return !use_spin_tspin_; }
   double get_temperature1() const { return temperature1_; }
   double get_temperature2() const { return temperature2_; }
   void initialize_run(double, Atom&, Box&, const std::vector<Group>&) override;
@@ -45,9 +42,8 @@ public:
 
 private:
   class Lattice_MTTK;
-  Force& force_;
-  Spin_Potential* potential_ = nullptr;
-  GPU_Vector<double> pressure_virial_;
+  std::vector<GPU_Vector<double>> pressure_virial_;
+  Langevin_State momentum_;
   std::unique_ptr<Ensemble> lattice_;
   std::unique_ptr<Spin_Integrator> spin_integrator_;
   double temperature1_ = 0.0, temperature2_ = 0.0;
@@ -59,17 +55,25 @@ private:
   int spin_seed_ = 12345;
   double spin_sib_alpha_ = 0.0, spin_dynamics_gamma_ = 0.0, spin_dynamics_temperature_ = 0.0;
   int spin_dynamics_seed_ = 12345;
-  double spin_glsd_damping_ = 0.0;  // dimensionless hbar * gamma_s_prime
-  double spin_glsd_mobility_ = 0.0; // converted muB^2 / (eV ps), internal only
+  double spin_glsd_damping_ = 0.0;
+  double spin_glsd_mobility_ = 0.0;
   double spin_glsd_midpoint_tol_ = 1.0e-7;
   int spin_glsd_midpoint_max_iter_ = 4;
   bool use_spin_tspin_ = false, use_spin_sib_ = false, use_spin_glsd_ = false,
        spin_lattice_enabled_ = true;
-  Spin_Force_Snapshot modifiers_;
-  const GPU_Vector<double>& prepare_pressure_virial(const Atom& atom);
+  void prepare_pressure_virial(Atom& atom);
+  void find_spin_thermo(
+    const std::vector<Group>& group,
+    const Box& box,
+    const Atom& atom,
+    GPU_Vector<double>& thermo,
+    double* host = nullptr,
+    int count = 8);
   Box start_box_;
-  GPU_Vector<double> start_position_, endpoint_position_;
-  GPU_Vector<int> endpoint_images_;
+  Atom_State<double, true> saved_position_;
+  Atom_State<int, true> endpoint_images_;
   void
-  refresh_endpoint(double, Force&, Box&, Atom&, const std::vector<Group>&, GPU_Vector<double>&);
+  evaluate_midpoint(int step, Force& force, Box& box, Atom& atom, const std::vector<Group>& group);
+  void refresh_endpoint(
+    int, double, Force&, Box&, Atom&, const std::vector<Group>&, GPU_Vector<double>&);
 };

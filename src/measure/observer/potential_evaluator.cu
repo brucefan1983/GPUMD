@@ -13,16 +13,15 @@
     along with GPUMD.  If not, see <https://www.gnu.org/licenses/>.
 */
 
-/*--------------------------------------------------------------------------------------------------
-Single-potential evaluation for active learning and observer output.
-
+/*----------------------------------------------------------------------------80
 Major contributors:
   Zheyong Fan: Initial implementation.
---------------------------------------------------------------------------------------------------*/
+------------------------------------------------------------------------------*/
 
 #include "force/force.cuh"
 #include "force/single_potential.cuh"
 #include "integrate/integrate.cuh"
+#include "measure/transport/reduction.cuh"
 #include "model/atom.cuh"
 #include "model/box.cuh"
 #include "potential_evaluator.cuh"
@@ -39,13 +38,8 @@ std::vector<std::unique_ptr<Potential>> load_observer_potentials(
 #ifdef GPUMD_WPE_ENABLED
   PRINT_INPUT_ERROR((tokens[0] + " is not supported with WPE.").c_str());
 #endif
-  int num_gpus;
-  CHECK(gpuGetDeviceCount(&num_gpus));
-  if (num_gpus != 1) {
-    PRINT_INPUT_ERROR((tokens[0] + " requires a single GPU.").c_str());
-  }
-  const auto primary = read_nep_model_if_present(get_first_potential_filename(run_input), atom);
-  if (primary.empty() || primary == "nep_spin") {
+  const auto primary = read_potential_model(get_first_potential_filename(run_input), atom);
+  if (!primary.is_energy_nep()) {
     PRINT_INPUT_ERROR(
       (tokens[0] + " requires a NEP energy model as the primary potential.").c_str());
   }
@@ -53,11 +47,11 @@ std::vector<std::unique_ptr<Potential>> load_observer_potentials(
   std::vector<std::unique_ptr<Potential>> potentials;
   for (size_t i = first_model; i < tokens.size(); ++i) {
     const auto filename = prepare_auxiliary_nep_file(tokens[i], atom.type_symbols);
-    const auto model = read_nep_model_if_present(filename, atom);
-    if (model.empty() || model == "nep_spin") {
+    const auto model = read_potential_model(filename, atom);
+    if (!model.is_energy_nep()) {
       PRINT_INPUT_ERROR((tokens[0] + " requires a NEP energy model: " + tokens[i]).c_str());
     }
-    potentials.push_back(create_single_gpu_nep(model, filename, atom.number_of_atoms, run_input));
+    potentials.push_back(create_nep(model, filename, atom.number_of_atoms, run_input));
   }
   return potentials;
 }
@@ -71,6 +65,7 @@ void Potential_Evaluator::resize(const int number_of_atoms)
   potential_per_atom_.resize(N);
   force_per_atom_.resize(3 * N);
   virial_per_atom_.resize(9 * N);
+  total_virial_.resize(6);
   thermo_.resize(8);
 }
 
@@ -86,18 +81,35 @@ void Potential_Evaluator::compute(
   const GPU_Vector<double>& positions,
   const Atom& atom,
   const std::vector<Group>& group,
-  const float temperature)
+  const float temperature,
+  bool primary)
 {
+  auto& charge = potential.get_charge_reference();
+  auto& bec = potential.get_bec_reference();
+  const bool preserve = primary && charge.size();
+  if (preserve) {
+    if (charge_.size() != charge.size())
+      charge_.resize_reuse(charge.size());
+    if (bec_.size() != bec.size())
+      bec_.resize_reuse(bec.size());
+    std::swap(charge_, charge);
+    std::swap(bec_, bec);
+  }
   compute_single_potential(
     potential,
-    box,
-    positions,
-    atom,
-    group,
-    potential_per_atom_,
-    force_per_atom_,
-    virial_per_atom_,
-    temperature);
+    {atom.number_of_atoms,
+     box,
+     atom.type,
+     positions,
+     potential_per_atom_,
+     force_per_atom_,
+     virial_per_atom_,
+     group,
+     temperature});
+  if (preserve) {
+    std::swap(charge_, charge);
+    std::swap(bec_, bec);
+  }
 }
 
 void Potential_Evaluator::find_thermo(
@@ -111,4 +123,10 @@ void Potential_Evaluator::find_thermo(
     atom.velocity_per_atom,
     virial_per_atom_,
     thermo_);
+}
+
+void Potential_Evaluator::sum_virial(double* total)
+{
+  sum_components(potential_per_atom_.size(), 6, virial_per_atom_.data(), total_virial_.data());
+  total_virial_.copy_to_host(total);
 }

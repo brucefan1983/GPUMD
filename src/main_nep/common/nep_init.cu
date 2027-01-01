@@ -28,13 +28,11 @@ static void initialize_nep_mu_and_sigma_fine_tune(
   std::vector<float>& sigma,
   int global_parameters)
 {
-  // This map is needed because the foundation model misses 5 elements between H-Pu
   const int element_map[94] = {
     0,  1,  2,  3,  4,  5,  6,  7,  8,  9,  10, 11, 12, 13, 14, 15, 16, 17, 18, 19, 20, 21, 22, 23,
     24, 25, 26, 27, 28, 29, 30, 31, 32, 33, 34, 35, 36, 37, 38, 39, 40, 41, 42, 43, 44, 45, 46, 47,
     48, 49, 50, 51, 52, 53, 54, 55, 56, 57, 58, 59, 60, 61, 62, 63, 64, 65, 66, 67, 68, 69, 70, 71,
     72, 73, 74, 75, 76, 77, 78, 79, 80, 81, 82, 0,  0,  0,  0,  0,  83, 84, 85, 86, 87, 88};
-  // read in the whole foundation file first
   const int NUM89 = 89;
   const int ann_stride = NUM89 * para.number_of_variables_ann_1 + global_parameters;
   const int num_ann = ann_stride * para.ann_count;
@@ -65,7 +63,6 @@ static void initialize_nep_mu_and_sigma_fine_tune(
     }
   }
 
-  // radial descriptors
   for (int t1 = 0; t1 < para.num_types; ++t1) {
     for (int t2 = 0; t2 < para.num_types; ++t2) {
       int element_index_1 = element_map[para.atomic_numbers[t1] - 1];
@@ -86,7 +83,6 @@ static void initialize_nep_mu_and_sigma_fine_tune(
     }
   }
 
-  // angular descriptors
   for (int t1 = 0; t1 < para.num_types; ++t1) {
     for (int t2 = 0; t2 < para.num_types; ++t2) {
       int element_index_1 = element_map[para.atomic_numbers[t1] - 1];
@@ -141,7 +137,6 @@ void find_nep_type_of_variable(
   type_of_variable.assign(para.number_of_variables, para.num_types);
   int offset = 0;
 
-  // NN part
   int num_ann = ann_count;
   for (int ann = 0; ann < num_ann; ++ann) {
     for (int t = 0; t < para.num_types; ++t) {
@@ -150,10 +145,9 @@ void find_nep_type_of_variable(
       }
       offset += para.number_of_variables_ann_1;
     }
-    offset += global_parameters; // the bias
+    offset += global_parameters;
   }
 
-  // descriptor part
   const int num_radial_basis = (para.n_max_radial + 1) * (para.basis_size_radial + 1);
   for (int t1 = 0; t1 < para.num_types; ++t1) {
     for (int t2 = 0; t2 < para.num_types; ++t2) {

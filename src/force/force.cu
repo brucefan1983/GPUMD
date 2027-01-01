@@ -12,194 +12,43 @@
 */
 
 /*----------------------------------------------------------------------------80
-The driver class calculating force and related quantities.
-
 Major contributors:
   Zheyong Fan: Initial implementation.
   Eric Lindgren: Multiple-potential evaluation and averaging.
   Paul Erhart: Corrected potential dispatch for observer calculations.
 ------------------------------------------------------------------------------*/
 
-#ifdef USE_DEEPMD
-#include "force/dp/dp.cuh"
-#endif
-#ifdef USE_NNAP
-#include "force/nnap/nnap.cuh"
-#endif
 #include "force.cuh"
-#include "force/eam/adp.cuh"
-#include "force/eam/eam.cuh"
-#include "force/eam/eam_alloy.cuh"
-#include "force/fcp/fcp.cuh"
 #include "model/atom.cuh"
 #ifdef GPUMD_WPE_ENABLED
 #include "wpe_adapter.cuh"
 #endif
-#include "force/ilp/ilp_nep.cuh"
-#include "force/ilp/ilp_tersoff.cuh"
-#include "force/ilp/ilp_tmd_sw.cuh"
-#include "force/lj/lj.cuh"
-#include "force/meam/meam.cuh"
-#include "force/molecular/molecular.cuh"
-#include "force/nep/nep_multigpu.cuh"
-#include "force/reaxff/reaxff.cuh"
-#include "force/sw/sw.cuh"
-#include "force/tersoff/tersoff1988.cuh"
-#include "force/tersoff/tersoff1989.cuh"
-#include "nep_spin/runtime.cuh"
+#include "force/neighbor.cuh"
+#include "measure/action.cuh"
+#include "model/multigpu.cuh"
 #include "potential.cuh"
 #include "single_potential.cuh"
 #include "utilities/common.cuh"
 #include "utilities/error.cuh"
 #include "utilities/gpu_macro.cuh"
-#include "utilities/read_file.cuh"
+#include "utilities/nep_io/compact_nep.cuh"
 #include "utilities/run_input.cuh"
-#include <cstring>
+#include <algorithm>
+#include <cmath>
+#include <utility>
 #include <vector>
 
 Force::Force() = default;
 
 Force::~Force() = default;
 
-std::unique_ptr<Potential> Force::create_nep_potential(
-  const std::vector<std::string>& tokens,
-  const std::string& model,
-  const int number_of_atoms,
-  const RunInput& run_input)
-{
-  if (model == "nep_spin") {
-    if (!potentials_.empty()) {
-      PRINT_INPUT_ERROR("NEP_Spin must be the only potential in a run.");
-    }
-    spin_runtime_.reset(new Spin_Runtime(run_input));
-    return spin_runtime_->create_potential(tokens, number_of_atoms);
-  }
-  if (model == "nep" || model == "nep_temperature") {
-    int num_gpus;
-    CHECK(gpuGetDeviceCount(&num_gpus));
-#ifdef ZHEYONG
-    num_gpus = 3;
-#endif
-    if (num_gpus != 1) {
-      int partition_direction = -1;
-      if (tokens.size() == 3) {
-        if (tokens[2] == "x") {
-          partition_direction = 0;
-        } else if (tokens[2] == "y") {
-          partition_direction = 1;
-        } else if (tokens[2] == "z") {
-          partition_direction = 2;
-        } else {
-          PRINT_INPUT_ERROR("partition direction for multi-GPU NEP can only be x or y or z.\n");
-        }
-      }
-      return std::make_unique<NEP_MULTIGPU>(
-        num_gpus, tokens[1].c_str(), number_of_atoms, partition_direction, run_input);
-    }
-    single_gpu_nep_ = true;
-  }
-  return create_single_gpu_nep(model, tokens[1], number_of_atoms, run_input);
-}
-
-std::unique_ptr<Potential> Force::create_non_nep_potential(
-  const std::vector<std::string>& tokens,
-  FILE* fid_potential,
-  char* potential_name,
-  const int num_types,
-  const Box& box,
-  Atom& atom,
-  const RunInput& run_input)
-{
-  const int num_param = tokens.size();
-  const int number_of_atoms = atom.number_of_atoms;
-  std::unique_ptr<Potential> potential;
-
-  if (strcmp(potential_name, "tersoff_1989") == 0) {
-    potential.reset(new Tersoff1989(fid_potential, num_types, number_of_atoms));
-  } else if (strcmp(potential_name, "tersoff_1988") == 0) {
-    potential.reset(new Tersoff1988(fid_potential, num_types, number_of_atoms));
-  } else if (strcmp(potential_name, "sw") == 0) {
-    potential.reset(new SW(fid_potential, num_types, number_of_atoms));
-  } else if (strcmp(potential_name, "eam_zhou_2004") == 0) {
-    potential.reset(new EAM(fid_potential, potential_name, num_types, number_of_atoms));
-  } else if (strcmp(potential_name, "eam_dai_2006") == 0) {
-    potential.reset(new EAM(fid_potential, potential_name, num_types, number_of_atoms));
-  } else if (strcmp(potential_name, "eam/alloy") == 0) {
-    if (num_param != 2) {
-      PRINT_INPUT_ERROR("EAM/alloy expects only the potential filename.");
-    }
-    potential = std::make_unique<EAMAlloy>(tokens[1].c_str(), number_of_atoms);
-  } else if (strcmp(potential_name, "adp") == 0) {
-    potential.reset(new ADP(tokens[1].c_str(), number_of_atoms));
-  } else if (strcmp(potential_name, "meam") == 0) {
-    if (num_param != 2) {
-      PRINT_INPUT_ERROR("MEAM expects only the potential descriptor filename.");
-    }
-    potential = std::make_unique<MEAM>(tokens[1].c_str(), num_types);
-  } else if (strcmp(potential_name, "fcp") == 0) {
-    potential.reset(new FCP(fid_potential, num_types, number_of_atoms, box));
-    is_fcp_ = true;
-#ifdef USE_DEEPMD
-  } else if (strcmp(potential_name, "dp") == 0) {
-    if (num_param != 3) {
-      PRINT_INPUT_ERROR("The potential command should contain two parameters, the setting file and "
-                        "the DP potential file.\n");
-    }
-    potential.reset(new DP(tokens[2].c_str(), number_of_atoms));
-#endif
-#ifdef USE_NNAP
-  } else if (strcmp(potential_name, "nnap") == 0 || strcmp(potential_name, "nnap_zbl") == 0) {
-    if (num_param != 3) {
-      PRINT_INPUT_ERROR("The potential command should contain two parameters, the setting file and "
-                        "the NNAP potential file.\n");
-    }
-    potential.reset(new NNAP(tokens[1].c_str(), tokens[2].c_str(), number_of_atoms));
-#endif
-  } else if (strcmp(potential_name, "molecular") == 0) {
-    if (num_param != 3) {
-      PRINT_INPUT_ERROR("The molecular potential requires a force-field file and a topology file.");
-    }
-    potential.reset(new Molecular(tokens[1].c_str(), tokens[2].c_str(), atom));
-  } else if (strcmp(potential_name, "lj") == 0) {
-    potential.reset(new LJ(fid_potential, num_types, number_of_atoms));
-  } else if (strcmp(potential_name, "reaxff") == 0) {
-    if (num_param != 2) {
-      PRINT_INPUT_ERROR("ReaxFF requires exactly one potential file.\n");
-    }
-    potential.reset(new ReaxFF(fid_potential, num_types, atom, tokens[1], run_input));
-  } else if (strcmp(potential_name, "nep_ilp") == 0) {
-    if (num_param != 3) {
-      PRINT_INPUT_ERROR("potential should contain an ILP potential file and a NEP map file.\n");
-    }
-    FILE* fid_nep_map = my_fopen(tokens[2].c_str(), "r");
-    potential.reset(new ILP_NEP(fid_potential, fid_nep_map, num_types, number_of_atoms));
-    fclose(fid_nep_map);
-  } else if (strcmp(potential_name, "tersoff_ilp") == 0) {
-    if (num_param != 3) {
-      PRINT_INPUT_ERROR(
-        "potential should contain ILP potential file and Tersoff potential file.\n");
-    }
-    FILE* fid_tersoff = my_fopen(tokens[2].c_str(), "r");
-    potential.reset(new ILP_TERSOFF(fid_potential, fid_tersoff, num_types, number_of_atoms));
-    fclose(fid_tersoff);
-  } else if (strcmp(potential_name, "sw_ilp") == 0) {
-    if (num_param != 3) {
-      PRINT_INPUT_ERROR("potential should contain ILP potential file and SW potential file.\n");
-    }
-    FILE* fid_sw = my_fopen(tokens[2].c_str(), "r");
-    potential.reset(new ILP_TMD_SW(fid_potential, fid_sw, num_types, number_of_atoms));
-    fclose(fid_sw);
-  } else {
-    PRINT_INPUT_ERROR("illegal potential model.\n");
-  }
-
-  return potential;
-}
-
 void Force::parse_potential(
   const std::vector<std::string>& tokens, const Box& box, Atom& atom, const RunInput& run_input)
 {
+  multigpu_ = atom.partitions;
 #ifdef GPUMD_WPE_ENABLED
+  if (multigpu_)
+    PRINT_INPUT_ERROR("MultiGPU does not support WPE.");
   const int number_of_atoms = atom.number_of_atoms;
   if (tokens.size() != 2u) {
     PRINT_INPUT_ERROR("Wisevolve Potential Engine integration supports exactly one potential file "
@@ -223,38 +72,31 @@ void Force::parse_potential(
   if (potential_mode_ != PotentialMode::Unspecified) {
     PRINT_INPUT_ERROR("All potential commands must precede potential_mode.");
   }
-  const auto model = read_nep_model_if_present(tokens[1], atom);
-  const bool is_nep = !model.empty();
-  std::unique_ptr<Potential> potential;
-  if (is_nep) {
-    potential = create_nep_potential(tokens, model, atom.number_of_atoms, run_input);
+  const auto definition = read_force_model(tokens[1], atom);
+  const auto& model = definition.model;
+  const int index = get_number_of_potentials();
+  if (multigpu_) {
+    if (model.is_nep)
+      check_nep_parameters(tokens);
+    if (!definition.build)
+      PRINT_INPUT_ERROR(("MultiGPU does not support potential " + model.name + ".").c_str());
+    auto potential = definition.build({model, tokens, box, atom, run_input, index == 0});
+    if (!potential)
+      PRINT_INPUT_ERROR("Potential creation failed.");
+    potential->initialize_atoms(atom);
+    partitioned_.push_back(std::move(potential));
   } else {
-    if (run_input.contains("dftd3")) {
-      PRINT_INPUT_ERROR("The dftd3 command requires a supported NEP potential.");
-    }
-    FILE* fid_potential = my_fopen(tokens[1].c_str(), "r");
-    char potential_name[100];
-    int count = fscanf(fid_potential, "%99s", potential_name);
-    if (count != 1) {
-      PRINT_INPUT_ERROR("reading error for potential file.");
-    }
-    const int num_types = get_number_of_types(fid_potential);
-    potential = create_non_nep_potential(
-      tokens, fid_potential, potential_name, num_types, box, atom, run_input);
-    fclose(fid_potential);
+    auto potential = create_single_potential(model, tokens, box, atom, run_input);
+    if (!potential)
+      PRINT_INPUT_ERROR("Potential creation failed.");
+    potential->initialize_atoms(atom);
+    potentials_.push_back(std::move(potential));
   }
-
-  is_short_range_nep_ =
-    (potentials_.empty() || is_short_range_nep_) && model == "nep" && !run_input.contains("dftd3");
-  potentials_.push_back(std::move(potential));
-  if (spin_runtime_ && potentials_.size() != 1) {
-    PRINT_INPUT_ERROR("NEP_Spin must be the only potential in a run.");
-  }
-  if (spin_runtime_) {
-    spin_runtime_->initialize(atom);
-  }
-  has_non_nep_ = has_non_nep_ || !is_nep;
-  if (potentials_.size() > 1 && has_non_nep_) {
+  is_fcp_ = model.type == Potential_Model::Fcp;
+  is_short_range_nep_ = (index == 0 || is_short_range_nep_) && model.type == Potential_Model::Nep &&
+                        !run_input.contains("dftd3");
+  has_non_nep_ = has_non_nep_ || !model.is_nep;
+  if (index && has_non_nep_) {
     PRINT_INPUT_ERROR("Multiple potentials may only be used with NEP potentials.\n");
   }
 #endif
@@ -270,14 +112,6 @@ void Force::wpe_process_command(
 }
 #endif
 
-int Force::get_number_of_types(FILE* fid_potential)
-{
-  int num_of_types;
-  int count = fscanf(fid_potential, "%d", &num_of_types);
-  PRINT_SCANF_ERROR(count, 1, "Reading error for number of types.");
-  return num_of_types;
-}
-
 void Force::parse_potential_mode(const std::vector<std::string>& tokens)
 {
   if (tokens.size() != 2 || (tokens[1] != "sum" && tokens[1] != "average")) {
@@ -286,7 +120,7 @@ void Force::parse_potential_mode(const std::vector<std::string>& tokens)
   if (potential_mode_ != PotentialMode::Unspecified) {
     PRINT_INPUT_ERROR("potential_mode can only appear once.");
   }
-  if (potentials_.size() < 2) {
+  if (get_number_of_potentials() < 2) {
     PRINT_INPUT_ERROR("potential_mode requires at least two potential commands.");
   }
   if (tokens[1] == "sum" && !is_short_range_nep_) {
@@ -297,56 +131,17 @@ void Force::parse_potential_mode(const std::vector<std::string>& tokens)
 
 void Force::check_potential_mode() const
 {
-  if (potentials_.size() > 1 && potential_mode_ == PotentialMode::Unspecified) {
+  if (get_number_of_potentials() > 1 && potential_mode_ == PotentialMode::Unspecified) {
     PRINT_INPUT_ERROR("Multiple potentials require potential_mode sum or average.");
   }
-}
-
-static __device__ bool wrap_fractional(double& s, int periodic, int* image, int index)
-{
-  if (!periodic || !isfinite(s)) {
-    return false;
-  }
-  double shift;
-  if (s < 0.0) {
-    shift = floor(s);
-    s -= shift;
-  } else if (s > 1.0) {
-    const double upper = ceil(s);
-    shift = upper - 1.0;
-    s = (s - upper) + 1.0;
-  } else {
-    return false;
-  }
-  if (image != nullptr) {
-    image[index] = static_cast<int>(image[index] + shift);
-  }
-  return true;
 }
 
 static __global__ void
 gpu_apply_pbc(int N, Box box, const double* position, double* wrapped_position, int* image)
 {
   const int n = blockIdx.x * blockDim.x + threadIdx.x;
-  if (n < N) {
-    double x = position[n];
-    double y = position[n + N];
-    double z = position[n + 2 * N];
-    double sx = box.cpu_h[9] * x + box.cpu_h[10] * y + box.cpu_h[11] * z;
-    double sy = box.cpu_h[12] * x + box.cpu_h[13] * y + box.cpu_h[14] * z;
-    double sz = box.cpu_h[15] * x + box.cpu_h[16] * y + box.cpu_h[17] * z;
-    const bool wrapped_x = wrap_fractional(sx, box.pbc_x, image, n);
-    const bool wrapped_y = wrap_fractional(sy, box.pbc_y, image, n + N);
-    const bool wrapped_z = wrap_fractional(sz, box.pbc_z, image, n + 2 * N);
-    if (wrapped_position == position || wrapped_x || wrapped_y || wrapped_z) {
-      x = box.cpu_h[0] * sx + box.cpu_h[1] * sy + box.cpu_h[2] * sz;
-      y = box.cpu_h[3] * sx + box.cpu_h[4] * sy + box.cpu_h[5] * sz;
-      z = box.cpu_h[6] * sx + box.cpu_h[7] * sy + box.cpu_h[8] * sz;
-    }
-    wrapped_position[n] = x;
-    wrapped_position[n + N] = y;
-    wrapped_position[n + 2 * N] = z;
-  }
+  if (n < N)
+    wrap_position(box, n, N, position, wrapped_position, position == wrapped_position, image);
 }
 
 static __global__ void gpu_average_properties(
@@ -370,6 +165,22 @@ static __global__ void gpu_average_properties(
   }
 }
 
+void Force::average_properties(
+  int n,
+  GPU_Vector<double>& potential,
+  GPU_Vector<double>& force,
+  GPU_Vector<double>& virial,
+  gpuStream_t stream)
+{
+  gpu_average_properties<<<(n - 1) / 128 + 1, 128, 0, stream>>>(
+    n,
+    potential.data(),
+    force.data(),
+    virial.data(),
+    static_cast<double>(get_number_of_potentials()));
+  GPU_CHECK_KERNEL
+}
+
 void Force::set_temperature_range(
   const double temperature1, const double temperature2, const int number_of_steps)
 {
@@ -379,7 +190,10 @@ void Force::set_temperature_range(
 
 void Force::advance_temperature() { temperature_ += delta_T_; }
 
-int Force::get_number_of_potentials() const { return potentials_.size(); }
+int Force::get_number_of_potentials() const
+{
+  return static_cast<int>(multigpu_ ? partitioned_.size() : potentials_.size());
+}
 
 Potential& Force::get_potential(const int index)
 {
@@ -389,27 +203,12 @@ Potential& Force::get_potential(const int index)
   return *potentials_[index];
 }
 
-void Force::prepare_compute(
-  const int number_of_atoms,
-  Box& box,
-  GPU_Vector<double>& position_per_atom,
-  GPU_Vector<double>& potential_per_atom,
-  GPU_Vector<double>& force_per_atom,
-  GPU_Vector<double>& virial_per_atom,
-  int* position_image)
-{
-  if (potentials_.empty()) {
-    PRINT_INPUT_ERROR("A potential must be initialized before force evaluation.");
-  }
-  apply_pbc(box, position_per_atom, position_per_atom, position_image);
-  clear_force_properties(number_of_atoms, potential_per_atom, force_per_atom, virial_per_atom);
-}
-
 const GPU_Vector<double>& Force::apply_pbc(
   const Box& box,
   const GPU_Vector<double>& position,
   GPU_Vector<double>& wrapped_position,
-  int* position_image) const
+  int* position_image,
+  gpuStream_t stream) const
 {
   if (is_fcp_) {
     return position;
@@ -419,43 +218,29 @@ const GPU_Vector<double>& Force::apply_pbc(
     wrapped_position.resize(position.size());
   }
   const int number_of_atoms = position.size() / 3;
-  gpu_apply_pbc<<<(number_of_atoms - 1) / 128 + 1, 128>>>(
+  gpu_apply_pbc<<<(number_of_atoms - 1) / 128 + 1, 128, 0, stream>>>(
     number_of_atoms, box, position.data(), wrapped_position.data(), position_image);
   GPU_CHECK_KERNEL
   return wrapped_position;
 }
 
-void Force::compute_potentials(
-  const int number_of_atoms,
-  Box& box,
-  GPU_Vector<double>& position_per_atom,
-  GPU_Vector<int>& type,
-  const std::vector<Group>& group,
-  GPU_Vector<double>& potential_per_atom,
-  GPU_Vector<double>& force_per_atom,
-  GPU_Vector<double>& virial_per_atom)
+void Force::request_neighbors(double cutoff)
 {
-  for (auto& potential : potentials_) {
-    potential->compute(
-      number_of_atoms,
-      box,
-      type,
-      position_per_atom,
-      potential_per_atom,
-      force_per_atom,
-      virial_per_atom,
-      group,
-      temperature_);
+  request_ = {cutoff, {}};
+  fallback_.reset();
+}
+
+void Force::complete_neighbors(Box& box, int n, const GPU_Vector<double>& position)
+{
+  if (request_.list.NN)
+    return;
+  if (!fallback_) {
+    fallback_ = std::make_unique<NeighborManager>();
+    fallback_->initialize_auto(request_.cutoff, n);
   }
-  if (potential_mode_ == PotentialMode::Average) {
-    gpu_average_properties<<<(number_of_atoms - 1) / 128 + 1, 128>>>(
-      number_of_atoms,
-      potential_per_atom.data(),
-      force_per_atom.data(),
-      virial_per_atom.data(),
-      (double)potentials_.size());
-    GPU_CHECK_KERNEL
-  }
+  fallback_->update(n, box, position);
+  request_.list = candidate_list(*fallback_, n);
+  request_.coverage = fallback_->cutoff();
 }
 
 void Force::compute(
@@ -467,31 +252,48 @@ void Force::compute(
   GPU_Vector<double>& potential_per_atom,
   GPU_Vector<double>& force_per_atom,
   GPU_Vector<double>& virial_per_atom,
-  int* position_image)
+  int* position_image,
+  const GPU_Vector<double>* spin,
+  GPU_Vector<double>* mforce)
 {
   check_force_array_sizes(
     number_of_atoms, type, position_per_atom, potential_per_atom, force_per_atom, virial_per_atom);
-  prepare_compute(
+  if (potentials_.empty()) {
+    PRINT_INPUT_ERROR("A potential must be initialized before force evaluation.");
+  }
+  apply_pbc(box, position_per_atom, position_per_atom, position_image);
+  clear_force_properties(number_of_atoms, potential_per_atom, force_per_atom, virial_per_atom);
+  Force_Input input{
     number_of_atoms,
     box,
+    type,
     position_per_atom,
     potential_per_atom,
     force_per_atom,
     virial_per_atom,
-    position_image);
-  compute_potentials(
-    number_of_atoms,
-    box,
-    position_per_atom,
-    type,
     group,
-    potential_per_atom,
-    force_per_atom,
-    virial_per_atom);
+    static_cast<float>(temperature_)};
+  input.spin = spin;
+  input.mforce = mforce;
+  request_.list = {};
+  request_.coverage = 0;
+  input.request = &request_;
+  for (auto& potential : potentials_) {
+    potential->compute(input);
+  }
+  if (request_.cutoff > 0)
+    complete_neighbors(input.box, input.number_of_atoms, input.position);
+  if (potential_mode_ == PotentialMode::Average) {
+    average_properties(input.number_of_atoms, input.potential, input.force, input.virial, nullptr);
+  }
 }
 
-void Force::compute(Box& box, Atom& atom, const std::vector<Group>& group)
+void Force::compute(Box& box, Atom& atom, const std::vector<Group>& group, Evaluation evaluation)
 {
+  if (multigpu_) {
+    compute_on_partition_streams(box, evaluation);
+    return;
+  }
   const int number_of_atoms = atom.number_of_atoms;
   if (
     atom.position_image.size() != 0 &&
@@ -499,44 +301,233 @@ void Force::compute(Box& box, Atom& atom, const std::vector<Group>& group)
     PRINT_INPUT_ERROR("Position image array must have three components per atom.");
   }
   int* position_image = atom.position_image.size() > 0 ? atom.position_image.data() : nullptr;
-  if (!spin_runtime_) {
-    compute(
-      number_of_atoms,
-      box,
-      atom.position_per_atom,
-      atom.type,
-      group,
-      atom.potential_per_atom,
-      atom.force_per_atom,
-      atom.virial_per_atom,
-      position_image);
-    return;
-  }
-
-  if (potentials_.size() != 1) {
-    PRINT_INPUT_ERROR("Spin-aware force dispatch requires one NEP_Spin potential.");
-  }
-  check_force_array_sizes(
-    number_of_atoms,
-    atom.type,
-    atom.position_per_atom,
-    atom.potential_per_atom,
-    atom.force_per_atom,
-    atom.virial_per_atom);
-  if (
-    atom.spin_per_atom.size() != static_cast<std::size_t>(number_of_atoms) * 3 ||
-    atom.mforce_per_atom.size() != static_cast<std::size_t>(number_of_atoms) * 3) {
-    PRINT_INPUT_ERROR("NEP_Spin requires three spin and mforce components per atom.");
-  }
-  prepare_compute(
+  compute(
     number_of_atoms,
     box,
     atom.position_per_atom,
+    atom.type,
+    group,
     atom.potential_per_atom,
     atom.force_per_atom,
     atom.virial_per_atom,
-    position_image);
-  atom.mforce_per_atom.fill(0.0);
-  GPU_CHECK_KERNEL
-  spin_runtime_->compute(*potentials_[0], box, atom);
+    position_image,
+    &atom.spin_per_atom,
+    &atom.mforce_per_atom);
+}
+
+#ifndef GPUMD_WPE_ENABLED
+static bool supports_command(const std::vector<std::string>& tokens, double& cutoff)
+{
+  static const char* const supported[] = {
+    "replicate",
+    "potential",
+    "potential_mode",
+    "kspace",
+    "velocity",
+    "fix",
+    "move",
+    "time_step",
+    "change_box"};
+  for (const auto* command : supported)
+    if (tokens[0] == command)
+      return true;
+  return Action::supports_partitions(tokens, tokens.size() > 1 ? &cutoff : nullptr);
+}
+
+static double required_cutoff(const RunInput& input, const RunInputLine*& unsupported)
+{
+  double required = 0.0, cutoff = 0.0;
+  bool scale = false, mirror = false;
+  for (const auto& line : input.lines()) {
+    const auto& t = line.tokens;
+    if (t.empty())
+      continue;
+    const auto& key = t[0];
+    if (key == "run") {
+      if (mirror && cutoff > 0)
+        return -1;
+      required = std::max(required, scale ? cutoff / 0.95 : cutoff);
+      cutoff = 0.0;
+      scale = mirror = false;
+      continue;
+    }
+    bool supported;
+    if (key == "ensemble")
+      supported = t.size() < 2 || MultiGPU::supports_ensemble(t[1], scale, mirror);
+    else if (key == "minimize")
+      supported = t.size() < 2 || t[1] == "sd" || t[1] == "fire" || t[1] == "spin_fire";
+    else
+      supported = supports_command(t, cutoff);
+    if (!supported && !unsupported)
+      unsupported = &line;
+  }
+  return required;
+}
+#endif
+
+static std::string single_gpu_reason(const RunInput& run_input, const Box& box, Atom& atom)
+{
+#ifdef GPUMD_WPE_ENABLED
+  return "WPE";
+#else
+  const RunInputLine* unsupported = nullptr;
+  const double required = required_cutoff(run_input, unsupported);
+  if (required < 0)
+    return "structure analysis with a moving mirror";
+  double cutoff = 0;
+  bool ewald = false;
+  for (const auto& line : run_input.lines()) {
+    const auto& tokens = line.tokens;
+    if (tokens.empty())
+      continue;
+    const auto& key = tokens[0];
+    if (&line == unsupported)
+      return key == "ensemble" || key == "minimize" ? key + " " + tokens[1] : key;
+    if (key == "kspace" && tokens.size() >= 2)
+      ewald = tokens[1] == "ewald";
+    if (key != "potential" || tokens.size() < 2)
+      continue;
+    const auto filename = get_compact_nep_filename(tokens[1]);
+    const bool need_cutoff = required > cutoff;
+    float radial_cutoff = 0.0f;
+    const auto definition =
+      read_force_model(filename, atom, need_cutoff ? &radial_cutoff : nullptr);
+    const auto& model = definition.model;
+    if (!definition.build)
+      return "potential " + model.name;
+    if (definition.check) {
+      if (const char* reason = definition.check(tokens, box, atom, cutoff))
+        return reason;
+    } else if (model.is_nep) {
+      cutoff = std::max<double>(cutoff, radial_cutoff);
+    } else if (need_cutoff) {
+      gpu_detail::Device_Guard guard(MultiGPU::partition_device(0));
+      auto potential = create_single_potential(model, tokens, box, atom, run_input);
+      if (!potential)
+        PRINT_INPUT_ERROR("Potential creation failed.");
+      cutoff = std::max(cutoff, potential->rc);
+    }
+  }
+  if (required > cutoff)
+    return "structure cutoff";
+  if (ewald)
+    return "kspace ewald";
+  if (!box.pbc_x && !box.pbc_y && !box.pbc_z)
+    return "no periodic direction";
+  return {};
+#endif
+}
+
+int Force::select_partitions(
+  int partitions, const RunInput& run_input, const Box& box, Atom& atom) const
+{
+  if (partitions <= 1)
+    return partitions;
+  const auto reason = single_gpu_reason(run_input, box, atom);
+  if (reason.empty())
+    return partitions;
+  printf("Using GPU 0 only: %s.\n", reason.c_str());
+  return 1;
+}
+
+Force_Domain Force_Batch::domain(int p) const { return devices.partition(p).force_domain(box); }
+
+Candidate_List Force_Batch::candidates(int p) const { return devices.partition(p).candidates(); }
+
+Force_Context Force_Batch::context(int p) const
+{
+  auto& part = devices.partition(p);
+  return {
+    part.group,
+    temperature,
+    part.local_id.data(),
+    rebuilt,
+    &part.local_spin,
+    &part.atom.mforce_per_atom};
+}
+
+void Force::initialize_partitions(const Box& box)
+{
+  if (!get_number_of_potentials())
+    PRINT_INPUT_ERROR("A potential must be specified before the first run.");
+  if (!multigpu_ || multigpu_->initialized())
+    return;
+  double cutoff = 0.0;
+  bool device_error = false;
+  for (const auto& potential : partitioned_) {
+    device_error = device_error || potential->device_error;
+    const double rc = potential->cutoff();
+    if (!(rc > 0.0 && std::isfinite(rc)))
+      PRINT_INPUT_ERROR("Invalid partitioned potential cutoff.");
+    cutoff = std::max(cutoff, rc);
+  }
+  multigpu_->initialize(box, cutoff, device_error);
+}
+
+Force::Evaluation Force::step_evaluation(bool nve, bool updates) const
+{
+  if (!nve || !multigpu_ || multigpu_->global_atom().has_spin || updates)
+    return Evaluation::Step;
+  for (const auto& potential : partitioned_)
+    if (!potential->stream_verlet)
+      return Evaluation::Step;
+  return Evaluation::StreamVerlet;
+}
+
+void Force::compute_on_partition_streams(Box& box, Evaluation evaluation)
+{
+  auto& multigpu = *multigpu_;
+  if (evaluation == Evaluation::Synchronized || evaluation == Evaluation::Minimization)
+    multigpu.synchronize();
+  multigpu.check_box(box);
+
+  for (auto local_atoms : make_atom_range(multigpu_)) {
+    auto& atom = local_atoms.atom;
+    if (atom.number_of_atoms)
+      apply_pbc(
+        box,
+        atom.position_per_atom,
+        atom.position_per_atom,
+        evaluation == Evaluation::Minimization ? nullptr : atom.position_image.data(),
+        local_atoms.stream);
+  }
+  const bool rebuilt = multigpu.update_partitions(box);
+  for (auto local_atoms : make_atom_range(multigpu_)) {
+    const int p = local_atoms.index;
+    auto& part = multigpu.partition(p);
+    auto& atom = local_atoms.atom;
+    if (atom.number_of_atoms) {
+      clear_force_properties(
+        atom.number_of_atoms,
+        atom.potential_per_atom,
+        atom.force_per_atom,
+        atom.virial_per_atom,
+        local_atoms.stream);
+    }
+    if (!rebuilt && part.num_local > atom.number_of_atoms)
+      part.stream.wait_on_current_device(part.ghost_ready);
+  }
+  const Force_Batch batch{multigpu, box, static_cast<float>(temperature_), rebuilt};
+  for (const auto& potential : partitioned_)
+    potential->compute_partitions(batch);
+  const bool average = potential_mode_ == PotentialMode::Average;
+  for (int p = 0; p < multigpu.number_of_partitions(); ++p) {
+    auto& part = multigpu.partition(p);
+    auto& atom = part.atom;
+    if (!atom.number_of_atoms || (!average && !part.neighbor_error.size()))
+      continue;
+    gpu_detail::Device_Guard guard(part.device_id);
+    part.read_neighbor_error();
+    if (average)
+      average_properties(
+        atom.number_of_atoms,
+        atom.potential_per_atom,
+        atom.force_per_atom,
+        atom.virial_per_atom,
+        part.stream.get());
+  }
+  if (evaluation == Evaluation::StreamVerlet && !rebuilt)
+    multigpu.wait_for_ghost_reads();
+  else
+    multigpu.synchronize();
 }

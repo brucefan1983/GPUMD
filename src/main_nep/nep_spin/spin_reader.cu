@@ -30,7 +30,6 @@ Major contributors:
 #include <map>
 #include <sstream>
 
-// Spin keeps the original double geometry independently of Structure's float data.
 static void read_spin_geometry(const XYZ_Record& record, Spin_Data::Geometry& geometry)
 {
   bool has_cell = false;
@@ -91,10 +90,6 @@ static void read_spin_tensor(const XYZ_Record& record, size_t first, double scal
   }
 }
 
-// A local displacement for differentiating a sampled spin path. The sphere log
-// keeps fixed-length rotations tangent, while the separate radial difference
-// retains genuine changes in the converged moment magnitude. Neighbouring
-// samples must resolve the path (angular separation strictly below pi).
 static bool rotation_displacement(
   const std::array<double, 3>& center,
   const std::array<double, 3>& neighbour,
@@ -106,7 +101,6 @@ static bool rotation_displacement(
     q2 += neighbour[d] * neighbour[d];
   }
   const double r = std::sqrt(r2), q = std::sqrt(q2);
-  // At zero moment there is no sphere tangent; retain the Cartesian limit.
   if (r <= 1.0e-12 || q <= 1.0e-12) {
     for (int d = 0; d < 3; ++d)
       displacement[d] = neighbour[d] - center[d];
@@ -132,6 +126,11 @@ static bool rotation_displacement(
   return true;
 }
 
+static void append_frame_value(std::ostringstream& key, double x)
+{
+  key << (x == 0.0 ? 0.0 : x) << ',';
+}
+
 static std::string frame_key(const Structure& geometry, const Spin_Data::FrameInput& label)
 {
   std::ostringstream key;
@@ -139,18 +138,23 @@ static std::string frame_key(const Structure& geometry, const Spin_Data::FrameIn
   for (int t : geometry.type)
     key << t << ',';
   key << ';';
-  auto append = [&](double x) { key << (x == 0.0 ? 0.0 : x) << ','; };
   for (double x : label.geometry.cell)
-    append(x);
+    append_frame_value(key, x);
   for (const auto& position : label.geometry.position)
     for (double x : position)
-      append(x);
+      append_frame_value(key, x);
   for (const auto* values : {&label.sx, &label.sy, &label.sz}) {
     key << ';';
     for (double x : *values)
-      append(x);
+      append_frame_value(key, x);
   }
   return key.str();
+}
+
+static double read_spin_value(const XYZ_Record& record, int atom, int column)
+{
+  return get_double_from_token(
+    record.atoms[atom][column], record.filename.c_str(), record.comment_line_number + atom + 1);
 }
 
 void NEP_Spin_Model::Spin_Reader::read_structure(const XYZ_Record& record, Structure& structure)
@@ -166,7 +170,6 @@ void NEP_Spin_Model::Spin_Reader::read_structure(const XYZ_Record& record, Struc
 
   float virial[9] = {};
   bool has_virial = false;
-  // Common energy/force handling receives no model-specific tensor labels.
   XYZ_Record energy_record = record;
   for (size_t n = 0; n < record.tokens.size(); ++n) {
     if (record.tokens[n].compare(0, 7, "virial=") != 0)
@@ -212,21 +215,15 @@ void NEP_Spin_Model::Spin_Reader::read_structure(const XYZ_Record& record, Struc
   for (auto* values : {&label.mfx, &label.mfy, &label.mfz})
     values->resize(structure.num_atom, 0.0f);
   for (int a = 0; a < structure.num_atom; ++a) {
-    auto value = [&](int i) {
-      return get_double_from_token(
-        record.atoms[a][i], record.filename.c_str(), record.comment_line_number + a + 1);
-    };
-    // Excluded types supply geometry only. Keep their effective spins and
-    // magnetic labels zero; the shared reader preserves energy/atomic forces.
     if (!parameters_.spin_type_active[structure.type[a]])
       continue;
-    label.sx[a] = value(spin_offset);
-    label.sy[a] = value(spin_offset + 1);
-    label.sz[a] = value(spin_offset + 2);
+    label.sx[a] = read_spin_value(record, a, spin_offset);
+    label.sy[a] = read_spin_value(record, a, spin_offset + 1);
+    label.sz[a] = read_spin_value(record, a, spin_offset + 2);
     if (label.has_mforce) {
-      label.mfx[a] = value(mforce_offset);
-      label.mfy[a] = value(mforce_offset + 1);
-      label.mfz[a] = value(mforce_offset + 2);
+      label.mfx[a] = read_spin_value(record, a, mforce_offset);
+      label.mfy[a] = read_spin_value(record, a, mforce_offset + 1);
+      label.mfz[a] = read_spin_value(record, a, mforce_offset + 2);
     }
   }
   bool has_response_probe = false;
@@ -361,6 +358,11 @@ void NEP_Spin_Model::Spin_Reader::read_response(
   response_labels = std::move(labels_);
 }
 
+static bool different_coordinates(double left, double right)
+{
+  return !std::isfinite(left) || !std::isfinite(right) || std::abs(left - right) > 1.0e-6;
+}
+
 void NEP_Spin_Model::Spin_Reader::derive_spin_response_tangents(std::vector<Frame>& structures)
 {
   const auto& para = parameters_;
@@ -383,14 +385,9 @@ void NEP_Spin_Model::Spin_Reader::derive_spin_response_tangents(std::vector<Fram
     PRINT_INPUT_ERROR("lambda_spin_response requires rotation response frames in response.xyz.\n");
   }
 
-  const auto differs = [](double left, double right) {
-    return !std::isfinite(left) || !std::isfinite(right) || std::abs(left - right) > 1.0e-6;
-  };
   for (auto& item : groups) {
     auto& members = item.second;
-    std::sort(members.begin(), members.end(), [](const Frame* left, const Frame* right) {
-      return left->label.spin_response_coordinate < right->label.spin_response_coordinate;
-    });
+    std::sort(members.begin(), members.end(), Frame::by_coordinate);
     if (members.size() < 3) {
       PRINT_INPUT_ERROR("Each rotation response_group needs at least three distinct "
                         "response_coordinate values.\n");
@@ -416,13 +413,14 @@ void NEP_Spin_Model::Spin_Reader::derive_spin_response_tangents(std::vector<Fram
         PRINT_INPUT_ERROR("A rotation response_group cannot change atom count, type, or order.\n");
       }
       for (int d = 0; d < 9; ++d) {
-        if (differs(structure.label.geometry.cell[d], reference.label.geometry.cell[d])) {
+        if (different_coordinates(
+              structure.label.geometry.cell[d], reference.label.geometry.cell[d])) {
           PRINT_INPUT_ERROR("A rotation response_group cannot change its cell.\n");
         }
       }
       for (int atom = 0; atom < structure.geometry.num_atom; ++atom) {
         for (int d = 0; d < 3; ++d) {
-          if (differs(
+          if (different_coordinates(
                 structure.label.geometry.position[atom][d],
                 reference.label.geometry.position[atom][d]))
             PRINT_INPUT_ERROR("A rotation response_group cannot change atomic positions.\n");

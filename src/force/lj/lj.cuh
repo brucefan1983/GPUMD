@@ -14,13 +14,11 @@
 */
 
 #pragma once
-#include "force/neighbor.cuh"
 #include "force/potential.cuh"
 #include <stdio.h>
 #include <vector>
 
-// TODO allow a much larger MAX_TYPE -> need to allocate GPU memory
-#define MAX_TYPE 10 // == max number of potentials
+#define MAX_TYPE 10
 
 struct LJ_Para {
   float s6e4[MAX_TYPE][MAX_TYPE];
@@ -31,20 +29,12 @@ struct LJ_Para {
 class LJ : public Potential
 {
 public:
-  LJ(FILE*, int, int);
+  LJ(FILE*, int);
   virtual ~LJ(void);
-  void compute(
-    const int number_of_atoms,
-    Box& box,
-    const GPU_Vector<int>& type,
-    const GPU_Vector<double>& position,
-    GPU_Vector<double>& potential,
-    GPU_Vector<double>& force,
-    GPU_Vector<double>& virial,
-    const std::vector<Group>&,
-    const float) override;
 
 protected:
+  void compute_forces(
+    const Force_Domain& domain, const Candidate_List& candidates, const Force_Context&) override;
+
   LJ_Para lj_para_;
-  NeighborManager neighbor_manager_;
 };

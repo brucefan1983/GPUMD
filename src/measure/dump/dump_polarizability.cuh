@@ -57,11 +57,9 @@ public:
     Box& box) override;
 
 private:
-  bool dump_ = false;
   int dump_interval_ = 1;
   std::string file_potential_;
   FILE* file_;
-  GPU_Vector<double> gpu_pol_;
   std::vector<double> cpu_pol_;
   void write_polarizability(const int step);
   std::unique_ptr<NEP_Response> nep_response_;

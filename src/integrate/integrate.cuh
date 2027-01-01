@@ -28,17 +28,19 @@ class RunInput;
 class Integrate
 {
 private:
+  void set_target_temperature(int step, int number_of_steps);
   std::unique_ptr<Ensemble> ensemble_;
+  bool thermo_after_step_ = false;
 
   EnsembleType type_ = EnsembleType::UNKNOWN;
-  int fixed_group_ = -1; // ID of the group in which the atoms will be fixed
-  int move_group_ = -1;  // ID of the group in which the atoms will move with a constant velocity
+  int fixed_group_ = -1;
+  int move_group_ = -1;
   int fixed_grouping_method_ = 0;
   int move_grouping_method_ = 0;
   double move_velocity_[3];
 
-  double temperature1_ = 0.0; // target initial temperature for a run
-  double temperature2_ = 0.0; // target final temperature for a run
+  double temperature1_ = 0.0;
+  double temperature2_ = 0.0;
   bool has_reference_temperature_ = false;
   int num_target_pressure_components_;
   int deform_x_ = 0;
@@ -48,11 +50,17 @@ private:
   int deform_xz_ = 0;
   int deform_yz_ = 0;
 
-  // PIMD
   int number_of_beads_;
 
 public:
   bool has_ensemble() const;
+  bool repeats_force() const { return ensemble_ && ensemble_->repeats_force(); }
+  void set_force_actions(const std::vector<Action*>& actions)
+  {
+    if (repeats_force())
+      ensemble_->set_force_actions(actions);
+  }
+  double neighbor_cutoff() const { return ensemble_->neighbor_cutoff(); }
   EnsembleType get_type() const;
   int get_fixed_group() const;
   int get_move_group() const;
@@ -60,18 +68,14 @@ public:
   double get_temperature1() const;
   double get_temperature2() const;
   bool has_reference_temperature() const;
-  // The initial target temperature that parse_ensemble records from the ensemble.
-  double get_temperature() const;
-  // The target temperature that the ensemble applies in the current step, ramped from
-  // temperature1_ to temperature2_ over the run.
   double get_target_temperature_of_step() const;
-  // The atoms that the temperature counts: all atoms except those of the fixed and move groups.
   int get_number_of_atoms_for_temperature(
     const int number_of_atoms, const std::vector<Group>& group) const;
   int get_num_target_pressure_components() const;
   int get_number_of_beads() const;
   const double* get_energy_transferred() const;
   const std::vector<double>& get_energy_transferred_n() const;
+  const double* read_thermo(GPU_Vector<double>& thermo, int count = 8, int offset = 0);
   void find_thermo(
     const double volume,
     const std::vector<Group>& group,
@@ -111,7 +115,6 @@ public:
     const Atom& atom,
     const Box& box,
     const std::vector<Group>& group,
-    Force& force,
     const RunInput& run_input);
   void parse_fix(const std::vector<std::string>& tokens, const std::vector<Group>& group);
   void parse_move(const std::vector<std::string>& tokens, const std::vector<Group>& group);

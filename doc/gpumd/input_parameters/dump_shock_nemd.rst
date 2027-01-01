@@ -5,33 +5,30 @@
 ``dump_shock_nemd``
 =======================
 
-In shock wave piston simulations, it's often crucial to compute thermo information at different regions, both before and after the shock wave passage.
-
-Piston simulations commonly involve millions of atoms. Dumping all the virial and velocity data for each atom can lead to excessively large output files, making data processing cumbersome. The `dump_shock_nemd` command addresses this by calculating spatial thermo information during the simulation.
-
-This feature calculates the spatial distributions of particle velocity, normal stress, temperature, and density along the *x* direction.
+Record profiles along x in :ref:`shock simulations with moving walls <kw_ensemble_shock_nemd>`.
 
 Syntax
 ------
 
-.. code::
+::
 
-   dump_shock_nemd interval <time_interval> bin_size <bin_size>
+  dump_shock_nemd interval <steps> [bin_size <width>]
 
 Parameters
 ----------
 
-- The ``interval`` parameter sets the output interval (number of steps).
-- The ``bin_size`` parameter, optional with a default value of 10, defines the thickness of each histogram bin in Å.
+Set a positive integer output interval in MD steps and a positive bin width in Å (default 10).
 
 Output
 ------
 
 .. _shock_nemd_hist_out:
 
-The following files are created. Each line corresponds to one output time, and the values on that line correspond to consecutive bins along the *x* direction.
+Each run overwrites the following files. Each row gives one profile along x, starting at :math:`x=0`.
+For a cell of length :math:`L_x` and bin width :math:`\Delta x`, each row has :math:`\lfloor L_x/\Delta x\rfloor+1` columns.
+Pressure and density use the same volume :math:`\Delta x L_y L_z` for every bin.
 
-* ``temperature_hist.txt``: temperature in K.
+* ``temperature_hist.txt``: temperature in K after subtracting each bin's center-of-mass velocity. Empty bins report zero.
 * ``pxx_hist.txt``: :math:`P_{xx}` in GPa.
 * ``pyy_hist.txt``: :math:`P_{yy}` in GPa.
 * ``pzz_hist.txt``: :math:`P_{zz}` in GPa.
@@ -41,9 +38,7 @@ The following files are created. Each line corresponds to one output time, and t
 Examples
 --------
 
-To output spatial thermo information every 1000 steps for a run in the x-direction, with a bin size of 20 Angstroms, include the following before the :ref:`run keyword <kw_run>`:
-
-.. code::
+Use 20 Å bins and sample every 1000 steps::
 
   dump_shock_nemd interval 1000 bin_size 20
 

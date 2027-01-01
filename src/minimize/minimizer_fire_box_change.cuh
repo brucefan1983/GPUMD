@@ -14,43 +14,19 @@
 */
 
 #pragma once
-#include "force/force.cuh"
-#include "minimizer.cuh"
-#include "utilities/common.cuh"
+#include "minimizer_fire.cuh"
 
-class Minimizer_FIRE_Box_Change : public Minimizer
+class Minimizer_FIRE_Box_Change : public Minimizer_FIRE
 {
-private:
-  const double f_inc_ = 1.1;
-  const double f_dec_ = 0.5;
-  const double alpha_start_ = 0.25;
-  const double f_alpha_ = 0.99;
-  const double dt_0_ = 1 / TIME_UNIT_CONVERSION;
-  const double dt_max_ = 10 * dt_0_;
-  const double dt_min_ = 0.02 * dt_0_;
-  const int N_min_ = 20;
-  const double m_ = 5.0;
-  double dt_ = dt_0_;
-  double alpha_ = alpha_start_;
-  int N_pos_ = 0;
-  double P_;
-  int hydrostatic_strain_ = 0;
-
 public:
-  Minimizer_FIRE_Box_Change(
-    const int number_of_atoms, const int number_of_steps, const double force_tolerance)
-    : Minimizer(-1, 0, number_of_atoms, number_of_steps, force_tolerance)
-  {
-  }
-
   Minimizer_FIRE_Box_Change(
     const int number_of_atoms,
     const int number_of_steps,
     const double force_tolerance,
-    const int _hydrostatic_strain)
-    : Minimizer(-1, 0, number_of_atoms, number_of_steps, force_tolerance)
+    const int hydrostatic_strain = 0)
+    : Minimizer_FIRE(number_of_atoms, number_of_steps, force_tolerance),
+      hydrostatic_strain_(hydrostatic_strain)
   {
-    hydrostatic_strain_ = _hydrostatic_strain;
   }
 
   void compute(
@@ -58,5 +34,8 @@ public:
     Box& box,
     Atom& atom,
     GPU_Vector<double>& position_per_atom,
-    std::vector<Group>& group);
+    std::vector<Group>& group) override;
+
+private:
+  int hydrostatic_strain_;
 };

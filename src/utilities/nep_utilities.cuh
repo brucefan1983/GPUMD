@@ -13,6 +13,16 @@
     along with GPUMD.  If not, see <https://www.gnu.org/licenses/>.
 */
 
+/*----------------------------------------------------------------------------80
+Major contributors:
+  Zheyong Fan: Initial implementation.
+  Jiahui Liu: Short-range ZBL repulsion.
+  Hekai Bu: Optimized evaluation of radial basis functions and their derivatives.
+  Zaixu Duan: Additional four-body NEP descriptors.
+  Erik Fransson: Increased NEP descriptor limits.
+  Giuseppe Barbalinardo: Optional C2/C3/C4 polynomial smoothstep cutoff.
+------------------------------------------------------------------------------*/
+
 #pragma once
 #ifndef __CUDACC_RTC__
 #include "gpu_macro.cuh"
@@ -29,7 +39,7 @@ static __device__ __forceinline__ int get_c_index(
   return offset + type_index * ((n_max + 1) * (basis_size + 1)) + n * (basis_size + 1) + k;
 }
 
-const int NUM_OF_ABC = 80; // 3 + 5 + 7 + 9 + 11 + 13 + 15 + 17 for L_max = 8
+const int NUM_OF_ABC = 80;
 __constant__ float C3B[NUM_OF_ABC] = {
   0.238732414637843f, 0.119366207318922f, 0.119366207318922f, 0.099471839432435f,
   0.596831036594608f, 0.596831036594608f, 0.149207759148652f, 0.149207759148652f,
@@ -167,10 +177,10 @@ __constant__ float COVALENT_RADIUS[94] = {
   1.73333f,  1.81333f,  1.74667f, 1.84f,    1.89333f, 2.68f,    2.41333f,  2.22667f, 2.10667f,
   2.02667f,  2.04f,     2.05333f, 2.06667f};
 
-const int SIZE_BOX_AND_INVERSE_BOX = 18; // (3 * 3) * 2
-const int MAX_NUM_N = 17;                // basis_size_radial+1 = 16+1
-const int MAX_DIM = 150;                 // 15 + 9 * 15
-const int MAX_DIM_ANGULAR = 135;         // 9 * 15
+const int SIZE_BOX_AND_INVERSE_BOX = 18;
+const int MAX_NUM_N = 17;
+const int MAX_DIM = 150;
+const int MAX_DIM_ANGULAR = 135;
 
 static __device__ __forceinline__ void
 complex_product(const float a, const float b, float& real_part, float& imag_part)
@@ -304,24 +314,73 @@ static __device__ void apply_ann_one_layer_charge_vdw(
   energy -= b1[0];
 }
 
-static __device__ __forceinline__ void find_fc(float rc, float rcinv, float d12, float& fc)
+static __device__ __host__ __forceinline__ void
+smooth_step_fc(const float x, const float t, const int smooth_cutoff, float& fc)
+{
+  if (smooth_cutoff == 1) {
+    fc = 0.5f * cos(3.1415927f * x) + 0.5f;
+    return;
+  }
+
+  const bool inner = x < t;
+  const float u = inner ? x : t;
+  const float v = 1.0f - u;
+  const float u2 = u * u;
+  if (smooth_cutoff == 2) {
+    fc = (u2 * u) * (1.0f + v * (3.0f + 6.0f * v));
+  } else if (smooth_cutoff == 3) {
+    fc = (u2 * u2) * (1.0f + v * (4.0f + v * (10.0f + 20.0f * v)));
+  } else {
+    fc = (u2 * u2 * u) * (1.0f + v * (5.0f + v * (15.0f + v * (35.0f + 70.0f * v))));
+  }
+  if (inner) {
+    fc = 1.0f - fc;
+  }
+}
+
+static __device__ __host__ __forceinline__ void smooth_step_fc_and_fcp(
+  const float x, const float t, const float inv_len, const int smooth_cutoff, float& fc, float& fcp)
+{
+  if (smooth_cutoff == 1) {
+    fc = 0.5f * cos(3.1415927f * x) + 0.5f;
+    fcp = -1.5707963f * sin(3.1415927f * x) * inv_len;
+    return;
+  }
+
+  smooth_step_fc(x, t, smooth_cutoff, fc);
+  if (smooth_cutoff == 2) {
+    const float t2 = t * t;
+    const float x2 = x * x;
+    fcp = -30.0f * (x2 * t2) * inv_len;
+  } else if (smooth_cutoff == 3) {
+    const float xt = x * t;
+    fcp = -140.0f * (xt * xt * xt) * inv_len;
+  } else {
+    const float xt = x * t;
+    const float xt2 = xt * xt;
+    fcp = -630.0f * (xt2 * xt2) * inv_len;
+  }
+}
+
+static __device__ __forceinline__ void
+find_fc(float rc, float rcinv, float d12, float& fc, int smooth_cutoff)
 {
   if (d12 < rc) {
     float x = d12 * rcinv;
-    fc = 0.5f * cos(3.1415927f * x) + 0.5f;
+    float t = (rc - d12) * rcinv;
+    smooth_step_fc(x, t, smooth_cutoff, fc);
   } else {
     fc = 0.0f;
   }
 }
 
 static __device__ __host__ __forceinline__ void
-find_fc_and_fcp(float rc, float rcinv, float d12, float& fc, float& fcp)
+find_fc_and_fcp(float rc, float rcinv, float d12, float& fc, float& fcp, int smooth_cutoff)
 {
   if (d12 < rc) {
     float x = d12 * rcinv;
-    fc = 0.5f * cos(3.1415927f * x) + 0.5f;
-    fcp = -1.5707963f * sin(3.1415927f * x);
-    fcp *= rcinv;
+    float t = (rc - d12) * rcinv;
+    smooth_step_fc_and_fcp(x, t, rcinv, smooth_cutoff, fc, fcp);
   } else {
     fc = 0.0f;
     fcp = 0.0f;
@@ -329,15 +388,22 @@ find_fc_and_fcp(float rc, float rcinv, float d12, float& fc, float& fcp)
 }
 
 static __device__ __forceinline__ void
-find_fc_and_fcp_zbl(float r1, float r2, float d12, float& fc, float& fcp)
+find_fc_and_fcp_zbl(float r1, float r2, float d12, float& fc, float& fcp, int smooth_cutoff)
 {
   if (d12 < r1) {
     fc = 1.0f;
     fcp = 0.0f;
   } else if (d12 < r2) {
-    float pi_factor = 3.1415927f / (r2 - r1);
-    fc = cos(pi_factor * (d12 - r1)) * 0.5f + 0.5f;
-    fcp = -sin(pi_factor * (d12 - r1)) * pi_factor * 0.5f;
+    if (smooth_cutoff == 1) {
+      float pi_factor = 3.1415927f / (r2 - r1);
+      fc = cos(pi_factor * (d12 - r1)) * 0.5f + 0.5f;
+      fcp = -sin(pi_factor * (d12 - r1)) * pi_factor * 0.5f;
+    } else {
+      float inv_dr = 1.0f / (r2 - r1);
+      float x = (d12 - r1) * inv_dr;
+      float t = (r2 - d12) * inv_dr;
+      smooth_step_fc_and_fcp(x, t, inv_dr, smooth_cutoff, fc, fcp);
+    }
   } else {
     fc = 0.0f;
     fcp = 0.0f;
@@ -360,7 +426,8 @@ static __device__ __forceinline__ void find_f_and_fp_zbl(
   const float d12,
   const float d12inv,
   float& f,
-  float& fp)
+  float& fp,
+  int smooth_cutoff)
 {
   const float x = d12 * a_inv;
   f = fp = 0.0f;
@@ -375,7 +442,7 @@ static __device__ __forceinline__ void find_f_and_fp_zbl(
   fp = fp * d12inv - f * d12inv * d12inv;
   f *= d12inv;
   float fc, fcp;
-  find_fc_and_fcp_zbl(rc_inner, rc_outer, d12, fc, fcp);
+  find_fc_and_fcp_zbl(rc_inner, rc_outer, d12, fc, fcp, smooth_cutoff);
   fp = fp * fc + f * fcp;
   f *= fc;
 }
@@ -387,7 +454,8 @@ static __device__ __forceinline__ void find_f_and_fp_zbl(
   const float d12,
   const float d12inv,
   float& f,
-  float& fp)
+  float& fp,
+  int smooth_cutoff)
 {
   const float x = d12 * a_inv;
   f = fp = 0.0f;
@@ -400,71 +468,9 @@ static __device__ __forceinline__ void find_f_and_fp_zbl(
   fp = fp * d12inv - f * d12inv * d12inv;
   f *= d12inv;
   float fc, fcp;
-  find_fc_and_fcp_zbl(zbl_para[0], zbl_para[1], d12, fc, fcp);
+  find_fc_and_fcp_zbl(zbl_para[0], zbl_para[1], d12, fc, fcp, smooth_cutoff);
   fp = fp * fc + f * fcp;
   f *= fc;
-}
-
-static __device__ __forceinline__ void
-find_fn(const int n, const float rcinv, const float d12, const float fc12, float& fn)
-{
-  if (n == 0) {
-    fn = fc12;
-  } else if (n == 1) {
-    float x = 2.0f * (d12 * rcinv - 1.0f) * (d12 * rcinv - 1.0f) - 1.0f;
-    fn = (x + 1.0f) * 0.5f * fc12;
-  } else {
-    float x = 2.0f * (d12 * rcinv - 1.0f) * (d12 * rcinv - 1.0f) - 1.0f;
-    float t0 = 1.0f;
-    float t1 = x;
-    float t2;
-    for (int m = 2; m <= n; ++m) {
-      t2 = 2.0f * x * t1 - t0;
-      t0 = t1;
-      t1 = t2;
-    }
-    fn = (t2 + 1.0f) * 0.5f * fc12;
-  }
-}
-
-static __device__ __forceinline__ void find_fn_and_fnp(
-  const int n,
-  const float rcinv,
-  const float d12,
-  const float fc12,
-  const float fcp12,
-  float& fn,
-  float& fnp)
-{
-  if (n == 0) {
-    fn = fc12;
-    fnp = fcp12;
-  } else if (n == 1) {
-    float x = 2.0f * (d12 * rcinv - 1.0f) * (d12 * rcinv - 1.0f) - 1.0f;
-    fn = (x + 1.0f) * 0.5f;
-    fnp = 2.0f * (d12 * rcinv - 1.0f) * rcinv * fc12 + fn * fcp12;
-    fn *= fc12;
-  } else {
-    float x = 2.0f * (d12 * rcinv - 1.0f) * (d12 * rcinv - 1.0f) - 1.0f;
-    float t0 = 1.0f;
-    float t1 = x;
-    float t2;
-    float u0 = 1.0f;
-    float u1 = 2.0f * x;
-    float u2;
-    for (int m = 2; m <= n; ++m) {
-      t2 = 2.0f * x * t1 - t0;
-      t0 = t1;
-      t1 = t2;
-      u2 = 2.0f * x * u1 - u0;
-      u0 = u1;
-      u1 = u2;
-    }
-    fn = (t2 + 1.0f) * 0.5f;
-    fnp = n * u0 * 2.0f * (d12 * rcinv - 1.0f) * rcinv;
-    fnp = fnp * fc12 + fn * fcp12;
-    fn *= fc12;
-  }
 }
 
 static __device__ __forceinline__ void
@@ -534,7 +540,6 @@ static __device__ __forceinline__ void get_f12_4body(
   float fnp_factor = Fp * fnp * d12inv;
   float y20 = (3.0f * r12[2] * r12[2] - d12 * d12);
 
-  // derivative wrt s[0]
   float tmp0 = C4B[0] * 3.0f * s[0] * s[0] + C4B[1] * (s[1] * s[1] + s[2] * s[2]) +
                C4B[2] * (s[3] * s[3] + s[4] * s[4]);
   float tmp1 = tmp0 * y20 * fnp_factor;
@@ -543,7 +548,6 @@ static __device__ __forceinline__ void get_f12_4body(
   f12[1] += tmp1 * r12[1] - tmp2 * 2.0f * r12[1];
   f12[2] += tmp1 * r12[2] + tmp2 * 4.0f * r12[2];
 
-  // derivative wrt s[1]
   tmp0 = C4B[1] * s[0] * s[1] * 2.0f - C4B[3] * s[3] * s[1] * 2.0f + C4B[4] * s[2] * s[4];
   tmp1 = tmp0 * r12[0] * r12[2] * fnp_factor;
   tmp2 = tmp0 * fn_factor;
@@ -551,7 +555,6 @@ static __device__ __forceinline__ void get_f12_4body(
   f12[1] += tmp1 * r12[1];
   f12[2] += tmp1 * r12[2] + tmp2 * r12[0];
 
-  // derivative wrt s[2]
   tmp0 = C4B[1] * s[0] * s[2] * 2.0f + C4B[3] * s[3] * s[2] * 2.0f + C4B[4] * s[1] * s[4];
   tmp1 = tmp0 * r12[1] * r12[2] * fnp_factor;
   tmp2 = tmp0 * fn_factor;
@@ -559,7 +562,6 @@ static __device__ __forceinline__ void get_f12_4body(
   f12[1] += tmp1 * r12[1] + tmp2 * r12[2];
   f12[2] += tmp1 * r12[2] + tmp2 * r12[1];
 
-  // derivative wrt s[3]
   tmp0 = C4B[2] * s[0] * s[3] * 2.0f + C4B[3] * (s[2] * s[2] - s[1] * s[1]);
   tmp1 = tmp0 * (r12[0] * r12[0] - r12[1] * r12[1]) * fnp_factor;
   tmp2 = tmp0 * fn_factor;
@@ -567,7 +569,6 @@ static __device__ __forceinline__ void get_f12_4body(
   f12[1] += tmp1 * r12[1] - tmp2 * 2.0f * r12[1];
   f12[2] += tmp1 * r12[2];
 
-  // derivative wrt s[4]
   tmp0 = C4B[2] * s[0] * s[4] * 2.0f + C4B[4] * s[1] * s[2];
   tmp1 = tmp0 * (2.0f * r12[0] * r12[1]) * fnp_factor;
   tmp2 = tmp0 * fn_factor;
@@ -577,7 +578,6 @@ static __device__ __forceinline__ void get_f12_4body(
 }
 
 static __device__ __forceinline__ void get_f12_5body(
-  const float d12,
   const float d12inv,
   const float fn,
   const float fnp,
@@ -590,7 +590,6 @@ static __device__ __forceinline__ void get_f12_5body(
   float fnp_factor = Fp * fnp * d12inv;
   float s1_sq_plus_s2_sq = s[1] * s[1] + s[2] * s[2];
 
-  // derivative wrt s[0]
   float tmp0 = C5B[0] * 4.0f * s[0] * s[0] * s[0] + C5B[1] * s1_sq_plus_s2_sq * 2.0f * s[0];
   float tmp1 = tmp0 * r12[2] * fnp_factor;
   float tmp2 = tmp0 * fn_factor;
@@ -598,7 +597,6 @@ static __device__ __forceinline__ void get_f12_5body(
   f12[1] += tmp1 * r12[1];
   f12[2] += tmp1 * r12[2] + tmp2;
 
-  // derivative wrt s[1]
   tmp0 = C5B[1] * s[0] * s[0] * s[1] * 2.0f + C5B[2] * s1_sq_plus_s2_sq * s[1] * 4.0f;
   tmp1 = tmp0 * r12[0] * fnp_factor;
   tmp2 = tmp0 * fn_factor;
@@ -606,7 +604,6 @@ static __device__ __forceinline__ void get_f12_5body(
   f12[1] += tmp1 * r12[1];
   f12[2] += tmp1 * r12[2];
 
-  // derivative wrt s[2]
   tmp0 = C5B[1] * s[0] * s[0] * s[2] * 2.0f + C5B[2] * s1_sq_plus_s2_sq * s[2] * 4.0f;
   tmp1 = tmp0 * r12[1] * fnp_factor;
   tmp2 = tmp0 * fn_factor;
@@ -631,7 +628,6 @@ static __device__ __forceinline__ void get_f12_4body_2(
   float fn_factor = Fp * fn2;
   float fnp_factor = Fp * fnp2 * d12inv;
 
-  // derivative wrt s2[0]
   float tmp0 = C4B2[0] * s1[0] * s1[0] + C4B2[2] * (s1[1] * s1[1] + s1[2] * s1[2]);
   float tmp1 = tmp0 * (3.0f * r12[2] * r12[2] - d12 * d12) * fnp_factor;
   float tmp2 = tmp0 * fn_factor;
@@ -639,7 +635,6 @@ static __device__ __forceinline__ void get_f12_4body_2(
   f12[1] += tmp1 * r12[1] - tmp2 * 2.0f * r12[1];
   f12[2] += tmp1 * r12[2] + tmp2 * 4.0f * r12[2];
 
-  // derivative wrt s2[1]
   tmp0 = C4B2[1] * s1[0] * s1[1];
   tmp1 = tmp0 * r12[0] * r12[2] * fnp_factor;
   tmp2 = tmp0 * fn_factor;
@@ -647,7 +642,6 @@ static __device__ __forceinline__ void get_f12_4body_2(
   f12[1] += tmp1 * r12[1];
   f12[2] += tmp1 * r12[2] + tmp2 * r12[0];
 
-  // derivative wrt s2[2]
   tmp0 = C4B2[1] * s1[0] * s1[2];
   tmp1 = tmp0 * r12[1] * r12[2] * fnp_factor;
   tmp2 = tmp0 * fn_factor;
@@ -655,7 +649,6 @@ static __device__ __forceinline__ void get_f12_4body_2(
   f12[1] += tmp1 * r12[1] + tmp2 * r12[2];
   f12[2] += tmp1 * r12[2] + tmp2 * r12[1];
 
-  // derivative wrt s2[3]
   tmp0 = C4B2[3] * (s1[1] * s1[1] - s1[2] * s1[2]);
   tmp1 = tmp0 * (r12[0] * r12[0] - r12[1] * r12[1]) * fnp_factor;
   tmp2 = tmp0 * fn_factor;
@@ -663,7 +656,6 @@ static __device__ __forceinline__ void get_f12_4body_2(
   f12[1] += tmp1 * r12[1] - tmp2 * 2.0f * r12[1];
   f12[2] += tmp1 * r12[2];
 
-  // derivative wrt s2[4]
   tmp0 = C4B2[4] * s1[1] * s1[2];
   tmp1 = tmp0 * (2.0f * r12[0] * r12[1]) * fnp_factor;
   tmp2 = tmp0 * fn_factor;
@@ -674,7 +666,6 @@ static __device__ __forceinline__ void get_f12_4body_2(
   fn_factor = Fp * fn1;
   fnp_factor = Fp * fnp1 * d12inv;
 
-  // derivative wrt s1[0]
   tmp0 = C4B2[0] * 2.0f * s1[0] * s2[0] + C4B2[1] * (s1[1] * s2[1] + s1[2] * s2[2]);
   tmp1 = tmp0 * r12[2] * fnp_factor;
   tmp2 = tmp0 * fn_factor;
@@ -682,7 +673,6 @@ static __device__ __forceinline__ void get_f12_4body_2(
   f12[1] += tmp1 * r12[1];
   f12[2] += tmp1 * r12[2] + tmp2;
 
-  // derivative wrt s1[1]
   tmp0 = C4B2[1] * s1[0] * s2[1] + C4B2[2] * s1[1] * s2[0] * 2.0f + C4B2[3] * s1[1] * s2[3] * 2.0f +
          C4B2[4] * s1[2] * s2[4];
   tmp1 = tmp0 * r12[0] * fnp_factor;
@@ -691,7 +681,6 @@ static __device__ __forceinline__ void get_f12_4body_2(
   f12[1] += tmp1 * r12[1];
   f12[2] += tmp1 * r12[2];
 
-  // derivative wrt s1[2]
   tmp0 = C4B2[1] * s1[0] * s2[2] + C4B2[2] * s1[2] * s2[0] * 2.0f - C4B2[3] * s1[2] * s2[3] * 2.0f +
          C4B2[4] * s1[1] * s2[4];
   tmp1 = tmp0 * r12[1] * fnp_factor;
@@ -717,11 +706,9 @@ static __device__ __forceinline__ void get_f12_4body_123(
   const float* r12,
   float* f12)
 {
-  // s1
   float fn_factor = Fp * fn1;
   float fnp_factor = Fp * fnp1 * d12inv;
 
-  // derivative wrt s1[0]
   float tmp0 = C4B_123[5] * s3[3] * s2[3] + C4B_123[5] * s3[4] * s2[4] +
                C4B_123[4] * s3[2] * s2[2] + C4B_123[1] * s2[0] * s3[0] + C4B_123[4] * s2[1] * s3[1];
   float tmp1 = tmp0 * r12[2] * fnp_factor;
@@ -730,7 +717,6 @@ static __device__ __forceinline__ void get_f12_4body_123(
   f12[1] += tmp1 * r12[1];
   f12[2] += tmp1 * r12[2] + tmp2;
 
-  // derivative wrt s1[1]
   tmp0 = -C4B_123[0] * s3[2] * s2[4] + C4B_123[6] * s3[3] * s2[1] + C4B_123[6] * s3[4] * s2[2] +
          C4B_123[3] * s3[5] * s2[3] + C4B_123[3] * s3[6] * s2[4] - C4B_123[2] * s2[1] * s3[0] +
          C4B_123[1] * s2[0] * s3[1] - C4B_123[0] * s2[3] * s3[1];
@@ -740,7 +726,6 @@ static __device__ __forceinline__ void get_f12_4body_123(
   f12[1] += tmp1 * r12[1];
   f12[2] += tmp1 * r12[2];
 
-  // derivative wrt s1[2]
   tmp0 = +C4B_123[6] * s3[4] * s2[1] - C4B_123[6] * s3[3] * s2[2] + C4B_123[3] * s3[6] * s2[3] -
          C4B_123[3] * s3[5] * s2[4] + C4B_123[1] * s3[2] * s2[0] + C4B_123[0] * s3[2] * s2[3] -
          C4B_123[2] * s2[2] * s3[0] - C4B_123[0] * s2[4] * s3[1];
@@ -750,11 +735,9 @@ static __device__ __forceinline__ void get_f12_4body_123(
   f12[1] += tmp1 * r12[1] + tmp2;
   f12[2] += tmp1 * r12[2];
 
-  // s2
   fn_factor = Fp * fn2;
   fnp_factor = Fp * fnp2 * d12inv;
 
-  // derivative wrt s2[0]
   tmp0 = C4B_123[1] * (s3[2] * s1[2] + s1[0] * s3[0] + s1[1] * s3[1]);
   tmp1 = tmp0 * (3.0f * r12[2] * r12[2] - d12 * d12) * fnp_factor;
   tmp2 = tmp0 * fn_factor;
@@ -762,7 +745,6 @@ static __device__ __forceinline__ void get_f12_4body_123(
   f12[1] += tmp1 * r12[1] - tmp2 * 2.0f * r12[1];
   f12[2] += tmp1 * r12[2] + tmp2 * 4.0f * r12[2];
 
-  // derivative wrt s2[1]
   tmp0 = C4B_123[6] * s3[4] * s1[2] + C4B_123[4] * s1[0] * s3[1] + C4B_123[6] * s1[1] * s3[3] -
          C4B_123[2] * s1[1] * s3[0];
   tmp1 = tmp0 * r12[0] * r12[2] * fnp_factor;
@@ -771,7 +753,6 @@ static __device__ __forceinline__ void get_f12_4body_123(
   f12[1] += tmp1 * r12[1];
   f12[2] += tmp1 * r12[2] + tmp2 * r12[0];
 
-  // derivative wrt s2[2]
   tmp0 = -C4B_123[6] * s3[3] * s1[2] + C4B_123[4] * s3[2] * s1[0] - C4B_123[2] * s1[2] * s3[0] +
          C4B_123[6] * s1[1] * s3[4];
   tmp1 = tmp0 * r12[1] * r12[2] * fnp_factor;
@@ -780,7 +761,6 @@ static __device__ __forceinline__ void get_f12_4body_123(
   f12[1] += tmp1 * r12[1] + tmp2 * r12[2];
   f12[2] += tmp1 * r12[2] + tmp2 * r12[1];
 
-  // derivative wrt s2[3]
   tmp0 = +C4B_123[5] * s1[0] * s3[3] + C4B_123[3] * s3[6] * s1[2] + C4B_123[0] * s3[2] * s1[2] +
          C4B_123[3] * s1[1] * s3[5] - C4B_123[0] * s1[1] * s3[1];
   tmp1 = tmp0 * (r12[0] * r12[0] - r12[1] * r12[1]) * fnp_factor;
@@ -789,7 +769,6 @@ static __device__ __forceinline__ void get_f12_4body_123(
   f12[1] += tmp1 * r12[1] - tmp2 * 2.0f * r12[1];
   f12[2] += tmp1 * r12[2];
 
-  // derivative wrt s2[4]
   tmp0 = +C4B_123[5] * s1[0] * s3[4] - C4B_123[3] * s3[5] * s1[2] - C4B_123[0] * s3[2] * s1[1] -
          C4B_123[0] * s1[2] * s3[1] + C4B_123[3] * s1[1] * s3[6];
   tmp1 = tmp0 * (2.0f * r12[0] * r12[1]) * fnp_factor;
@@ -798,11 +777,9 @@ static __device__ __forceinline__ void get_f12_4body_123(
   f12[1] += tmp1 * r12[1] + tmp2 * 2.0f * r12[0];
   f12[2] += tmp1 * r12[2];
 
-  // s3
   fn_factor = Fp * fn3;
   fnp_factor = Fp * fnp3 * d12inv;
 
-  // derivative wrt s3[0]
   tmp0 = C4B_123[1] * s1[0] * s2[0] - C4B_123[2] * (s1[2] * s2[2] + s1[1] * s2[1]);
   tmp1 = tmp0 * (5.0f * r12[2] * r12[2] - 3.0f * d12 * d12) * r12[2] * fnp_factor;
   tmp2 = tmp0 * fn_factor;
@@ -810,7 +787,6 @@ static __device__ __forceinline__ void get_f12_4body_123(
   f12[1] += tmp1 * r12[1] - tmp2 * 6.0f * r12[2] * r12[1];
   f12[2] += tmp1 * r12[2] + tmp2 * (9.0f * r12[2] * r12[2] - 3.0f * d12 * d12);
 
-  // derivative wrt s3[1]
   tmp0 = C4B_123[4] * s1[0] * s2[1] + C4B_123[1] * s1[1] * s2[0] -
          C4B_123[0] * (s1[2] * s2[4] + s1[1] * s2[3]);
   tmp1 = tmp0 * (5.0f * r12[2] * r12[2] - d12 * d12) * r12[0] * fnp_factor;
@@ -820,7 +796,6 @@ static __device__ __forceinline__ void get_f12_4body_123(
   f12[1] += tmp1 * r12[1] - tmp2 * (2.0f * r12[0] * r12[1]);
   f12[2] += tmp1 * r12[2] + tmp2 * (8.0f * r12[0] * r12[2]);
 
-  // derivative wrt s3[2]
   tmp0 = C4B_123[4] * s1[0] * s2[2] + C4B_123[1] * s1[2] * s2[0] +
          C4B_123[0] * (s1[2] * s2[3] - s1[1] * s2[4]);
   tmp1 = tmp0 * (5.0f * r12[2] * r12[2] - d12 * d12) * r12[1] * fnp_factor;
@@ -830,7 +805,6 @@ static __device__ __forceinline__ void get_f12_4body_123(
     tmp1 * r12[1] + tmp2 * (4.0f * r12[2] * r12[2] - r12[0] * r12[0] - 3.0f * r12[1] * r12[1]);
   f12[2] += tmp1 * r12[2] + tmp2 * (8.0f * r12[1] * r12[2]);
 
-  // derivative wrt s3[3]
   tmp0 = -C4B_123[6] * s1[2] * s2[2] + C4B_123[5] * s1[0] * s2[3] + C4B_123[6] * s1[1] * s2[1];
   tmp1 = tmp0 * (r12[0] * r12[0] - r12[1] * r12[1]) * r12[2] * fnp_factor;
   tmp2 = tmp0 * fn_factor;
@@ -838,7 +812,6 @@ static __device__ __forceinline__ void get_f12_4body_123(
   f12[1] += tmp1 * r12[1] - tmp2 * (2.0f * r12[1] * r12[2]);
   f12[2] += tmp1 * r12[2] + tmp2 * (r12[0] * r12[0] - r12[1] * r12[1]);
 
-  // derivative wrt s3[4]
   tmp0 = C4B_123[6] * (s1[2] * s2[1] + s1[1] * s2[2]) + C4B_123[5] * s1[0] * s2[4];
   tmp1 = tmp0 * (2.0f * r12[0] * r12[1] * r12[2]) * fnp_factor;
   tmp2 = tmp0 * fn_factor;
@@ -846,7 +819,6 @@ static __device__ __forceinline__ void get_f12_4body_123(
   f12[1] += tmp1 * r12[1] + tmp2 * (2.0f * r12[0] * r12[2]);
   f12[2] += tmp1 * r12[2] + tmp2 * (2.0f * r12[0] * r12[1]);
 
-  // derivative wrt s3[5]
   tmp0 = C4B_123[3] * (-s1[2] * s2[4] + s1[1] * s2[3]);
   tmp1 = tmp0 * (r12[0] * r12[0] - 3.0f * r12[1] * r12[1]) * r12[0] * fnp_factor;
   tmp2 = tmp0 * fn_factor;
@@ -854,7 +826,6 @@ static __device__ __forceinline__ void get_f12_4body_123(
   f12[1] += tmp1 * r12[1] - tmp2 * (6.0f * r12[0] * r12[1]);
   f12[2] += tmp1 * r12[2];
 
-  // derivative wrt s3[6]
   tmp0 = C4B_123[3] * (s1[2] * s2[3] + s1[1] * s2[4]);
   tmp1 = tmp0 * (3.0f * r12[0] * r12[0] - r12[1] * r12[1]) * r12[1] * fnp_factor;
   tmp2 = tmp0 * fn_factor;
@@ -881,7 +852,6 @@ static __device__ __forceinline__ void get_f12_4body_233(
   float fn_factor3 = Fp * fn3;
   float fnp_factor3 = Fp * fnp3 * d12inv;
 
-  // s2[0]
   float tmp0 = C4B_233[0] * (s3[0] * s3[0]) + C4B_233[1] * (s3[2] * s3[2] + s3[1] * s3[1]) +
                C4B_233[4] * (-s3[5] * s3[5] - s3[6] * s3[6]);
   float tmp1 = tmp0 * (3.0f * r12[2] * r12[2] - d12 * d12) * fnp_factor2;
@@ -890,7 +860,6 @@ static __device__ __forceinline__ void get_f12_4body_233(
   f12[1] += tmp1 * r12[1] - tmp2 * 2.0f * r12[1];
   f12[2] += tmp1 * r12[2] + tmp2 * 4.0f * r12[2];
 
-  // s2[1]
   tmp0 = C4B_233[3] * (s3[0] * s3[1]) + C4B_233[8] * (s3[3] * s3[1] + s3[2] * s3[4]) +
          C4B_233[9] * (s3[4] * s3[6] + s3[5] * s3[3]);
   tmp1 = tmp0 * r12[0] * r12[2] * fnp_factor2;
@@ -899,7 +868,6 @@ static __device__ __forceinline__ void get_f12_4body_233(
   f12[1] += tmp1 * r12[1];
   f12[2] += tmp1 * r12[2] + tmp2 * r12[0];
 
-  // s2[2]
   tmp0 = C4B_233[3] * (s3[2] * s3[0]) + C4B_233[8] * (s3[4] * s3[1] - s3[2] * s3[3]) +
          C4B_233[9] * (s3[3] * s3[6] - s3[5] * s3[4]);
   tmp1 = tmp0 * r12[1] * r12[2] * fnp_factor2;
@@ -908,7 +876,6 @@ static __device__ __forceinline__ void get_f12_4body_233(
   f12[1] += tmp1 * r12[1] + tmp2 * r12[2];
   f12[2] += tmp1 * r12[2] + tmp2 * r12[1];
 
-  // s2[3]
   tmp0 = C4B_233[2] * (-s3[2] * s3[2] + s3[1] * s3[1]) +
          C4B_233[5] * (-s3[5] * s3[1] - s3[2] * s3[6]) + C4B_233[7] * (-s3[3] * s3[0]);
   tmp1 = tmp0 * (r12[0] * r12[0] - r12[1] * r12[1]) * fnp_factor2;
@@ -917,7 +884,6 @@ static __device__ __forceinline__ void get_f12_4body_233(
   f12[1] += tmp1 * r12[1] - tmp2 * 2.0f * r12[1];
   f12[2] += tmp1 * r12[2];
 
-  // s2[4]
   tmp0 = C4B_233[5] * (-s3[6] * s3[1] + s3[2] * s3[5]) + C4B_233[6] * (s3[2] * s3[1]) +
          C4B_233[7] * (-s3[4] * s3[0]);
   tmp1 = tmp0 * (2.0f * r12[0] * r12[1]) * fnp_factor2;
@@ -926,7 +892,6 @@ static __device__ __forceinline__ void get_f12_4body_233(
   f12[1] += tmp1 * r12[1] + tmp2 * 2.0f * r12[0];
   f12[2] += tmp1 * r12[2];
 
-  // s3[0]
   tmp0 = 2.0f * C4B_233[0] * s2[0] * s3[0] + C4B_233[3] * (s2[1] * s3[1] + s2[2] * s3[2]) +
          C4B_233[7] * (-s2[3] * s3[3] - s2[4] * s3[4]);
   tmp1 = tmp0 * (5.0f * r12[2] * r12[2] - 3.0f * d12 * d12) * r12[2] * fnp_factor3;
@@ -935,7 +900,6 @@ static __device__ __forceinline__ void get_f12_4body_233(
   f12[1] += tmp1 * r12[1] - tmp2 * 6.0f * r12[2] * r12[1];
   f12[2] += tmp1 * r12[2] + tmp2 * (9.0f * r12[2] * r12[2] - 3.0f * d12 * d12);
 
-  // s3[1]
   tmp0 = 2.0f * C4B_233[1] * s2[0] * s3[1] + 2.0f * C4B_233[2] * s2[3] * s3[1] +
          C4B_233[3] * (s2[1] * s3[0]) + C4B_233[5] * (-s2[4] * s3[6] - s2[3] * s3[5]) +
          C4B_233[6] * (s2[4] * s3[2]) + C4B_233[8] * (s2[1] * s3[3] + s2[2] * s3[4]);
@@ -946,7 +910,6 @@ static __device__ __forceinline__ void get_f12_4body_233(
   f12[1] += tmp1 * r12[1] - tmp2 * (2.0f * r12[0] * r12[1]);
   f12[2] += tmp1 * r12[2] + tmp2 * (8.0f * r12[0] * r12[2]);
 
-  // s3[2]
   tmp0 = 2.0f * C4B_233[1] * s2[0] * s3[2] - 2.0f * C4B_233[2] * s2[3] * s3[2] +
          C4B_233[3] * (s2[2] * s3[0]) + C4B_233[5] * (-s2[3] * s3[6] + s2[4] * s3[5]) +
          C4B_233[6] * (s2[4] * s3[1]) + C4B_233[8] * (s2[1] * s3[4] - s2[2] * s3[3]);
@@ -957,7 +920,6 @@ static __device__ __forceinline__ void get_f12_4body_233(
     tmp1 * r12[1] + tmp2 * (4.0f * r12[2] * r12[2] - r12[0] * r12[0] - 3.0f * r12[1] * r12[1]);
   f12[2] += tmp1 * r12[2] + tmp2 * (8.0f * r12[1] * r12[2]);
 
-  // s3[3]
   tmp0 = C4B_233[7] * (-s2[3] * s3[0]) + C4B_233[8] * (s2[1] * s3[1] - s2[2] * s3[2]) +
          C4B_233[9] * (s2[2] * s3[6] + s2[1] * s3[5]);
   tmp1 = tmp0 * (r12[0] * r12[0] - r12[1] * r12[1]) * r12[2] * fnp_factor3;
@@ -966,7 +928,6 @@ static __device__ __forceinline__ void get_f12_4body_233(
   f12[1] += tmp1 * r12[1] - tmp2 * (2.0f * r12[1] * r12[2]);
   f12[2] += tmp1 * r12[2] + tmp2 * (r12[0] * r12[0] - r12[1] * r12[1]);
 
-  // s3[4]
   tmp0 = C4B_233[7] * (-s2[4] * s3[0]) + C4B_233[8] * (s2[2] * s3[1] + s2[1] * s3[2]) +
          C4B_233[9] * (s2[1] * s3[6] - s2[2] * s3[5]);
   tmp1 = tmp0 * (2.0f * r12[0] * r12[1] * r12[2]) * fnp_factor3;
@@ -975,7 +936,6 @@ static __device__ __forceinline__ void get_f12_4body_233(
   f12[1] += tmp1 * r12[1] + tmp2 * (2.0f * r12[0] * r12[2]);
   f12[2] += tmp1 * r12[2] + tmp2 * (2.0f * r12[0] * r12[1]);
 
-  // s3[5]
   tmp0 = -2.0f * C4B_233[4] * s2[0] * s3[5] + C4B_233[5] * (s2[4] * s3[2] - s2[3] * s3[1]) +
          C4B_233[9] * (s2[1] * s3[3] - s2[2] * s3[4]);
   tmp1 = tmp0 * (r12[0] * r12[0] - 3.0f * r12[1] * r12[1]) * r12[0] * fnp_factor3;
@@ -984,7 +944,6 @@ static __device__ __forceinline__ void get_f12_4body_233(
   f12[1] += tmp1 * r12[1] - tmp2 * (6.0f * r12[0] * r12[1]);
   f12[2] += tmp1 * r12[2];
 
-  // s3[6]
   tmp0 = -2.0f * C4B_233[4] * s2[0] * s3[6] + C4B_233[5] * (-s2[3] * s3[2] - s2[4] * s3[1]) +
          C4B_233[9] * (s2[1] * s3[4] + s2[2] * s3[3]);
   tmp1 = tmp0 * (3.0f * r12[0] * r12[0] - r12[1] * r12[1]) * r12[1] * fnp_factor3;
@@ -1010,11 +969,9 @@ static __device__ __forceinline__ void get_f12_4body_134(
   const float* r12,
   float* f12)
 {
-  // s1
   float fn_factor = Fp * fn1;
   float fnp_factor = Fp * fnp1 * d12inv;
 
-  // derivative wrt s1[0]
   float tmp0 = C4B_134[1] * s4[0] * s3[0] + C4B_134[5] * (s3[2] * s4[2] + s4[1] * s3[1]) +
                C4B_134[7] * (s3[3] * s4[3] + s3[4] * s4[4]) +
                C4B_134[8] * (s3[5] * s4[5] + s3[6] * s4[6]);
@@ -1024,7 +981,6 @@ static __device__ __forceinline__ void get_f12_4body_134(
   f12[1] += tmp1 * r12[1];
   f12[2] += tmp1 * r12[2] + tmp2;
 
-  // derivative wrt s1[1]
   tmp0 = -C4B_134[0] * s4[0] * s3[1] + C4B_134[2] * (-s3[5] * s4[3] - s3[6] * s4[4]) +
          C4B_134[3] * (s3[2] * s4[4] + s4[3] * s3[1]) + C4B_134[4] * s4[1] * s3[0] +
          C4B_134[5] * (-s3[3] * s4[1] - s3[4] * s4[2]) +
@@ -1036,7 +992,6 @@ static __device__ __forceinline__ void get_f12_4body_134(
   f12[1] += tmp1 * r12[1];
   f12[2] += tmp1 * r12[2];
 
-  // derivative wrt s1[2]
   tmp0 = -C4B_134[0] * s3[2] * s4[0] + C4B_134[2] * (-s3[6] * s4[3] + s3[5] * s4[4]) +
          C4B_134[3] * (-s3[2] * s4[3] + s4[4] * s3[1]) + C4B_134[4] * s4[2] * s3[0] +
          C4B_134[5] * (-s3[4] * s4[1] + s3[3] * s4[2]) +
@@ -1048,11 +1003,9 @@ static __device__ __forceinline__ void get_f12_4body_134(
   f12[1] += tmp1 * r12[1] + tmp2;
   f12[2] += tmp1 * r12[2];
 
-  // s3
   fn_factor = Fp * fn3;
   fnp_factor = Fp * fnp3 * d12inv;
 
-  // derivative wrt s3[0]
   tmp0 = C4B_134[1] * s1[0] * s4[0] + C4B_134[4] * (s1[1] * s4[1] + s1[2] * s4[2]);
   tmp1 = tmp0 * (5.0f * r12[2] * r12[2] - 3.0f * d12 * d12) * r12[2] * fnp_factor;
   tmp2 = tmp0 * fn_factor;
@@ -1060,7 +1013,6 @@ static __device__ __forceinline__ void get_f12_4body_134(
   f12[1] += tmp1 * r12[1] - tmp2 * 6.0f * r12[2] * r12[1];
   f12[2] += tmp1 * r12[2] + tmp2 * (9.0f * r12[2] * r12[2] - 3.0f * d12 * d12);
 
-  // derivative wrt s3[1]
   tmp0 = -C4B_134[0] * s1[1] * s4[0] + C4B_134[3] * (s1[1] * s4[3] + s1[2] * s4[4]) +
          C4B_134[5] * s1[0] * s4[1];
   tmp1 = tmp0 * (5.0f * r12[2] * r12[2] - d12 * d12) * r12[0] * fnp_factor;
@@ -1070,7 +1022,6 @@ static __device__ __forceinline__ void get_f12_4body_134(
   f12[1] += tmp1 * r12[1] - tmp2 * (2.0f * r12[0] * r12[1]);
   f12[2] += tmp1 * r12[2] + tmp2 * (8.0f * r12[0] * r12[2]);
 
-  // derivative wrt s3[2]
   tmp0 = -C4B_134[0] * s4[0] * s1[2] + C4B_134[3] * (-s4[3] * s1[2] + s1[1] * s4[4]) +
          C4B_134[5] * s1[0] * s4[2];
   tmp1 = tmp0 * (5.0f * r12[2] * r12[2] - d12 * d12) * r12[1] * fnp_factor;
@@ -1080,7 +1031,6 @@ static __device__ __forceinline__ void get_f12_4body_134(
     tmp1 * r12[1] + tmp2 * (4.0f * r12[2] * r12[2] - r12[0] * r12[0] - 3.0f * r12[1] * r12[1]);
   f12[2] += tmp1 * r12[2] + tmp2 * (8.0f * r12[1] * r12[2]);
 
-  // derivative wrt s3[3]
   tmp0 = C4B_134[5] * (-s1[1] * s4[1] + s1[2] * s4[2]) + C4B_134[7] * s1[0] * s4[3] +
          C4B_134[9] * (s1[1] * s4[5] + s1[2] * s4[6]);
   tmp1 = tmp0 * (r12[0] * r12[0] - r12[1] * r12[1]) * r12[2] * fnp_factor;
@@ -1089,7 +1039,6 @@ static __device__ __forceinline__ void get_f12_4body_134(
   f12[1] += tmp1 * r12[1] - tmp2 * (2.0f * r12[1] * r12[2]);
   f12[2] += tmp1 * r12[2] + tmp2 * (r12[0] * r12[0] - r12[1] * r12[1]);
 
-  // derivative wrt s3[4]
   tmp0 = C4B_134[5] * (-s1[1] * s4[2] - s1[2] * s4[1]) + C4B_134[7] * s1[0] * s4[4] +
          C4B_134[9] * (s1[1] * s4[6] - s1[2] * s4[5]);
   tmp1 = tmp0 * (2.0f * r12[0] * r12[1] * r12[2]) * fnp_factor;
@@ -1098,7 +1047,6 @@ static __device__ __forceinline__ void get_f12_4body_134(
   f12[1] += tmp1 * r12[1] + tmp2 * (2.0f * r12[0] * r12[2]);
   f12[2] += tmp1 * r12[2] + tmp2 * (2.0f * r12[0] * r12[1]);
 
-  // derivative wrt s3[5]
   tmp0 = C4B_134[2] * (-s1[1] * s4[3] + s1[2] * s4[4]) +
          C4B_134[6] * (s1[1] * s4[7] + s1[2] * s4[8]) + C4B_134[8] * s1[0] * s4[5];
   tmp1 = tmp0 * (r12[0] * r12[0] - 3.0f * r12[1] * r12[1]) * r12[0] * fnp_factor;
@@ -1107,7 +1055,6 @@ static __device__ __forceinline__ void get_f12_4body_134(
   f12[1] += tmp1 * r12[1] - tmp2 * (6.0f * r12[0] * r12[1]);
   f12[2] += tmp1 * r12[2];
 
-  // derivative wrt s3[6]
   tmp0 = C4B_134[2] * (-s1[1] * s4[4] - s1[2] * s4[3]) +
          C4B_134[6] * (s1[1] * s4[8] - s1[2] * s4[7]) + C4B_134[8] * s1[0] * s4[6];
   tmp1 = tmp0 * (3.0f * r12[0] * r12[0] - r12[1] * r12[1]) * r12[1] * fnp_factor;
@@ -1116,11 +1063,9 @@ static __device__ __forceinline__ void get_f12_4body_134(
   f12[1] += tmp1 * r12[1] + tmp2 * (3.0f * (r12[0] * r12[0] - r12[1] * r12[1]));
   f12[2] += tmp1 * r12[2];
 
-  // s4
   fn_factor = Fp * fn4;
   fnp_factor = Fp * fnp4 * d12inv;
 
-  // derivative wrt s4[0]
   tmp0 = C4B_134[0] * (-s3[2] * s1[2] - s1[1] * s3[1]) + C4B_134[1] * s1[0] * s3[0];
   tmp1 = tmp0 *
          (35.0f * r12[2] * r12[2] * r12[2] * r12[2] - 30.0f * d12 * d12 * r12[2] * r12[2] +
@@ -1135,7 +1080,6 @@ static __device__ __forceinline__ void get_f12_4body_134(
     tmp1 * r12[2] + tmp2 * 16.0f * r12[2] *
                       (-3.0f * r12[0] * r12[0] - 3.0f * r12[1] * r12[1] + 2.0f * r12[2] * r12[2]);
 
-  // derivative wrt s4[1]
   tmp0 = C4B_134[4] * s1[1] * s3[0] + C4B_134[5] * (s1[0] * s3[1] - s1[1] * s3[3] - s1[2] * s3[4]);
   tmp1 = tmp0 * (7.0f * r12[2] * r12[2] - 3.0f * d12 * d12) * r12[0] * r12[2] * fnp_factor;
   tmp2 = tmp0 * fn_factor;
@@ -1146,7 +1090,6 @@ static __device__ __forceinline__ void get_f12_4body_134(
   f12[2] += tmp1 * r12[2] -
             tmp2 * 3.0f * r12[0] * (r12[0] * r12[0] + r12[1] * r12[1] - 4.0f * r12[2] * r12[2]);
 
-  // derivative wrt s4[2]
   tmp0 = C4B_134[4] * s1[2] * s3[0] + C4B_134[5] * (s1[0] * s3[2] - s1[1] * s3[4] + s1[2] * s3[3]);
   tmp1 = tmp0 * (7.0f * r12[2] * r12[2] - 3.0f * d12 * d12) * r12[1] * r12[2] * fnp_factor;
   tmp2 = tmp0 * fn_factor;
@@ -1157,7 +1100,6 @@ static __device__ __forceinline__ void get_f12_4body_134(
   f12[2] += tmp1 * r12[2] -
             tmp2 * 3.0f * r12[1] * (r12[0] * r12[0] + r12[1] * r12[1] - 4.0f * r12[2] * r12[2]);
 
-  // derivative wrt s4[3]
   tmp0 = C4B_134[2] * (-s1[1] * s3[5] - s1[2] * s3[6]) +
          C4B_134[3] * (-s3[2] * s1[2] + s1[1] * s3[1]) + C4B_134[7] * s1[0] * s3[3];
   tmp1 =
@@ -1167,7 +1109,6 @@ static __device__ __forceinline__ void get_f12_4body_134(
   f12[1] += tmp1 * r12[1] + tmp2 * 4.0f * r12[1] * (r12[1] * r12[1] - 3.0f * r12[2] * r12[2]);
   f12[2] += tmp1 * r12[2] + tmp2 * 12.0f * r12[2] * (r12[0] * r12[0] - r12[1] * r12[1]);
 
-  // derivative wrt s4[4]
   tmp0 = C4B_134[2] * (-s1[1] * s3[6] + s1[2] * s3[5]) +
          C4B_134[3] * (s1[1] * s3[2] + s1[2] * s3[1]) + C4B_134[7] * s1[0] * s3[4];
   tmp1 = tmp0 * (7.0f * r12[2] * r12[2] - d12 * d12) * 2.0f * r12[0] * r12[1] * fnp_factor;
@@ -1178,7 +1119,6 @@ static __device__ __forceinline__ void get_f12_4body_134(
                               (r12[0] * r12[0] + 3.0f * r12[1] * r12[1] - 6.0f * r12[2] * r12[2]);
   f12[2] += tmp1 * r12[2] + tmp2 * 24.0f * r12[0] * r12[1] * r12[2];
 
-  // derivative wrt s4[5]
   tmp0 = C4B_134[8] * s1[0] * s3[5] + C4B_134[9] * (s1[1] * s3[3] - s1[2] * s3[4]);
   tmp1 = tmp0 * (r12[0] * r12[0] - 3.0f * r12[1] * r12[1]) * r12[0] * r12[2] * fnp_factor;
   tmp2 = tmp0 * fn_factor;
@@ -1186,7 +1126,6 @@ static __device__ __forceinline__ void get_f12_4body_134(
   f12[1] += tmp1 * r12[1] - tmp2 * 6.0f * r12[0] * r12[1] * r12[2];
   f12[2] += tmp1 * r12[2] + tmp2 * r12[0] * (r12[0] * r12[0] - 3.0f * r12[1] * r12[1]);
 
-  // derivative wrt s4[6]
   tmp0 = C4B_134[8] * s1[0] * s3[6] + C4B_134[9] * (s1[1] * s3[4] + s1[2] * s3[3]);
   tmp1 = tmp0 * (3.0f * r12[0] * r12[0] - r12[1] * r12[1]) * r12[1] * r12[2] * fnp_factor;
   tmp2 = tmp0 * fn_factor;
@@ -1194,7 +1133,6 @@ static __device__ __forceinline__ void get_f12_4body_134(
   f12[1] += tmp1 * r12[1] + tmp2 * 3.0f * r12[2] * (r12[0] * r12[0] - r12[1] * r12[1]);
   f12[2] += tmp1 * r12[2] + tmp2 * r12[1] * (3.0f * r12[0] * r12[0] - r12[1] * r12[1]);
 
-  // derivative wrt s4[7]
   tmp0 = C4B_134[6] * (s1[1] * s3[5] - s1[2] * s3[6]);
   tmp1 = tmp0 *
          (r12[0] * r12[0] * r12[0] * r12[0] - 6.0f * r12[0] * r12[0] * r12[1] * r12[1] +
@@ -1205,7 +1143,6 @@ static __device__ __forceinline__ void get_f12_4body_134(
   f12[1] += tmp1 * r12[1] + tmp2 * 4.0f * r12[1] * (-3.0f * r12[0] * r12[0] + r12[1] * r12[1]);
   f12[2] += tmp1 * r12[2];
 
-  // derivative wrt s4[8]
   tmp0 = C4B_134[6] * (s1[1] * s3[6] + s1[2] * s3[5]);
   tmp1 = tmp0 * 4.0f * r12[0] * r12[1] * (r12[0] * r12[0] - r12[1] * r12[1]) * fnp_factor;
   tmp2 = tmp0 * fn_factor;
@@ -1416,7 +1353,7 @@ static __device__ __forceinline__ void accumulate_f12(
         d12, d12inv, fn2, fnp2, Fp[(L_index++) * n_max_angular_plus_1 + n], s2, r12, f12);
     }
     if (has_q_1111) {
-      get_f12_5body(d12, d12inv, fn, fnp, Fp[(L_index++) * n_max_angular_plus_1 + n], s1, r12, f12);
+      get_f12_5body(d12inv, fn, fnp, Fp[(L_index++) * n_max_angular_plus_1 + n], s1, r12, f12);
     }
     if (has_q_112) {
       get_f12_4body_2(
@@ -1730,52 +1667,41 @@ static __device__ __forceinline__ void find_q(
   if (has_q_123) {
     float val = 0.0f;
 
-    val += C4B_123[6] * (s[12] * s[2] * s[4]     // +20
-                         - s[11] * s[2] * s[5]   // -20
-                         + s[1] * s[11] * s[4]   // +20
-                         + s[1] * s[12] * s[5]); // +20
+    val += C4B_123[6] *
+           (s[12] * s[2] * s[4] - s[11] * s[2] * s[5] + s[1] * s[11] * s[4] + s[1] * s[12] * s[5]);
 
-    val += C4B_123[5] * (s[0] * s[11] * s[6]     // +10
-                         + s[0] * s[12] * s[7]); // +10
+    val += C4B_123[5] * (s[0] * s[11] * s[6] + s[0] * s[12] * s[7]);
 
-    val += C4B_123[3] * (s[14] * s[2] * s[6]     // +5
-                         - s[13] * s[2] * s[7]   // -5
-                         + s[1] * s[13] * s[6]   // +5
-                         + s[1] * s[14] * s[7]); // +5
+    val += C4B_123[3] *
+           (s[14] * s[2] * s[6] - s[13] * s[2] * s[7] + s[1] * s[13] * s[6] + s[1] * s[14] * s[7]);
 
-    val += C4B_123[4] * (s[10] * s[0] * s[5]    // +8
-                         + s[0] * s[4] * s[9]); // +8
+    val += C4B_123[4] * (s[10] * s[0] * s[5] + s[0] * s[4] * s[9]);
 
-    val += C4B_123[1] * (s[10] * s[2] * s[3]    // +2
-                         + s[0] * s[3] * s[8]   // +2
-                         + s[1] * s[3] * s[9]); // +2
+    val += C4B_123[1] * (s[10] * s[2] * s[3] + s[0] * s[3] * s[8] + s[1] * s[3] * s[9]);
 
-    val += C4B_123[0] * (s[10] * s[2] * s[6]    // +1
-                         - s[10] * s[1] * s[7]  // -1
-                         - s[2] * s[7] * s[9]   // -1
-                         - s[1] * s[6] * s[9]); // -1
+    val += C4B_123[0] *
+           (s[10] * s[2] * s[6] - s[10] * s[1] * s[7] - s[2] * s[7] * s[9] - s[1] * s[6] * s[9]);
 
-    val += C4B_123[2] * (-s[2] * s[5] * s[8]    // -4
-                         - s[1] * s[4] * s[8]); // -4
+    val += C4B_123[2] * (-s[2] * s[5] * s[8] - s[1] * s[4] * s[8]);
 
     q[(L_index++) * n_max_angular_plus_1 + n] = val;
   }
 
   if (has_q_233) {
     float val = 0.0f;
-    val += C4B_233[0] * (s[3] * s[8] * s[8]);                           // 8
-    val += C4B_233[1] * (s[10] * s[10] * s[3] + s[3] * s[9] * s[9]);    // 9
-    val += C4B_233[2] * (-s[10] * s[10] * s[6] + s[6] * s[9] * s[9]);   // 18
-    val += C4B_233[3] * (s[4] * s[8] * s[9] + s[10] * s[5] * s[8]);     // 24
-    val += C4B_233[4] * (-s[13] * s[13] * s[3] - s[14] * s[14] * s[3]); // 25
-    val += C4B_233[5] * (-s[14] * s[7] * s[9] - s[13] * s[6] * s[9]     // 30
-                         - s[10] * s[14] * s[6] + s[10] * s[13] * s[7]);
-    val += C4B_233[6] * (s[10] * s[7] * s[9]);                        // 36
-    val += C4B_233[7] * (-s[11] * s[6] * s[8] - s[12] * s[7] * s[8]); // 120
-    val += C4B_233[8] * (s[11] * s[4] * s[9] + s[12] * s[5] * s[9]    // 180
-                         + s[10] * s[12] * s[4] - s[10] * s[11] * s[5]);
-    val += C4B_233[9] * (s[12] * s[14] * s[4] + s[11] * s[14] * s[5] // 300
-                         + s[13] * s[11] * s[4] - s[13] * s[12] * s[5]);
+    val += C4B_233[0] * (s[3] * s[8] * s[8]);
+    val += C4B_233[1] * (s[10] * s[10] * s[3] + s[3] * s[9] * s[9]);
+    val += C4B_233[2] * (-s[10] * s[10] * s[6] + s[6] * s[9] * s[9]);
+    val += C4B_233[3] * (s[4] * s[8] * s[9] + s[10] * s[5] * s[8]);
+    val += C4B_233[4] * (-s[13] * s[13] * s[3] - s[14] * s[14] * s[3]);
+    val += C4B_233[5] * (-s[14] * s[7] * s[9] - s[13] * s[6] * s[9] - s[10] * s[14] * s[6] +
+                         s[10] * s[13] * s[7]);
+    val += C4B_233[6] * (s[10] * s[7] * s[9]);
+    val += C4B_233[7] * (-s[11] * s[6] * s[8] - s[12] * s[7] * s[8]);
+    val += C4B_233[8] * (s[11] * s[4] * s[9] + s[12] * s[5] * s[9] + s[10] * s[12] * s[4] -
+                         s[10] * s[11] * s[5]);
+    val += C4B_233[9] * (s[12] * s[14] * s[4] + s[11] * s[14] * s[5] + s[13] * s[11] * s[4] -
+                         s[13] * s[12] * s[5]);
     q[(L_index++) * n_max_angular_plus_1 + n] = val;
   }
 

@@ -32,10 +32,11 @@ void initialize_nep_zbl(const NEP_Parameters& para, NEP_ZBL& zbl)
   zbl.typewise_cutoff_zbl_factor = para.typewise_cutoff_zbl_factor;
   zbl.enabled = para.enable_zbl;
   zbl.flexible = para.flexible_zbl;
+  zbl.smooth_cutoff = para.smooth_cutoff;
   zbl.rc_inner = para.zbl_rc_inner;
   zbl.rc_outer = para.zbl_rc_outer;
   for (size_t n = 0; n < para.atomic_numbers.size(); ++n) {
-    zbl.atomic_numbers[n] = para.atomic_numbers[n]; // starting from 1
+    zbl.atomic_numbers[n] = para.atomic_numbers[n];
   }
   if (zbl.flexible) {
     zbl.num_types = para.num_types;
@@ -53,8 +54,8 @@ static void __global__ find_max_min(
   const int bid = blockIdx.x;
   __shared__ float s_max[1024];
   __shared__ float s_min[1024];
-  s_max[tid] = -1000000.0f; // a small number
-  s_min[tid] = +1000000.0f; // a large number
+  s_max[tid] = -1000000.0f;
+  s_min[tid] = +1000000.0f;
   const int stride = 1024;
   const int number_of_rounds = (N - 1) / stride + 1;
   for (int round = 0; round < number_of_rounds; ++round) {
@@ -143,7 +144,7 @@ static __global__ void find_force_ZBL(
     float s_virial_yz = 0.0f;
     float s_virial_zx = 0.0f;
     int type1 = g_type[n1];
-    int zi = zbl.atomic_numbers[type1]; // starting from 1
+    int zi = zbl.atomic_numbers[type1];
     float pow_zi = pow(float(zi), 0.23f);
     int neighbor_number = g_NN[n1];
     for (int i1 = 0; i1 < neighbor_number; ++i1) {
@@ -154,7 +155,7 @@ static __global__ void find_force_ZBL(
       float d12inv = 1.0f / d12;
       float f, fp;
       int type2 = g_type[n2];
-      int zj = zbl.atomic_numbers[type2]; // starting from 1
+      int zj = zbl.atomic_numbers[type2];
       float a_inv = (pow_zi + pow(float(zj), 0.23f)) * 2.134563f;
       float zizj = K_C_SP * zi * zj;
       if (zbl.flexible) {
@@ -171,18 +172,17 @@ static __global__ void find_force_ZBL(
         for (int i = 0; i < 10; ++i) {
           ZBL_para[i] = zbl.para[10 * zbl_index + i];
         }
-        find_f_and_fp_zbl(ZBL_para, zizj, a_inv, d12, d12inv, f, fp);
+        find_f_and_fp_zbl(ZBL_para, zizj, a_inv, d12, d12inv, f, fp, zbl.smooth_cutoff);
       } else {
         float rc_inner = zbl.rc_inner;
         float rc_outer = zbl.rc_outer;
         if (zbl.use_typewise_cutoff_zbl) {
-          // zi and zj start from 1, so need to minus 1 here
           rc_outer = min(
             (COVALENT_RADIUS[zi - 1] + COVALENT_RADIUS[zj - 1]) * zbl.typewise_cutoff_zbl_factor,
             rc_outer);
           rc_inner = 0.0f;
         }
-        find_f_and_fp_zbl(zizj, a_inv, rc_inner, rc_outer, d12, d12inv, f, fp);
+        find_f_and_fp_zbl(zizj, a_inv, rc_inner, rc_outer, d12, d12inv, f, fp, zbl.smooth_cutoff);
       }
       float f2 = fp * d12inv * 0.5f;
       float f12[3] = {r12[0] * f2, r12[1] * f2, r12[2] * f2};

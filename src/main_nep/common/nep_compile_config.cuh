@@ -31,7 +31,6 @@ struct NEP_Compile_Config {
   int one_ann_no_bias = 0;
   int ann_set_size = 0;
 
-  // Offset from the start of the training parameter vector to descriptor cij.
   int c_offset = 0;
 
   int n_max_radial = 0;
@@ -48,6 +47,7 @@ struct NEP_Compile_Config {
   int has_q_134 = 0;
   int num_L = 0;
   int num_c_radial = 0;
+  int smooth_cutoff = 1;
 
   std::vector<float> rc_radial;
   std::vector<float> rc_angular;

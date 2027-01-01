@@ -30,6 +30,7 @@ class Hessian
 {
 private:
   int cxyz_[3] = {1, 1, 1};
+  bool use_custom_cutoff_ = false;
 
 public:
   double displacement = 0.015;

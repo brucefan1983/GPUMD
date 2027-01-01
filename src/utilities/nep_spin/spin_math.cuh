@@ -13,7 +13,10 @@
     along with GPUMD.  If not, see <https://www.gnu.org/licenses/>.
 */
 
-// Chengbing Chen: streaming evaluation of the radial basis and its derivatives.
+/*----------------------------------------------------------------------------80
+Major contributors:
+  Chengbing Chen: streaming evaluation of the radial basis and its derivatives.
+------------------------------------------------------------------------------*/
 
 #pragma once
 #ifndef __CUDACC_RTC__
@@ -30,7 +33,11 @@
 
 namespace nep_spin
 {
-using ::find_fc_and_fcp;
+static __device__ __host__ __forceinline__ void
+find_fc_and_fcp(float rc, float rcinv, float d12, float& fc, float& fcp)
+{
+  ::find_fc_and_fcp(rc, rcinv, d12, fc, fcp, 1);
+}
 
 static __device__ __host__ __forceinline__ void
 find_fc_and_fcp(double rc, double rcinv, double d12, double& fc, double& fcp)
@@ -84,6 +91,18 @@ static __device__ __host__ __forceinline__ void for_each_radial_basis(
 }
 
 template <typename Real>
+struct RadialBasisValues {
+  Real* fn;
+  Real* fnp;
+
+  __device__ __host__ __forceinline__ void operator()(int k, Real f, Real df) const
+  {
+    fn[k] = f;
+    fnp[k] = df;
+  }
+};
+
+template <typename Real>
 static __device__ __host__ __forceinline__ void find_fn_and_fnp(
   const int n_max,
   const Real rcinv,
@@ -93,10 +112,7 @@ static __device__ __host__ __forceinline__ void find_fn_and_fnp(
   Real* fn,
   Real* fnp)
 {
-  for_each_radial_basis(n_max, rcinv, d12, fc12, fcp12, [&](int k, Real f, Real df) {
-    fn[k] = f;
-    fnp[k] = df;
-  });
+  for_each_radial_basis(n_max, rcinv, d12, fc12, fcp12, RadialBasisValues<Real>{fn, fnp});
 }
 
 template <typename Input>
@@ -126,4 +142,4 @@ static __device__ void apply_ann_one_layer(
   }
   energy -= b1[0];
 }
-} // namespace nep_spin
+}

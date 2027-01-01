@@ -14,10 +14,9 @@
 */
 
 /*----------------------------------------------------------------------------80
-The neuroevolution potential (NEP)
-Ref: Zheyong Fan et al., Neuroevolution machine learning potentials:
-Combining high accuracy and low cost in atomistic simulations and application to
-heat transport, Phys. Rev. B. 104, 104309 (2021).
+Reference for the charge model in qNEP-vdW:
+  Z. Fan et al., J. Chem. Theory Comput. 22, 4787-4801 (2026).
+  https://doi.org/10.1021/acs.jctc.6c00146
 
 Major contributors:
   Zheyong Fan: Initial implementation.
@@ -69,7 +68,7 @@ static __global__ void find_descriptors_radial(
       int t2 = g_type[n2];
       float rc = (paramb.rc_radial[t1] + paramb.rc_radial[t2]) * 0.5f;
       float rcinv = 1.0f / rc;
-      find_fc(rc, rcinv, d12, fc12);
+      find_fc(rc, rcinv, d12, fc12, paramb.smooth_cutoff);
 
       float fn12[MAX_NUM_N];
       find_fn(paramb.basis_size_radial, rcinv, d12, fc12, fn12);
@@ -122,7 +121,7 @@ static __global__ void find_descriptors_angular(
         int t2 = g_type[n2];
         float rc = (paramb.rc_angular[t1] + paramb.rc_angular[t2]) * 0.5f;
         float rcinv = 1.0f / rc;
-        find_fc(rc, rcinv, d12, fc12);
+        find_fc(rc, rcinv, d12, fc12, paramb.smooth_cutoff);
         float fn12[MAX_NUM_N];
         find_fn(paramb.basis_size_angular, rcinv, d12, fc12, fn12);
         float gn12 = 0.0f;
@@ -189,6 +188,7 @@ void NEP_Charge_VDW::initialize_model(const NEP_Charge_Parameters& para)
   paramb_.n_max_radial = para.n_max_radial;
   paramb_.n_max_angular = para.n_max_angular;
   paramb_.L_max = para.L_max;
+  paramb_.smooth_cutoff = para.smooth_cutoff;
   paramb_.has_q_222 = para.has_q_222;
   paramb_.has_q_1111 = para.has_q_1111;
   paramb_.has_q_112 = para.has_q_112;
@@ -205,7 +205,7 @@ void NEP_Charge_VDW::initialize_model(const NEP_Charge_Parameters& para)
 
   initialize_nep_zbl(para, zbl_);
 
-  charge_para_.alpha = float(PI) / para.rc_radial_max; // a good value
+  charge_para_.alpha = float(PI) / para.rc_radial_max;
   charge_para_.alpha_factor = 0.25f / (charge_para_.alpha * charge_para_.alpha);
 }
 
@@ -242,7 +242,7 @@ NEP_Compile_Config make_compile_config(const NEP_Charge_Parameters& para, const 
     make_nep_compile_array(std::vector<float>(c6_ref_sqrt, c6_ref_sqrt + para.num_types)) + ";\n";
   return config;
 }
-} // namespace
+}
 
 NEP_Charge_VDW::Compiled_Kernel::Compiled_Kernel(const NEP_Compile_Config& config) : library(config)
 {
@@ -415,12 +415,10 @@ static __global__ void apply_ann(
   if (n1 < N) {
     int type = g_type[n1];
 
-    // get descriptors
     float q[MAX_DIM] = {0.0f};
     for (int d = 0; d < annmb.dim; ++d) {
       q[d] = g_descriptors[n1 + d * N] * g_q_scaler[d];
     }
-    // get energy and energy gradient
     float F = 0.0f, Fp[MAX_DIM] = {0.0f};
     float charge = 0.0f;
     float charge_derivative[MAX_DIM] = {0.0f};
@@ -497,7 +495,7 @@ static __global__ void find_force_radial(
       float fc12, fcp12;
       float rc = (paramb.rc_radial[t1] + paramb.rc_radial[t2]) * 0.5f;
       float rcinv = 1.0f / rc;
-      find_fc_and_fcp(rc, rcinv, d12, fc12, fcp12);
+      find_fc_and_fcp(rc, rcinv, d12, fc12, fcp12, paramb.smooth_cutoff);
       float fn12[MAX_NUM_N];
       float fnp12[MAX_NUM_N];
       float f12[3] = {0.0f};
@@ -598,7 +596,7 @@ static __global__ void find_force_angular(
       int t2 = g_type[n2];
       float rc = (paramb.rc_angular[t1] + paramb.rc_angular[t2]) * 0.5f;
       float rcinv = 1.0f / rc;
-      find_fc_and_fcp(rc, rcinv, d12, fc12, fcp12);
+      find_fc_and_fcp(rc, rcinv, d12, fc12, fcp12, paramb.smooth_cutoff);
       float f12[3] = {0.0f};
 
       float fn12[MAX_NUM_N];
@@ -689,7 +687,7 @@ static __global__ void find_bec_radial(
       float fc12, fcp12;
       float rc = (paramb.rc_radial[t1] + paramb.rc_radial[t2]) * 0.5f;
       float rcinv = 1.0f / rc;
-      find_fc_and_fcp(rc, rcinv, d12, fc12, fcp12);
+      find_fc_and_fcp(rc, rcinv, d12, fc12, fcp12, paramb.smooth_cutoff);
       float fn12[MAX_NUM_N];
       float fnp12[MAX_NUM_N];
       float f12[3] = {0.0f};
@@ -780,7 +778,7 @@ static __global__ void find_bec_angular(
       int t2 = g_type[n2];
       float rc = (paramb.rc_angular[t1] + paramb.rc_angular[t2]) * 0.5f;
       float rcinv = 1.0f / rc;
-      find_fc_and_fcp(rc, rcinv, d12, fc12, fcp12);
+      find_fc_and_fcp(rc, rcinv, d12, fc12, fcp12, paramb.smooth_cutoff);
       float f12[3] = {0.0f};
 
       float fn12[MAX_NUM_N];
@@ -946,7 +944,7 @@ static __global__ void find_force_charge_long_range(
         const float kz = g_kz[nc_nk];
         const float ksq = kx * kx + ky * ky + kz * kz;
         if (ksq == 0.0f) {
-          continue; // k=0 belongs to vdW only
+          continue;
         }
         const float kr = kx * g_x[n] + ky * g_y[n] + kz * g_z[n];
         const float G = g_G[nc_nk];
@@ -958,18 +956,17 @@ static __global__ void find_force_charge_long_range(
         const float GSS = G * (S_real * S_real + S_imag * S_imag);
         temp_energy_sum += GSS;
         const float alpha_k_factor = 2.0f * alpha_factor + 2.0f / (kx * kx + ky * ky + kz * kz);
-        temp_virial_sum[0] += GSS * (1.0f - alpha_k_factor * kx * kx); // xx
-        temp_virial_sum[1] += GSS * (1.0f - alpha_k_factor * ky * ky); // yy
-        temp_virial_sum[2] += GSS * (1.0f - alpha_k_factor * kz * kz); // zz
-        temp_virial_sum[3] -= GSS * (alpha_k_factor * kx * ky);        // xy
-        temp_virial_sum[4] -= GSS * (alpha_k_factor * ky * kz);        // yz
-        temp_virial_sum[5] -= GSS * (alpha_k_factor * kz * kx);        // zx
+        temp_virial_sum[0] += GSS * (1.0f - alpha_k_factor * kx * kx);
+        temp_virial_sum[1] += GSS * (1.0f - alpha_k_factor * ky * ky);
+        temp_virial_sum[2] += GSS * (1.0f - alpha_k_factor * kz * kz);
+        temp_virial_sum[3] -= GSS * (alpha_k_factor * kx * ky);
+        temp_virial_sum[4] -= GSS * (alpha_k_factor * ky * kz);
+        temp_virial_sum[5] -= GSS * (alpha_k_factor * kz * kx);
         temp_D_real_sum += G * (S_real * cos_kr - S_imag * sin_kr);
         temp_force_sum[0] += kx * imag_term;
         temp_force_sum[1] += ky * imag_term;
         temp_force_sum[2] += kz * imag_term;
       }
-      // Remove the r=0 self interaction contained in the structure factor.
       g_pe[n] += K_C_SP * (temp_energy_sum / (N2 - N1) - 0.5 * q1 * q1 * two_alpha_over_sqrt_pi);
       for (int d = 0; d < 6; ++d) {
         g_virial[n + N * d] += K_C_SP * temp_virial_sum[d] / (N2 - N1);
@@ -1013,7 +1010,7 @@ static __global__ void find_k_and_G(
   float* g_G_vdw,
   float* g_G_vdw_virial)
 {
-  int nc = threadIdx.x + blockIdx.x * blockDim.x; // structure index
+  int nc = threadIdx.x + blockIdx.x * blockDim.x;
   if (nc < Nc) {
     if (!g_pbc[nc]) {
       if (g_kpoint_count != nullptr) {
@@ -1068,7 +1065,6 @@ static __global__ void find_k_and_G(
               const float sqrt_pi = 1.77245385f;
               if (ksq == 0.0f) {
                 g_G[nc_nk] = 0.0f;
-                // k=0 occurs once, unlike each nonzero +/-k pair.
                 g_G_vdw[nc_nk] = -abs(two_pi_over_det) * sqrt_pi * alpha * alpha * alpha / 12.0f;
                 g_G_vdw_virial[nc_nk] = 0.0f;
               } else {
@@ -1100,7 +1096,6 @@ void NEP_Charge_VDW::prepare_kpoints(Dataset& dataset, int device_id)
 {
   NEP_Charge_VDW_Data& data = nep_data_[device_id];
 
-  // Training datasets and their boxes are immutable after construction.
   if (data.kpoint_dataset == &dataset) {
     return;
   }
@@ -1264,10 +1259,8 @@ void NEP_Charge_VDW::compute_bec(
   const int block_size = 32;
   const int grid_size = (data.N - 1) / block_size + 1;
 
-  // get BEC (the diagonal part)
   initialize_nep_bec(data, charge_dataset);
 
-  // get BEC (radial descriptor part)
   if (compiled_kernel_) {
     compiled_kernel_->bec.launch_bec_radial(
       data.N,
@@ -1298,7 +1291,6 @@ void NEP_Charge_VDW::compute_bec(
     GPU_CHECK_KERNEL
   }
 
-  // get BEC (angular descriptor part)
   if (compiled_kernel_) {
     compiled_kernel_->bec.launch_bec_angular(
       data.N,
@@ -1331,7 +1323,6 @@ void NEP_Charge_VDW::compute_bec(
     GPU_CHECK_KERNEL
   }
 
-  // scale q to q * sqrt(epsilon_inf)
   scale_nep_bec(data, charge_dataset, ann.sqrt_epsilon_inf);
 }
 
@@ -1510,14 +1501,12 @@ void NEP_Charge_VDW::find_force(
 
     evaluate_ann(ann, data, storage, para.q_scaler_gpu[device_id].data());
 
-    // enforce total charge is the target
     enforce_nep_total_charge(data, charge_dataset);
 
     if (para.has_bec) {
       compute_bec(ann, data, neighbors, storage);
     }
 
-    // Use 3D reciprocal-space Ewald for PPP/PPF and direct summation for FFF.
     prepare_kpoints(data, device_id);
 
     compute_nep_structure_factor(
@@ -1534,10 +1523,8 @@ void NEP_Charge_VDW::find_force(
 
     add_nep_slab_correction(data, charge_dataset, storage.D_real.data());
 
-    // Chain rule correction: D_real -= mean(D_real) per structure
     subtract_nep_charge_derivative_mean(data, storage.D_real.data());
 
-    // Long-range vdW
     compute_nep_structure_factor(
       data,
       storage.C6.data(),
@@ -1582,7 +1569,6 @@ void NEP_Charge_VDW::initialize_parameters(
   NEP_Charge_Parameters& para = *model_parameters_;
   NEP_Initialization initialization = initialize_nep_mu_and_sigma(para, rng, mu, sigma, 2);
   if (initialization == NEP_Initialization::RANDOM) {
-    // make sure the initial charge and vdW output weights are zero
     for (int t = 0; t < para.num_types; ++t) {
       int charge_begin = para.number_of_variables_ann_1 * t + (para.dim + 2) * para.num_neurons1;
       int vdw_end = charge_begin + 2 * para.num_neurons1;
@@ -1590,7 +1576,7 @@ void NEP_Charge_VDW::initialize_parameters(
         mu[n] = 0.0f;
       }
     }
-    mu[para.number_of_variables_ann_1 * para.num_types] = 2.0f; // initial sqrt(epsilon_inf)
+    mu[para.number_of_variables_ann_1 * para.num_types] = 2.0f;
   } else if (initialization == NEP_Initialization::RESTART && para.flip_charge) {
     for (int t = 0; t < para.num_types; ++t) {
       int charge_begin = para.number_of_variables_ann_1 * t + (para.dim + 2) * para.num_neurons1;
@@ -1722,7 +1708,6 @@ void NEP_Charge_VDW::report_error(const TrainingReport& report)
   float bec_train = charge_data_.get(train_data).get_rmse_bec(para, train_data, 0).back();
   float charge_test = 0.0f;
   float bec_test = 0.0f;
-  // Correct the last bias parameter in the energy network before evaluating the test set.
   report.parameters[para.number_of_variables_ann - 1] += train.energy_shift;
   NEP_Energy_Error test;
   if (training_->has_test_set) {
