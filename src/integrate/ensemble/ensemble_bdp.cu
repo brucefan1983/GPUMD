@@ -121,30 +121,26 @@ void Ensemble_BDP::integrate_nvt_bdp_2(
 void Ensemble_BDP::integrate_heat_bdp_2(
   const double time_step, const std::vector<Group>& group, Atom& atom)
 {
-  double kT1 = K_B * (temperature + delta_temperature);
-  double kT2 = K_B * (temperature - delta_temperature);
-  const int dN1 = bath_dof_[0];
-  const int dN2 = bath_dof_[1];
-  double sigma_1 = dN1 * kT1 * 0.5;
-  double sigma_2 = dN2 * kT2 * 0.5;
-
   velocity_verlet(false, time_step, group, atom);
-  const double* ek = find_bath_kinetic_energies(group, atom);
-  const double ek1 = 0.5 * ek[0];
-  const double ek2 = 0.5 * ek[1];
+  const double* ek2 = find_bath_kinetic_energies(group, atom);
+  const double ek[2] = {0.5 * ek2[0], 0.5 * ek2[1]};
+  check_svr_kinetic_energy(ek[0]);
+  check_svr_kinetic_energy(ek[1]);
 
-  check_svr_kinetic_energy(ek1);
-  check_svr_kinetic_energy(ek2);
+  const double kT[2] = {
+    K_B * (temperature + delta_temperature), K_B * (temperature - delta_temperature)};
   auto& cache = default_svr_gaussian_cache();
-  const double factor_1 = resampled_velocity_factor(
-    ek1, sigma_1, dN1, temperature_coupling, draw_resamplekin_noise(dN1, rng_, cache));
-  const double factor_2 = resampled_velocity_factor(
-    ek2, sigma_2, dN2, temperature_coupling, draw_resamplekin_noise(dN2, rng_, cache));
-
-  energy_transferred[0] += ek1 * (1.0 - factor_1 * factor_1);
-  energy_transferred[1] += ek2 * (1.0 - factor_2 * factor_2);
-
-  scale_velocity_local(factor_1, factor_2, group, atom);
+  double factors[2], factor_squared[2];
+  for (int i = 0; i < 2; ++i) {
+    const int dN = bath_dof_[i];
+    const auto noise = draw_resamplekin_noise(dN, rng_, cache);
+    factors[i] =
+      resampled_velocity_factor(ek[i], dN * kT[i] * 0.5, dN, temperature_coupling, noise);
+    factor_squared[i] = factors[i] * factors[i];
+  }
+  for (int i = 0; i < 2; ++i)
+    energy_transferred[i] += ek[i] * (1.0 - factor_squared[i]);
+  scale_bath_groups(atom, group, factors);
 }
 
 void Ensemble_BDP::compute1(
