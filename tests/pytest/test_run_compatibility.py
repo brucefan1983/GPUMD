@@ -414,6 +414,21 @@ def test_fixed_axis_heat_bdp_rejects_pure_drift(tmp_path, gpumd_command):
                'requires positive finite kinetic energy')
 
 
+@pytest.mark.parametrize('hot, cold, exchange', [
+    (.2, .2, .1), (0, .2, 0), (.2, 0, 0), (.2, .04, .0396),
+])
+def test_fixed_axis_heat_power_balance(tmp_path, gpumd_command, hot, cold, exchange):
+    groups = np.array([[0, 0], [0, 0], [1, 1], [1, 1]])
+    velocity = np.zeros((4, 3))
+    speeds = np.sqrt(np.array([hot, cold]) / 40) / 10.18051
+    velocity[:, 0] = .002 + np.repeat(speeds, 2) * [1, -1, 1, -1]
+    final, heat = _heat_step(tmp_path, gpumd_command, 'heat_nhc_power 300 100 .1', velocity, groups)
+    relative = (final[::2] - final[1::2]) * .5
+    energy = 40 * 10.18051 ** 2 * np.sum(relative ** 2, axis=1)
+    np.testing.assert_allclose(energy, [hot + exchange, cold - exchange], rtol=0, atol=1e-13)
+    np.testing.assert_allclose(heat, [-exchange, exchange], rtol=0, atol=1e-13)
+
+
 def test_single_free_component_with_move(tmp_path, gpumd_command):
     (tmp_path / 'potential.txt').write_text('lj 1 Ar\n1 1 2\n')
     (tmp_path / 'model.xyz').write_text(

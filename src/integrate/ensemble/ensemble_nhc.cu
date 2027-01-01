@@ -27,6 +27,7 @@ Major contributors:
 #include "utilities/common.cuh"
 #include "utilities/error.cuh"
 #include "utilities/gpu_macro.cuh"
+#include <algorithm>
 #include <cmath>
 
 Ensemble_NHC::Ensemble_NHC(const std::vector<std::string>& tokens, const std::vector<Group>& group)
@@ -280,25 +281,20 @@ void Ensemble_NHC::integrate_heat_nhc_power_2(
   const double time_step, const std::vector<Group>& group, Atom& atom)
 {
   const double* ek2 = find_bath_kinetic_energies(group, atom);
-  const double heating_power = delta_temperature;
-  double dE = heating_power * time_step * TIME_UNIT_CONVERSION;
-
   const double K_source = ek2[0] * 0.5;
   const double K_sink = ek2[1] * 0.5;
-  double dE_in = (K_source > 0.0) ? dE : 0.0;
-  double dE_out = dE;
-  if (dE_out > 0.99 * K_sink) {
-    dE_out = 0.99 * K_sink;
-  }
-  if (dE_out < 0.0) {
-    dE_out = 0.0;
-  }
-  double factor_1 = (K_source > 0.0) ? sqrt(1.0 + dE_in / K_source) : 1.0;
-  double factor_2 = (K_sink > 0.0) ? sqrt(1.0 - dE_out / K_sink) : 0.0;
-
-  energy_transferred[0] -= dE_in;
-  energy_transferred[1] += dE_out;
-
+  const double requested = delta_temperature * time_step * TIME_UNIT_CONVERSION;
+  if (requested < 0.0 || !std::isfinite(requested))
+    PRINT_INPUT_ERROR("The requested heat transfer must be finite and nonnegative.");
+  if (K_source == 0.0 || K_sink == 0.0 || requested == 0.0)
+    return;
+  const double dE = std::min(requested, 0.99 * K_sink);
+  const double factor_1 = sqrt(1.0 + dE / K_source);
+  const double factor_2 = sqrt(1.0 - dE / K_sink);
+  if (!std::isfinite(factor_1) || !std::isfinite(factor_2))
+    PRINT_INPUT_ERROR("Non-finite velocity scale in heat_nhc_power.");
+  energy_transferred[0] -= dE;
+  energy_transferred[1] += dE;
   scale_velocity_local(factor_1, factor_2, group, atom);
 }
 
