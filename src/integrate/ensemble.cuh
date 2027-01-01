@@ -197,7 +197,7 @@ protected:
   double* langevin_record(const Local_Atoms& local);
   void apply_langevin_groups(
     Atom& atom,
-    const Group& group,
+    const std::vector<Group>& group,
     int count,
     Langevin_State& states,
     const int* labels,
@@ -207,6 +207,8 @@ protected:
     const int* active = nullptr);
 
   void scale_bath_groups(Atom& atom, const std::vector<Group>& groups, const double* factors);
+  int bath_dof(const std::vector<Group>& group, int label, bool remove_com) const;
+  std::vector<int> bath_dof_;
   std::vector<int> bath_labels_;
   std::vector<GPU_Vector<int>> local_bath_labels_, langevin_labels_;
   std::vector<double> group_moments_;

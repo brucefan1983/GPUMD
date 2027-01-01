@@ -25,7 +25,6 @@ Major contributors:
 #include "utilities/error.cuh"
 #include "utilities/gpu_macro.cuh"
 #include "utilities/read_file.cuh"
-#define DIM 3
 
 Ensemble_Heat_Hybrid::Ensemble_Heat_Hybrid(
   const std::vector<std::string>& tokens, const std::vector<Group>& group)
@@ -134,9 +133,9 @@ Ensemble_Heat_Hybrid::Ensemble_Heat_Hybrid(
 void Ensemble_Heat_Hybrid::initialize_run(
   const double time_step, Atom& atom, Box&, const std::vector<Group>& group)
 {
-  size_.resize(num_thermostats_);
+  bath_dof_.resize(num_thermostats_);
   for (int i = 0; i < num_thermostats_; ++i) {
-    size_[i] = group[0].cpu_size[label_[i]];
+    bath_dof_[i] = bath_dof(group, label_[i], thermostat_type_[i] == 0);
   }
 
   c1_.resize(num_thermostats_);
@@ -158,7 +157,7 @@ void Ensemble_Heat_Hybrid::initialize_run(
         get_nhc_vel(i),
         get_nhc_mas(i),
         K_B * target,
-        (double)DIM * size_[i],
+        bath_dof_[i],
         time_step * coupling_[i]);
     } else {
       has_lan_ = true;
@@ -207,7 +206,7 @@ void Ensemble_Heat_Hybrid::integrate_heat_hybrid_half(
         double* vel_eta = get_nhc_vel(i);
         double* mas_eta = get_nhc_mas(i);
         double kT = K_B * target_temperature(i);
-        double dN = (double)DIM * size_[i];
+        double dN = bath_dof_[i];
         double factor = nhc(
           NOSE_HOOVER_CHAIN_LENGTH,
           pos_eta,
@@ -228,7 +227,7 @@ void Ensemble_Heat_Hybrid::integrate_heat_hybrid_half(
   if (has_lan_)
     apply_langevin_groups(
       atom,
-      group[0],
+      group,
       num_thermostats_,
       local_states_,
       label_.data(),

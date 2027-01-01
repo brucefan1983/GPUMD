@@ -821,15 +821,24 @@ Ensemble_TTM::Ensemble_TTM(
 void Ensemble_TTM::initialize_run(
   const double, Atom& atom, Box& box, const std::vector<Group>& group)
 {
+  const auto& metal = group[parameters_.grouping_method];
+  if (fixed_group >= 0) {
+    const auto& fixed = group[fixed_grouping_method];
+    for (int n = 0; n < atom.number_of_atoms; ++n) {
+      if (metal.cpu_label[n] == parameters_.group_id && fixed.cpu_label[n] == fixed_group) {
+        PRINT_INPUT_ERROR("TTM metal group cannot overlap with the fixed group.");
+      }
+    }
+  }
+
   if (use_heat_lan_) {
     c1_ = exp(-0.5 / temperature_coupling);
     c2_source_ = sqrt((1 - c1_ * c1_) * K_B * (temperature + delta_temperature));
     c2_sink_ = sqrt((1 - c1_ * c1_) * K_B * (temperature - delta_temperature));
 
-    initialize_heat_groups(atom, group[0]);
+    initialize_heat_groups(atom, group);
   }
 
-  const auto& metal = group[parameters_.grouping_method];
   local_states_.initialize_group(
     get_local_atoms(atom), metal, parameters_.group_id, parameters_.grouping_method);
   initialize_ttm_common(type, parameters_, box);

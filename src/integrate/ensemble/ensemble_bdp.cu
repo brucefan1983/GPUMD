@@ -27,7 +27,6 @@ Major contributors:
 #include "utilities/error.cuh"
 #include "utilities/gpu_macro.cuh"
 #include <chrono>
-#define DIM 3
 
 void Ensemble_BDP::initialize_rng()
 {
@@ -87,12 +86,13 @@ double Ensemble_BDP::get_temperature1() const { return temperature1_; }
 
 double Ensemble_BDP::get_temperature2() const { return temperature2_; }
 
-void Ensemble_BDP::initialize_run(const double, Atom& atom, Box&, const std::vector<Group>&)
+void Ensemble_BDP::initialize_run(const double, Atom& atom, Box&, const std::vector<Group>& group)
 {
   initialize_rng();
   if (type == EnsembleType::HEAT_BDP) {
     energy_transferred[0] = 0.0;
     energy_transferred[1] = 0.0;
+    bath_dof_ = {bath_dof(group, source, true), bath_dof(group, sink, true)};
     initialize_baths(atom, {source, sink});
   }
 }
@@ -122,8 +122,8 @@ void Ensemble_BDP::integrate_heat_bdp_2(
 {
   double kT1 = K_B * (temperature + delta_temperature);
   double kT2 = K_B * (temperature - delta_temperature);
-  double dN1 = (double)DIM * (group[0].cpu_size[source] - 1);
-  double dN2 = (double)DIM * (group[0].cpu_size[sink] - 1);
+  const int dN1 = bath_dof_[0];
+  const int dN2 = bath_dof_[1];
   double sigma_1 = dN1 * kT1 * 0.5;
   double sigma_2 = dN2 * kT2 * 0.5;
 
@@ -132,10 +132,13 @@ void Ensemble_BDP::integrate_heat_bdp_2(
   const double ek1 = 0.5 * ek[0];
   const double ek2 = 0.5 * ek[1];
 
-  double factor_1 = resamplekin(ek1, sigma_1, dN1, temperature_coupling, rng_);
-  double factor_2 = resamplekin(ek2, sigma_2, dN2, temperature_coupling, rng_);
-  factor_1 = sqrt(factor_1 / ek1);
-  factor_2 = sqrt(factor_2 / ek2);
+  check_svr_kinetic_energy(ek1);
+  check_svr_kinetic_energy(ek2);
+  auto& cache = default_svr_gaussian_cache();
+  const double factor_1 = resampled_velocity_factor(
+    ek1, sigma_1, dN1, temperature_coupling, draw_resamplekin_noise(dN1, rng_, cache));
+  const double factor_2 = resampled_velocity_factor(
+    ek2, sigma_2, dN2, temperature_coupling, draw_resamplekin_noise(dN2, rng_, cache));
 
   energy_transferred[0] += ek1 * (1.0 - factor_1 * factor_1);
   energy_transferred[1] += ek2 * (1.0 - factor_2 * factor_2);

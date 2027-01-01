@@ -28,7 +28,6 @@ Major contributors:
 #include "utilities/error.cuh"
 #include "utilities/gpu_macro.cuh"
 #include <cmath>
-#define DIM 3
 
 Ensemble_NHC::Ensemble_NHC(const std::vector<std::string>& tokens, const std::vector<Group>& group)
 {
@@ -134,6 +133,7 @@ void Ensemble_NHC::initialize_run(
     return;
   }
 
+  bath_dof_ = {bath_dof(group, source, true), bath_dof(group, sink, true)};
   if (type == EnsembleType::HEAT_NHC) {
     initialize_nhc(
       M,
@@ -141,7 +141,7 @@ void Ensemble_NHC::initialize_run(
       vel_nhc1_,
       mas_nhc1_,
       K_B * (temperature + delta_temperature),
-      (double)DIM * group[0].cpu_size[source],
+      bath_dof_[0],
       tau);
     initialize_nhc(
       M,
@@ -149,7 +149,7 @@ void Ensemble_NHC::initialize_run(
       vel_nhc2_,
       mas_nhc2_,
       K_B * (temperature - delta_temperature),
-      (double)DIM * group[0].cpu_size[sink],
+      bath_dof_[1],
       tau);
   }
 
@@ -260,8 +260,8 @@ void Ensemble_NHC::integrate_heat_nhc_half(
 {
   double kT1 = K_B * (temperature + delta_temperature);
   double kT2 = K_B * (temperature - delta_temperature);
-  double dN1 = (double)DIM * group[0].cpu_size[source];
-  double dN2 = (double)DIM * group[0].cpu_size[sink];
+  const int dN1 = bath_dof_[0];
+  const int dN2 = bath_dof_[1];
   double dt2 = time_step * 0.5;
 
   const double* ek2 = find_bath_kinetic_energies(group, atom);

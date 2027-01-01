@@ -49,7 +49,6 @@ protected:
   int num_thermostats_;
   std::vector<int> thermostat_type_;
   std::vector<int> label_;
-  std::vector<int> size_;
   std::vector<double> coupling_;
   std::vector<double> c1_;
   std::vector<double> c2_;

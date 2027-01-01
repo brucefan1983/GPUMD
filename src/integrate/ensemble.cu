@@ -234,6 +234,34 @@ void Ensemble::update_unwrapped_position(Atom& atom, const Box& box)
   get_local_atoms(atom).update_unwrapped_position(box);
 }
 
+int Ensemble::bath_dof(const std::vector<Group>& group, int label, bool remove_com) const
+{
+  const auto& bath = group[0];
+  const int count = bath.cpu_size[label];
+  if (remove_com && count < 2)
+    PRINT_INPUT_ERROR(
+      "A heat bath with center-of-mass motion removed requires at least two atoms.");
+  int dof = 3 * count;
+  int mask = 0;
+  if (fixed_group >= 0) {
+    const auto fixed = cpu_fixed_components(group);
+    const int start = bath.cpu_size_sum[label];
+    for (int i = 0; i < count; ++i) {
+      const int current = fixed(bath.cpu_contents[start + i]);
+      if (remove_com && i && current != mask)
+        PRINT_INPUT_ERROR(
+          "All atoms in a center-of-mass heat bath must have the same fixed directions.");
+      mask = current;
+      dof -= fixed_dimensions(mask);
+    }
+  }
+  if (remove_com)
+    dof -= 3 - fixed_dimensions(mask);
+  if (dof <= 0)
+    PRINT_INPUT_ERROR("A heat bath has no free degrees of freedom.");
+  return dof;
+}
+
 void Ensemble::initialize_baths(Atom& atom, const std::vector<int>& labels)
 {
   bath_labels_ = labels;

@@ -152,15 +152,22 @@ static void measure_groups(
 }
 
 void Langevin_State::apply_group(
-  Atom& atom, const Group& group, int label, double c1, double c2, int p, gpuStream_t stream)
+  const Local_Atoms& local_atoms,
+  const Group& group,
+  int label,
+  double c1,
+  double c2,
+  Fixed_Components fixed)
 {
   const int count = group.cpu_size[label];
   if (!count)
     return;
+  auto& atom = local_atoms.atom;
   const int n = atom.number_of_atoms;
   auto* v = atom.velocity_per_atom.data();
-  gpu_langevin<<<(count + 127) / 128, 128, 0, stream>>>(
-    data(p), count, c1, c2, atom.mass.data(), v, v + n, v + 2 * n, group.ids(label));
+  auto* states = data(local_atoms.index);
+  gpu_langevin<<<(count + 127) / 128, 128, 0, local_atoms.stream>>>(
+    states, count, c1, c2, atom.mass.data(), v, v + n, v + 2 * n, group.ids(label), fixed);
   GPU_CHECK_KERNEL
 }
 
@@ -201,7 +208,7 @@ double* Ensemble::langevin_record(const Local_Atoms& local)
 
 void Ensemble::apply_langevin_groups(
   Atom& atom,
-  const Group& group,
+  const std::vector<Group>& group,
   int count,
   Langevin_State& states,
   const int* labels,
@@ -216,13 +223,15 @@ void Ensemble::apply_langevin_groups(
     if (!local_atoms.atom.number_of_atoms)
       continue;
     const int p = local_atoms.index;
-    const auto& g = local_atoms.group(group);
+    const auto& groups = local_atoms.groups(group);
+    const auto& g = groups[0];
+    const auto fixed = fixed_components(groups);
     const int* ids = ke ? langevin_labels_[p].data() : nullptr;
     if (ke)
       measure_groups(local_atoms, g, ke, count, ids);
     for (int i = 0; i < count; ++i)
       if (!active || active[i])
-        states.apply_group(local_atoms.atom, g, labels[i], c1[i], c2[i], p, local_atoms.stream);
+        states.apply_group(local_atoms, g, labels[i], c1[i], c2[i], fixed);
     if (ke)
       measure_groups(local_atoms, g, ke + count, count, ids);
   }
@@ -377,14 +386,16 @@ void Ensemble_LAN::initialize_run(const double, Atom& atom, Box&, const std::vec
     return;
   }
 
-  initialize_heat_groups(atom, group[0]);
+  initialize_heat_groups(atom, group);
 }
 
-void Ensemble_LAN::initialize_heat_groups(Atom& atom, const Group& group)
+void Ensemble_LAN::initialize_heat_groups(Atom& atom, const std::vector<Group>& group)
 {
+  bath_dof(group, source, false);
+  bath_dof(group, sink, false);
   bath_labels_ = {source, sink};
-  local_states_.initialize_group(get_local_atoms(atom), group, source);
-  local_states_.initialize_group(get_local_atoms(atom), group, sink);
+  local_states_.initialize_group(get_local_atoms(atom), group[0], source);
+  local_states_.initialize_group(get_local_atoms(atom), group[0], sink);
   if (type == EnsembleType::HEAT_TTM)
     prepare_langevin_energy(atom, heat_record_size, bath_labels_);
 }
@@ -400,7 +411,7 @@ void Ensemble_LAN::integrate_heat_lan_half(const std::vector<Group>& group, Atom
   const double c1[2] = {c1_, c1_};
   const double c2[2] = {c2_source_, c2_sink_};
   apply_langevin_groups(
-    atom, group[0], 2, local_states_, bath_labels_.data(), c1, c2, energy_transferred);
+    atom, group, 2, local_states_, bath_labels_.data(), c1, c2, energy_transferred);
 }
 
 static void measure_regions(
@@ -421,7 +432,8 @@ static void measure_regions(
   GPU_CHECK_KERNEL
 }
 
-void Ensemble_LAN::integrate_heat_lan_region_half(const Box& box, Atom& atom)
+void Ensemble_LAN::integrate_heat_lan_region_half(
+  const std::vector<Group>& group, const Box& box, Atom& atom)
 {
   for (auto local_atoms : get_local_atoms(atom)) {
     auto* record = langevin_record(local_atoms);
@@ -453,7 +465,8 @@ void Ensemble_LAN::integrate_heat_lan_region_half(const Box& box, Atom& atom)
       mass,
       v,
       v + n,
-      v + 2 * n);
+      v + 2 * n,
+      fixed_components(local_atoms.groups(group)));
     GPU_CHECK_KERNEL
 
     if (record) {
@@ -496,7 +509,7 @@ void Ensemble_LAN::apply_half(const std::vector<Group>& group, const Box& box, A
     return;
   }
   if (run_mode_ == RunMode::HEAT_REGION)
-    integrate_heat_lan_region_half(box, atom);
+    integrate_heat_lan_region_half(group, box, atom);
   else
     integrate_heat_lan_half(group, atom);
   if (!langevin_energy_.empty()) {
