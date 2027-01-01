@@ -34,6 +34,7 @@ void Minimize::parse_minimize(
   const std::vector<std::string>& tokens,
   int fixed_group,
   int fixed_grouping_method,
+  int fixed_mask,
   Force& force,
   Box& box,
   Atom& atom,
@@ -120,12 +121,7 @@ void Minimize::parse_minimize(
       printf("    with a force tolerance of %g eV/A.\n", force_tolerance);
       printf("    for maximally %d steps.\n", number_of_steps);
 
-      minimizer.reset(new Minimizer_SD(
-        fixed_group,
-        fixed_grouping_method,
-        atom.number_of_atoms,
-        number_of_steps,
-        force_tolerance));
+      minimizer.reset(new Minimizer_SD(atom.number_of_atoms, number_of_steps, force_tolerance));
 
       break;
     case 1:
@@ -160,5 +156,5 @@ void Minimize::parse_minimize(
       PRINT_INPUT_ERROR("Invalid minimizer.");
       break;
   }
-  minimizer->run(force, box, atom, group);
+  minimizer->run(force, box, atom, group, fixed_group, fixed_grouping_method, fixed_mask);
 }

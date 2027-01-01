@@ -28,7 +28,12 @@ Major contributors:
 constexpr int width_max = 11;
 
 static __global__ void reduce_properties(
-  int n, const double* force, const double* energy, const double* virial, double* totals)
+  int n,
+  Fixed_Components fixed,
+  const double* force,
+  const double* energy,
+  const double* virial,
+  double* totals)
 {
   const int column = blockIdx.x;
   const int t = threadIdx.x;
@@ -37,7 +42,10 @@ static __global__ void reduce_properties(
   if (column == 0) {
     for (int i = t; i < 3 * n; i += 1024) {
       const double f = force[i];
-      sum = fmax(sum, isfinite(f) ? fabs(f) : INFINITY);
+      if (!isfinite(f))
+        sum = INFINITY;
+      else if (!fixed_component(fixed, i, n))
+        sum = fmax(sum, fabs(f));
     }
   } else {
     const double* input = column == 1 ? energy : virial + (column - 2) * n;
@@ -55,14 +63,26 @@ static __global__ void reduce_properties(
     totals[column] = sums[0];
 }
 
-void Minimizer::run(Force& force, Box& box, Atom& atom, std::vector<Group>& group)
+void Minimizer::run(
+  Force& force,
+  Box& box,
+  Atom& atom,
+  std::vector<Group>& group,
+  int fixed_group,
+  int fixed_grouping_method,
+  int fixed_mask)
 {
+  fixed_grouping_ = fixed_group < 0 ? nullptr : &group[fixed_grouping_method];
+  fixed_group_ = fixed_group;
+  fixed_grouping_method_ = fixed_grouping_method;
+  fixed_mask_ = fixed_mask;
   auto* multi = atom.partitions;
   if (multi) {
     multi->synchronize();
     totals_.resize(multi->number_of_partitions());
   }
   compute(force, box, atom, atom.position_per_atom, group);
+  fixed_grouping_ = nullptr;
   if (multi) {
     multi->check_box(box);
     multi->synchronize();
@@ -116,6 +136,7 @@ Minimizer::Properties Minimizer::measure(Atom& atom, bool cell, gpuStream_t stre
       continue;
     reduce_properties<<<width, 1024, 0, local_atoms.stream>>>(
       atom_data.number_of_atoms,
+      fixed_components(local_atoms),
       atom_data.force_per_atom.data(),
       atom_data.potential_per_atom.data(),
       atom_data.virial_per_atom.data(),

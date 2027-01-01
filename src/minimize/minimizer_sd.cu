@@ -35,8 +35,7 @@ constexpr double min_position_step = 1e-8;
 
 __global__ void update_positions(
   const int n,
-  const int fixed_group,
-  const int* group_id,
+  Fixed_Components fixed,
   const double position_step,
   const double* force,
   const double* position,
@@ -44,8 +43,7 @@ __global__ void update_positions(
 {
   const int i = blockIdx.x * blockDim.x + threadIdx.x;
   if (i < 3 * n) {
-    const double change =
-      group_id && group_id[i % n] == fixed_group ? 0.0 : force[i] * position_step;
+    const double change = fixed_component(fixed, i, n) ? 0.0 : force[i] * position_step;
     trial[i] = position[i] + change;
   }
 }
@@ -95,12 +93,9 @@ void Minimizer_SD::compute(
         position.copy_to_device_async(saved_position.data(p), local_atoms.stream);
         atom_data.force_per_atom.copy_to_device_async(saved_force.data(p), local_atoms.stream);
       }
-      const int* labels =
-        fixed_group_ < 0 ? nullptr : local_atoms.group(group, fixed_grouping_method_).label.data();
       update_positions<<<(3 * n - 1) / 128 + 1, 128, 0, local_atoms.stream>>>(
         n,
-        fixed_group_,
-        labels,
+        fixed_components(local_atoms),
         position_step / force_max,
         saved_force.data(p),
         saved_position.data(p),

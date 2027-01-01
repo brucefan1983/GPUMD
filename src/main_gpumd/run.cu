@@ -477,6 +477,7 @@ void Run::parse_one_keyword(const std::vector<std::string>& tokens, const RunInp
       tokens,
       integrate_.get_fixed_group(),
       integrate_.get_fixed_grouping_method(),
+      integrate_.get_fixed_mask(),
       force_,
       box_,
       atom_,

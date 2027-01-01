@@ -31,7 +31,8 @@ Major contributors:
 #include <cmath>
 
 static __global__ void reduce_products(
-  int size,
+  int n,
+  Fixed_Components fixed,
   const double* force,
   const double* velocity,
   FIRE_Cell cell,
@@ -42,8 +43,11 @@ static __global__ void reduce_products(
   const int column = blockIdx.x;
   __shared__ double sums[1024];
   double sum = 0;
+  const int size = 3 * n;
   const int count = size + (include_cell ? 9 : 0);
   for (int i = t; i < count; i += 1024) {
+    if (i < size && fixed_component(fixed, i, n))
+      continue;
     const double v = i < size ? velocity[i] : cell.velocity[i - size];
     const double f = i < size ? force[i] : cell.force[i - size];
     sum += __dmul_rn(column == 1 ? f : v, column == 2 ? v : f);
@@ -62,6 +66,7 @@ static __global__ void reduce_products(
 template <bool VariableCell>
 static __global__ void move_atoms(
   int n,
+  Fixed_Components fixed,
   double dt,
   double factor,
   double mix,
@@ -74,11 +79,13 @@ static __global__ void move_atoms(
   const int i = blockIdx.x * blockDim.x + threadIdx.x;
   if (i >= n)
     return;
+  const int mask = fixed(i);
   const double x = position[i], y = position[n + i], z = position[2 * n + i];
   for (int d = 0; d < 3; ++d) {
     const int j = d * n + i;
-    const double v = velocity[j];
-    const double f = force[j];
+    const bool frozen = mask & (1 << d);
+    const double v = frozen ? 0.0 : velocity[j];
+    const double f = frozen ? 0.0 : force[j];
     const double kick = (reset ? 0.0 : v) + __dmul_rn(dt / 5.0, f);
     const double next = __dmul_rn(factor, kick) + __dmul_rn(mix, f);
     velocity[j] = next;
@@ -138,7 +145,8 @@ void Minimizer_FIRE::advance(
       continue;
     const int p = local_atoms.index;
     reduce_products<<<3, 1024, 0, local_atoms.stream>>>(
-      3 * n,
+      n,
+      fixed_components(local_atoms),
       local_atoms.atom.force_per_atom.data(),
       velocity_.data(p),
       include_cell ? cell->state : FIRE_Cell{},
@@ -168,15 +176,16 @@ void Minimizer_FIRE::advance(
     if (!n)
       continue;
     const int blocks = (n - 1) / 128 + 1;
+    const auto fixed = fixed_components(local_atoms);
     const double* f = local_atoms.atom.force_per_atom.data();
     double* v = velocity_.data(local_atoms.index);
     double* r = local_atoms.global_id ? local_atoms.atom.position_per_atom.data() : position.data();
     if (cell)
       move_atoms<true>
-        <<<blocks, 128, 0, local_atoms.stream>>>(n, dt, factor, mix, reset, strain, f, v, r);
+        <<<blocks, 128, 0, local_atoms.stream>>>(n, fixed, dt, factor, mix, reset, strain, f, v, r);
     else
       move_atoms<false>
-        <<<blocks, 128, 0, local_atoms.stream>>>(n, dt, factor, mix, reset, strain, f, v, r);
+        <<<blocks, 128, 0, local_atoms.stream>>>(n, fixed, dt, factor, mix, reset, strain, f, v, r);
     GPU_CHECK_KERNEL
   }
 }

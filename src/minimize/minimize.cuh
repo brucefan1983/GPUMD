@@ -29,6 +29,7 @@ public:
     const std::vector<std::string>& tokens,
     int fixed_group,
     int fixed_grouping_method,
+    int fixed_mask,
     Force& force,
     Box& box,
     Atom& atom,

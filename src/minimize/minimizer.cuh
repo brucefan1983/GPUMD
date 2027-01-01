@@ -28,18 +28,19 @@ struct FIRE_Strain {
   double h[9];
 };
 
+inline __device__ bool fixed_component(Fixed_Components fixed, int i, int n)
+{
+  if (!fixed.labels)
+    return false;
+  const int d = (i >= n) + (i >= 2 * n);
+  return fixed(i - d * n) & (1 << d);
+}
+
 class Minimizer
 {
 public:
-  Minimizer(
-    const int fixed_group,
-    const int fixed_grouping_method,
-    const int number_of_atoms,
-    const int number_of_steps,
-    const double force_tolerance)
-    : fixed_group_(fixed_group),
-      fixed_grouping_method_(fixed_grouping_method),
-      number_of_steps_(number_of_steps),
+  Minimizer(const int number_of_atoms, const int number_of_steps, const double force_tolerance)
+    : number_of_steps_(number_of_steps),
       number_of_atoms_(number_of_atoms),
       force_tolerance_(force_tolerance)
   {
@@ -47,7 +48,14 @@ public:
 
   virtual ~Minimizer() = default;
 
-  void run(Force& force, Box& box, Atom& atom, std::vector<Group>& group);
+  void run(
+    Force& force,
+    Box& box,
+    Atom& atom,
+    std::vector<Group>& group,
+    int fixed_group,
+    int fixed_grouping_method,
+    int fixed_mask);
 
   virtual void compute(
     Force& force,
@@ -67,6 +75,13 @@ protected:
   {
     return make_atom_range(atom, stream);
   }
+  Fixed_Components fixed_components(const Local_Atoms& atoms) const
+  {
+    if (!fixed_grouping_)
+      return {};
+    const auto& group = atoms.group(*fixed_grouping_, fixed_grouping_method_);
+    return {group.label.data(), fixed_group_, fixed_mask_};
+  }
   void initialize_reduction(int width, bool pinned = false);
   Properties evaluate(
     Force& force,
@@ -85,13 +100,15 @@ protected:
     std::initializer_list<int> maxima = {});
   int output_interval() const { return number_of_steps_ < 10 ? 1 : number_of_steps_ / 10; }
 
-  int fixed_group_ = -1;
-  int fixed_grouping_method_ = 0;
   int number_of_steps_ = 1000;
   int number_of_atoms_ = 0;
   double force_tolerance_ = 1.0e-6;
   std::vector<GPU_Vector<double>> totals_;
 
 private:
+  const Group* fixed_grouping_ = nullptr;
+  int fixed_group_ = -1;
+  int fixed_grouping_method_ = 0;
+  int fixed_mask_ = 7;
   GPU_Pinned_Vector<double> partial_;
 };
