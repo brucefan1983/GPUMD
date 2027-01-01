@@ -29,6 +29,7 @@ class Integrate
 {
 private:
   void set_target_temperature(int step, int number_of_steps);
+  void project_velocity(Atom& atom, const std::vector<Group>& group) const;
   std::unique_ptr<Ensemble> ensemble_;
   bool thermo_after_step_ = false;
 
@@ -66,7 +67,6 @@ public:
   EnsembleType get_type() const;
   int get_fixed_group() const;
   int get_fixed_mask() const;
-  void project_velocity(Atom& atom, const std::vector<Group>& group) const;
   int get_move_group() const;
   int get_fixed_grouping_method() const;
   double get_temperature1() const;

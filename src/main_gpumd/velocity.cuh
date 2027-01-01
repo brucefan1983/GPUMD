@@ -20,6 +20,7 @@
 
 class Atom;
 class Group;
+class Integrate;
 class Local_Atom_Range;
 
 class Velocity
@@ -31,7 +32,11 @@ public:
 
   void initialize_cpu(const double initial_temperature, Atom& atom, bool use_seed, int seed);
 
-  bool correct_velocity(int step, const std::vector<Group>& group, const Local_Atom_Range& atoms);
+  void correct_velocity(
+    int step,
+    const std::vector<Group>& group,
+    const Local_Atom_Range& atoms,
+    const Integrate& integrate);
 
   void apply_ramp(
     const int vdim,

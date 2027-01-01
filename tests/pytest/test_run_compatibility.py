@@ -334,6 +334,43 @@ def test_deposition_initializes_only_the_first_subrun(tmp_path, gpumd_command):
         assert 'vel:R:3' in lines[1]
 
 
+def _write_moving_atoms(tmp_path, positions, masses, velocities, groups):
+    rows = ['Ar ' + ' '.join(map(str, (*r, m, *v, *g)))
+            for r, m, v, g in zip(positions, masses, velocities, groups)]
+    (tmp_path / 'model.xyz').write_text(
+        f'{len(rows)}\nLattice="30 0 0 0 30 0 0 0 30" pbc="T T T" '
+        f'Properties=species:S:1:pos:R:3:mass:R:1:vel:R:3:group:I:{len(groups[0])}\n'
+        + '\n'.join(rows) + '\n')
+    (tmp_path / 'potential.txt').write_text('lj 1 Ar\n1 1 2\n')
+
+
+@pytest.mark.parametrize('axes', ['x', 'yz'])
+def test_fixed_axis_velocity_correction(tmp_path, gpumd_command, axes):
+    positions = 2 + 4 * np.indices((2, 2, 2)).reshape(3, -1).T
+    mass = np.arange(32, 40)
+    velocity = np.random.default_rng(42).normal(0, .003, positions.shape)
+    fixed = np.arange(8) % 2 if axes == 'x' else np.zeros(8, dtype=int)
+    groups = np.column_stack((np.arange(8) // 4, fixed))
+    _write_moving_atoms(tmp_path, positions, mass, velocity, groups)
+    run = POTENTIAL + f'fix 1 0 {axes}\ncorrect_velocity 10 0\ntime_step 1\n' + NVE
+    run += 'dump_xyz 1 state.xyz precision double velocity\nrun 1\n'
+    _assert_success(_execute(tmp_path, gpumd_command, run, {}))
+    actual = np.loadtxt(tmp_path / 'state.xyz', skiprows=2, usecols=(4, 5, 6))
+    free = np.ones_like(velocity, dtype=bool)
+    for axis in axes:
+        free[fixed == 0, 'xyz'.index(axis)] = False
+    expected = np.zeros_like(velocity)
+    for label in (0, 1):
+        i, d = np.nonzero(free & (groups[:, :1] == label))
+        unit = np.eye(3)[d]
+        weight = np.sqrt(mass[i])
+        modes = np.column_stack((unit, np.cross(positions[i], unit))) * weight[:, None]
+        w = velocity[i, d] * weight
+        expected[i, d] = (w - modes @ np.linalg.lstsq(modes, w, rcond=None)[0]) / weight
+    assert np.linalg.norm(expected) > 1e-4
+    np.testing.assert_allclose(actual, expected, rtol=0, atol=1e-13)
+
+
 def test_single_free_component_with_move(tmp_path, gpumd_command):
     (tmp_path / 'potential.txt').write_text('lj 1 Ar\n1 1 2\n')
     (tmp_path / 'model.xyz').write_text(

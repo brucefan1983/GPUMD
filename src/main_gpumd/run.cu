@@ -380,8 +380,7 @@ void Run::perform_a_run(const int number_of_steps)
     const auto sample = measure_.plan(step);
     add_elapsed_time(start, measurement_time);
 
-    if (velocity_.correct_velocity(step, group_, atoms))
-      integrate_.project_velocity(atom_, group_);
+    velocity_.correct_velocity(step, group_, atoms, integrate_);
 
     if (adaptive_time_step)
       time_step_ =
