@@ -572,6 +572,8 @@ void Ensemble::scale_velocity_global(const double factor, Atom& atom)
   }
 }
 
+static constexpr int BATH_BLOCK_SIZE = 512;
+
 static __global__ void gpu_find_vc_and_ke(
   const int n,
   const int* g_group_size,
@@ -597,7 +599,7 @@ static __global__ void gpu_find_vc_and_ke(
   for (int d = 0; d < 3; ++d)
     reference[d] = v[ids[0] + d * n];
 
-  __shared__ double sums[5][512];
+  __shared__ double sums[5][BATH_BLOCK_SIZE];
   for (int pass = 0; pass < 2; ++pass) {
     double local[5] = {};
     for (int j = tid; j < count; j += blockDim.x) {
@@ -631,7 +633,8 @@ static __global__ void gpu_find_vc_and_ke(
         ke -= sums[d][0] * mean;
         sums[d][0] = mean;
       }
-      recenter = pass == 0 && fabs(ke) < sqrt(DBL_EPSILON) * sums[3][0];
+      const int terms = 1 + (count - 1) / BATH_BLOCK_SIZE;
+      recenter = pass == 0 && fabs(ke) < terms * sqrt(DBL_EPSILON) * sums[3][0];
       if (!recenter) {
         for (int d = 0; d < 3; ++d) {
           moments[d * ng + bid] = reference[d];
@@ -696,7 +699,7 @@ const double* Ensemble::find_bath_kinetic_energies(const std::vector<Group>& gro
     if (!n)
       continue;
     const auto& g = local_atoms.group(group, 0);
-    gpu_find_vc_and_ke<<<ng, 512, 0, local_atoms.stream>>>(
+    gpu_find_vc_and_ke<<<ng, BATH_BLOCK_SIZE, 0, local_atoms.stream>>>(
       n,
       g.size.data(),
       g.size_sum.data(),

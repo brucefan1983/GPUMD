@@ -422,6 +422,17 @@ def test_fixed_axis_heat_baths(tmp_path, gpumd_command, ensemble):
     np.testing.assert_allclose(heat, np.bincount(labels, change), rtol=1e-6, atol=1e-13)
 
 
+@pytest.mark.parametrize('ensemble', ['heat_nhc 300 10 20', 'heat_hybrid nhc nhc 300 10 10 20'])
+def test_fixed_axis_heat_nhc_target(tmp_path, gpumd_command, ensemble):
+    groups = np.array([[0, 0], [0, 0], [1, 1], [1, 1]])
+    velocity = np.zeros((4, 3))
+    speeds = np.sqrt(np.array([320, 3 * 280]) * 8.617343e-5 / (2 * 40)) / 10.18051
+    velocity[:, 0] = .002 + np.repeat(speeds, 2) * [1, -1, 1, -1]
+    final, heat = _heat_step(tmp_path, gpumd_command, ensemble, velocity, groups)
+    np.testing.assert_allclose(final, velocity, rtol=0, atol=1e-14)
+    np.testing.assert_allclose(heat, 0, rtol=0, atol=1e-13)
+
+
 def test_fixed_axis_heat_bdp_rejects_pure_drift(tmp_path, gpumd_command):
     velocity = np.tile([.00299, .003, -.002], (7, 1))
     velocity[-1, 0] *= -1
