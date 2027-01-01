@@ -14,13 +14,15 @@
 */
 
 #pragma once
+#include "utilities/gpu_pinned_vector.cuh"
 #include "utilities/gpu_vector.cuh"
 #include <curand_kernel.h>
-#include <random>
 #include <vector>
 
 class Fitness;
 class Parameters;
+struct Structure;
+struct GNEPRestart;
 
 class Adam
 {
@@ -28,19 +30,17 @@ public:
   Adam(Parameters&);
   ~Adam();
 
-  // void zero_gradients();
-  void update(float lr, const std::vector<float>& gradients); // Update moments and parameters
-  float* get_parameters();                                    // get current parameters pointer
-  void output_parameters();                                   // Output parameters
-  void initialize_parameters(Parameters& para);               // Initialize optimizer parameters
-#ifdef GNEP_TEST_DIAGNOSTICS
-  void copy_moments_to_host(std::vector<float>& first, std::vector<float>& second);
-#endif
+  void update(float lr, const GPU_Pinned_Vector<float>& gradients);
+  void update_device(
+    float lr, const double* local_gradient, const double* peer_sum = nullptr, int peers = 0);
+  float* get_parameters(); // Refresh the host snapshot.
+  const float* device_parameters() const { return gpu_parameters.data(); }
+  void restore(const GNEPRestart& state);
+  void snapshot(GNEPRestart& state);
+  void initialize_parameters(
+    Parameters& para, const std::vector<Structure>& structures); // Initialize optimizer parameters
 
 protected:
-  // random number generator
-  std::mt19937 rng;
-
   // ADAM optimizer hyperparameters
   float beta1 = 0.9f;        // first order moment decay rate β₁
   float beta2 = 0.999f;      // second order moment decay rate β₂
@@ -53,13 +53,11 @@ protected:
 
   // CPU vectors
   GPU_Vector<curandState> curand_states;
-  std::vector<float> parameters; // Parameters to be optimized θ
-  std::vector<float> m;          // First moment m
-  std::vector<float> v;          // Second moment v (adaptive learning rate)
+  GPU_Pinned_Vector<float> parameters; // Parameters to be optimized θ
   // GPU vectors
-  GPU_Vector<float> gpu_parameters;    // Parameters to be optimized θ
-  GPU_Vector<float> gpu_m;             // First moment m
-  GPU_Vector<float> gpu_v;             // Second moment v
-  GPU_Vector<float> gpu_gradient;      // Host-reduced global gradient
-  GPU_Vector<float> gpu_gradient_norm; // Clipping workspace
+  GPU_Vector<float> gpu_parameters; // Parameters to be optimized θ
+  GPU_Vector<float> gpu_m;          // First moment m
+  GPU_Vector<float> gpu_v;          // Second moment v
+  GPU_Vector<float> gpu_gradient;   // Global gradient before clipping
+  GPU_Vector<float> gpu_clipping;   // Moving average of the norm and current scale
 };

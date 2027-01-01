@@ -36,11 +36,12 @@ public:
   ~Parameters();
 
   // parameters to be read in
-  int batch_size;     // number of configurations in one batch
-  int use_full_batch; // 1 for effective full-batch even though batch_size is not full-batch
-  int num_types;      // number of atom types
-  int epoch;          // maximum number of epochs for training
-  int num_neurons1;   // number of nuerons in the 1st hidden layer (only one hidden layer)
+  int batch_size;          // number of configurations in one batch
+  int use_full_batch;      // 1 for effective full-batch even though batch_size is not full-batch
+  int num_types;           // number of atom types
+  int output_interval = 1; // number of epochs between training reports
+  int epoch;               // maximum number of epochs for training
+  int num_neurons1;        // number of nuerons in the 1st hidden layer (only one hidden layer)
   int basis_size_radial;
   int basis_size_angular;
   int n_max_radial;   // maximum order of the radial Chebyshev polynomials
@@ -60,13 +61,15 @@ public:
   float zbl_rc_inner; // inner cutoff for the universal ZBL potential
   float zbl_rc_outer; // outer cutoff for the universal ZBL potential
   int energy_shift;   // 1 for using energy shift for biased initialization of neural networks
+  int restart = -1;   // omitted: load an existing restart if present
   int prediction;     // 0=no, 1=yes
   bool use_typewise_cutoff_zbl;
   float typewise_cutoff_zbl_factor;
   int output_descriptor;
   int seed;
 
-  // learning rate scheduler (cosine annealing with warmup restarts)
+  // learning rate schedule
+  bool lr_shoulder;                     // use c(2-c) for the cosine decay factor c
   int lr_restart_enable;                // 0=off(use cosine), 1=on(use cosine with restarts)
   int lr_warmup_epochs;                 // warmup epochs before scheduler starts
   int lr_restart_initial_period_epochs; // initial restart period in epochs
@@ -95,6 +98,7 @@ public:
   bool is_zbl_set;
   bool is_use_typewise_cutoff_zbl_set;
   bool is_energy_shift_set;
+  bool is_lr_schedule_set;
   bool is_lr_cos_restart_set;
   bool is_seed_set;
 
@@ -160,10 +164,12 @@ private:
   void parse_lambda_shear(const char** param, int num_param);
   void parse_force_delta(const char** param, int num_param);
   void parse_batch(const char** param, int num_param);
+  void parse_output_interval(const char** param, int num_param);
   void parse_epoch(const char** param, int num_param);
   void parse_use_typewise_cutoff_zbl(const char** param, int num_param);
   void parse_energy_shift(const char** param, int num_param);
   void parse_output_descriptor(const char** param, int num_param);
+  void parse_lr_schedule(const char** param, int num_param);
   void parse_lr_cos_restart(const char** param, int num_param);
   void parse_seed(const char** param, int num_param);
 };

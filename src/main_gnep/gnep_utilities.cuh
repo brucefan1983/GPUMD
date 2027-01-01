@@ -22,11 +22,16 @@ Computer Physics Communications. 320, 109994 (2026).
 Ref: Zheyong Fan et al., Neuroevolution machine learning potentials:
 Combining high accuracy and low cost in atomistic simulations and application to
 heat transport, Phys. Rev. B. 104, 104309 (2021).
+
+Major contributors:
+  Hongfu Huang: GNEP gradients and angular descriptors.
 ------------------------------------------------------------------------------*/
 
 #pragma once
 
-const int NUM_OF_ABC = 80; // 3 + 5 + 7 + 9 + 11 + 13 + 15 + 17 for L_max = 8
+const int MAX_L_GNEP = 8;
+const int NUM_OF_ABC =
+  MAX_L_GNEP * (MAX_L_GNEP + 2); // 3 + 5 + 7 + 9 + 11 + 13 + 15 + 17 for L_max = 8
 __constant__ float C3B[NUM_OF_ABC] = {
   0.238732414637843f, 0.119366207318922f, 0.119366207318922f, 0.099471839432435f,
   0.596831036594608f, 0.596831036594608f, 0.149207759148652f, 0.149207759148652f,
@@ -181,37 +186,6 @@ complex_product(const float a, const float b, float& real_part, float& imag_part
   const float real_temp = real_part;
   real_part = a * real_temp - b * imag_part;
   imag_part = a * imag_part + b * real_temp;
-}
-
-static __device__ void one_layer(
-  const int N_des,
-  const int N_neu,
-  const float* w0,
-  const float* b0,
-  const float* w1,
-  float* q,
-  float& energy,
-  float* energy_derivative,
-  int N,
-  float* hidden)
-{
-  for (int n = 0; n < N_neu; ++n) {
-    float w0_times_q = 0.0f;
-    for (int d = 0; d < N_des; ++d) {
-      w0_times_q += w0[n * N_des + d] * q[d];
-    }
-    float x1 = tanh(w0_times_q - b0[n]);
-    if (hidden) {
-      hidden[n * N] = x1;
-    }
-    float tanh_der = 1.0f - x1 * x1;
-    energy += w1[n] * x1;
-    for (int d = 0; d < N_des; ++d) {
-      float y1 = tanh_der * w0[n * N_des + d];
-      energy_derivative[d] += w1[n] * y1;
-    }
-  }
-  energy -= w1[N_neu];
 }
 
 static __device__ __forceinline__ void find_fc(float rc, float rcinv, float d12, float& fc)
@@ -444,7 +418,7 @@ static __device__ __forceinline__ void calculate_s_one(
   const int L_square_minus_1 = L * L - 1;
   const int index_base = n * NUM_OF_ABC + L_square_minus_1;
   const int index_0 = index_base * N;
-  float Fp_factor = 2.0f * Fp[L_minus_1 * n_max_angular_plus_1 + n];
+  float Fp_factor = 2.0f * Fp[(L_minus_1 * n_max_angular_plus_1 + n) * N];
   s[0] = sum_fxyz[index_0] * C3B[L_square_minus_1] * Fp_factor;
   Fp_factor *= 2.0f;
   for (int k = 1; k < L_twice_plus_1; ++k) {
@@ -914,31 +888,30 @@ static __device__ __forceinline__ float find_q_one(const float* s)
   return q;
 }
 
-static __device__ __forceinline__ void
-find_q(const int L_max, const int n_max_angular_plus_1, const int n, const float* s, float* q)
+static __device__ __forceinline__ void find_q(const int L_max, const float* s, float* q)
 {
   if (L_max >= 1) {
-    q[0 * n_max_angular_plus_1 + n] = find_q_one<1>(s);
+    q[0] = find_q_one<1>(s);
   }
   if (L_max >= 2) {
-    q[1 * n_max_angular_plus_1 + n] = find_q_one<2>(s);
+    q[1] = find_q_one<2>(s);
   }
   if (L_max >= 3) {
-    q[2 * n_max_angular_plus_1 + n] = find_q_one<3>(s);
+    q[2] = find_q_one<3>(s);
   }
   if (L_max >= 4) {
-    q[3 * n_max_angular_plus_1 + n] = find_q_one<4>(s);
+    q[3] = find_q_one<4>(s);
   }
   if (L_max >= 5) {
-    q[4 * n_max_angular_plus_1 + n] = find_q_one<5>(s);
+    q[4] = find_q_one<5>(s);
   }
   if (L_max >= 6) {
-    q[5 * n_max_angular_plus_1 + n] = find_q_one<6>(s);
+    q[5] = find_q_one<6>(s);
   }
   if (L_max >= 7) {
-    q[6 * n_max_angular_plus_1 + n] = find_q_one<7>(s);
+    q[6] = find_q_one<7>(s);
   }
   if (L_max >= 8) {
-    q[7 * n_max_angular_plus_1 + n] = find_q_one<8>(s);
+    q[7] = find_q_one<8>(s);
   }
 }

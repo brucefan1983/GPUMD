@@ -17,6 +17,7 @@
 #include "adam.cuh"
 #include "dataset.cuh"
 #include "potential.cuh"
+#include "restart.cuh"
 #include "utilities/gpu_vector.cuh"
 #include <memory>
 #include <stdio.h>
@@ -27,7 +28,14 @@ class Parameters;
 struct GNEPTrainingBatch {
   std::vector<Dataset> shards;
   std::vector<Structure> output_structures;
-  std::vector<std::vector<int>> configuration_indices;
+  std::unique_ptr<Dataset> merged;
+  int output_device = 0;
+  Dataset& prediction() { return merged ? *merged : shards.front(); }
+  struct Configuration {
+    int device;
+    int local;
+  };
+  std::vector<Configuration> configuration_order;
   int num_configurations = 0;
   int num_atoms = 0;
   int virial_components = 0;
@@ -69,8 +77,13 @@ protected:
   std::vector<GNEPTrainingBatch> train_set;
   std::vector<Dataset> test_set;
   std::vector<int> batch_indices;
-  std::vector<std::vector<int>> batch_type_sums;
-  std::vector<float> batch_energies;
+
+private:
+  GNEPRestart restart_;
+  int output_threads_ = 1;
+  std::vector<char> force_buffer_ = std::vector<char>(256 * 1024);
+  void evaluate_shard(
+    Parameters& para, float* parameters, GNEPTrainingBatch& batch, bool train, int device_id);
   void output(
     bool is_stress,
     int num_components,
@@ -79,15 +92,16 @@ protected:
     float* reference,
     Dataset& dataset);
   // Update learning rate with Cosine Annealing
-  void update_learning_rate_cos(float& lr, int step, int num_batches);
+  void update_learning_rate_cos(float& lr, int step, int num_batches, bool shoulder);
   void update_learning_rate_cos_restart(
     float& lr,
     int step,
     int num_batches,
     Parameters& para); // Update learning rate with Cosine Annealing Warmup Restarts
-  void update_energy_force_virial(
-    FILE* fid_energy, FILE* fid_force, FILE* fid_virial, FILE* fid_stress, Dataset& dataset);
+  const char* write_predictions(bool training);
+  bool write_forces(FILE* file, bool training);
   void update_dipole(FILE* fid_dipole, Dataset& dataset);
   void update_polarizability(FILE* fid_polarizability, Dataset& dataset);
+  void write_snapshot(Parameters& para, int epoch, float* parameters);
   void write_gnep_txt(FILE* fid_gnep, Parameters& para, float* step_parameters);
 };

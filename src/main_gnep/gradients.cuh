@@ -14,6 +14,7 @@
 */
 
 #pragma once
+#include "utilities/gpu_pinned_vector.cuh"
 #include "utilities/gpu_vector.cuh"
 
 struct Gradients {
@@ -22,6 +23,8 @@ struct Gradients {
     grad_sum.resize(static_cast<size_t>(Nc) * num_variables);
     local_sum.resize(num_variables);
   }
+  GPU_Pinned_Vector<double> host_sum;
+  GPU_Vector<double> peer_sum; // One row per remote device, allocated only on device zero.
   GPU_Vector<double> grad_sum;
   GPU_Vector<double> local_sum; // deterministic per-device configuration sum
 };
