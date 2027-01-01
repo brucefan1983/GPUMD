@@ -381,11 +381,9 @@ void Ensemble_MTTK::init_mttk(
   t_freq_ = 1 / (t_period_ * dt_);
   initialize_nose_hoover_chains();
 
-  if (use_barostat_) {
-    t_for_barostat_ = t_start;
-    if (t_target < 1)
-      t_for_barostat_ = find_current_temperature(group, box, atom, thermo);
-  }
+  if (use_barostat_)
+    t_for_barostat_ =
+      t_target > 0.0 ? t_target : find_current_temperature(group, box, atom, thermo);
   for (int i = 0; i < 3; i++) {
     for (int j = 0; j < 3; j++) {
       if (p_flag_[i][j]) {
@@ -721,7 +719,7 @@ double Ensemble_MTTK::twice_cell_kinetic_energy() const
 void Ensemble_MTTK::nhc_press_integrate(const Atom& atom)
 {
   double expfac = 0;
-  const double kT = kB_ * (t_target < 1 ? t_for_barostat_ : t_target);
+  const double kT = kB_ * (t_target > 0.0 ? t_target : t_for_barostat_);
   const double nkt = (atom.number_of_atoms + 1) * kT;
   for (int i = 0; i < 3; i++) {
     for (int j = 0; j < 3; j++) {

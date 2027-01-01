@@ -37,6 +37,16 @@ MD_SETUP = MD_PREFIX + 'time_step 0.2\n'
             id='invalid_mttk_couple',
         ),
         pytest.param(
+            POTENTIAL + 'ensemble nphug x 0 0 tperiod 0\n',
+            'tperiod must be positive.',
+            id='invalid_nphug_tperiod',
+        ),
+        pytest.param(
+            POTENTIAL + 'ensemble nphug x 0 0 pperiod -1\n',
+            'pperiod must be positive.',
+            id='invalid_nphug_pperiod',
+        ),
+        pytest.param(
             POTENTIAL + 'ensemble heat_nhc 300 20 20 0 0\n',
             'Source and sink cannot be the same group.',
             id='invalid_heat_same_group',
@@ -936,6 +946,15 @@ def test_mttk_shear_rotation(tmp_path, gpumd_command):
     assert abs(ratio - 1) > 1e-4
     assert abs(np.sum(rotated ** 2) / (2 * u ** 2) - ratio) < 1e-7
     assert np.max(np.abs(rotated[:, 1] - rotated[:, 0])) / (np.sqrt(2) * u) < 1e-7
+
+
+def test_mttk_low_target(tmp_path, gpumd_command):
+    v, _ = _mttk_pair(tmp_path / 'zero', gpumd_command, 'npt_mttk temp 0.5 0.5 iso 0 0', 0, 0)
+    np.testing.assert_array_equal(v, 0)
+    low, cell = _mttk_pair(tmp_path / 'low', gpumd_command, 'npt_mttk temp 0.5 1.5 iso 0 0', .0001, 0)
+    high, reference = _mttk_pair(tmp_path / 'high', gpumd_command, 'npt_mttk temp 2 6 iso 0 0', .0002, 0)
+    np.testing.assert_allclose(2 * low, high, rtol=1e-10, atol=0)
+    np.testing.assert_allclose(cell, reference, rtol=0, atol=1e-8)
 
 
 @pytest.mark.parametrize('ensemble, message', [
