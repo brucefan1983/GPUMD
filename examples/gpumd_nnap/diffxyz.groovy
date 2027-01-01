@@ -12,12 +12,13 @@ def stress = IO.Text.str2data((String)data.parameter('virial'))
 stress.div2this(data.volume())
 stress.negative2this()
 
-double engStd = pot.calEnergy(data)
-def forceStd = pot.calForces(data)
-def (sxx, syy, szz, sxy, sxz, syz) = pot.calStress(data)
+pot.setData(data).calculate()
+double engStd = pot.energy()
+def (fx, fy, fz) = pot.forces()
+def (sxx, syy, szz, sxy, sxz, syz) = pot.stress()
 
 println("energy diff: ${engStd-eng}")
-println("force diff: ${(forceStd-force).asVecRow().abs().mean()}")
+println("force diff: [${(fx-force.col(0)).abs().mean()}, ${(fy-force.col(1)).abs().mean()}, ${(fz-force.col(2)).abs().mean()}]")
 println("stress diff: [${sxx-stress[0]}, ${syy-stress[4]}, ${szz-stress[8]}, ${sxy-stress[1]}, ${sxz-stress[2]}, ${syz-stress[5]}]")
 
 

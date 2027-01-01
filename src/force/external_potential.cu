@@ -16,8 +16,8 @@
 #ifdef USE_DEEPMD
 #include "force/dp/dp.cuh"
 #endif
-#ifdef USE_NNAP
-#include "force/nnap/nnap.cuh"
+#ifdef USE_JSE
+#include "force/jse/jse.cuh"
 #endif
 #include "single_potential.cuh"
 #include "utilities/error.cuh"
@@ -33,14 +33,14 @@ static std::unique_ptr<Potential> create_dp(const std::vector<std::string>& toke
 }
 #endif
 
-#ifdef USE_NNAP
-static std::unique_ptr<Potential> create_nnap(const std::vector<std::string>& tokens, int n)
+#ifdef USE_JSE
+static std::unique_ptr<Potential> create_jse(const std::vector<std::string>& tokens, int n)
 {
-  if (tokens.size() != 3) {
-    PRINT_INPUT_ERROR("The potential command should contain two parameters, the setting file and "
-                      "the NNAP potential file.\n");
+  if (tokens.size() < 3) {
+    PRINT_INPUT_ERROR("The potential command should contain at least two parameters, the setting "
+                      "file and the JSE potential class.\n");
   }
-  return std::make_unique<NNAP>(tokens[1].c_str(), tokens[2].c_str(), n);
+  return std::make_unique<JsePot>(tokens);
 }
 #endif
 
@@ -51,9 +51,9 @@ Potential_Model external_potential(const std::string& name)
   if (name == "dp")
     return {name, false, Model::External, Model::Single, Model::Disabled, true, create_dp};
 #endif
-#ifdef USE_NNAP
-  if (name == "nnap" || name == "nnap_zbl")
-    return {name, false, Model::External, Model::Single, Model::Disabled, true, create_nnap};
+#ifdef USE_JSE
+  if (name == "jse" || name == "nnap" || name == "nnap_zbl")
+    return {name, false, Model::External, Model::Single, Model::Disabled, true, create_jse};
 #endif
   return {name, false, Model::Unknown};
 }

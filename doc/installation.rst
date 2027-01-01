@@ -248,7 +248,7 @@ Load the model with the :ref:`Deep Potential settings <external_potential_files>
 NNAP support
 ------------
 
-The experimental NNAP interface uses `jse <https://github.com/liqa1024/jse>`_ 4.1.0 or newer with JNI.
+The new NNAP interface uses `jse <https://github.com/liqa1024/jse>`_ 4.2.2 or newer with JNI.
 Follow the jse installation instructions, then check the JNI build and CUDA initialization::
 
    jse --jnibuild
@@ -270,7 +270,7 @@ Follow the jse installation instructions, then check the JNI build and CUDA init
 
       .. code:: make
 
-        CFLAGS += -DUSE_NNAP -DJVM_CLASS_PATH=\"-Djava.class.path=$(JSE_JAR_PATH)\"
+        CFLAGS += -DUSE_JSE -DJVM_CLASS_PATH=\"-Djava.class.path=$(JSE_JAR_PATH)\"
         INC += -I$(JVM_INCLUDE) -I$(JVM_INCLUDE)/linux
         LDFLAGS += -L$(JVM_LLIB_DIR) -Xlinker -rpath -Xlinker $(JVM_LLIB_DIR)
         LIBS += -ljvm
@@ -286,9 +286,9 @@ Follow the jse installation instructions, then check the JNI build and CUDA init
         $env:JSE_JAR_PATH = "$(jse -t 'println(jse.code.OS.JAR_PATH)')"
         $env:JVM_LIB_PATH = "$(jse -t 'println(jse.clib.JVM.LIB_PATH)')"
 
-      Configure with NNAP enabled and build the executable::
+      Configure with NNAP/JSE enabled and build the executable::
 
-        cmake -S . -B build -DCMAKE_BUILD_TYPE=Release -DPKG_NNAP=ON
+        cmake -S . -B build -DCMAKE_BUILD_TYPE=Release -DPKG_JSE=ON
         cmake --build build --config Release --target gpumd --parallel
 
 Use the :ref:`NNAP settings <external_potential_files>` to load a ``.json`` or ``.jnn`` model.

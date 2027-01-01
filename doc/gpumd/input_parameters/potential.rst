@@ -107,18 +107,18 @@ For Deep Potential and NNAP, enable the interface at build time and list element
 
      potential dp_settings.txt frozen_model.pb
 
-* For a Cu–Zr NNAP model, put ``nnap 2 Cu Zr`` in ``nnap.txt``.
+* For a Cu–Zr NNAP model, put ``jse 2 Cu Zr`` in ``jse.txt``.
 
   ::
 
-     potential nnap.txt CuZr-sphs.json
+     potential jse.txt jsex.nnap.GpumdNNAP CuZr-sphs.json
 
-  For universal ZBL, replace ``nnap`` with ``nnap_zbl`` and add ``zbl <rc_inner> <rc_outer> [<zbl_factor>]`` on the next line.
-  For fixed cutoffs in Å, use ``0 <= rc_inner < rc_outer``.
-  With a positive ``zbl_factor``, the inner cutoff is zero.
-  The outer cutoff is the sum of the covalent radii times ``zbl_factor``, capped at ``rc_outer``.
+For general jse potential, there is a general writing ``potential jse.txt <jse.class.path> [args...]``,
+such as the classic NEP implementation in jse.
 
-  Optionally append ``nn_max <count>`` to set the expected maximum neighbors per atom (1 to 819).
+  ::
+
+     potential jse.txt jsex.nep.GpumdNEP nep.txt
 
 .. toctree::
    :maxdepth: 1

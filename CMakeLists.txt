@@ -103,13 +103,13 @@ if(GNEP_TEST_FIXED_SCALER)
 endif()
 
 
-# --- NNAP support (enable with -D PKG_NNAP=yes) ---
-option(PKG_NNAP "Enable NNAP support" OFF)
-if(PKG_NNAP)
+# --- NNAP/JSE support ---
+option(PKG_JSE "Enable JSE support" OFF)
+if(PKG_JSE)
     find_package(JNI REQUIRED)
     target_include_directories(gpumd PRIVATE ${JNI_INCLUDE_DIRS})
     target_link_libraries(gpumd PRIVATE ${JNI_LIBRARIES})
-    target_compile_definitions(gpumd PRIVATE USE_NNAP)
+    target_compile_definitions(gpumd PRIVATE USE_JSE)
     
     # delay load jvm.dll on windows
     if(WIN32 AND MSVC)
