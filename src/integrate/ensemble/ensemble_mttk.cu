@@ -933,27 +933,19 @@ void Ensemble_MTTK::compute1(
     nhc_temp_integrate(group, box, atom, thermo);
   }
 
-  if (use_barostat_) {
-    get_h_matrix_from_box(box);
-    get_target_pressure(step, number_of_steps, group, box, atom, thermo);
-    nh_omega_dot(group, box, atom, thermo);
-    nh_v_press(atom, group);
-  }
-
-  if (!use_barostat_ && fixed_group == -1) {
+  if (!use_barostat_) {
     velocity_verlet(true, dt_, group, atom);
     return;
   }
 
+  get_h_matrix_from_box(box);
+  get_target_pressure(step, number_of_steps, group, box, atom, thermo);
+  nh_omega_dot(group, box, atom, thermo);
+  nh_v_press(atom, group);
   velocity_verlet(false, dt_, group, atom);
-
-  if (use_barostat_)
-    propagate_box(box, atom);
-
+  propagate_box(box, atom);
   velocity_verlet_x(dt_, group, atom);
-
-  if (use_barostat_)
-    propagate_box(box, atom);
+  propagate_box(box, atom);
 }
 
 void Ensemble_MTTK::compute2(
