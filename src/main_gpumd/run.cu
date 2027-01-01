@@ -363,7 +363,9 @@ void Run::perform_a_run(const int number_of_steps)
   measure_.setup_force(time_step_, integrate_, group_, atom_, box_, force_);
 
   const auto evaluation = force_.step_evaluation();
-  const double initial_time_step = time_step_;
+  const double move_speed = adaptive_time_step ? integrate_.get_move_speed(group_) : 0.0;
+  const double initial_time_step =
+    move_speed > 0.0 ? std::min(time_step_, max_distance_per_step_ / move_speed) : time_step_;
   const int progress_interval = std::max(1, number_of_steps / 10);
   if (adaptive_time_step && max_v2_.empty()) {
     max_v2_.resize(atoms.size());

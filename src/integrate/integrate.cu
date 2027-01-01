@@ -72,6 +72,14 @@ Fixed_Components Integrate::cpu_fixed_components(const std::vector<Group>& group
 
 int Integrate::get_move_group() const { return move_group_; }
 
+double Integrate::get_move_speed(const std::vector<Group>& group) const
+{
+  if (move_group_ < 0 || !group[move_grouping_method_].cpu_size[move_group_])
+    return 0.0;
+  const double* v = move_velocity_;
+  return sqrt(v[0] * v[0] + v[1] * v[1] + v[2] * v[2]);
+}
+
 int Integrate::get_fixed_grouping_method() const { return fixed_grouping_method_; }
 
 double Integrate::get_temperature1() const { return temperature1_; }

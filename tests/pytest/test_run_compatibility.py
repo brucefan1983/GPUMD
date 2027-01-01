@@ -445,6 +445,30 @@ def test_fixed_axis_heat_power_balance(tmp_path, gpumd_command, hot, cold, excha
     np.testing.assert_allclose(heat, [-exchange, exchange], rtol=0, atol=1e-13)
 
 
+@pytest.mark.parametrize('vx,mx,my,dt', [
+    (.001, .012, .016, .05), (.04, .012, .016, .025), (.001, 0, 0, 1),
+])
+def test_adaptive_time_step_with_move(tmp_path, gpumd_command, vx, mx, my, dt):
+    _write_moving_atoms(tmp_path, [[2, 2, 2], [8, 2, 2]], [40, 40],
+                        [[vx, .2, .3], [.2, .3, .4]], [[0], [1]])
+    run = POTENTIAL + f'time_step 1 .001\nfix 0 yz\nmove 1 {mx} {my} 0\n'
+    run += 'ensemble nvt_ber 300 300 1000000\ndump_thermo 1\n'
+    run += 'dump_xyz 1 state.xyz precision double velocity\nrun 3\n'
+    _assert_success(_execute(tmp_path, gpumd_command, run, {}))
+    lines = (tmp_path / 'state.xyz').read_text().splitlines()
+    assert len(lines) == 12
+    for i in range(3):
+        time = (i + 1) * dt
+        assert float(lines[4 * i + 1].split()[0].split('=')[1]) == pytest.approx(time)
+        state = np.loadtxt(lines[4 * i + 2:4 * i + 4], usecols=range(1, 7))
+        np.testing.assert_allclose(state, [
+            [2 + vx * time, 2, 2, vx, 0, 0], [8 + mx * time, 2 + my * time, 2, 0, 0, 0],
+        ], rtol=0, atol=1e-12)
+    kinetic = 20 * (10.18051 * vx) ** 2
+    thermo = np.loadtxt(tmp_path / 'thermo.out', usecols=(0, 1))
+    np.testing.assert_allclose(thermo, [[2 * kinetic / 8.617343e-5, kinetic]] * 3, rtol=1e-9)
+
+
 def test_single_free_component_with_move(tmp_path, gpumd_command):
     (tmp_path / 'potential.txt').write_text('lj 1 Ar\n1 1 2\n')
     (tmp_path / 'model.xyz').write_text(

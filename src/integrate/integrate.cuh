@@ -68,6 +68,7 @@ public:
   int get_fixed_group() const;
   int get_fixed_mask() const;
   int get_move_group() const;
+  double get_move_speed(const std::vector<Group>& group) const;
   int get_fixed_grouping_method() const;
   double get_temperature1() const;
   double get_temperature2() const;
