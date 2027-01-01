@@ -218,7 +218,6 @@ void Ensemble::initialize_lattice(Ensemble& lattice) const
   lattice.fixed_mask = fixed_mask;
   lattice.move_group = move_group;
   lattice.fixed_grouping_method = fixed_grouping_method;
-  lattice.move_grouping_method = move_grouping_method;
   if (move_group >= 0)
     for (int i = 0; i < 3; ++i)
       lattice.move_velocity[i] = move_velocity[i];
@@ -245,16 +244,20 @@ int Ensemble::bath_dof(const std::vector<Group>& group, int label, bool remove_c
       "A heat bath with center-of-mass motion removed requires at least two atoms.");
   int dof = 3 * count;
   int mask = 0;
-  if (fixed_group >= 0) {
+  if (fixed_group >= 0 && count) {
     const auto fixed = cpu_fixed_components(group);
-    const int start = bath.cpu_size_sum[label];
-    for (int i = 0; i < count; ++i) {
-      const int current = fixed(bath.cpu_contents[start + i]);
-      if (remove_com && i && current != mask)
-        PRINT_INPUT_ERROR(
-          "All atoms in a center-of-mass heat bath must have the same fixed directions.");
-      mask = current;
-      dof -= fixed_dimensions(mask);
+    const int* ids = bath.cpu_contents.data() + bath.cpu_size_sum[label];
+    mask = fixed(ids[0]);
+    if (fixed_grouping_method == 0) {
+      dof -= count * fixed_dimensions(mask);
+    } else {
+      for (int i = 0; i < count; ++i) {
+        const int current = fixed(ids[i]);
+        if (remove_com && current != mask)
+          PRINT_INPUT_ERROR(
+            "All atoms in a center-of-mass heat bath must have the same fixed directions.");
+        dof -= fixed_dimensions(current);
+      }
     }
   }
   if (remove_com)
@@ -328,66 +331,45 @@ void velocity_verlet_free(
   GPU_CHECK_KERNEL
 }
 
+static __device__ __forceinline__ void verlet_drift(
+  int i, int n, Fixed_Components fixed, double3 move, double dt, double* x, const double* v)
+{
+  const bool moving = fixed.labels && fixed.labels[i] == fixed.moving;
+  x[i] += (moving ? move.x : v[i]) * dt;
+  x[i + n] += (moving ? move.y : v[i + n]) * dt;
+  x[i + 2 * n] += (moving ? move.z : v[i + 2 * n]) * dt;
+}
+
 static __global__ void gpu_velocity_verlet_groups(
-  const bool is_step1,
-  const int number_of_particles,
+  int n,
   Fixed_Components fixed,
-  const double move_velocity_x,
-  const double move_velocity_y,
-  const double move_velocity_z,
-  const double g_time_step,
-  const double position_step,
-  const double* g_mass,
-  double* g_x,
-  double* g_y,
-  double* g_z,
-  double* g_vx,
-  double* g_vy,
-  double* g_vz,
-  const double* g_fx,
-  const double* g_fy,
-  const double* g_fz)
+  double3 move,
+  double dt,
+  double position_step,
+  const double* mass,
+  double* x,
+  double* v,
+  const double* force)
 {
   const int i = blockIdx.x * blockDim.x + threadIdx.x;
-  if (i < number_of_particles) {
-    const double time_step = g_time_step;
-    const double time_step_half = time_step * 0.5;
-    const double mass_inv = 1.0 / g_mass[i];
+  if (i < n) {
+    const double mass_inv = 1.0 / mass[i];
     const int mask = fixed(i);
-    g_vx[i] = mask & 1 ? 0.0 : verlet_velocity(g_vx[i], g_fx[i], mass_inv, time_step_half);
-    g_vy[i] = mask & 2 ? 0.0 : verlet_velocity(g_vy[i], g_fy[i], mass_inv, time_step_half);
-    g_vz[i] = mask & 4 ? 0.0 : verlet_velocity(g_vz[i], g_fz[i], mass_inv, time_step_half);
-    if (is_step1) {
-      const bool moving = fixed.labels[i] == fixed.moving;
-      g_x[i] += (moving ? move_velocity_x : g_vx[i]) * position_step;
-      g_y[i] += (moving ? move_velocity_y : g_vy[i]) * position_step;
-      g_z[i] += (moving ? move_velocity_z : g_vz[i]) * position_step;
+    for (int d = 0; d < 3; ++d) {
+      const int j = i + d * n;
+      v[j] = mask & (1 << d) ? 0.0 : verlet_velocity(v[j], force[j], mass_inv, dt * 0.5);
     }
+    if (x)
+      verlet_drift(i, n, fixed, move, position_step, x, v);
   }
 }
 
 static __global__ void gpu_velocity_verlet_x(
-  const int number_of_particles,
-  Fixed_Components fixed,
-  const double move_velocity_x,
-  const double move_velocity_y,
-  const double move_velocity_z,
-  const double g_time_step,
-  double* g_x,
-  double* g_y,
-  double* g_z,
-  double* g_vx,
-  double* g_vy,
-  double* g_vz)
+  int n, Fixed_Components fixed, double3 move, double dt, double* x, const double* v)
 {
   const int i = blockIdx.x * blockDim.x + threadIdx.x;
-  if (i < number_of_particles) {
-    const double time_step = g_time_step;
-    const bool moving = fixed.labels && fixed.labels[i] == fixed.moving;
-    g_x[i] += (moving ? move_velocity_x : g_vx[i]) * time_step;
-    g_y[i] += (moving ? move_velocity_y : g_vy[i]) * time_step;
-    g_z[i] += (moving ? move_velocity_z : g_vz[i]) * time_step;
-  }
+  if (i < n)
+    verlet_drift(i, n, fixed, move, dt, x, v);
 }
 
 void Ensemble::velocity_verlet_x(
@@ -402,16 +384,10 @@ void Ensemble::velocity_verlet_x(
     gpu_velocity_verlet_x<<<(n - 1) / 128 + 1, 128, 0, local_atoms.stream>>>(
       n,
       fixed_components(group),
-      move_velocity[0],
-      move_velocity[1],
-      move_velocity[2],
+      make_double3(move_velocity[0], move_velocity[1], move_velocity[2]),
       time_step,
       atom.position_per_atom.data(),
-      atom.position_per_atom.data() + n,
-      atom.position_per_atom.data() + 2 * n,
-      atom.velocity_per_atom.data(),
-      atom.velocity_per_atom.data() + n,
-      atom.velocity_per_atom.data() + 2 * n);
+      atom.velocity_per_atom.data());
     GPU_CHECK_KERNEL
   }
 }
@@ -445,24 +421,15 @@ void Ensemble::velocity_verlet(
       continue;
     }
     gpu_velocity_verlet_groups<<<(number_of_atoms - 1) / 128 + 1, 128, 0, local_atoms.stream>>>(
-      is_step1,
       number_of_atoms,
       fixed_components(group),
-      move_velocity[0],
-      move_velocity[1],
-      move_velocity[2],
+      make_double3(move_velocity[0], move_velocity[1], move_velocity[2]),
       time_step,
       time_step * position_fraction,
       atom.mass.data(),
-      atom.position_per_atom.data(),
-      atom.position_per_atom.data() + number_of_atoms,
-      atom.position_per_atom.data() + number_of_atoms * 2,
+      is_step1 ? atom.position_per_atom.data() : nullptr,
       atom.velocity_per_atom.data(),
-      atom.velocity_per_atom.data() + number_of_atoms,
-      atom.velocity_per_atom.data() + 2 * number_of_atoms,
-      atom.force_per_atom.data(),
-      atom.force_per_atom.data() + number_of_atoms,
-      atom.force_per_atom.data() + 2 * number_of_atoms);
+      atom.force_per_atom.data());
     GPU_CHECK_KERNEL
   }
 }
@@ -489,7 +456,7 @@ int Ensemble::get_temperature_dof(const int number_of_atoms, const std::vector<G
       fixed_dimensions(fixed_mask) * group[fixed_grouping_method].cpu_size[fixed_group];
   }
   if (move_group >= 0) {
-    degrees_of_freedom -= 3 * group[move_grouping_method].cpu_size[move_group];
+    degrees_of_freedom -= 3 * group[fixed_grouping_method].cpu_size[move_group];
   }
   return degrees_of_freedom;
 }

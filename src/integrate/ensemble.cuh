@@ -161,7 +161,6 @@ public:
   int fixed_mask = 7;
   int move_group = -1;
   int fixed_grouping_method = 0;
-  int move_grouping_method = 0;
   double move_velocity[3] = {};
   double temperature;
   double delta_temperature;

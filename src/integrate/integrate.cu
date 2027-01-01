@@ -216,7 +216,6 @@ void Integrate::initialize(double time_step, Atom& atom, Box& box, const std::ve
   ensemble.fixed_group = fixed_group_;
   ensemble.fixed_mask = fixed_mask_;
   ensemble.fixed_grouping_method = fixed_grouping_method_;
-  ensemble.move_grouping_method = move_grouping_method_;
   ensemble.move_group = move_group_;
   if (move_group_ >= 0) {
     for (int i = 0; i < 3; ++i) {
