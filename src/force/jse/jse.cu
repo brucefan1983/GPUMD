@@ -79,13 +79,15 @@ static jboolean cacheJClass_(JNIEnv* aEnv)
 {
   if (GPUMDPOT_CLAZZ == NULL) {
     jclass clazz = aEnv->FindClass("jse/gpumd/GpumdPotential");
-    if (aEnv->ExceptionCheck()) return JNI_FALSE;
+    if (aEnv->ExceptionCheck())
+      return JNI_FALSE;
     GPUMDPOT_CLAZZ = (jclass)aEnv->NewGlobalRef(clazz);
     aEnv->DeleteLocalRef(clazz);
   }
   if (STRING_CLAZZ == NULL) {
     jclass clazz = aEnv->FindClass("java/lang/String");
-    if (aEnv->ExceptionCheck()) return JNI_FALSE;
+    if (aEnv->ExceptionCheck())
+      return JNI_FALSE;
     STRING_CLAZZ = (jclass)aEnv->NewGlobalRef(clazz);
     aEnv->DeleteLocalRef(clazz);
   }
@@ -111,16 +113,20 @@ static jmethodID sCompute = 0;
 static jobject newJObject_(JNIEnv* aEnv, const std::vector<std::string>& tokens)
 {
   jobject rOut = NULL;
-  
+
   const jsize nargs = (jsize)tokens.size() - 1;
   jobjectArray tJArgs = aEnv->NewObjectArray(nargs, STRING_CLAZZ, NULL);
   for (int i = 0; i < nargs; ++i) {
-    jstring tStr = aEnv->NewStringUTF(tokens[i+1].c_str());
+    jstring tStr = aEnv->NewStringUTF(tokens[i + 1].c_str());
     aEnv->SetObjectArrayElement(tJArgs, i, tStr);
     aEnv->DeleteLocalRef(tStr);
   }
   jstring tJArg = aEnv->NewStringUTF(tokens[2].c_str());
-  if (sOf || (sOf = aEnv->GetStaticMethodID(GPUMDPOT_CLAZZ, "of", "(Ljava/lang/String;[Ljava/lang/String;)Ljse/gpumd/GpumdPotential;"))) {
+  if (
+    sOf || (sOf = aEnv->GetStaticMethodID(
+              GPUMDPOT_CLAZZ,
+              "of",
+              "(Ljava/lang/String;[Ljava/lang/String;)Ljse/gpumd/GpumdPotential;"))) {
     rOut = aEnv->CallStaticObjectMethod(GPUMDPOT_CLAZZ, sOf, tJArg, tJArgs);
   }
   aEnv->DeleteLocalRef(tJArg);
@@ -146,10 +152,18 @@ static void compute_(
   jobject aSelf,
   const int number_of_particles,
   const int boxPrism,
-  const int pbcX, const int pbcY, const int pbcZ,
-  const double ax, const double ay, const double az,
-  const double bx, const double by, const double bz,
-  const double cx, const double cy, const double cz,
+  const int pbcX,
+  const int pbcY,
+  const int pbcZ,
+  const double ax,
+  const double ay,
+  const double az,
+  const double bx,
+  const double by,
+  const double bz,
+  const double cx,
+  const double cy,
+  const double cz,
   const double* g_posx,
   const double* g_posy,
   const double* g_posz,
@@ -171,9 +185,15 @@ static void compute_(
       pbcX ? JNI_TRUE : JNI_FALSE,
       pbcY ? JNI_TRUE : JNI_FALSE,
       pbcZ ? JNI_TRUE : JNI_FALSE,
-      ax, ay, az,
-      bx, by, bz,
-      cx, cy, cz,
+      ax,
+      ay,
+      az,
+      bx,
+      by,
+      bz,
+      cx,
+      cy,
+      cz,
       (jlong)(intptr_t)g_posx,
       (jlong)(intptr_t)g_posy,
       (jlong)(intptr_t)g_posz,
@@ -242,9 +262,15 @@ void JsePot::compute(const Force_Input& input)
     box.pbc_x ? 1 : 0,
     box.pbc_y ? 1 : 0,
     box.pbc_z ? 1 : 0,
-    box.cpu_h[0], box.cpu_h[3], box.cpu_h[6],
-    box.cpu_h[1], box.cpu_h[4], box.cpu_h[7],
-    box.cpu_h[2], box.cpu_h[5], box.cpu_h[8],
+    box.cpu_h[0],
+    box.cpu_h[3],
+    box.cpu_h[6],
+    box.cpu_h[1],
+    box.cpu_h[4],
+    box.cpu_h[7],
+    box.cpu_h[2],
+    box.cpu_h[5],
+    box.cpu_h[8],
     position,
     position + number_of_atoms,
     position + number_of_atoms * 2,

@@ -37,8 +37,8 @@ static std::unique_ptr<Potential> create_dp(const std::vector<std::string>& toke
 static std::unique_ptr<Potential> create_jse(const std::vector<std::string>& tokens, int n)
 {
   if (tokens.size() < 3) {
-    PRINT_INPUT_ERROR("The potential command should contain at least two parameters, the setting file "
-                      "and the JSE potential class.\n");
+    PRINT_INPUT_ERROR("The potential command should contain at least two parameters, the setting "
+                      "file and the JSE potential class.\n");
   }
   return std::make_unique<JsePot>(tokens);
 }
