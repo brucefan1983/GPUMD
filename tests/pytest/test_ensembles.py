@@ -907,6 +907,36 @@ def test_mttk_cell_degrees_of_freedom(tmp_path, gpumd_command, coupled, referenc
     np.testing.assert_allclose(cells[0], cells[1], rtol=0, atol=1e-8)
 
 
+def _mttk_pair(case, gpumd_command, ensemble, vx, vy):
+    case.mkdir()
+    (case / 'model.xyz').write_text(
+        '2\nLattice="30 0 0 0 30 0 0 0 30" pbc="T T T" '
+        'Properties=species:S:1:pos:R:3:mass:R:1:vel:R:3:group:I:1\n'
+        f'Ar 2 2 2 40 {vx} {vy} 0 0\nAr 10 2 2 40 {-vx} {-vy} 0 0\n')
+    (case / 'potential.txt').write_text('lj 1 Ar\n1 1 2\n')
+    (case / 'run.in').write_text(
+        POTENTIAL + f'time_step 1\nfix 0 z\nensemble {ensemble} pperiod 200\n'
+        'dump_xyz 60 state.xyz precision double velocity\ndump_thermo 60\nrun 60\n')
+    subprocess.run([gpumd_command], cwd=case, check=True, timeout=60)
+    v = frame(case / 'state.xyz')['vel']
+    thermo = np.loadtxt(case / 'thermo.out')
+    assert np.isfinite(thermo).all()
+    np.testing.assert_array_equal(v[:, 2], 0)
+    return v, thermo[9:].reshape(3, 3)
+
+
+def test_mttk_shear_rotation(tmp_path, gpumd_command):
+    ensemble = 'nph_mttk x 0 0 y 0 0 xy 0 0'
+    u = .005
+    a = u / np.sqrt(2)
+    axis, _ = _mttk_pair(tmp_path / 'axis', gpumd_command, ensemble, u, 0)
+    rotated, cell = _mttk_pair(tmp_path / 'rotated', gpumd_command, ensemble, a, a)
+    assert abs(cell[0, 1]) > 1e-4
+    ratio = np.sum(axis ** 2) / (2 * u ** 2)
+    assert abs(ratio - 1) > 1e-4
+    assert abs(np.sum(rotated ** 2) / (2 * u ** 2) - ratio) < 1e-7
+
+
 @pytest.mark.parametrize('ensemble, message', [
     ('nvt_mttk temp 300 300 couple xy', 'All coupled axes must be pressure controlled.'),
     ('nph_mttk x 0 0 couple xy', 'All coupled axes must be pressure controlled.'),

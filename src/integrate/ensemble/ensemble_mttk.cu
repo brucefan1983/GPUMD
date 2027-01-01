@@ -711,7 +711,7 @@ double Ensemble_MTTK::twice_cell_kinetic_energy() const
 {
   double sum = 0.0;
   for (int i = 0; i < 3; i++) {
-    for (int j = i; j < 3; j++)
+    for (int j = 0; j < 3; j++)
       if (p_flag_[i][j])
         sum += omega_mass_[i][j] * omega_dot_[i][j] * omega_dot_[i][j];
   }
