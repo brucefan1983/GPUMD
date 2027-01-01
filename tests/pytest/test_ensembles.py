@@ -935,6 +935,7 @@ def test_mttk_shear_rotation(tmp_path, gpumd_command):
     ratio = np.sum(axis ** 2) / (2 * u ** 2)
     assert abs(ratio - 1) > 1e-4
     assert abs(np.sum(rotated ** 2) / (2 * u ** 2) - ratio) < 1e-7
+    assert np.max(np.abs(rotated[:, 1] - rotated[:, 0])) / (np.sqrt(2) * u) < 1e-7
 
 
 @pytest.mark.parametrize('ensemble, message', [

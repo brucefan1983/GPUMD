@@ -860,21 +860,25 @@ static __global__ void gpu_nh_v_press(
 
   const int i = blockIdx.x * blockDim.x + threadIdx.x;
   if (i < number_of_particles) {
-    vx[i] *= factor_x;
-    vy[i] *= factor_y;
-    vz[i] *= factor_z;
+    double x = vx[i] * factor_x;
+    double y = vy[i] * factor_y;
+    double z = vz[i] * factor_z;
 
     const int mask = fixed(i);
     if (!(mask & 1))
-      vx[i] += -dt2 * (vy[i] * omega_dot_bx + vz[i] * omega_dot_cx);
+      x -= dt4 * (y * omega_dot_bx + z * omega_dot_cx);
     if (!(mask & 2))
-      vy[i] += -dt2 * (vx[i] * omega_dot_ay + vz[i] * omega_dot_cy);
+      y -= dt4 * (x * omega_dot_ay + z * omega_dot_cy);
     if (!(mask & 4))
-      vz[i] += -dt2 * (vx[i] * omega_dot_az + vy[i] * omega_dot_bz);
+      z -= dt2 * (x * omega_dot_az + y * omega_dot_bz);
+    if (!(mask & 2))
+      y -= dt4 * (x * omega_dot_ay + z * omega_dot_cy);
+    if (!(mask & 1))
+      x -= dt4 * (y * omega_dot_bx + z * omega_dot_cx);
 
-    vx[i] *= factor_x;
-    vy[i] *= factor_y;
-    vz[i] *= factor_z;
+    vx[i] = x * factor_x;
+    vy[i] = y * factor_y;
+    vz[i] = z * factor_z;
   }
 }
 
