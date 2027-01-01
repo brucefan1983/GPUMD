@@ -20,10 +20,6 @@ G. Bussi and M. Parrinello, Phys. Rev. E 75, 056707 (2007).
 Major contributors:
   Zheyong Fan: Initial implementation.
   Jia Sun: Faster region-based Langevin heat baths.
-
-For heat_lan, keep four kinetic energies per half step on each partition until
-compute needs them or the buffer fills. Replay in time and partition order using
-the original arithmetic for each bath. Empty partitions may have earlier records.
 ------------------------------------------------------------------------------*/
 
 #include "ensemble_lan.cuh"

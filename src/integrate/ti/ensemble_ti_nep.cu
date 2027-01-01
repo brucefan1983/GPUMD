@@ -248,9 +248,7 @@ void Ensemble_TI_Nep::compute2(
      virial_nep2_,
      group});
   if (find_lambda(step)) {
-    double t[2];
-    Ensemble::find_thermo(box.get_volume(), group, atoms, thermo, t, 2, nullptr, true);
-    const double pe = t[1];
+    const double pe = ti_potential_energy(*this, box, group, atoms, thermo);
     const double pe_nep2 = sum_ti_energy(&potential_nep2_);
     const int n = atoms.number_of_atoms;
     fprintf(output_file_, "%.16e,%.16e,%.16e,%.16e\n", lambda_, dlambda_, pe / n, pe_nep2 / n);

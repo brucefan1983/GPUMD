@@ -42,7 +42,6 @@ public:
     GPU_Vector<double>& thermo,
     Force& force) override;
 
-  void init(const int number_of_steps, Atom& atom, const GPU_Vector<double>& thermo);
   bool find_lambda(const int step, const Box& box, Atom& atom);
   double switch_func(double t);
   double dswitch_func(double t);

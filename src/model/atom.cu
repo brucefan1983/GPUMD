@@ -923,9 +923,7 @@ void MultiGPU::finish_integration(const Box& box, bool read_atoms, bool unwrappe
   if (expand)
     enqueue_unwrapped_position(box);
 
-  // Samples read or pack unwrapped positions on the producing partition stream.
   const bool wait_for_unwrap = expand && (atom_->has_spin || !streams);
-  // Only Streams can use the final thermo reduction to wait for other atom updates.
   const bool wait_for_atoms =
     streams && read_atoms &&
     (integration_ == Integration::ScaleAfterThermo || (!sample_thermo_ && !publish_thermo_));

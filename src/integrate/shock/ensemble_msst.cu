@@ -83,8 +83,7 @@ static __global__ void gpu_msst_v(
         g_result[n + i * N] = expd * (C[i] + D[i] * v - C[i] / expd) / D[i];
       } else {
         g_result[n + i * N] =
-          v + (C[i] + D[i] * v) * dthalf +
-          0.5 * (D[i] * D[i] * v + C[i] * D[i]) * dthalf * dthalf;
+          v + (C[i] + D[i] * v) * dthalf + 0.5 * (D[i] * D[i] * v + C[i] * D[i]) * dthalf * dthalf;
       }
     }
   }

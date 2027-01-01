@@ -813,8 +813,8 @@ void MultiGPU::migrate(Box& box)
     state->migrate();
 }
 
-static __device__ void pack_ghost_values(
-  int n, int i, size_t slot, double3 r, const double* spin, double* values)
+static __device__ void
+pack_ghost_values(int n, int i, size_t slot, double3 r, const double* spin, double* values)
 {
   const size_t offset = slot * (spin ? 6 : 3);
   values[offset] = r.x;
@@ -874,7 +874,6 @@ static __global__ void assemble_atoms(
       if (local_spin)
         local_spin[i + d * local] = i < owned ? src.spin[i + d * owned] : values[offset + d + 3];
     }
-    // Only the partition stream assembles owned atoms, using the post-migration stride.
     if (i < owned)
       clear_atom_properties(i, owned, potential, force, virial);
   }
@@ -1021,7 +1020,6 @@ bool MultiGPU::same_periodicity(const Box& box) const
          box.pbc_z == box_at_build_.pbc_z;
 }
 
-// Always wrap owned atoms. The packed values are used only if every partition can reuse its list.
 bool MultiGPU::prepare_positions(const Box& box, bool update_image)
 {
   BoxDeformation deformation{};
@@ -1076,7 +1074,6 @@ void MultiGPU::wait_for_ghost_reads()
 {
   for (int p = 0; p < number_of_partitions_; ++p) {
     const auto& part = partitions_[p];
-    // The thermostat waits for every nonempty receiver's stream before the next pack.
     if (integration_ == Integration::ScaleAfterThermo && part.atom.number_of_atoms)
       continue;
     for (const auto& block : part.exchange.ghosts) {

@@ -46,8 +46,8 @@ struct BinAxes {
 };
 }
 
-static __global__ void gpu_assign_bins(
-  int N, const double* position, int dim, BinAxes grid, int* ichunk, int* count)
+static __global__ void
+gpu_assign_bins(int N, const double* position, int dim, BinAxes grid, int* ichunk, int* count)
 {
   int n = blockIdx.x * blockDim.x + threadIdx.x;
   if (n >= N)

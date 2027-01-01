@@ -958,10 +958,8 @@ void Ensemble_MTTK::compute2(
   if (use_barostat_) {
     get_h_matrix_from_box(box);
     nh_v_press(atom);
-  }
-
-  if (use_barostat_)
     nh_omega_dot(group, box, atom, thermo);
+  }
 
   if (use_thermostat_) {
     if (use_barostat_)

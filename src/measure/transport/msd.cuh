@@ -64,7 +64,6 @@ public:
   void parse(const std::vector<std::string>& tokens, const std::vector<Group>& groups);
 
 private:
-  // Called on sampling steps. Check partition errors before publishing a snapshot.
   bool save_due(int step) const
   {
     return save_output_every_ > 0 && due(step, save_output_every_) &&
