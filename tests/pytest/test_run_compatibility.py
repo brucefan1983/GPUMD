@@ -344,6 +344,33 @@ def _write_moving_atoms(tmp_path, positions, masses, velocities, groups):
     (tmp_path / 'potential.txt').write_text('lj 1 Ar\n1 1 2\n')
 
 
+@pytest.mark.parametrize('axes,end,velocity,stretch', [
+    ('yz', [8, 2, 2], [[.005, 0, 0], [.005, 0, 0]], False),
+    ('xz', [6, 2, 2], [[0, .005, 0], [0, -.005, 0]], False),
+    ('xz', [2, 6, 2], [[0, .005, 0], [0, -.005, 0]], True),
+])
+def test_fixed_axis_velocity_correction_rescaling(tmp_path, gpumd_command, axes, end, velocity, stretch):
+    _write_moving_atoms(tmp_path, [[2, 2, 2], end], [40, 40], velocity, [[0], [0]])
+    run = POTENTIAL + f'fix 0 {axes}\ncorrect_velocity 10\ntime_step 1\n' + NVT
+    run += 'dump_thermo 1\ndump_xyz 1 state.xyz precision double velocity\nrun 2\n'
+    _assert_success(_execute(tmp_path, gpumd_command, run, {}))
+    lines = (tmp_path / 'state.xyz').read_text().splitlines()
+    thermo = np.loadtxt(tmp_path / 'thermo.out', usecols=(0, 1))
+    assert len(lines) == 8 and thermo.shape == (2, 2)
+    kb = 8.617343e-5
+    temperature = 40 * (.005 * 10.18051) ** 2 / kb if stretch else 0
+    for i in range(2):
+        state = np.loadtxt(lines[4 * i + 2:4 * i + 4], usecols=(4, 5, 6))
+        if stretch:
+            np.testing.assert_allclose(thermo[i], [temperature, kb * temperature], rtol=1e-9)
+            temperature += (300 - temperature) / 100
+            speed = np.sqrt(kb * temperature / 40) / 10.18051
+            np.testing.assert_allclose(state, [[0, speed, 0], [0, -speed, 0]], rtol=1e-12)
+        else:
+            np.testing.assert_array_equal(thermo[i], 0)
+            np.testing.assert_array_equal(state, 0)
+
+
 @pytest.mark.parametrize('fix', ['', 'fix 0 x\n'])
 def test_fixed_axis_velocity_correction_collinear_group(tmp_path, gpumd_command, fix):
     positions = [[2, 2, 2], [6, 2, 2], [10, 2, 2]]

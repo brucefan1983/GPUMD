@@ -53,6 +53,11 @@ public:
   void finalize();
 
 private:
+  struct Correction_Group {
+    int reference = -1;
+    int dof = 0;
+  };
+  std::vector<Correction_Group> correction_groups_;
   GPU_Vector<double> correction_sums_;
 
   void scale(
