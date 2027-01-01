@@ -16,6 +16,7 @@
 #pragma once
 #include "measure/action.cuh"
 #include "model/box.cuh"
+#include "model/group.cuh"
 #include "utilities/gpu_vector.cuh"
 #include <string>
 #include <vector>
@@ -64,6 +65,7 @@ private:
   int nlayers_[3];
   double bins_per_fraction_[3];
   int nchunk_ = 1;
+  bool count_fixed_ = false;
   std::vector<double> volume_fraction_;
   std::vector<double> center_fraction_;
   double thickness_sum_[3] = {};
@@ -79,7 +81,8 @@ private:
   std::vector<double> values_sum_;
   FILE* fid_ = nullptr;
 
-  void sample(const Atom& atom, const Box& box, Workspace& work, gpuStream_t stream);
+  void sample(
+    const Atom& atom, const Box& box, Workspace& work, gpuStream_t stream, Fixed_Components fixed);
   void accumulate(Workspace& work, double volume);
   void output_results();
 };

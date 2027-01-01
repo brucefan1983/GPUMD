@@ -19,7 +19,7 @@ Syntax
 Parameters
 ----------
 
-* ``force_tolerance`` sets the convergence threshold for the largest absolute atomic force component (eV/Å).
+* ``force_tolerance`` sets the convergence threshold for the largest absolute unconstrained atomic force component (eV/Å).
 * ``maximal_number_of_steps`` is a positive integer limit. SD can also stop if the step size becomes too small.
 * For FIRE, set ``box_change`` to ``1`` to relax the cell, or ``0`` (default) to keep it fixed.
   With cell relaxation, ``hydrostatic_strain`` selects general strain (``0``, default) or isotropic scaling (``1``).
@@ -56,5 +56,6 @@ Notes
 -----
 
 * Load the :ref:`potential <kw_potential>` first.
-* To hold a group fixed, use :ref:`fix <kw_fix>` before ``minimize sd``. Ordinary FIRE ignores fixed groups with either box setting.
+* Use :ref:`fix <kw_fix>` before ``minimize sd`` or ``minimize fire`` to constrain selected coordinates.
+  During cell relaxation, constrained coordinates still follow the affine deformation of the cell.
 * To relax magnetic moments, see :ref:`Spin FIRE <spin_fire_minimize>`.

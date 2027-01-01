@@ -56,7 +56,9 @@ Each complete block of samples appends one line per bin to ``compute_chunk.out``
   Each density uses the bin volume at that sample.
 * Requested values follow in command order.
   Velocities and forces are sums over all atoms in the bin across all samples divided by the accumulated atom count :math:`N_{\rm sum}`.
-  Temperature is :math:`2\sum E_{\rm k}/(3 k_{\rm B}N_{\rm sum})`, including any streaming motion.
+  Temperature is :math:`2\sum E_{\rm k}/(k_{\rm B} f_{\rm sum})`, including any streaming motion.
+  The accumulated number of free velocity components :math:`f_{\rm sum}` excludes components prescribed by ``fix`` or ``move`` at each sample.
+  A bin with no free components reports zero temperature.
   A bin empty throughout a block gives zero for these quantities.
 
 Examples

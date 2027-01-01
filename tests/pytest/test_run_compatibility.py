@@ -332,3 +332,100 @@ def test_deposition_initializes_only_the_first_subrun(tmp_path, gpumd_command):
         lines = (tmp_path / f'deposited_{index}.xyz').read_text().splitlines()
         assert int(lines[0]) == 2 + index
         assert 'vel:R:3' in lines[1]
+
+
+def test_single_free_component_with_move(tmp_path, gpumd_command):
+    (tmp_path / 'potential.txt').write_text('lj 1 Ar\n1 1 2\n')
+    (tmp_path / 'model.xyz').write_text(
+        '2\nLattice="30 0 0 0 30 0 0 0 30" pbc="T T T" '
+        'Properties=species:S:1:pos:R:3:mass:R:1:vel:R:3:group:I:1\n'
+        'Ar 2 2 2 40 .2 .3 .004 0\nAr 8 2 2 40 .2 .3 .4 1\n')
+    run = POTENTIAL + 'time_step 1\nfix 0 xy\nmove 1 .001 0 0\n'
+    run += 'ensemble nvt_bdp 300 300 100\ndump_thermo 1\nrun 1\n'
+    _assert_success(_execute(tmp_path, gpumd_command, run, {}))
+    kinetic = 20 * (10.18051 * .004) ** 2
+    thermo = np.loadtxt(tmp_path / 'thermo.out')
+    np.testing.assert_allclose(thermo[:2], [2 * kinetic / 8.617343e-5, kinetic], rtol=1e-9)
+
+
+def test_fixed_axis_dynamics_and_release(tmp_path, gpumd_command):
+    (tmp_path / 'potential.txt').write_text('lj 1 Ar\n1 1 2\n')
+    (tmp_path / 'model.xyz').write_text(
+        '2\nLattice="30 0 0 0 30 0 0 0 30" pbc="T T T" '
+        'Properties=species:S:1:pos:R:3:mass:R:1:vel:R:3:group:I:1\n'
+        'Ar 2 2 2 40 .2 .003 .004 0\nAr 3 2 2 40 -.2 .003 .004 0\n')
+    run = POTENTIAL + 'time_step 1\nfix 0\n' + NVE + 'fix 0 x\n'
+    run += 'dump_xyz 1 fixed.xyz precision double velocity force\ndump_thermo 1\nrun 1\n'
+    run += NVE + 'dump_xyz 1 free.xyz precision double velocity\nrun 1\n'
+    _assert_success(_execute(tmp_path, gpumd_command, run, {}))
+    step = np.loadtxt(tmp_path / 'fixed.xyz', skiprows=2, usecols=range(1, 8))
+    np.testing.assert_allclose(step[:, :6], [
+        [2, 2.003, 2.004, 0, .003, .004], [3, 2.003, 2.004, 0, .003, .004],
+    ], rtol=0, atol=1e-12)
+    np.testing.assert_allclose(step[:, 6], [-24, 24], rtol=1e-6)
+    kinetic = 40 * 10.18051 ** 2 * (.003 ** 2 + .004 ** 2)
+    thermo = np.loadtxt(tmp_path / 'thermo.out')
+    np.testing.assert_allclose(thermo[:2], [2 * kinetic / (4 * 8.617343e-5), kinetic], rtol=1e-9)
+    x = np.loadtxt(tmp_path / 'free.xyz', skiprows=2, usecols=1)
+    assert x[0] < 2 and x[1] > 3
+
+
+@pytest.mark.parametrize('commands,message', [
+    ('fix 0 yx\n', 'Fixed directions must be'),
+    ('fix 0\nmove 1 .001 0 0\n' + NVT, 'requires at least one free degree of freedom'),
+    ('fix 1 0 z\nensemble heat_nhc 300 100 10 0 1\n', 'must have the same fixed directions'),
+])
+def test_invalid_fixed_directions(tmp_path, gpumd_command, commands, message):
+    _write_grouped_atoms(tmp_path / 'model.xyz', [
+        'Ar 2 2 2 0 0', 'Ar 5 2 2 0 1', 'Ar 8 2 2 1 0', 'Ar 11 2 2 1 1',
+    ], 2)
+    (tmp_path / 'potential.txt').write_text('lj 1 Ar\n1 1 2\n')
+    result = _execute(tmp_path, gpumd_command, POTENTIAL + commands + 'run 1\n', {})
+    _assert_error(result, message)
+
+
+def _minimize_fixed_atoms(tmp_path, gpumd_command, rows, commands, grouping_count=1):
+    _write_grouped_atoms(tmp_path / 'model.xyz', rows, grouping_count)
+    (tmp_path / 'potential.txt').write_text('lj 1 Ar\n1 1 2\n')
+    run = POTENTIAL + commands + 'time_step 0\n' + NVE
+    run += 'dump_xyz 1 relaxed.xyz precision double\nrun 1\n'
+    _assert_success(_execute(tmp_path, gpumd_command, run, {}))
+    return np.loadtxt(tmp_path / 'relaxed.xyz', skiprows=2, usecols=(1, 2, 3))
+
+
+@pytest.mark.parametrize('minimizer,expected_y', [
+    ('sd 1e-6 1', [1.9, 2.7]),
+    ('fire 16 1', [2.0, 2.6]),
+])
+def test_fixed_axis_minimization(tmp_path, gpumd_command, minimizer, expected_y):
+    rows = ['Ar 2 2 2 0 0', 'Ar 2.8 2.6 2 1 0']
+    commands = f'fix 1 0 x\nminimize {minimizer}\n'
+    positions = _minimize_fixed_atoms(tmp_path, gpumd_command, rows, commands, 2)
+    np.testing.assert_allclose(positions[:, 0], [2, 2.8], rtol=0, atol=1e-12)
+    np.testing.assert_allclose(positions[:, 1], expected_y, rtol=0, atol=1e-12)
+
+
+def test_fire_excludes_fixed_force_from_mixing(tmp_path, gpumd_command):
+    results = []
+    for x in (11, 11.5):
+        workdir = tmp_path / str(x)
+        workdir.mkdir()
+        rows = ['Ar 2 2 2 0', 'Ar 2 3 2 0', 'Ar 10 2 2 0', f'Ar {x} 2 2 0']
+        commands = 'fix 0 x\nminimize fire 1e-6 3\n'
+        positions = _minimize_fixed_atoms(workdir, gpumd_command, rows, commands)
+        np.testing.assert_allclose(positions[2:, 0], [10, x], rtol=0, atol=1e-12)
+        assert positions[0, 1] < 2
+        results.append(positions[:2])
+    np.testing.assert_allclose(results[0], results[1], rtol=0, atol=1e-12)
+
+
+@pytest.mark.parametrize('hydrostatic', [0, 1])
+def test_fixed_group_variable_cell_fire(tmp_path, gpumd_command, hydrostatic):
+    rows = ['Ar 2 2 2 0', 'Ar 3 2 2 0', 'Ar 10 10 10 1']
+    commands = f'fix 0\nminimize fire 1e-6 1 1 {hydrostatic}\n'
+    positions = _minimize_fixed_atoms(tmp_path, gpumd_command, rows, commands)
+    header = (tmp_path / 'relaxed.xyz').read_text().splitlines()[1]
+    length = float(header.split('Lattice="')[1].split()[0])
+    assert length > 30
+    np.testing.assert_allclose(positions[:2, 0], np.array([2, 3]) * length / 30,
+                               rtol=0, atol=1e-10)

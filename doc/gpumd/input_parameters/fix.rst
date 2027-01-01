@@ -5,21 +5,22 @@
 ``fix``
 ===========
 
-Hold a group of atoms fixed during integration.
-With :ref:`deform <kw_deform>`, ``npt_ber`` or ``npt_scr``, their positions follow the affine deformation of the cell.
+Hold a group of atoms fixed along selected Cartesian axes during integration or energy minimization.
+Fixed coordinates still follow the affine deformation of the cell.
 
 Syntax
 ------
 
 ::
 
-  fix [<grouping_method>] <group_label>
+  fix [<grouping_method>] <group_label> [<axes>]
 
 Parameters
 ----------
 
 Select a group defined in :ref:`model.xyz <grouping_methods>`.
 The grouping method defaults to 0.
+Choose ``x``, ``y``, ``z``, ``xy``, ``xz``, ``yz`` or ``xyz`` (default) for ``axes``.
 
 Output
 ------
@@ -37,10 +38,16 @@ Fix group 2 using grouping method 1::
 
   fix 1 2
 
+Fix only the z coordinates of group 0::
+
+  fix 0 z
+
 Notes
 -----
 
-* To hold a group fixed during energy minimization, specify ``fix`` before :ref:`minimize sd <kw_minimize>`. Ordinary FIRE ignores this constraint.
+* For energy minimization, specify ``fix`` before :ref:`minimize sd <kw_minimize>` or ``minimize fire``.
+  To constrain only the subsequent MD run, place ``fix`` after minimization.
 * The constraint remains active until the end of the next :ref:`run <kw_run>`.
 * When used with :ref:`move <kw_move>`, the fixed and moving groups must be different and must use the same grouping method.
-* For local Langevin heat baths (``heat_lan``), keep the fixed atoms outside the heat source and sink.
+* A group that is thermostatted relative to its center of mass must contain at least two atoms with the same free directions throughout the group.
+* For group-based Langevin heat baths (``heat_lan``), the source and sink groups must each have at least one free degree of freedom.

@@ -526,9 +526,22 @@ void Integrate::parse_ensemble(
 
 void Integrate::parse_fix(const std::vector<std::string>& tokens, const std::vector<Group>& group)
 {
-  const int num_param = tokens.size();
+  const char* axes[] = {"", "x", "y", "xy", "z", "xz", "yz", "xyz"};
+  int num_param = tokens.size();
+  fixed_mask_ = 7;
+  if (num_param >= 3) {
+    int id;
+    if (num_param == 4 || !is_valid_int(tokens.back(), &id)) {
+      fixed_mask_ = 1;
+      while (fixed_mask_ <= 7 && tokens.back() != axes[fixed_mask_])
+        ++fixed_mask_;
+      if (fixed_mask_ > 7)
+        PRINT_INPUT_ERROR("Fixed directions must be x, y, z, xy, xz, yz or xyz.");
+      --num_param;
+    }
+  }
   if (num_param != 2 && num_param != 3) {
-    PRINT_INPUT_ERROR("Keyword 'fix' should have 1 or 2 parameters.");
+    PRINT_INPUT_ERROR("Expected fix [grouping_method] group_id [axes].");
   }
 
   if (group.size() < 1) {
@@ -563,7 +576,11 @@ void Integrate::parse_fix(const std::vector<std::string>& tokens, const std::vec
     PRINT_INPUT_ERROR("Fixed group ID should < number of groups.");
   }
 
-  printf("Group %d in grouping method %d will be fixed.\n", fixed_group_, fixed_grouping_method_);
+  printf(
+    "Group %d in grouping method %d will be fixed along %s.\n",
+    fixed_group_,
+    fixed_grouping_method_,
+    axes[fixed_mask_]);
 }
 
 void Integrate::parse_move(const std::vector<std::string>& tokens, const std::vector<Group>& group)

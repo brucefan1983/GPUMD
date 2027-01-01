@@ -70,6 +70,7 @@ private:
 
   std::vector<GPU_Vector<double>> sums_;
   std::vector<double> cpu_group_sum_ave_;
+  std::vector<int> temperature_dof_;
   std::vector<GPU_Vector<double>> work_;
   int number_of_scalars_ = 0;
 

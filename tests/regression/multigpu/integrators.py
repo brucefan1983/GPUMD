@@ -84,6 +84,12 @@ def verify_md(path, p, name, time, ensemble, steps):
         check_identity(frame, initial, range(initial['n']), dict(schema, group=initial['schema']['group']))
     for key in ('pos', 'vel'):
         exact(state['data'][key] == restart['data'][key], f'{path} restart {key}')
+    if name == 'migration_fixed_z':
+        frozen = [i for i, g in enumerate(initial['data']['group']) if g == 0]
+        exact(frozen and all(state['data']['vel'][3*i + 2] == 0 for i in frozen),
+              f'{name} nonzero constrained velocity')
+        dof = 3 * initial['n'] - len(frozen)
+        close(row[1], .5 * dof * 8.617343e-5 * row[0], f'{name} kinetic energy', 1e-8, 1e-8)
     if name in ('fixed_moving', 'group_method', 'wall_piston'):
         verify_motion(initial, state['data'], name, time)
     if name in ('wall_mirror', 'wall_harmonic'):
@@ -171,6 +177,8 @@ def integrators(potential):
              (GROUPS,), ('compute.out',))
     yield md('migration_heat', 'heat_lan 300 100 10 0 1', (GROUPS,), ('compute.out',),
              model=moving, steps=6, dt='.25', partitions=(2,), quick=True)
+    yield md('migration_fixed_z', actions=('fix 0 z', GROUPS), outputs=('compute.out',),
+             model=moving, steps=6, dt='.25', partitions=(2, 3))
     yield md('fixed_moving', NVT, ('fix 0', 'move 1 .0001 0 0'))
     yield md('group_method', NVT, ('fix 1 0', 'move 1 1 .0001 0 0', 'compute_cmass 1 group 1 2'),
              ('cmass.out',), model=additional_groups(bulk))
@@ -183,6 +191,7 @@ def integrators(potential):
     yield md('fire', prefix=('minimize fire 1e-6 4',))
     yield md('fire_box', prefix=('minimize fire 1e-6 3 1 0',))
     yield md('fire_hydrostatic', prefix=('minimize fire 1e-6 3 1 1',))
+    yield md('fire_fixed_xy', prefix=('fix 0 xy', 'minimize fire 1e-6 4'))
     yield md('sd_fixed', prefix=('fix 0', 'minimize sd 1e-6 2'))
     yield md('velocity_before_minimize', model=silicon(seeded=True),
              prefix=('velocity 300 seed 987', 'change_box .04 .013 .06', 'minimize fire 1e-6 2'))

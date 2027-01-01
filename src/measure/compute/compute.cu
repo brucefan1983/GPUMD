@@ -48,7 +48,14 @@ void Compute::pre_run(
   if (number_of_scalars_ == 0)
     return;
 
-  const int columns = group[grouping_method].number * number_of_scalars_;
+  const auto& selected = group[grouping_method];
+  if (compute_temperature && integrate.get_fixed_group() >= 0) {
+    const auto fixed = integrate.cpu_fixed_components(group);
+    temperature_dof_.assign(selected.number, 0);
+    for (size_t i = 0; i < selected.cpu_label.size(); ++i)
+      temperature_dof_[selected.cpu_label[i]] += DIM - fixed_dimensions(fixed(i));
+  }
+  const int columns = selected.number * number_of_scalars_;
   cpu_group_sum_ave_.resize(columns, 0.0);
   sums_.resize(local_count());
   work_.resize(local_count());
@@ -354,7 +361,10 @@ void Compute::output_results(const Group& group, const double* energy, int num_t
     for (int k = 0; k < Ng; k++) {
       double tmp = cpu_group_sum_ave_[k + offset] / output_interval;
       if (compute_temperature && n == 0) {
-        tmp /= group.cpu_size[k];
+        if (temperature_dof_.empty())
+          tmp /= group.cpu_size[k];
+        else
+          tmp = temperature_dof_[k] ? tmp * DIM / temperature_dof_[k] : 0.0;
       }
       fprintf(fid_, "%15.6e", tmp);
     }

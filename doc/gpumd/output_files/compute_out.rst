@@ -11,7 +11,9 @@ File format
 -----------
 
 Each row averages group sums over the samples in a complete block.
-For ``temperature``, GPUMD also divides by the group size, giving :math:`2\langle E_{\rm k}\rangle/(3N_{\rm group}k_{\rm B})`.
+The group temperature is :math:`2\langle E_{\rm k}\rangle/(f_{\rm group}k_{\rm B})`.
+The number of free velocity components :math:`f_{\rm group}` excludes components prescribed by ``fix`` or ``move``.
+Groups with no free components report zero temperature.
 
 For :math:`M` groups, each component occupies :math:`M` consecutive columns in ascending group ID.
 The selected quantities appear in this fixed order:
