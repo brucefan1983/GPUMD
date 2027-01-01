@@ -48,6 +48,7 @@ Notes
 * For energy minimization, specify ``fix`` before :ref:`minimize sd <kw_minimize>` or ``minimize fire``.
   To constrain only the subsequent MD run, place ``fix`` after minimization.
 * The constraint remains active until the end of the next :ref:`run <kw_run>`.
+* With lattice dynamics disabled, spin ensembles ignore ``fix`` and reject ``move`` and ``correct_velocity``.
 * When used with :ref:`move <kw_move>`, the fixed and moving groups must be different and must use the same grouping method.
 * A group that is thermostatted relative to its center of mass must contain at least two atoms with the same free directions throughout the group.
 * For group-based Langevin heat baths (``heat_lan``), the source and sink groups must each have at least one free degree of freedom.

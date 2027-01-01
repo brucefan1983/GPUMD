@@ -29,6 +29,7 @@ public:
   Spin_Ensemble(const std::vector<std::string>&, const Atom&, const std::vector<Group>&);
   ~Spin_Ensemble() override;
   bool repeats_force() const override { return !use_spin_tspin_; }
+  bool lattice_enabled() const override { return spin_lattice_enabled_; }
   double get_temperature1() const { return temperature1_; }
   double get_temperature2() const { return temperature2_; }
   void initialize_run(double, Atom&, Box&, const std::vector<Group>&) override;

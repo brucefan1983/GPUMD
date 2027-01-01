@@ -90,6 +90,7 @@ class Ensemble
 {
 public:
   virtual bool repeats_force() const { return false; }
+  virtual bool lattice_enabled() const { return true; }
   void set_force_actions(const std::vector<Action*>& actions) { force_actions_ = actions; }
   virtual double neighbor_cutoff() const { return 0.0; }
   Ensemble(void);

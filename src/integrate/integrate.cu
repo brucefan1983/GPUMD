@@ -170,6 +170,11 @@ void Integrate::project_velocity(Atom& atom, const std::vector<Group>& group) co
 
 void Integrate::initialize(double time_step, Atom& atom, Box& box, const std::vector<Group>& group)
 {
+  if (!lattice_enabled()) {
+    if (move_group_ >= 0)
+      PRINT_INPUT_ERROR("move requires lattice dynamics.");
+    fixed_group_ = -1;
+  }
   if (is_pimd(type_) && fixed_group_ >= 0) {
     PRINT_INPUT_ERROR("fix is incompatible with PIMD, RPMD, and TRPMD within a run.");
   }

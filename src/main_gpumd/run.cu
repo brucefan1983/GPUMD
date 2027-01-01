@@ -346,6 +346,8 @@ void Run::perform_a_run(const int number_of_steps)
     (type == EnsembleType::NVT_QTB || type == EnsembleType::TI_AS || type == EnsembleType::TI_RS)) {
     PRINT_INPUT_ERROR("Adaptive time stepping is not supported by NVT-QTB, TI_AS, or TI_RS.");
   }
+  if (velocity_.do_velocity_correction && !integrate_.lattice_enabled())
+    PRINT_INPUT_ERROR("correct_velocity requires lattice dynamics.");
   force_.request_neighbors(integrate_.neighbor_cutoff());
   force_.initialize_partitions(box_);
   const auto atoms = make_atom_range(atom_);

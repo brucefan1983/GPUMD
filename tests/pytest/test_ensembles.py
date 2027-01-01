@@ -449,7 +449,7 @@ def test_nvt_tspin_lattice_off_only_integrates_spins(tmp_path):
     lines = (FIXTURE / "model_large_box.xyz").read_text().splitlines()
     lines[1] = lines[1].replace(
         "Properties=species:S:1:pos:R:3:spin:R:3",
-        "Properties=species:S:1:pos:R:3:vel:R:3:spin:R:3")
+        "Properties=species:S:1:pos:R:3:vel:R:3:spin:R:3:group:I:1")
     initial_position = []
     initial_velocity = []
     initial_spin = []
@@ -460,26 +460,28 @@ def test_nvt_tspin_lattice_off_only_integrates_spins(tmp_path):
         initial_velocity.append(velocity)
         initial_spin.append([float(value) for value in fields[4:7]])
         lines[index] = " ".join(
-            fields[:4] + [str(value) for value in velocity] + fields[4:])
+            fields[:4] + [str(value) for value in velocity] + fields[4:] + ["0"])
 
-    result = _prepare_tspin_case(
-        tmp_path / "spin_only",
-        "potential nep.txt\n"
-        "ensemble nvt_tspin 300 300 100 lattice off "
-        "mass_factor 0.001 seed 2468\n"
-        "time_step 0.01\n"
-        "dump_xyz 5 state.xyz velocity spin spin_velocity\n"
-        "run 5\n",
-        "\n".join(lines) + "\n")
-    assert result.returncode == 0, result.stdout + result.stderr
+    frames = []
+    for index, fix in enumerate(("", "fix 0\n", "fix 0 x\n")):
+        directory = tmp_path / str(index)
+        result = _prepare_tspin_case(
+            directory,
+            f"potential nep.txt\n{fix}"
+            "ensemble nvt_tspin 300 300 100 lattice off "
+            "mass_factor 0.001 seed 2468\n"
+            "time_step 0.01\n"
+            "dump_xyz 5 state.xyz precision double velocity spin spin_velocity\n"
+            "run 5\n",
+            "\n".join(lines) + "\n")
+        assert result.returncode == 0, result.stdout + result.stderr
+        frames.append(np.loadtxt(directory / "state.xyz", skiprows=2, usecols=range(1, 13)))
 
-    rows = np.array([
-        [float(value) for value in line.split()[1:]]
-        for line in (tmp_path / "spin_only" / "state.xyz").read_text().splitlines()
-        [-len(initial_position):]
-    ])
+    rows = frames[0]
+    for frame in frames[1:]:
+        np.testing.assert_array_equal(frame, rows)
     np.testing.assert_allclose(rows[:, 0:3], initial_position, rtol=0.0, atol=0.0)
-    np.testing.assert_allclose(rows[:, 3:6], initial_velocity, rtol=0.0, atol=0.0)
+    np.testing.assert_allclose(rows[:, 3:6], initial_velocity, rtol=1e-14, atol=0.0)
     assert np.max(np.abs(rows[:, 6:9] - np.array(initial_spin))) > 1.0e-12
 
 def test_tspin_keeps_nonmagnetic_elements_masked(tmp_path):

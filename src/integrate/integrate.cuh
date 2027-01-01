@@ -56,6 +56,7 @@ private:
 public:
   bool has_ensemble() const;
   bool repeats_force() const { return ensemble_ && ensemble_->repeats_force(); }
+  bool lattice_enabled() const { return ensemble_->lattice_enabled(); }
   void set_force_actions(const std::vector<Action*>& actions)
   {
     if (repeats_force())
