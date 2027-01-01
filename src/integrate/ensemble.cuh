@@ -122,6 +122,8 @@ public:
   }
 
   virtual void finalize_run(const Atom&, const Box&) {}
+  void request_energy_transfer(Atom& atom);
+  virtual const double* read_energy_transferred(Atom&) { return energy_transferred; }
 
   void invalidate_thermo() { thermo_source_ = nullptr; }
   const double* read_thermo(const GPU_Vector<double>& thermo, int count, int offset);
@@ -150,6 +152,7 @@ public:
     const int number_of_atoms, const std::vector<Group>& group) const;
 
   EnsembleType type = EnsembleType::UNKNOWN;
+  bool full_thermo = true;
   int source;
   int sink;
   int fixed_group = -1;
@@ -188,6 +191,8 @@ protected:
   void parse_heat_groups(const std::vector<std::string>& tokens, const std::vector<Group>& group);
   void parse_pressure(const std::vector<std::string>& tokens, const Box& box, double final);
 
+  void prepare_langevin_energy(Atom& atom, int size, const std::vector<int>& labels);
+  double* langevin_record(const Local_Atoms& local);
   void apply_langevin_groups(
     Atom& atom,
     const Group& group,
@@ -206,6 +211,7 @@ protected:
   std::vector<GPU_Vector<double>> local_moments_;
   std::vector<GPU_Vector<double>> langevin_energy_;
   std::vector<double> langevin_totals_;
+  int langevin_offset_ = 0;
   Thermo thermo_;
 
   void initialize_baths(Atom& atom, const std::vector<int>& labels);
@@ -215,9 +221,9 @@ protected:
     const double time_step,
     const std::vector<Group>& group,
     Atom& atom,
-    const gpuStream_t stream = nullptr);
+    const gpuStream_t stream = nullptr,
+    double position_fraction = 1.0);
 
-  void velocity_verlet_v(const double time_step, const std::vector<Group>& group, Atom& atom);
   void velocity_verlet_x(const double time_step, const std::vector<Group>& group, Atom& atom);
 
   void scale_positions_npt(Atom& atom, const double* factors);

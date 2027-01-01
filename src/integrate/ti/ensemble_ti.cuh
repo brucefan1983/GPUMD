@@ -26,10 +26,22 @@
 
 double sum_ti_energy(GPU_Vector<double>* energy);
 
+inline double ti_potential_energy(
+  Ensemble& ensemble,
+  const Box& box,
+  const std::vector<Group>& group,
+  const Atom& atom,
+  GPU_Vector<double>& thermo)
+{
+  double t[2];
+  ensemble.find_thermo(box.get_volume(), group, atom, thermo, t, 2, nullptr, true);
+  return t[1];
+}
+
 class Ensemble_TI_Base : public Ensemble_LAN
 {
 protected:
-  void initialize_springs(Atom& atom, const GPU_Vector<double>& thermo, bool automatic);
+  void initialize_springs(Atom& atom, bool automatic);
   void collect_spring_constants();
   void set_spring_constants(const Atom& atom, bool zero = false);
   void add_spring_force(const Box& box, Atom& atom);
@@ -38,7 +50,6 @@ protected:
   double lambda_ = 0;
   std::map<std::string, double> spring_map_;
   std::vector<double> cpu_k_;
-  std::vector<double> thermo_cpu_;
   Atom_State<double> k_;
   Atom_State<double, true> position_0_;
 
@@ -72,13 +83,8 @@ public:
     GPU_Vector<double>& thermo,
     Force& force) override;
 
-  void find_thermo(
-    const Box& box, const std::vector<Group>& group, Atom& atom, GPU_Vector<double>& thermo);
-  void init(Atom& atom, const GPU_Vector<double>& thermo);
-
 protected:
   FILE* output_file_ = nullptr;
-  double pe_, espring_;
 
 private:
   void close_output_file(const bool print_message);

@@ -215,7 +215,7 @@ void Ensemble_NPT_QTB::compute1(
   nh_omega_dot(group, box, atom, thermo);
   nh_v_press(atom);
 
-  velocity_verlet_v(dt_, group, atom);
+  velocity_verlet(false, dt_, group, atom);
 
   propagate_box(box, atom);
 
@@ -234,7 +234,7 @@ void Ensemble_NPT_QTB::compute2(
   GPU_Vector<double>& thermo,
   Force&)
 {
-  velocity_verlet_v(dt_, group, atom);
+  velocity_verlet(false, dt_, group, atom);
 
   get_h_matrix_from_box(box);
   nh_v_press(atom);
@@ -244,5 +244,6 @@ void Ensemble_NPT_QTB::compute2(
 
   nhc_press_integrate(atom);
 
-  find_thermo(group, box, atom, thermo);
+  if (full_thermo)
+    find_thermo(group, box, atom, thermo);
 }

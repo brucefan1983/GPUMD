@@ -36,10 +36,12 @@ public:
   static bool supports_partitions(const std::vector<std::string>& tokens, double* cutoff = nullptr);
   void bind(Measure_Sample& sample);
   enum class Update { None, Position, BeforeForce, AfterForce };
-  void apply_every_step(int sample_interval = 0, Update phase = Update::AfterForce)
+  enum class Sample { Atoms, Thermo, Both, Local };
+  void apply_every_step(
+    int sample_interval = 0, Update phase = Update::AfterForce, Sample data = Sample::Atoms)
   {
     update_ = phase;
-    sample_every(sample_interval);
+    sample_every(sample_interval, data);
   }
   Update update_phase() const { return update_; }
   bool samples(int step) const
@@ -49,13 +51,19 @@ public:
   }
 
   double structure_cutoff() const { return structure_cutoff_; }
-  bool reads_thermo() const { return sample_data_ != Sample::Atoms; }
-  bool reads_atoms() const { return sample_data_ != Sample::Thermo; }
+  bool reads_thermo() const
+  {
+    return sample_data_ == Sample::Thermo || sample_data_ == Sample::Both;
+  }
+  virtual bool needs_atom_sync(int) const
+  {
+    return sample_data_ == Sample::Atoms || sample_data_ == Sample::Both;
+  }
   bool needs_unwrapped_position(int step) const
   {
     return unwrapped_interval_ > 0 && due(step, unwrapped_interval_);
   }
-  bool sync_after_end_of_step() const { return sync_after_end_of_step_; }
+  bool sync_after_end_of_step() const;
   std::string action_name = "";
 
   virtual void
@@ -110,7 +118,6 @@ protected:
   const GPU_Vector<float>& model_charge(Atom& atom, Force& force) const;
   Measure_Sample* sample_ = nullptr;
   bool sync_after_end_of_step_ = true;
-  enum class Sample { Atoms, Thermo, Both };
   void sample_every(int interval, Sample data = Sample::Atoms, int other = 0)
   {
     end_interval_ = interval;
@@ -120,7 +127,7 @@ protected:
 
   void sample_history(int interval)
   {
-    sample_every(interval);
+    sample_every(interval, Sample::Local);
     sync_after_end_of_step_ = false;
   }
 

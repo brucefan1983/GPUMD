@@ -71,8 +71,7 @@ void Ensemble_BAO::compute1(
   Atom& atom,
   GPU_Vector<double>&)
 {
-  velocity_verlet_v(time_step, group, atom);
-  velocity_verlet_x(0.5 * time_step, group, atom);
+  velocity_verlet(true, time_step, group, atom, nullptr, 0.5);
   const double c2 = sqrt((1 - c1_ * c1_) * K_B * temperature);
   local_states_.apply(atom, c1_, c2);
   velocity_verlet_x(0.5 * time_step, group, atom);
@@ -83,11 +82,10 @@ void Ensemble_BAO::compute2(
   const int,
   const int,
   const std::vector<Group>& group,
-  Box& box,
+  Box&,
   Atom& atom,
-  GPU_Vector<double>& thermo,
+  GPU_Vector<double>&,
   Force&)
 {
-  velocity_verlet_v(time_step, group, atom);
-  find_thermo(box.get_volume(), group, atom, thermo);
+  velocity_verlet(false, time_step, group, atom);
 }

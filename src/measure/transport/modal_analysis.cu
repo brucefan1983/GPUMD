@@ -475,7 +475,7 @@ void MODAL_ANALYSIS::pre_run(
   } else if (method == HNEMA_METHOD) {
     samples_per_output_ = output_interval / sample_interval;
     strcpy(output_file_position, "kappamode.out");
-    force_sum_.initialize_feedback(get_local_atoms(atom), 3);
+    force_sum_.initialize(get_local_atoms(atom), 3);
   }
 
   if (projection_.count <= 0) {

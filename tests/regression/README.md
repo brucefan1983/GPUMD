@@ -273,12 +273,16 @@ unified diff; binary mismatches identify the first differing byte. UTF-8 text
 outputs fail if they contain NaN, infinity, or an overflowing numeric token,
 including under exact-byte mode.
 
-The manifest contains narrowly scoped zero-relative-tolerance numerical
-comparisons for qNEP outputs affected by unordered single-precision GPU
-accumulation. The comparator still requires identical token counts, token
-order, and nonnumeric text, and rejects non-finite or overflowing values.
-PPPM comparisons use calibrated same-mesh absolute bounds, including separate
-BEC/DPDT bounds for `qnep_pppm_future_bec`.
+The manifest uses per-output tolerances for qNEP quantities affected by
+unordered single-precision GPU accumulation. The comparator still requires
+identical token counts, token order, and nonnumeric text, and rejects
+non-finite or overflowing values.
+
+PPPM bounds are calibrated on the same mesh. qNEP comparisons use absolute
+bounds except for `thermo.out` in `qnep_pppm_future_bec`. For that file,
+`abs(a - b) <= max(5e-7, 2e-10 * max(abs(a), abs(b)))` accounts for the scale of
+the total energy while keeping a tight bound on stress. BEC and DPDT retain
+their separate absolute bounds.
 These bounds must be checked by self-comparison on the target GPU. Other
 outputs remain byte-exact unless their manifest entry explicitly says otherwise.
 

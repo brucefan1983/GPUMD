@@ -25,6 +25,23 @@ Major contributors:
 
 using NEP_Neighbor_Error = Neighbor_Error;
 
+inline int nep_neighbor_capacity(int count)
+{
+  const int margin = std::max(4, 1 + (count - 1) / 10);
+  return count + std::min(margin, INT_MAX - count);
+}
+
+template <typename ParaMB, typename Model>
+inline void set_nep_neighbor_limits(ParaMB& paramb, const Model& model, bool verbose = false)
+{
+  paramb.MN_radial = nep_neighbor_capacity(model.max_radial);
+  paramb.MN_angular = nep_neighbor_capacity(model.max_angular);
+  if (verbose) {
+    printf("    MN_radial = %d.\n", model.max_radial);
+    printf("    MN_angular = %d.\n", model.max_angular);
+  }
+}
+
 inline void check_nep_neighbors(GPU_Vector<NEP_Neighbor_Error>& error, gpuStream_t stream = nullptr)
 {
   if (!error.size())

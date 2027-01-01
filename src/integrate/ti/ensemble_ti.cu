@@ -138,20 +138,10 @@ Ensemble_TI::Ensemble_TI(const std::vector<std::string>& tokens)
   c1_ = exp(-0.5 / temperature_coupling);
 }
 
-void Ensemble_TI::init(Atom& atom, const GPU_Vector<double>& thermo)
-{
-  printf("Opening TI output file...\n");
-  output_file_ = my_fopen("ti.csv", "w");
-  fprintf(output_file_, "pe,espring\n");
-  initialize_springs(atom, thermo, false);
-}
-
-void Ensemble_TI_Base::initialize_springs(
-  Atom& atom, const GPU_Vector<double>& thermo, bool automatic)
+void Ensemble_TI_Base::initialize_springs(Atom& atom, bool automatic)
 {
   auto atoms = get_local_atoms(atom);
   local_states_.initialize(atoms, rand());
-  thermo_cpu_.resize(thermo.size());
   k_.initialize(atoms);
   set_spring_constants(atom, automatic);
   energy_.resize(atoms.size());
@@ -180,14 +170,6 @@ void Ensemble_TI_Base::set_spring_constants(const Atom& atom, bool zero)
     }
   }
   k_.scatter(cpu_k_);
-}
-
-void Ensemble_TI::find_thermo(
-  const Box& box, const std::vector<Group>& group, Atom& atom, GPU_Vector<double>& thermo)
-{
-  Ensemble::find_thermo(box.get_volume(), group, atom, thermo, thermo_cpu_.data(), 2);
-  pe_ = thermo_cpu_[1];
-  espring_ = get_espring_sum(atom);
 }
 
 Ensemble_TI::~Ensemble_TI(void) { close_output_file(false); }
@@ -262,14 +244,12 @@ double Ensemble_TI_Base::get_espring_sum(Atom& atom)
 }
 
 void Ensemble_TI::initialize_before_first_step(
-  const double,
-  const int,
-  const std::vector<Group>&,
-  Box& box,
-  Atom& atom,
-  GPU_Vector<double>& thermo)
+  const double, const int, const std::vector<Group>&, Box& box, Atom& atom, GPU_Vector<double>&)
 {
-  init(atom, thermo);
+  printf("Opening TI output file...\n");
+  output_file_ = my_fopen("ti.csv", "w");
+  fprintf(output_file_, "pe,espring\n");
+  initialize_springs(atom, false);
   add_spring_force(box, atom);
 }
 
@@ -284,8 +264,9 @@ void Ensemble_TI::compute2(
   Force& force)
 {
   add_spring_force(box, atoms);
-  find_thermo(box, group, atoms, thermo);
-  fprintf(output_file_, "%e,%e\n", pe_ / atoms.number_of_atoms, espring_ / atoms.number_of_atoms);
+  const double pe = ti_potential_energy(*this, box, group, atoms, thermo);
+  const double espring = get_espring_sum(atoms);
+  fprintf(output_file_, "%e,%e\n", pe / atoms.number_of_atoms, espring / atoms.number_of_atoms);
 
   Ensemble_LAN::compute2(time_step, step, number_of_steps, group, box, atoms, thermo, force);
 }

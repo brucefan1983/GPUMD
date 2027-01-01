@@ -196,10 +196,7 @@ ILP_NEP::ILP_NEP(FILE* fid_ilp, FILE* fid_nep_map, int num_types, int num_atoms)
     printf("    angular cutoff = %g A.\n", parambs_[i].rc_angular);
     max_nep_rc_ = std::max(max_nep_rc_, parambs_[i].rc_radial);
 
-    printf("    MN_radial = %d.\n", model.max_radial);
-    printf("    MN_angular = %d.\n", model.max_angular);
-    parambs_[i].MN_radial = model.max_radial;
-    parambs_[i].MN_angular = model.max_angular;
+    set_nep_neighbor_limits(parambs_[i], model, true);
     max_MN_radial_ = std::max(max_MN_radial_, parambs_[i].MN_radial);
     max_MN_angular_ = std::max(max_MN_angular_, parambs_[i].MN_angular);
 

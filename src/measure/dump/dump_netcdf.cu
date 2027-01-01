@@ -92,10 +92,11 @@ const int ROW_MAJOR_COMPONENT[9] = {0, 1, 2, 3, 4, 5, 6, 7, 8};
 std::vector<std::string> DUMP_NETCDF::active_files_;
 
 template <typename T, typename S>
-static void pack_scalar(const int number_to_dump, const std::vector<S>& src, std::vector<T>& dst)
+static void pack_scalar(
+  const int number_to_dump, const std::vector<S>& src, std::vector<T>& dst, const int* ids)
 {
   for (int n = 0; n < number_to_dump; ++n) {
-    dst[n] = static_cast<T>(src[n]);
+    dst[n] = static_cast<T>(src[ids ? ids[n] : n]);
   }
 }
 
@@ -170,12 +171,13 @@ static void pack_scalar_by_precision(
   const int number_to_dump,
   const std::vector<S>& src,
   std::vector<float>& pack_float,
-  std::vector<double>& pack_double)
+  std::vector<double>& pack_double,
+  const int* ids = nullptr)
 {
   if (precision == 1) {
-    pack_scalar(number_to_dump, src, pack_float);
+    pack_scalar(number_to_dump, src, pack_float, ids);
   } else {
-    pack_scalar(number_to_dump, src, pack_double);
+    pack_scalar(number_to_dump, src, pack_double, ids);
   }
 }
 
@@ -359,6 +361,7 @@ void DUMP_NETCDF::pre_run(
   const int, const double, Integrate&, std::vector<Group>& group, Atom& atom, Box&, Force&)
 {
   sample_every(interval_);
+  sync_after_end_of_step_ = false;
   if (std::find(active_files_.begin(), active_files_.end(), filename_) != active_files_.end()) {
     PRINT_INPUT_ERROR("dump_netcdf filenames must be unique within one run.");
   }
@@ -796,9 +799,9 @@ void DUMP_NETCDF::write(
   size_t tensor_count[4] = {1, size_t(number_to_dump), 3, 3};
 
   const int* types = atom.cpu_type.data();
-  if (const int* ids = selected_ids(groups)) {
-    for (int n = 0; n < number_to_dump; ++n)
-      cpu_type_to_dump_[n] = types[ids[n]];
+  const int* ids = selected_ids(groups);
+  if (ids) {
+    pack_scalar(number_to_dump, atom.cpu_type, cpu_type_to_dump_, ids);
     types = cpu_type_to_dump_.data();
   }
   NC_CHECK(nc_put_vara_int(ncid_, type_var_, atom_start, atom_count, types));
@@ -895,11 +898,7 @@ void DUMP_NETCDF::write(
   }
   if (quantities_.has_mass_) {
     pack_scalar_by_precision(
-      precision_,
-      number_to_dump,
-      sample_->read(atom, sample_->mass, 1, group, group_id_),
-      pack_float_,
-      pack_double_);
+      precision_, number_to_dump, atom.cpu_mass, pack_float_, pack_double_, ids);
     put_packed(mass_var_, atom_start, atom_count);
   }
 

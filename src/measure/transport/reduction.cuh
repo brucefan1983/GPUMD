@@ -18,6 +18,14 @@
 #include "utilities/gpu_macro.cuh"
 #include <cstddef>
 
+template <int N>
+struct TransportSum {
+  const double* device;
+  double values[N];
+
+  __device__ double operator[](int i) const { return device ? device[i] : values[i]; }
+};
+
 void sum_components(
   size_t n,
   int components,
@@ -26,4 +34,4 @@ void sum_components(
   size_t stride = 1,
   gpuStream_t stream = nullptr);
 void remove_mean_force(
-  int n, int total, double* force, const double* sums, gpuStream_t stream = nullptr);
+  int n, int total, double* force, TransportSum<3> sums, gpuStream_t stream = nullptr);

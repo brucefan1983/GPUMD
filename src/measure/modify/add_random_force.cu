@@ -66,7 +66,7 @@ void Add_Random_Force::apply_random_force(Atom& atom)
     GPU_CHECK_KERNEL
     sum_components(n, 3, f, sums_[p].data(), 1, stream);
   }
-  share_sum(sums_, 3);
+  const auto total = sums_.feedback<3>(get_local_atoms(atom));
   for (auto view : get_local_atoms(atom)) {
     const int p = view.index;
     const int n = view.atom.number_of_atoms;
@@ -74,9 +74,9 @@ void Add_Random_Force::apply_random_force(Atom& atom)
       continue;
     const auto stream = view.stream;
     auto* f = view.atom.force_per_atom.data();
-    remove_mean_force(n, atom.number_of_atoms, f, sums_[p].data(), stream);
+    remove_mean_force(n, atom.number_of_atoms, f, total, stream);
     if (!random_force_.fields().empty())
-      remove_mean_force(n, atom.number_of_atoms, random_force_.data(p), sums_[p].data(), stream);
+      remove_mean_force(n, atom.number_of_atoms, random_force_.data(p), total, stream);
   }
 }
 
@@ -84,9 +84,7 @@ void Add_Random_Force::setup_force(
   const double, Integrate& integrate, std::vector<Group>&, Atom& atom, Box&, Force&)
 {
   curand_states_.initialize(get_local_atoms(atom), seed_);
-  sums_.resize(local_count());
-  for (auto local_atoms : get_local_atoms(atom))
-    sums_[local_atoms.index].resize(3);
+  sums_.initialize(get_local_atoms(atom), 3);
   if (integrate.repeats_force())
     random_force_.initialize(get_local_atoms(atom), 3);
   apply_random_force(atom);

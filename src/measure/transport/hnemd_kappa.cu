@@ -36,10 +36,18 @@ Major contributors:
 #define NUM_OF_HEAT_COMPONENTS 5
 
 void HNEMD::pre_run(
-  const int, const double, Integrate&, std::vector<Group>&, Atom& atom, Box&, Force&)
+  const int number_of_steps,
+  const double,
+  Integrate&,
+  std::vector<Group>&,
+  Atom& atom,
+  Box&,
+  Force&)
 {
-  heat_all.initialize_heat(get_local_atoms(atom), NUM_OF_HEAT_COMPONENTS * output_interval);
-  force_sum_.initialize_feedback(get_local_atoms(atom), 3);
+  const auto atoms = get_local_atoms(atom);
+  if (number_of_steps >= output_interval)
+    heat_all.initialize_heat(atoms, size_t(output_interval) * NUM_OF_HEAT_COMPONENTS);
+  force_sum_.initialize(atoms, 3);
 }
 
 void HNEMD::post_force(
@@ -49,7 +57,7 @@ void HNEMD::post_force(
 }
 
 void HNEMD::end_of_step(
-  const int,
+  const int number_of_steps,
   const int step,
   const double,
   Integrate& integrate,
@@ -59,11 +67,15 @@ void HNEMD::end_of_step(
   GPU_Vector<double>&,
   Force&)
 {
+  if (step >= number_of_steps - number_of_steps % output_interval) {
+    sync_after_end_of_step_ = false;
+    return;
+  }
   const int sample_step = step % output_interval;
   const bool output_flag = sample_step + 1 == output_interval;
   sync_after_end_of_step_ = !output_flag;
 
-  sample_heat(get_local_atoms(atom), heat_all, sample_step * NUM_OF_HEAT_COMPONENTS, 1);
+  sample_heat(get_local_atoms(atom), heat_all, size_t(sample_step) * NUM_OF_HEAT_COMPONENTS, 1);
 
   if (output_flag) {
     double kappa[NUM_OF_HEAT_COMPONENTS];
@@ -83,7 +95,7 @@ void HNEMD::end_of_step(
 
 HNEMD::HNEMD(const std::vector<std::string>& tokens)
 {
-  apply_every_step(1);
+  apply_every_step(1, Update::AfterForce, Sample::Local);
   parse(tokens);
   action_name = "compute_hnemd";
 }

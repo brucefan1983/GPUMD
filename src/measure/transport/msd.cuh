@@ -64,6 +64,13 @@ public:
   void parse(const std::vector<std::string>& tokens, const std::vector<Group>& groups);
 
 private:
+  bool save_due(int step) const
+  {
+    return save_output_every_ > 0 && due(step, save_output_every_) &&
+           step / sample_interval_ >= num_correlation_steps_ - 1;
+  }
+  bool needs_atom_sync(int step) const override { return save_due(step); }
+
   CorrelationHistory history_;
   int num_atoms_;
   int num_groups_;

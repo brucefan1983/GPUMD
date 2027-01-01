@@ -83,7 +83,10 @@ int Integrate::get_num_target_pressure_components() const
 
 int Integrate::get_number_of_beads() const { return number_of_beads_; }
 
-const double* Integrate::get_energy_transferred() const { return ensemble_->energy_transferred; }
+const double* Integrate::read_energy_transferred(Atom& atom)
+{
+  return ensemble_->read_energy_transferred(atom);
+}
 
 const std::vector<double>& Integrate::get_energy_transferred_n() const
 {
@@ -214,6 +217,7 @@ void Integrate::compute1(
   set_target_temperature(step, number_of_steps);
 
   ensemble.invalidate_thermo();
+  ensemble.full_thermo = false;
   if (step == 0) {
     ensemble.initialize_before_first_step(time_step, number_of_steps, group, box, atom, thermo);
   }
@@ -231,13 +235,19 @@ void Integrate::compute2(
   Box& box,
   Atom& atom,
   GPU_Vector<double>& thermo,
-  Force& force)
+  Force& force,
+  bool sample_thermo)
 {
   Ensemble& ensemble = *ensemble_;
   set_target_temperature(step, number_of_steps);
 
+  const bool last_step = step + 1 == number_of_steps;
+  if (atom.partitions)
+    atom.partitions->prepare_thermo(last_step, sample_thermo);
+  ensemble.full_thermo = sample_thermo || last_step;
+
   ensemble.compute2(time_step, step, number_of_steps, group, box, atom, thermo, force);
-  if (thermo_after_step_) {
+  if (thermo_after_step_ && ensemble.full_thermo) {
     ensemble.find_thermo(box.get_volume(), group, atom, thermo);
   }
 }
@@ -271,29 +281,29 @@ Ensemble_Entry find_ensemble(const std::string& name)
   using Entry = Ensemble_Entry;
   constexpr unsigned heat = Entry::ThermoAfterStep | Entry::EnsembleTemperature;
   static const Entry entries[] = {
-    {"nve", EnsembleType::NVE, Mode::Streams},
+    {"nve", EnsembleType::NVE, Mode::Streams, Entry::ThermoAfterStep},
     {"nvt_ber", EnsembleType::NVT_BER, Mode::ScaleAfterThermo},
     {"nvt_bdp", EnsembleType::NVT_BDP, Mode::ScaleAfterThermo},
     {"nvt_nhc", EnsembleType::NVT_NHC, Mode::ScaleAfterThermo},
-    {"nvt_lan", EnsembleType::NVT_LAN, Mode::Streams},
-    {"nvt_bao", EnsembleType::NVT_BAO, Mode::Streams},
+    {"nvt_lan", EnsembleType::NVT_LAN, Mode::Streams, Entry::ThermoAfterStep},
+    {"nvt_bao", EnsembleType::NVT_BAO, Mode::Streams, Entry::ThermoAfterStep},
     {"npt_ber", EnsembleType::NPT_BER, Mode::ScaleAfterThermo, Entry::Scale},
     {"npt_scr", EnsembleType::NPT_SCR, Mode::ScaleAfterThermo, Entry::Scale},
-    {"nvt_mttk", EnsembleType::MTTK, Mode::HostThermo},
-    {"npt_mttk", EnsembleType::MTTK, Mode::HostThermo},
-    {"nph_mttk", EnsembleType::MTTK, Mode::HostThermo},
-    {"heat_lan", EnsembleType::HEAT_LAN, Mode::HostThermo, heat},
-    {"heat_bdp", EnsembleType::HEAT_BDP, Mode::HostThermo, heat},
-    {"heat_nhc", EnsembleType::HEAT_NHC, Mode::HostThermo, heat},
-    {"heat_nhc_power", EnsembleType::HEAT_NHC_POWER, Mode::HostThermo, heat},
-    {"heat_hybrid", EnsembleType::HEAT_HYBRID, Mode::HostThermo, heat},
+    {"nvt_mttk", EnsembleType::MTTK, Mode::Streams},
+    {"npt_mttk", EnsembleType::MTTK, Mode::Streams},
+    {"nph_mttk", EnsembleType::MTTK, Mode::Streams},
+    {"heat_lan", EnsembleType::HEAT_LAN, Mode::Streams, heat},
+    {"heat_bdp", EnsembleType::HEAT_BDP, Mode::Streams, heat},
+    {"heat_nhc", EnsembleType::HEAT_NHC, Mode::Streams, heat},
+    {"heat_nhc_power", EnsembleType::HEAT_NHC_POWER, Mode::Streams, heat},
+    {"heat_hybrid", EnsembleType::HEAT_HYBRID, Mode::Streams, heat},
     {"msst", EnsembleType::MSST, Mode::Synchronized},
     {"nphug", EnsembleType::NPHUG, Mode::Synchronized},
-    {"wall_piston", EnsembleType::WALL_PISTON, Mode::HostThermo, Entry::ThermoAfterStep},
-    {"wall_harmonic", EnsembleType::WALL_HARMONIC, Mode::HostThermo, Entry::ThermoAfterStep},
+    {"wall_piston", EnsembleType::WALL_PISTON, Mode::Streams, Entry::ThermoAfterStep},
+    {"wall_harmonic", EnsembleType::WALL_HARMONIC, Mode::Streams, Entry::ThermoAfterStep},
     {"wall_mirror",
      EnsembleType::WALL_MIRROR,
-     Mode::HostThermo,
+     Mode::Streams,
      Entry::ThermoAfterStep | Entry::Mirror},
     {"ti", EnsembleType::TI, Mode::Synchronized, Entry::EnsembleTemperature},
     {"ti_spring", EnsembleType::TI_SPRING, Mode::Synchronized, Entry::EnsembleTemperature},
@@ -438,8 +448,9 @@ void Integrate::parse_ensemble(
     PRINT_INPUT_ERROR("Invalid ensemble type.");
   }
 
+  const auto mode = spin ? Mode::Synchronized : entry.mode;
   if (atom.partitions)
-    atom.partitions->configure_integration(spin ? Mode::Synchronized : entry.mode);
+    atom.partitions->configure_integration(mode);
   thermo_after_step_ = entry.has(Ensemble_Entry::ThermoAfterStep);
   if (entry.has(Ensemble_Entry::EnsembleTemperature)) {
     temperature1_ = temperature2_ = ensemble_->temperature;

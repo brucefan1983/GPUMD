@@ -263,6 +263,12 @@ void MultiGPU::update_unwrapped_position(const Box& box)
 {
   if (!unwrapped_enabled_)
     return;
+  enqueue_unwrapped_position(box);
+  synchronize();
+}
+
+void MultiGPU::enqueue_unwrapped_position(const Box& box)
+{
   for (auto local : make_atom_range(this)) {
     auto& atom = local.atom;
     const size_t size = atom.position_per_atom.size();
@@ -271,7 +277,6 @@ void MultiGPU::update_unwrapped_position(const Box& box)
     if (size)
       atom.update_unwrapped_position(box, local.stream);
   }
-  synchronize();
 }
 
 template <typename T>
@@ -893,7 +898,7 @@ void MultiGPU::prepare_thermo(bool last_step, bool sample)
 {
   if (!distributed())
     return;
-  const bool on_host = uses_partition_streams() || integration_ == Integration::HostThermo;
+  const bool on_host = uses_partition_streams();
   publish_thermo_ = !on_host || last_step;
   sample_thermo_ = on_host && sample;
 }
@@ -906,16 +911,23 @@ void MultiGPU::finish_updates(bool updated)
 
 void MultiGPU::finish_integration(const Box& box, bool read_atoms, bool unwrapped)
 {
+  const bool unwrap = unwrapped || atom_->has_spin;
   if (!distributed()) {
-    atom_->update_unwrapped_position(box);
+    if (unwrap)
+      atom_->update_unwrapped_position(box);
     return;
   }
   finish_updates();
-  if (unwrapped_enabled_ && (unwrapped || atom_->has_spin))
-    update_unwrapped_position(box);
-  else if (
-    uses_partition_streams() && read_atoms &&
-    (integration_ == Integration::ScaleAfterThermo || (!sample_thermo_ && !publish_thermo_)))
+  const bool streams = uses_partition_streams();
+  const bool expand = unwrapped_enabled_ && unwrap;
+  if (expand)
+    enqueue_unwrapped_position(box);
+
+  const bool wait_for_unwrap = expand && (atom_->has_spin || !streams);
+  const bool wait_for_atoms =
+    streams && read_atoms &&
+    (integration_ == Integration::ScaleAfterThermo || (!sample_thermo_ && !publish_thermo_));
+  if (wait_for_unwrap || wait_for_atoms)
     synchronize();
   check_box(box);
 }

@@ -19,6 +19,7 @@ Major contributors:
 ------------------------------------------------------------------------------*/
 
 #include "force/long_range/pppm_kernels.cuh"
+#include "force/single_potential.cuh"
 #include "model/box.cuh"
 #include "model/multigpu.cuh"
 #include "model/read_xyz.cuh"
@@ -261,7 +262,6 @@ void MultiGPU::configure(
       partitions_[p].device_id = partition_device(p);
     host_counts_.resize(max_partitions * partitions);
     neighbor_status_.resize(partitions);
-    changed_.resize(partitions);
     partial_sums_.resize(8 * partitions);
     thermo.resize(12, 0.0);
     CHECK(gpuStreamSynchronize(nullptr));
@@ -813,13 +813,15 @@ void MultiGPU::migrate(Box& box)
     state->migrate();
 }
 
-static __device__ void pack_ghost_values(
-  int n, int i, size_t slot, const double* position, const double* spin, double* values)
+static __device__ void
+pack_ghost_values(int n, int i, size_t slot, double3 r, const double* spin, double* values)
 {
   const size_t offset = slot * (spin ? 6 : 3);
-  for (int d = 0; d < 3; ++d) {
-    values[offset + d] = position[i + d * n];
-    if (spin)
+  values[offset] = r.x;
+  values[offset + 1] = r.y;
+  values[offset + 2] = r.z;
+  if (spin) {
+    for (int d = 0; d < 3; ++d)
       values[offset + d + 3] = spin[i + d * n];
   }
 }
@@ -838,7 +840,8 @@ static __global__ void pack_ghosts(
     const int j = order[i];
     send_index[j] = i;
     metadata[i] = make_int2(src.type[j], src.id[j]);
-    pack_ghost_values(n, j, i, src.position, src.spin, values);
+    const double3 r = {src.position[j], src.position[j + n], src.position[j + 2 * n]};
+    pack_ghost_values(n, j, i, r, src.spin, values);
   }
 }
 
@@ -853,7 +856,10 @@ static __global__ void assemble_atoms(
   double* local_spin,
   int* local_id,
   int* local_type,
-  double* local_position)
+  double* local_position,
+  double* potential,
+  double* force,
+  double* virial)
 {
   const int i = first + blockIdx.x * blockDim.x + threadIdx.x;
   if (i < end) {
@@ -868,6 +874,8 @@ static __global__ void assemble_atoms(
       if (local_spin)
         local_spin[i + d * local] = i < owned ? src.spin[i + d * owned] : values[offset + d + 3];
     }
+    if (i < owned)
+      clear_atom_properties(i, owned, potential, force, virial);
   }
 }
 
@@ -887,7 +895,10 @@ void MultiGPU::Partition::Exchange::assemble(
     part.local_spin.data(),
     rebuild ? part.local_id.data() : nullptr,
     part.local_type.data(),
-    part.local_position.data());
+    part.local_position.data(),
+    part.atom.potential_per_atom.data(),
+    part.atom.force_per_atom.data(),
+    part.atom.virial_per_atom.data());
   GPU_CHECK_KERNEL
 }
 
@@ -969,34 +980,38 @@ static void resize_local(MultiGPU::Partition& part)
   }
 }
 
-static __global__ void check_displacement_and_pack(
+static __global__ void wrap_check_and_pack(
   int n,
   Box box,
   BoxDeformation deformation,
   bool deformed,
   double limit_squared,
-  const double* __restrict__ position,
-  const double* reference,
+  double* __restrict__ position,
+  int* image,
+  const double* __restrict__ reference,
   const int* send_index,
   const double* spin,
   double* values,
-  int* changed)
+  Neighbor_Change::Flag changed)
 {
   const int i = blockIdx.x * blockDim.x + threadIdx.x;
   if (i >= n)
     return;
+  const double3 r = wrap_position(box, i, n, position, position, true, image);
+  if (!reference)
+    return;
   const size_t j = i + static_cast<size_t>(n);
   const size_t k = j + n;
-  double dx = position[i] - reference[i];
-  double dy = position[j] - reference[j];
-  double dz = position[k] - reference[k];
+  double dx = r.x - reference[i];
+  double dy = r.y - reference[j];
+  double dz = r.z - reference[k];
   if (send_index && send_index[i] >= 0)
-    pack_ghost_values(n, i, send_index[i], position, spin, values);
+    pack_ghost_values(n, i, send_index[i], r, spin, values);
   if (deformed)
     deformation.subtract(reference[i], reference[j], reference[k], dx, dy, dz);
   apply_mic(box, dx, dy, dz);
   if (!(dx * dx + dy * dy + dz * dz < limit_squared))
-    atomicExch(changed, 1);
+    changed.set();
 }
 
 bool MultiGPU::same_periodicity(const Box& box) const
@@ -1005,19 +1020,20 @@ bool MultiGPU::same_periodicity(const Box& box) const
          box.pbc_z == box_at_build_.pbc_z;
 }
 
-bool MultiGPU::needs_rebuild(const Box& box)
+bool MultiGPU::prepare_positions(const Box& box, bool update_image)
 {
-  if (!partitions_valid_ || !same_periodicity(box))
-    return true;
-  const bool deformed = !std::equal(box.cpu_h, box.cpu_h + 9, box_at_build_.cpu_h);
   BoxDeformation deformation{};
-  double limit =
-    deformed
-      ? deformation.displacement_limit(box, box_at_build_, rc_ + NEIGHBOR_SKIN, NEIGHBOR_SKIN)
-      : 0.5 * NEIGHBOR_SKIN;
-  limit = neighbor_displacement_limit(limit, box, box_at_build_);
-  if (!(limit > 0.0))
-    return true;
+  bool deformed = false;
+  double limit = 0.0;
+  if (partitions_valid_ && same_periodicity(box)) {
+    deformed = !std::equal(box.cpu_h, box.cpu_h + 9, box_at_build_.cpu_h);
+    limit =
+      deformed
+        ? deformation.displacement_limit(box, box_at_build_, rc_ + NEIGHBOR_SKIN, NEIGHBOR_SKIN)
+        : 0.5 * NEIGHBOR_SKIN;
+    limit = neighbor_displacement_limit(limit, box, box_at_build_);
+  }
+  const bool check = limit > 0.0;
 
   for (int p = 0; p < number_of_partitions_; ++p) {
     auto& part = partitions_[p];
@@ -1027,27 +1043,29 @@ bool MultiGPU::needs_rebuild(const Box& box)
       continue;
     gpu_detail::Device_Guard guard(part.device_id);
     const auto stream = part.stream.get();
-    check_displacement_and_pack<<<(n - 1) / 128 + 1, 128, 0, stream>>>(
+    wrap_check_and_pack<<<(n - 1) / 128 + 1, 128, 0, stream>>>(
       n,
       box,
       deformation,
       deformed,
       limit * limit,
       part.atom.position_per_atom.data(),
-      data.reference.data(),
+      update_image ? part.atom.position_image.data() : nullptr,
+      check ? data.reference.data() : nullptr,
       data.starts[4] ? data.bucket.data() : nullptr,
       part.atom.spin_per_atom.data(),
       data.send_values.data(),
-      data.changed.data());
+      data.changed.flag());
     GPU_CHECK_KERNEL
-    data.changed.copy_to_host_async(changed_.data() + p, stream);
   }
+  if (!check)
+    return true;
   bool rebuild = false;
   for (int p = 0; p < number_of_partitions_; ++p) {
     if (!partitions_[p].atom.number_of_atoms)
       continue;
     partitions_[p].synchronize_stream(p);
-    rebuild |= changed_[p] != 0;
+    rebuild |= partitions_[p].exchange.changed.value() != 0;
   }
   return rebuild;
 }
@@ -1056,6 +1074,8 @@ void MultiGPU::wait_for_ghost_reads()
 {
   for (int p = 0; p < number_of_partitions_; ++p) {
     const auto& part = partitions_[p];
+    if (integration_ == Integration::ScaleAfterThermo && part.atom.number_of_atoms)
+      continue;
     for (const auto& block : part.exchange.ghosts) {
       if (!block.first)
         continue;
@@ -1068,10 +1088,10 @@ void MultiGPU::wait_for_ghost_reads()
   }
 }
 
-bool MultiGPU::update_partitions(Box& box)
+bool MultiGPU::update_partitions(Box& box, bool update_image)
 {
   const int count = number_of_partitions_;
-  const bool rebuild = needs_rebuild(box);
+  const bool rebuild = prepare_positions(box, update_image);
   const size_t width = atom_->has_spin ? 6 : 3;
   if (rebuild) {
     migrate(box);
@@ -1155,9 +1175,8 @@ bool MultiGPU::update_partitions(Box& box)
     if (rebuild && n) {
       MultiGPU::resize_field(data.reference, part.atom.position_per_atom.size());
       data.reference.copy_from_device_async(part.atom.position_per_atom.data(), local.stream);
-      if (!data.changed.size())
-        data.changed.resize(1);
-      data.changed.fill_async(0, local.stream);
+      data.changed.reset_host();
+      data.changed.device.fill_async(0, local.stream);
     }
   }
   if (rebuild) {

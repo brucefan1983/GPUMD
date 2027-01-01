@@ -47,7 +47,7 @@ struct BinAxes {
 }
 
 static __global__ void
-gpu_assign_bins(int N, const double* position, int dim, BinAxes grid, int* ichunk)
+gpu_assign_bins(int N, const double* position, int dim, BinAxes grid, int* ichunk, int* count)
 {
   int n = blockIdx.x * blockDim.x + threadIdx.x;
   if (n >= N)
@@ -63,17 +63,9 @@ gpu_assign_bins(int N, const double* position, int dim, BinAxes grid, int* ichun
     double bin = fmin(fmax(s * axis.bins_per_fraction, 0.0), axis.num_bins - 1.0);
     chunk = chunk * axis.num_bins + static_cast<int>(bin);
   }
-  ichunk[n] = chunk;
-}
-
-static __global__ void gpu_count_per_chunk(int N, const int* ichunk, int nchunk, int* count)
-{
-  int n = blockIdx.x * blockDim.x + threadIdx.x;
-  if (n < N) {
-    int c = ichunk[n];
-    if (c >= 0 && c < nchunk)
-      atomicAdd(&count[c], 1);
-  }
+  if (ichunk)
+    ichunk[n] = chunk;
+  atomicAdd(&count[chunk], 1);
 }
 
 static __global__ void gpu_sum_scalar_per_chunk(
@@ -198,10 +190,12 @@ void ComputeChunk::pre_run(
   const int, const double, Integrate&, std::vector<Group>&, Atom&, Box&, Force&)
 {
   sample_every(sample_interval_);
+  sync_after_end_of_step_ = false;
   const size_t nvalues = nchunk_ * quantities_.size();
   work_.resize(local_count());
   cpu_count_.resize(nchunk_);
-  cpu_values_.resize(nvalues);
+  if (quantities_.size() != 1 || quantities_.front() != NumberDensity)
+    cpu_values_.resize(nvalues);
   count_sum_.assign(nchunk_, 0);
   values_sum_.assign(nvalues, 0.0);
 
@@ -262,7 +256,7 @@ void ComputeChunk::sample(const Atom& atom, const Box& box, Workspace& work, gpu
     work.count.resize(nchunk_);
     work.values.resize(cpu_values_.size());
   }
-  if (work.chunk.size() < static_cast<size_t>(atom.number_of_atoms)) {
+  if (!cpu_values_.empty() && work.chunk.size() < static_cast<size_t>(atom.number_of_atoms)) {
     work.chunk.resize(atom.number_of_atoms);
   }
   const int N = atom.number_of_atoms;
@@ -277,14 +271,11 @@ void ComputeChunk::sample(const Atom& atom, const Box& box, Workspace& work, gpu
     grid.axes[d].bins_per_fraction = bins_per_fraction_[d];
     grid.axes[d].num_bins = nlayers_[d];
   }
-  gpu_assign_bins<<<grid_size, block_size, 0, stream>>>(
-    N, atom.position_per_atom.data(), dim_, grid, work.chunk.data());
-  GPU_CHECK_KERNEL
   work.count.fill_async(0, stream);
-  work.values.fill_async(0.0, stream);
-  gpu_count_per_chunk<<<grid_size, block_size, 0, stream>>>(
-    N, work.chunk.data(), nchunk_, work.count.data());
+  gpu_assign_bins<<<grid_size, block_size, 0, stream>>>(
+    N, atom.position_per_atom.data(), dim_, grid, work.chunk.data(), work.count.data());
   GPU_CHECK_KERNEL
+  work.values.fill_async(0.0, stream);
 
   const int nvalues = quantities_.size();
   const double* mass = atom.mass.data();
@@ -329,10 +320,8 @@ void ComputeChunk::accumulate(Workspace& work, double volume)
     const double bin_volume = volume * volume_fraction_[c];
     for (int q = 0; q < nvalues; ++q) {
       const int i = c * nvalues + q;
-      double value = cpu_values_[i];
-      if (quantities_[q] == NumberDensity)
-        value = cpu_count_[c] / bin_volume;
-      else if (quantities_[q] == MassDensity)
+      double value = quantities_[q] == NumberDensity ? cpu_count_[c] / bin_volume : cpu_values_[i];
+      if (quantities_[q] == MassDensity)
         value /= bin_volume;
       values_sum_[i] += value;
     }

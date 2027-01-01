@@ -354,11 +354,13 @@ void Run::perform_a_run(const int number_of_steps)
   measure_.pre_run(
     number_of_steps, time_step_, adaptive_time_step, integrate_, group_, atom_, box_, force_);
 
+  const bool unwrap_after_force = atom_.has_spin || measure_.needs_unwrapped_after_force();
   compute_force();
-  atoms.update_unwrapped_position(box_);
+  if (unwrap_after_force)
+    atoms.update_unwrapped_position(box_);
   measure_.setup_force(time_step_, integrate_, group_, atom_, box_, force_);
 
-  const auto evaluation = force_.step_evaluation(type == EnsembleType::NVE, measure_.has_updates());
+  const auto evaluation = force_.step_evaluation();
   const double initial_time_step = time_step_;
   const int progress_interval = std::max(1, number_of_steps / 10);
   if (adaptive_time_step && max_v2_.empty()) {
@@ -397,19 +399,19 @@ void Run::perform_a_run(const int number_of_steps)
     measure_.pre_force(number_of_steps, step, time_step_, integrate_, group_, atom_, box_, force_);
     add_elapsed_time(start, measurement_time);
 
-    compute_force(sample.atoms ? Force::Evaluation::Step : evaluation);
+    compute_force(evaluation);
     add_elapsed_time(start, force_time);
 
-    atoms.finish_force(box_);
+    if (unwrap_after_force)
+      atoms.update_unwrapped_position(box_);
     add_elapsed_time(start, integration_time);
 
     measure_.post_force(step, time_step_, integrate_, group_, atom_, box_, force_);
     add_elapsed_time(start, measurement_time);
 
-    if (multi)
-      multi->prepare_thermo(step + 1 == number_of_steps, sample.thermo);
-    integrate_.compute2(time_step_, step, number_of_steps, group_, box_, atom_, thermo_, force_);
-    multigpu_.finish_integration(box_, sample.atoms, sample.unwrapped);
+    integrate_.compute2(
+      time_step_, step, number_of_steps, group_, box_, atom_, thermo_, force_, sample.thermo);
+    multigpu_.finish_integration(box_, sample.sync_atoms, sample.unwrapped);
     add_elapsed_time(start, integration_time);
 
     measure_.end_of_step(

@@ -16,7 +16,7 @@
 #pragma once
 
 #include "model/local_atoms.cuh"
-#include "utilities/gpu_pinned_vector.cuh"
+#include "reduction.cuh"
 #include "utilities/gpu_stream.cuh"
 #include <algorithm>
 
@@ -43,13 +43,6 @@ public:
       if (heat.size() < size)
         heat.resize(size);
     }
-  }
-
-  void initialize_feedback(const Local_Atom_Range& atoms, size_t components)
-  {
-    initialize(atoms, components);
-    if (atoms.size() > 1)
-      feedback_.resize(components);
   }
 
   int count() const { return local_.size(); }
@@ -82,14 +75,15 @@ public:
         result[d] += total_[i + d];
   }
 
-  void sum_to_all(const Local_Atom_Range& atoms)
+  template <int N>
+  TransportSum<N> feedback(const Local_Atom_Range& atoms) const
   {
+    TransportSum<N> sum = {};
     if (count() == 1)
-      return;
-    atoms.reduce_sum(local_.data(), feedback_.data(), feedback_.size());
-    for (auto local_atoms : atoms)
-      if (local_atoms.atom.number_of_atoms)
-        local_[local_atoms.index].copy_from_host_async(feedback_.data(), local_atoms.stream);
+      sum.device = local_[0].data();
+    else
+      atoms.reduce_sum(local_.data(), sum.values, N);
+    return sum;
   }
 
   double* merge()
@@ -104,5 +98,4 @@ public:
 private:
   std::vector<GPU_Vector<double>> local_;
   std::vector<double> total_, partial_;
-  GPU_Pinned_Vector<double> feedback_;
 };

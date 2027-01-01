@@ -95,9 +95,10 @@ public:
   enum class Result { Host, Root, All };
   void reduce_locals(
     GPU_Vector<double>* partial, std::vector<double>& values, size_t width, Result result);
-  enum class Integration { Single, Synchronized, HostThermo, Streams, ScaleAfterThermo };
+  enum class Integration { Single, Synchronized, Streams, ScaleAfterThermo };
   static bool supports_ensemble(const std::string& name, bool& scale, bool& mirror);
   void configure_integration(Integration mode);
+  bool uses_partition_streams() const;
   void prepare_thermo(bool last_step = false, bool sample = false);
   void finish_updates(bool updated = true);
   void change_box(const Box& box, const double deformation_matrix[3][3]);
@@ -157,7 +158,7 @@ public:
   template <typename T>
   void scatter(
     GPU_Vector<T> Atom::* field, const std::vector<T>& values, GPU_Vector<T>* target = nullptr);
-  bool update_partitions(Box& box);
+  bool update_partitions(Box& box, bool update_image);
   double structure_cutoff = 0;
   double cutoff() const { return rc_; }
   void exchange_inner(float* const* field, size_t width = 1);
@@ -195,13 +196,13 @@ public:
   };
 
 private:
+  void enqueue_unwrapped_position(const Box& box);
   void order_partition_streams(const State_Route* routes);
   void pack_state(int p, const void* field, size_t size, size_t bytes, size_t planes);
   void transfer_state(
     const State_Route* route, size_t bytes, void* const* target = nullptr, size_t planes = 1);
   std::vector<signed char> index_atoms(int* local = nullptr);
   bool same_periodicity(const Box& box) const;
-  bool uses_partition_streams() const;
   Integration integration_ = Integration::Single;
   bool publish_thermo_ = true;
   bool sample_thermo_ = false;
@@ -218,7 +219,6 @@ private:
   double rc_ = 0.0;
   Box box_at_build_{};
   bool partitions_valid_ = false;
-  GPU_Pinned_Vector<int> changed_;
   GPU_Pinned_Vector<int> host_counts_;
   GPU_Pinned_Vector<int> neighbor_status_;
   GPU_Vector<double> local_thermo_[max_partitions];
@@ -233,7 +233,7 @@ private:
   void stage_ghosts(size_t width);
   void transfer_to_current(
     int from, int to, const void* src, void* dst, size_t bytes, const GPU_Stream& stream);
-  bool needs_rebuild(const Box& box);
+  bool prepare_positions(const Box& box, bool update_image);
   void migrate(Box& box);
   void classify(const Box& box, bool ghosts);
   void build_neighbors(Box& box);
@@ -298,11 +298,6 @@ public:
   int size() const { return multi_ ? multi_->number_of_partitions() : 1; }
   void gather(GPU_Vector<double> Atom::* field, std::vector<double>& values) const;
   void scatter(GPU_Vector<double> Atom::* field, const std::vector<double>& values) const;
-  void finish_force(const Box& box) const
-  {
-    if (!multi_ || global_.has_spin)
-      update_unwrapped_position(box);
-  }
   void scale_positions(
     int components,
     const double* factors,

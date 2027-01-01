@@ -475,27 +475,31 @@ void Ensemble_MTTK::couple()
     p_current_[0][0] = p_current_[2][2] = (xx + zz) / 2;
 }
 
-void Ensemble_MTTK::find_current_pressure(
+double Ensemble_MTTK::find_pressure_and_energy(
   const std::vector<Group>& group, const Box& box, const Atom& atom, GPU_Vector<double>& thermo)
 {
   double t[8];
-  find_thermo(group, box, atom, thermo, t, 8);
+  const bool shear = p_flag_[0][1] || p_flag_[0][2] || p_flag_[1][2];
+  find_thermo(group, box, atom, thermo, t, shear ? 8 : 5);
   if (use_thermostat_)
     t_current = t[0];
   p_current_[0][0] = t[2];
   p_current_[1][1] = t[3];
   p_current_[2][2] = t[4];
-  p_current_[0][1] = p_current_[1][0] = t[5];
-  p_current_[0][2] = p_current_[2][0] = t[6];
-  p_current_[1][2] = p_current_[2][1] = t[7];
+  if (shear) {
+    p_current_[0][1] = p_current_[1][0] = t[5];
+    p_current_[0][2] = p_current_[2][0] = t[6];
+    p_current_[1][2] = p_current_[2][1] = t[7];
+  }
   if (couple_type_ != NONE)
     couple();
+  return t[1];
 }
 
 void Ensemble_MTTK::nh_omega_dot(
   const std::vector<Group>& group, const Box& box, const Atom& atom, GPU_Vector<double>& thermo)
 {
-  find_current_pressure(group, box, atom, thermo);
+  find_pressure_and_energy(group, box, atom, thermo);
   double f_omega, V;
   V = box.get_volume();
   if (non_hydrostatic_)
@@ -515,7 +519,6 @@ void Ensemble_MTTK::nh_omega_dot(
 
 void Ensemble_MTTK::propagate_box(Box& box, Atom& atom)
 {
-  box.get_inverse();
   get_h_matrix_from_box(box);
   std::copy(&h_[0][0], &h_[0][0] + 9, &h_old_[0][0]);
   std::copy(&h_inv_[0][0], &h_inv_[0][0] + 9, &h_old_inv_[0][0]);
@@ -924,7 +927,12 @@ void Ensemble_MTTK::compute1(
     nh_v_press(atom);
   }
 
-  velocity_verlet_v(dt_, group, atom);
+  if (!use_barostat_ && fixed_group == -1) {
+    velocity_verlet(true, dt_, group, atom);
+    return;
+  }
+
+  velocity_verlet(false, dt_, group, atom);
 
   if (use_barostat_)
     propagate_box(box, atom);
@@ -945,15 +953,13 @@ void Ensemble_MTTK::compute2(
   GPU_Vector<double>& thermo,
   Force&)
 {
-  velocity_verlet_v(dt_, group, atom);
+  velocity_verlet(false, dt_, group, atom);
 
   if (use_barostat_) {
     get_h_matrix_from_box(box);
     nh_v_press(atom);
-  }
-
-  if (use_barostat_)
     nh_omega_dot(group, box, atom, thermo);
+  }
 
   if (use_thermostat_) {
     if (use_barostat_)
@@ -964,5 +970,6 @@ void Ensemble_MTTK::compute2(
   if (use_barostat_)
     nhc_press_integrate(atom);
 
-  find_thermo(group, box, atom, thermo);
+  if (full_thermo)
+    find_thermo(group, box, atom, thermo);
 }

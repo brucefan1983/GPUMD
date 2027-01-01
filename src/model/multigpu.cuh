@@ -56,7 +56,7 @@ struct MultiGPU::Partition {
     bool stage[2] = {};
     GPU_Exclusive_Scan scan;
     GPU_Vector<double> reference;
-    GPU_Vector<int> changed;
+    Neighbor_Change changed;
     GPU_Vector<int> count;
     GPU_Vector<int> bucket;
     GPU_Vector<int> index;

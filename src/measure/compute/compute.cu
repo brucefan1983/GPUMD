@@ -32,9 +32,17 @@ Major contributors:
 #define DIM 3
 
 void Compute::pre_run(
-  const int, const double, Integrate&, std::vector<Group>& group, Atom&, Box&, Force&)
+  const int steps,
+  const double,
+  Integrate& integrate,
+  std::vector<Group>& group,
+  Atom& atom,
+  Box&,
+  Force&)
 {
-  sample_every(sample_interval);
+  sample_every(sample_interval, Sample::Local);
+  if (compute_temperature && steps / sample_interval >= output_interval)
+    integrate.request_energy_transfer(atom);
   number_of_scalars_ = compute_temperature + compute_potential + 9 * compute_virial +
                        3 * (compute_force + compute_jp + compute_jk + compute_momentum);
   if (number_of_scalars_ == 0)
@@ -328,7 +336,7 @@ void Compute::end_of_step(
       const auto& energy = integrate.get_energy_transferred_n();
       output_results(selected, energy.data(), energy.size());
     } else {
-      output_results(selected, integrate.get_energy_transferred(), 2);
+      output_results(selected, integrate.read_energy_transferred(atom), 2);
     }
     std::fill(cpu_group_sum_ave_.begin(), cpu_group_sum_ave_.end(), 0.0);
   }

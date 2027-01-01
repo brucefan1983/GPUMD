@@ -35,6 +35,14 @@ void Action::bind(Measure_Sample& sample)
 
 bool Action::distributed() const { return sample_ && sample_->multigpu(); }
 
+bool Action::sync_after_end_of_step() const
+{
+  if (
+    sample_data_ == Sample::Local && distributed() && sample_->multigpu()->uses_partition_streams())
+    return false;
+  return sync_after_end_of_step_;
+}
+
 int Action::local_count() const
 {
   return distributed() ? sample_->multigpu()->number_of_partitions() : 1;

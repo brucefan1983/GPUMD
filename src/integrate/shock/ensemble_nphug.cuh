@@ -28,7 +28,6 @@ public:
   bool p0_given = false;
   bool v0_given = false;
   bool e0_given = false;
-  double thermo_info[8];
   int uniaxial_compress;
   double dhugo;
 

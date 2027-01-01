@@ -37,16 +37,19 @@ Major contributors:
 #define NUM_OF_HEAT_COMPONENTS 3
 
 void HNEMDEC::pre_run(
-  const int, const double, Integrate& integrate, std::vector<Group>&, Atom& atom, Box&, Force&)
+  const int number_of_steps,
+  const double,
+  Integrate& integrate,
+  std::vector<Group>&,
+  Atom& atom,
+  Box&,
+  Force&)
 {
   number_of_types = atom.type_symbols.size();
   if (compute > number_of_types) {
     PRINT_INPUT_ERROR("compute for HNEMDEC should be an integer between 0 and number_of_types.\n");
   }
 
-  NUM_OF_DIFFUSION_COMPONENTS = 3 * number_of_types;
-  onsager_.resize(NUM_OF_HEAT_COMPONENTS + NUM_OF_DIFFUSION_COMPONENTS);
-  currents_.initialize_heat(get_local_atoms(atom), onsager_.size() * output_interval);
   const int N = atom.number_of_atoms;
   cpu_mass_type.assign(number_of_types, 0.0);
 
@@ -62,12 +65,18 @@ void HNEMDEC::pre_run(
   if (find_mass_type != number_of_types) {
     PRINT_INPUT_ERROR("mass type and element type do not match.\n");
   }
-  mass_type.initialize(get_local_atoms(atom), number_of_types, cpu_mass_type.data());
+  const auto atoms = get_local_atoms(atom);
+  if (number_of_steps >= output_interval) {
+    NUM_OF_DIFFUSION_COMPONENTS = 3 * number_of_types;
+    onsager_.resize(NUM_OF_HEAT_COMPONENTS + NUM_OF_DIFFUSION_COMPONENTS);
+    currents_.initialize_heat(atoms, onsager_.size() * output_interval);
+    mass_type.initialize(atoms, number_of_types, cpu_mass_type.data());
+  }
 
   if (compute == 0) {
     std::vector<double> cpu_coefficient(number_of_types * 2);
-    tensor_per_atom_.resize(currents_.count());
-    tensor_sum_.initialize_feedback(get_local_atoms(atom), 9);
+    tensor_per_atom_.resize(atoms.size());
+    tensor_sum_.initialize(atoms, 9);
 
     const double temperature = integrate.get_temperature1();
     for (int i = 0; i < number_of_types; i++) {
@@ -75,7 +84,7 @@ void HNEMDEC::pre_run(
       cpu_coefficient[i * 2] = (c_hv - 1) / N;
       cpu_coefficient[i * 2 + 1] = K_B * temperature * c_hv;
     }
-    coefficient_.initialize(get_local_atoms(atom), cpu_coefficient.size(), cpu_coefficient.data());
+    coefficient_.initialize(atoms, cpu_coefficient.size(), cpu_coefficient.data());
     FACTOR = 1.0;
   } else {
     const int element_index = compute - 1;
@@ -101,7 +110,7 @@ void HNEMDEC::pre_run(
       }
     }
 
-    coefficient_.initialize(get_local_atoms(atom), cpu_coefficient.size(), cpu_coefficient.data());
+    coefficient_.initialize(atoms, cpu_coefficient.size(), cpu_coefficient.data());
 
     FACTOR = N * (1.0 / partial_mass + 1.0 / element_mass);
     FACTOR = 1.0 / FACTOR;
@@ -162,7 +171,7 @@ static __global__ void gpu_add_heat_flow_driving_force(
   double* g_szx,
   double* g_szy,
   double* g_szz,
-  double* g_tensor_tot,
+  TransportSum<9> g_tensor_tot,
   double* g_fx,
   double* g_fy,
   double* g_fz)
@@ -250,6 +259,7 @@ static __global__ void gpu_sum_heat_and_diffusion(
 void HNEMDEC::post_force(
   const int, const double, Integrate&, std::vector<Group>&, Atom& atom, Box&, Force&)
 {
+  TransportSum<9> total = {};
   if (compute == 0) {
     for (const auto& local_atoms : get_local_atoms(atom)) {
       const int p = local_atoms.index;
@@ -282,7 +292,7 @@ void HNEMDEC::post_force(
 
       sum_components(N, 9, tensor.data(), tensor_sum_[p].data(), 1, local_atoms.stream);
     }
-    tensor_sum_.sum_to_all(get_local_atoms(atom));
+    total = tensor_sum_.feedback<9>(get_local_atoms(atom));
   }
 
   for (const auto& local_atoms : get_local_atoms(atom)) {
@@ -309,7 +319,7 @@ void HNEMDEC::post_force(
         tensor.data() + 7 * N,
         tensor.data() + 8 * N,
         tensor.data() + 2 * N,
-        tensor_sum_[p].data(),
+        total,
         atom_data.force_per_atom.data(),
         atom_data.force_per_atom.data() + N,
         atom_data.force_per_atom.data() + 2 * N);
@@ -331,7 +341,7 @@ void HNEMDEC::post_force(
 }
 
 void HNEMDEC::end_of_step(
-  const int,
+  const int number_of_steps,
   const int step,
   const double,
   Integrate& integrate,
@@ -341,6 +351,10 @@ void HNEMDEC::end_of_step(
   GPU_Vector<double>&,
   Force&)
 {
+  if (step >= number_of_steps - number_of_steps % output_interval) {
+    sync_after_end_of_step_ = false;
+    return;
+  }
   const int sample_step = step % output_interval;
   const bool output_flag = sample_step + 1 == output_interval;
   sync_after_end_of_step_ = !output_flag;
@@ -402,7 +416,7 @@ void HNEMDEC::end_of_step(
 
 HNEMDEC::HNEMDEC(const std::vector<std::string>& tokens)
 {
-  apply_every_step(1);
+  apply_every_step(1, Update::AfterForce, Sample::Local);
   parse(tokens);
   action_name = "compute_hnemdec";
 }

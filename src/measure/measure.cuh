@@ -33,11 +33,18 @@ class Measure
 {
 public:
   struct Step {
-    bool atoms = false;
+    bool sync_atoms = false;
     bool thermo = false;
     bool unwrapped = false;
   };
   Step plan(int step);
+  bool needs_unwrapped_after_force() const
+  {
+    for (const auto* action : after_force_)
+      if (action->action_name == "add_spring")
+        return true;
+    return false;
+  }
   bool has_updates() const
   {
     return !positions_.empty() || !before_force_.empty() || !after_force_.empty();

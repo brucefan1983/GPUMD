@@ -180,6 +180,7 @@ bool XYZ_Output::snapshot()
     saved_indices_.resize((1 + groups_.size()) * rows_);
     saved_values_.resize(columns_.size() * rows_);
   } catch (const std::bad_alloc&) {
+    async_ = false;
     return false;
   }
   symbols_ = &saved_symbols_;
@@ -239,8 +240,7 @@ void XYZ_Output::wait()
 void XYZ_Output::submit(FILE* file)
 {
   const int threads = thread_count();
-  const size_t bytes = sizeof(int) * (1 + groups_.size()) + sizeof(double) * columns_.size();
-  if (threads == 1 || !async_ || size_t(rows_) > (128 * 1024 * 1024) / bytes || !snapshot()) {
+  if (threads == 1 || !async_ || !snapshot()) {
     write(file);
     return;
   }

@@ -44,8 +44,7 @@ void NEP_Measurement_Parameters::initialize(const NEP_Model_File& model)
       rc_radial_max = rc_radial[n];
     }
   }
-  MN_radial = model.max_radial;
-  MN_angular = model.max_angular;
+  set_nep_neighbor_limits(*this, model);
 
   n_max_radial = model.n_max_radial;
   smooth_cutoff = model.smooth_cutoff;

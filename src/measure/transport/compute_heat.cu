@@ -168,7 +168,7 @@ void compute_heat(
   GPU_CHECK_KERNEL
 }
 
-void sample_heat(const Local_Atom_Range& atoms, TransportBuffer& heat, int offset, int stride)
+void sample_heat(const Local_Atom_Range& atoms, TransportBuffer& heat, size_t offset, int stride)
 {
   for (const auto& local_atoms : atoms) {
     auto& atom_data = local_atoms.atom;

@@ -249,7 +249,7 @@ void Ensemble::initialize_baths(Atom& atom, const std::vector<int>& labels)
 }
 
 static __global__ void gpu_velocity_verlet(
-  bool first_step,
+  double position_step,
   int n,
   double time_step,
   const double* mass,
@@ -267,10 +267,10 @@ static __global__ void gpu_velocity_verlet(
     velocity[i] = vx;
     velocity[i + n] = vy;
     velocity[i + 2 * n] = vz;
-    if (first_step) {
-      position[i] += vx * time_step;
-      position[i + n] += vy * time_step;
-      position[i + 2 * n] += vz * time_step;
+    if (position) {
+      position[i] += vx * position_step;
+      position[i + n] += vy * position_step;
+      position[i + 2 * n] += vz * position_step;
     }
   }
 }
@@ -283,10 +283,17 @@ void velocity_verlet_free(
   GPU_Vector<double>& position,
   GPU_Vector<double>& velocity,
   const GPU_Vector<double>& force,
-  gpuStream_t stream)
+  gpuStream_t stream,
+  double position_fraction)
 {
   gpu_velocity_verlet<<<(n - 1) / 128 + 1, 128, 0, stream>>>(
-    first_step, n, time_step, mass.data(), position.data(), velocity.data(), force.data());
+    time_step * position_fraction,
+    n,
+    time_step,
+    mass.data(),
+    first_step ? position.data() : nullptr,
+    velocity.data(),
+    force.data());
   GPU_CHECK_KERNEL
 }
 
@@ -300,6 +307,7 @@ static __global__ void gpu_velocity_verlet_groups(
   const double move_velocity_z,
   const int* group_id,
   const double g_time_step,
+  const double position_step,
   const double* g_mass,
   double* g_x,
   double* g_y,
@@ -343,9 +351,9 @@ static __global__ void gpu_velocity_verlet_groups(
     }
 
     if (is_step1) {
-      g_x[i] += vx * time_step;
-      g_y[i] += vy * time_step;
-      g_z[i] += vz * time_step;
+      g_x[i] += vx * position_step;
+      g_y[i] += vy * position_step;
+      g_z[i] += vz * position_step;
     }
   }
 }
@@ -388,75 +396,6 @@ static __global__ void gpu_velocity_verlet_x(
   }
 }
 
-static __global__ void gpu_velocity_verlet_v(
-  const int number_of_particles,
-  const bool has_group,
-  const int* group_id,
-  const int fixed_group,
-  const int move_group,
-  const double g_time_step,
-  const double* g_mass,
-  double* g_vx,
-  double* g_vy,
-  double* g_vz,
-  const double* g_fx,
-  const double* g_fy,
-  const double* g_fz)
-{
-  const int i = blockIdx.x * blockDim.x + threadIdx.x;
-  if (i < number_of_particles) {
-    const double time_step = g_time_step;
-    const double time_step_half = time_step * 0.5;
-    double vx = g_vx[i];
-    double vy = g_vy[i];
-    double vz = g_vz[i];
-    const double mass_inv = 1.0 / g_mass[i];
-    if (has_group) {
-      if (group_id[i] == fixed_group || group_id[i] == move_group) {
-        g_vx[i] = 0.0;
-        g_vy[i] = 0.0;
-        g_vz[i] = 0.0;
-        return;
-      }
-    }
-    vx = verlet_velocity(vx, g_fx[i], mass_inv, time_step_half);
-    vy = verlet_velocity(vy, g_fy[i], mass_inv, time_step_half);
-    vz = verlet_velocity(vz, g_fz[i], mass_inv, time_step_half);
-    g_vx[i] = vx;
-    g_vy[i] = vy;
-    g_vz[i] = vz;
-  }
-}
-
-void Ensemble::velocity_verlet_v(
-  const double time_step, const std::vector<Group>& groups, Atom& global)
-{
-  for (auto local_atoms : get_local_atoms(global)) {
-    Atom& atom = local_atoms.atom;
-    if (atom.number_of_atoms == 0)
-      continue;
-    const auto& group = local_atoms.groups(groups);
-    int n = atom.number_of_atoms;
-    const int* group_pointer = group.empty() ? nullptr : group[fixed_grouping_method].label.data();
-
-    gpu_velocity_verlet_v<<<(n - 1) / 128 + 1, 128, 0, local_atoms.stream>>>(
-      n,
-      group.size(),
-      group_pointer,
-      fixed_group,
-      move_group,
-      time_step,
-      atom.mass.data(),
-      atom.velocity_per_atom.data(),
-      atom.velocity_per_atom.data() + n,
-      atom.velocity_per_atom.data() + 2 * n,
-      atom.force_per_atom.data(),
-      atom.force_per_atom.data() + n,
-      atom.force_per_atom.data() + 2 * n);
-    GPU_CHECK_KERNEL
-  }
-}
-
 void Ensemble::velocity_verlet_x(
   const double time_step, const std::vector<Group>& groups, Atom& global)
 {
@@ -492,14 +431,15 @@ void Ensemble::velocity_verlet(
   const double time_step,
   const std::vector<Group>& groups,
   Atom& global,
-  const gpuStream_t default_stream)
+  const gpuStream_t default_stream,
+  double position_fraction)
 {
   for (auto local_atoms : get_local_atoms(global, default_stream)) {
     Atom& atom = local_atoms.atom;
     if (atom.number_of_atoms == 0)
       continue;
     const auto& group = local_atoms.groups(groups);
-    const int number_of_atoms = atom.mass.size();
+    const int number_of_atoms = atom.number_of_atoms;
 
     if (fixed_group == -1) {
       velocity_verlet_free(
@@ -510,7 +450,8 @@ void Ensemble::velocity_verlet(
         atom.position_per_atom,
         atom.velocity_per_atom,
         atom.force_per_atom,
-        local_atoms.stream);
+        local_atoms.stream,
+        position_fraction);
       continue;
     }
     gpu_velocity_verlet_groups<<<(number_of_atoms - 1) / 128 + 1, 128, 0, local_atoms.stream>>>(
@@ -523,6 +464,7 @@ void Ensemble::velocity_verlet(
       move_velocity[2],
       group[fixed_grouping_method].label.data(),
       time_step,
+      time_step * position_fraction,
       atom.mass.data(),
       atom.position_per_atom.data(),
       atom.position_per_atom.data() + number_of_atoms,
@@ -585,7 +527,7 @@ void Ensemble::find_thermo(
     atom.velocity_per_atom,
     virial ? *virial : atom.virial_per_atom,
     thermo,
-    feedback_only ? count : 8);
+    feedback_only || !full_thermo ? count : 8);
   if (host)
     thermo.copy_to_host(host, count);
 }
@@ -637,7 +579,7 @@ const double* Ensemble::temperature_for_scaling(
     find_thermo(volume, group, atom, thermo, host, count);
     return nullptr;
   }
-  find_thermo(volume, group, atom, thermo);
+  find_thermo(volume, group, atom, thermo, nullptr, count);
   if (count > 2)
     thermo.copy_to_host(host + 2, count - 2, 2);
   return thermo.data();

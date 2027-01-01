@@ -187,7 +187,8 @@ void Ensemble_NPHug::init_mttk(
   t_freq_ = 1 / (t_period_ * dt_);
   initialize_nose_hoover_chains();
 
-  t_for_barostat_ = find_current_temperature(group, box, atom, thermo);
+  get_thermo(group, box, atom, thermo);
+  t_for_barostat_ = t_current;
 
   for (int i = 0; i < 3; i++) {
     for (int j = 0; j < 3; j++) {
@@ -201,7 +202,6 @@ void Ensemble_NPHug::init_mttk(
     }
   }
 
-  get_thermo(group, box, atom, thermo);
   if (!v0_given)
     v0 = v_current;
   if (!e0_given)
@@ -214,19 +214,9 @@ void Ensemble_NPHug::init_mttk(
 void Ensemble_NPHug::get_thermo(
   const std::vector<Group>& group, const Box& box, const Atom& atom, GPU_Vector<double>& thermo)
 {
-  find_thermo(group, box, atom, thermo);
-  thermo.copy_to_host(thermo_info, 8);
+  const double pe = find_pressure_and_energy(group, box, atom, thermo);
   v_current = box.get_volume();
-  t_current = thermo_info[0];
-  e_current = thermo_info[1] + 1.5 * atom.number_of_atoms * kB_ * t_current;
-  p_current_[0][0] = thermo_info[2];
-  p_current_[1][1] = thermo_info[3];
-  p_current_[2][2] = thermo_info[4];
-  p_current_[0][1] = p_current_[1][0] = thermo_info[5];
-  p_current_[0][2] = p_current_[2][0] = thermo_info[6];
-  p_current_[1][2] = p_current_[2][1] = thermo_info[7];
-  if (couple_type_ != NONE)
-    couple();
+  e_current = pe + 1.5 * atom.number_of_atoms * kB_ * t_current;
   if (uniaxial_compress >= 0)
     p_nphug_current = p_current_[uniaxial_compress][uniaxial_compress];
   else

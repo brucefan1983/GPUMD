@@ -39,7 +39,7 @@ void HAC::pre_run(
   Box&,
   Force&)
 {
-  sample_every(sample_interval);
+  sample_every(sample_interval, Sample::Local);
   int number_of_frames = number_of_steps / sample_interval;
   if (Nc > number_of_frames) {
     PRINT_INPUT_ERROR(

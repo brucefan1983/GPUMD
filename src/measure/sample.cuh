@@ -140,7 +140,6 @@ public:
   void invalidate_forces();
   void gather(GPU_Vector<double> Atom::* source, std::vector<double>& values);
   void set_predicted_charge(bool predicted) { predicted_charge_ = predicted; }
-  void copy_types(Atom& atom, std::vector<int>& values);
   const std::vector<float>& charge(Atom& atom, Force& force, bool enabled, bool predicted);
   const std::vector<float>& bec(Force& force, bool enabled);
   const std::vector<double>&
@@ -171,14 +170,13 @@ public:
   Sample_Field potential{&Atom::potential_per_atom};
   Sample_Field unwrapped{&Atom::unwrapped_position};
   Sample_Field atom_virial{&Atom::virial_per_atom};
-  Sample_Field mass{&Atom::mass, &Atom::cpu_mass};
 
   double& structure_cutoff() { return gpu_ ? gpu_->structure_cutoff : structure_cutoff_; }
   Structure_Data structure_data(
     const Atom& atom, const Box& box, int p, Structure_Data::Layout layout, bool bead = false);
 
 private:
-  std::array<Sample_Field*, 10> fields()
+  std::array<Sample_Field*, 9> fields()
   {
     return {
       &position,
@@ -189,8 +187,7 @@ private:
       &mforce,
       &potential,
       &unwrapped,
-      &atom_virial,
-      &mass};
+      &atom_virial};
   }
   Structure_Data partition_data(int p);
   GPU_Vector<float>& charge_source(Atom& atom, Force& force) const;

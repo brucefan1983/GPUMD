@@ -127,8 +127,13 @@ Ensemble_TI_Spring::Ensemble_TI_Spring(const std::vector<std::string>& tokens)
   c1_ = exp(-0.5 / temperature_coupling);
 }
 
-void Ensemble_TI_Spring::init(
-  const int number_of_steps, Atom& atom, const GPU_Vector<double>& thermo)
+void Ensemble_TI_Spring::initialize_before_first_step(
+  const double,
+  const int number_of_steps,
+  const std::vector<Group>&,
+  Box&,
+  Atom& atom,
+  GPU_Vector<double>&)
 {
   if (auto_switch_) {
     t_switch_ = (int)(number_of_steps * 0.4);
@@ -151,7 +156,7 @@ void Ensemble_TI_Spring::init(
     t_equil_);
   output_file_ = my_fopen("ti_spring.csv", "w");
   fprintf(output_file_, "lambda,dlambda,pe,espring\n");
-  initialize_springs(atom, thermo, auto_k_);
+  initialize_springs(atom, auto_k_);
 }
 
 Ensemble_TI_Spring::~Ensemble_TI_Spring(void) { close_output_file(false); }
@@ -206,17 +211,6 @@ void Ensemble_TI_Spring::close_output_file(const bool print_message)
     fclose(output_file_);
     output_file_ = nullptr;
   }
-}
-
-void Ensemble_TI_Spring::initialize_before_first_step(
-  const double,
-  const int number_of_steps,
-  const std::vector<Group>&,
-  Box&,
-  Atom& atom,
-  GPU_Vector<double>& thermo)
-{
-  init(number_of_steps, atom, thermo);
 }
 
 bool Ensemble_TI_Spring::find_lambda(const int step, const Box& box, Atom& atom)
@@ -298,8 +292,7 @@ void Ensemble_TI_Spring::compute2(
   const bool need_output = find_lambda(step, box, atoms);
   add_spring_force(box, atoms);
   if (need_output) {
-    Ensemble::find_thermo(box.get_volume(), group, atoms, thermo, thermo_cpu_.data(), 2);
-    const double potential_energy = thermo_cpu_[1];
+    const double potential_energy = ti_potential_energy(*this, box, group, atoms, thermo);
     const double spring_energy = get_espring_sum(atoms);
     fprintf(
       output_file_,

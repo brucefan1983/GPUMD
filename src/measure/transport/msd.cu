@@ -80,13 +80,9 @@ void MSD::end_of_step(
 {
   const int sample_step = step / sample_interval_;
   history_.sample_position(atom, sample_step);
-  if (history_.origins()) {
-    if (save_output_every_ > 0) {
-      if (0 == (step + 1) % save_output_every_) {
-        std::string filename("msd_step" + std::to_string(step + 1) + ".out");
-        write(filename.c_str());
-      }
-    }
+  if (save_due(step)) {
+    std::string filename("msd_step" + std::to_string(step + 1) + ".out");
+    write(filename.c_str());
   }
 }
 

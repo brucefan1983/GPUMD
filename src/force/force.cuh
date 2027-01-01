@@ -132,7 +132,7 @@ public:
     GPU_Vector<double>* mforce = nullptr);
 
   enum class Evaluation { Synchronized, Step, StreamVerlet, Minimization };
-  Evaluation step_evaluation(bool nve, bool updates) const;
+  Evaluation step_evaluation() const;
   void compute(
     Box& box,
     Atom& atom,

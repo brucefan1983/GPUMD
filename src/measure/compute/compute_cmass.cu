@@ -83,7 +83,7 @@ ComputeCmass::ComputeCmass(
 void ComputeCmass::pre_run(
   const int, const double, Integrate& integrate, std::vector<Group>&, Atom&, Box&, Force&)
 {
-  sample_every(sample_interval_);
+  sample_every(sample_interval_, Sample::Local);
   if (is_pimd(integrate.get_type())) {
     PRINT_INPUT_ERROR(
       "compute_cmass supports classical MD only. PIMD, RPMD, and TRPMD are unsupported.\n");

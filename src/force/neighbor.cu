@@ -778,7 +778,7 @@ __global__ void gpu_check_atom_distance(
   const double* x_new,
   const double* y_new,
   const double* z_new,
-  int* changed)
+  Neighbor_Change::Flag changed)
 {
   const int n = blockIdx.x * blockDim.x + threadIdx.x;
   if (n >= N) {
@@ -791,7 +791,7 @@ __global__ void gpu_check_atom_distance(
     deformation.subtract(x_old[n], y_old[n], z_old[n], dx, dy, dz);
   }
   if (moved_beyond_skin(box, dx, dy, dz, d2)) {
-    atomicExch(changed, 1);
+    changed.set();
   }
 }
 
@@ -864,6 +864,16 @@ __global__ void gpu_find_local_neighbor_from_global(
 
 }
 
+void Neighbor_Change::reset_host()
+{
+  if (!device.size()) {
+    device.resize(1);
+    host_.resize(1, gpuHostAllocMapped);
+    CHECK(gpuHostGetDevicePointer(reinterpret_cast<void**>(&mapped_), host_.data(), 0));
+  }
+  host_[0] = 0;
+}
+
 int Neighbor::check_atom_distance(
   const int N,
   const double rc,
@@ -889,13 +899,15 @@ int Neighbor::check_atom_distance(
   const double d2 = displacement * displacement;
   if (deformed) {
     gpu_check_atom_distance<true><<<(N - 1) / 128 + 1, 128, 0, stream>>>(
-      box, N, d2, deformation, x0, y0, z0, x, y, z, changed_.data());
+      box, N, d2, deformation, x0, y0, z0, x, y, z, changed_.flag());
   } else {
     gpu_check_atom_distance<false><<<(N - 1) / 128 + 1, 128, 0, stream>>>(
-      box, N, d2, deformation, x0, y0, z0, x, y, z, changed_.data());
+      box, N, d2, deformation, x0, y0, z0, x, y, z, changed_.flag());
   }
   GPU_CHECK_KERNEL
-  return read_neighbor_status(changed_.data(), stream);
+  CHECK(gpuStreamSynchronize(stream));
+  check_neighbor_errors();
+  return changed_.value();
 }
 
 static size_t grow_atom_capacity(size_t current, size_t required)
@@ -1009,10 +1021,9 @@ void Neighbor::find_neighbor_global(
       pending_error);
     GPU_CHECK_KERNEL
   } else {
-    if (!changed_.size())
-      changed_.resize(1);
-    else if (!rebuild && !check_atom_distance(N, rc, box, x, y, z, stream))
+    if (!rebuild && changed_.device.size() && !check_atom_distance(N, rc, box, x, y, z, stream))
       return;
+    changed_.reset_host();
     build_neighbor_list(
       N,
       N,
@@ -1035,7 +1046,8 @@ void Neighbor::find_neighbor_global(
     double* x0 = position_at_build_.data();
     double* y0 = x0 + N;
     double* z0 = y0 + N;
-    gpu_update_xyz0<<<(N - 1) / 128 + 1, 128, 0, stream>>>(N, x, y, z, x0, y0, z0, changed_.data());
+    gpu_update_xyz0<<<(N - 1) / 128 + 1, 128, 0, stream>>>(
+      N, x, y, z, x0, y0, z0, changed_.device.data());
     GPU_CHECK_KERNEL
   }
   box_at_build_ = box;

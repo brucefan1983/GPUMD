@@ -144,6 +144,16 @@ gpu_apply_pbc(int N, Box box, const double* position, double* wrapped_position, 
     wrap_position(box, n, N, position, wrapped_position, position == wrapped_position, image);
 }
 
+static __global__ void gpu_prepare_force(
+  int N, Box box, double* position, int* image, double* potential, double* force, double* virial)
+{
+  const int n = blockIdx.x * blockDim.x + threadIdx.x;
+  if (n < N) {
+    wrap_position(box, n, N, position, position, true, image);
+    clear_atom_properties(n, N, potential, force, virial);
+  }
+}
+
 static __global__ void gpu_average_properties(
   int N, double* g_potential, double* g_force, double* g_virial, double denominator)
 {
@@ -261,8 +271,19 @@ void Force::compute(
   if (potentials_.empty()) {
     PRINT_INPUT_ERROR("A potential must be initialized before force evaluation.");
   }
-  apply_pbc(box, position_per_atom, position_per_atom, position_image);
-  clear_force_properties(number_of_atoms, potential_per_atom, force_per_atom, virial_per_atom);
+  if (is_fcp_) {
+    clear_force_properties(number_of_atoms, potential_per_atom, force_per_atom, virial_per_atom);
+  } else {
+    gpu_prepare_force<<<(number_of_atoms - 1) / 128 + 1, 128>>>(
+      number_of_atoms,
+      box,
+      position_per_atom.data(),
+      position_image,
+      potential_per_atom.data(),
+      force_per_atom.data(),
+      virial_per_atom.data());
+    GPU_CHECK_KERNEL
+  }
   Force_Input input{
     number_of_atoms,
     box,
@@ -464,9 +485,9 @@ void Force::initialize_partitions(const Box& box)
   multigpu_->initialize(box, cutoff, device_error);
 }
 
-Force::Evaluation Force::step_evaluation(bool nve, bool updates) const
+Force::Evaluation Force::step_evaluation() const
 {
-  if (!nve || !multigpu_ || multigpu_->global_atom().has_spin || updates)
+  if (!multigpu_ || !multigpu_->uses_partition_streams() || multigpu_->global_atom().has_spin)
     return Evaluation::Step;
   for (const auto& potential : partitioned_)
     if (!potential->stream_verlet)
@@ -481,31 +502,13 @@ void Force::compute_on_partition_streams(Box& box, Evaluation evaluation)
     multigpu.synchronize();
   multigpu.check_box(box);
 
-  for (auto local_atoms : make_atom_range(multigpu_)) {
-    auto& atom = local_atoms.atom;
-    if (atom.number_of_atoms)
-      apply_pbc(
-        box,
-        atom.position_per_atom,
-        atom.position_per_atom,
-        evaluation == Evaluation::Minimization ? nullptr : atom.position_image.data(),
-        local_atoms.stream);
-  }
-  const bool rebuilt = multigpu.update_partitions(box);
-  for (auto local_atoms : make_atom_range(multigpu_)) {
-    const int p = local_atoms.index;
-    auto& part = multigpu.partition(p);
-    auto& atom = local_atoms.atom;
-    if (atom.number_of_atoms) {
-      clear_force_properties(
-        atom.number_of_atoms,
-        atom.potential_per_atom,
-        atom.force_per_atom,
-        atom.virial_per_atom,
-        local_atoms.stream);
+  const bool rebuilt = multigpu.update_partitions(box, evaluation != Evaluation::Minimization);
+  if (!rebuilt) {
+    for (int p = 0; p < multigpu.number_of_partitions(); ++p) {
+      auto& part = multigpu.partition(p);
+      if (part.num_local > part.atom.number_of_atoms)
+        part.stream.wait(part.ghost_ready);
     }
-    if (!rebuilt && part.num_local > atom.number_of_atoms)
-      part.stream.wait_on_current_device(part.ghost_ready);
   }
   const Force_Batch batch{multigpu, box, static_cast<float>(temperature_), rebuilt};
   for (const auto& potential : partitioned_)

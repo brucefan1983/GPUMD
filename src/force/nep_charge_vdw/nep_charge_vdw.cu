@@ -93,10 +93,7 @@ NEP_Charge_VDW_Model::NEP_Charge_VDW_Model(const char* file_potential, const Run
   if (model.max_angular > 819) {
     PRINT_INPUT_ERROR("MD angular neighbor count must not exceed 819.");
   }
-  printf("    MN_radial = %d.\n", model.max_radial);
-  printf("    MN_angular = %d.\n", model.max_angular);
-  paramb_.MN_radial = model.max_radial;
-  paramb_.MN_angular = model.max_angular;
+  set_nep_neighbor_limits(paramb_, model, true);
 
   paramb_.n_max_radial = model.n_max_radial;
   paramb_.smooth_cutoff = model.smooth_cutoff;

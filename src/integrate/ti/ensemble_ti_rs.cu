@@ -19,6 +19,7 @@ Major contributors:
   Zheyong Fan: Corrected switching endpoints and the switching derivative.
 ------------------------------------------------------------------------------*/
 
+#include "ensemble_ti.cuh"
 #include "ensemble_ti_rs.cuh"
 #include "utilities/gpu_macro.cuh"
 
@@ -165,7 +166,7 @@ Ensemble_TI_RS::Ensemble_TI_RS(const std::vector<std::string>& tokens)
   printf("    final lambda value is %f.\n", lambda_f_);
 }
 
-void Ensemble_TI_RS::init(const int number_of_steps, const GPU_Vector<double>& thermo)
+void Ensemble_TI_RS::init(const int number_of_steps)
 {
   if (auto_switch_) {
     t_switch_ = (int)(number_of_steps * 0.4);
@@ -183,16 +184,8 @@ void Ensemble_TI_RS::init(const int number_of_steps, const GPU_Vector<double>& t
     "Nonequilibrium thermodynamic integration: t_switch is %d timestep, t_equil is %d timesteps.\n",
     t_switch_,
     t_equil_);
-  thermo_cpu_.resize(thermo.size());
   output_file_ = my_fopen("ti_rs.csv", "w");
   fprintf(output_file_, "lambda,dlambda,enthalpy\n");
-}
-
-void Ensemble_TI_RS::find_ti_thermo(
-  const Box& box, const std::vector<Group>& group, const Atom& atom, GPU_Vector<double>& thermo)
-{
-  Ensemble::find_thermo(box.get_volume(), group, atom, thermo, thermo_cpu_.data(), 2);
-  pe_ = thermo_cpu_[1];
 }
 
 Ensemble_TI_RS::~Ensemble_TI_RS(void) { close_output_file(false); }
@@ -230,7 +223,7 @@ void Ensemble_TI_RS::initialize_before_first_step(
   Atom& atom,
   GPU_Vector<double>& thermo)
 {
-  init(number_of_steps, thermo);
+  init(number_of_steps);
   Ensemble_MTTK::initialize_before_first_step(time_step, number_of_steps, group, box, atom, thermo);
 }
 
@@ -272,13 +265,13 @@ void Ensemble_TI_RS::find_lambda(
   }
 
   if (need_output) {
-    find_ti_thermo(box, group, atom, thermo);
+    const double pe = ti_potential_energy(*this, box, group, atom, thermo);
     fprintf(
       output_file_,
       "%e,%e,%e\n",
       lambda_,
       dlambda_,
-      (pe_ + p_start_[0][0] * box.get_volume()) / atom.number_of_atoms);
+      (pe + p_start_[0][0] * box.get_volume()) / atom.number_of_atoms);
   }
 }
 

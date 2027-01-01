@@ -556,7 +556,7 @@ Measure::Step Measure::plan(int step)
       continue;
     samples_.push_back(action.get());
     cutoff = std::max(cutoff, action->structure_cutoff());
-    result.atoms |= action->reads_atoms();
+    result.sync_atoms |= action->needs_atom_sync(step);
     result.thermo |= action->reads_thermo();
     result.unwrapped |= action->needs_unwrapped_position(step);
   }

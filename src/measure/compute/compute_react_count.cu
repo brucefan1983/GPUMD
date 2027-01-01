@@ -50,8 +50,6 @@ namespace
 
 constexpr int MAXELEMS = 32;
 
-inline size_t xyz_offset(int atom_index) { return static_cast<size_t>(atom_index) * 3; }
-
 struct DefaultElement {
   const char* symbol;
   double radius;
@@ -502,6 +500,12 @@ private:
     return std::max(1, static_cast<int>(raw));
   }
 
+  std::array<double, 3> position(int i) const
+  {
+    const size_t n = n_;
+    return {pos_[i], pos_[n + i], pos_[2 * n + i]};
+  }
+
   void build_cells()
   {
     nx_ = make_bins(thickness_[0], box_pbc(*box_, 0));
@@ -519,7 +523,7 @@ private:
     cell_contents_.assign(n_, 0);
 
     for (int i = 0; i < n_; ++i) {
-      const double* p = pos_ + xyz_offset(i);
+      const auto p = position(i);
       const double sx = box_->cpu_h[9] * p[0] + box_->cpu_h[10] * p[1] + box_->cpu_h[11] * p[2];
       const double sy = box_->cpu_h[12] * p[0] + box_->cpu_h[13] * p[1] + box_->cpu_h[14] * p[2];
       const double sz = box_->cpu_h[15] * p[0] + box_->cpu_h[16] * p[1] + box_->cpu_h[17] * p[2];
@@ -556,7 +560,7 @@ private:
     if (ri <= 0.0)
       return;
 
-    const double* pi = pos_ + xyz_offset(i);
+    const auto pi = position(i);
 
     const int ix = cell_x_[i];
     const int iy = cell_y_[i];
@@ -613,9 +617,9 @@ private:
             const float bond_r = 0.5f * (static_cast<float>(ri) + static_cast<float>(rj)) *
                                  static_cast<float>(cfg_.cutoff);
             const float bond_sq = bond_r * bond_r;
-            const double* pj = pos_ + xyz_offset(j);
+            const auto pj = position(j);
             double ddx, ddy, ddz;
-            box_mic(*box_, pi, pj, ddx, ddy, ddz);
+            box_mic(*box_, pi.data(), pj.data(), ddx, ddy, ddz);
             const float dist_sq = static_cast<float>(ddx * ddx + ddy * ddy + ddz * ddz);
             if (!std::isfinite(dist_sq) || dist_sq > bond_sq)
               continue;
@@ -1039,8 +1043,6 @@ struct ComputeReactCount::State {
   std::map<std::string, double> radius_override_;
   std::map<std::string, int> valence_override_;
   int n_atoms_ = 0;
-  std::vector<int> type_host_;
-  std::vector<double> xyz_host_;
   std::unique_ptr<Engine> engine_;
 };
 
@@ -1074,6 +1076,7 @@ void ComputeReactCount::pre_run(
     return;
 
   sample_every(state_->cfg_.nfreq);
+  sync_after_end_of_step_ = false;
   std::printf("Compute transient-bond reaction statistics.\n");
   std::printf(
     "    interval %d steps, output base %s\n",
@@ -1107,23 +1110,8 @@ void ComputeReactCount::end_of_step(
   if (atom.number_of_atoms != state_->n_atoms_)
     PRINT_INPUT_ERROR("compute_react_count atom count changed during the run.");
 
-  if (static_cast<int>(state_->type_host_.size()) != state_->n_atoms_) {
-    state_->type_host_.resize(state_->n_atoms_);
-    state_->xyz_host_.resize(static_cast<size_t>(state_->n_atoms_) * 3);
-  }
-  sample_->copy_types(atom, state_->type_host_);
   const auto& position = sample_->position.get(atom);
-  const size_t n = static_cast<size_t>(state_->n_atoms_);
-  for (int i = 0; i < state_->n_atoms_; ++i) {
-    const size_t atom_index = static_cast<size_t>(i);
-    const size_t xyz = xyz_offset(i);
-    state_->xyz_host_[xyz] = position[atom_index];
-    state_->xyz_host_[xyz + 1] = position[n + atom_index];
-    state_->xyz_host_[xyz + 2] = position[2 * n + atom_index];
-  }
-
-  state_->engine_->step(
-    step + 1, state_->n_atoms_, state_->type_host_.data(), state_->xyz_host_.data(), box);
+  state_->engine_->step(step + 1, state_->n_atoms_, atom.cpu_type.data(), position.data(), box);
 }
 
 void ComputeReactCount::post_run(const int, const double, Integrate&, Atom&, ::Box&)

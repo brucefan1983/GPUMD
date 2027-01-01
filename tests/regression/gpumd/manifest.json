@@ -2704,9 +2704,9 @@
         },
         "thermo.out": {
           "mode": "numeric",
-          "rtol": 0,
-          "atol": 3e-07,
-          "reason": "Allow for single-precision PPPM accumulation order. A same-mesh regression observed a thermodynamic difference of 2.416e-7."
+          "rtol": 2e-10,
+          "atol": 5e-07,
+          "reason": "Repeated runs on the same 28x28x28 PPPM mesh showed a 2e-6 eV spread in printed potential energy near -16011 eV and a 3.20e-7 GPa spread in normal stress. The relative bound covers the total energy while keeping the absolute bound tight for stress."
         },
         "dpdt.out": {
           "mode": "numeric",

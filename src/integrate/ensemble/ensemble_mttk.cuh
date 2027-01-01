@@ -85,7 +85,7 @@ protected:
   void get_sigma(const int step, const Box& box);
   double find_current_temperature(
     const std::vector<Group>& group, const Box& box, const Atom& atom, GPU_Vector<double>& thermo);
-  void find_current_pressure(
+  double find_pressure_and_energy(
     const std::vector<Group>& group, const Box& box, const Atom& atom, GPU_Vector<double>& thermo);
   virtual void find_thermo(
     const std::vector<Group>& group,
