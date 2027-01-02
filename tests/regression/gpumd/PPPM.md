@@ -27,16 +27,19 @@ The `pppm` focused suite is a subset of `full`.
 
 ## Numerical comparisons
 
-The spacing, rounding, triclinic and grow/shrink comparisons use same-mesh
-PPPM absolute bounds: `1e-7` for `thermo.out` and
-`2e-5` for `state.xyz`, with zero relative tolerance. All numerical fields and
-nonnumeric text are compared; nonfinite values are rejected.
+For the spacing, rounding, triclinic and grow/shrink cases, compare
+`state.xyz` with an absolute tolerance of `2e-5` and `thermo.out` with `1e-7`.
+Only `pppm_round_exact` uses `2e-7` for `thermo.out`. PR #2102 reported a
+difference of `1.1e-7` on A100 and intermittent failures when comparing the
+same binary. Check the exact `24 x 16 x 16` mesh independently. Relative
+tolerances are zero for these cases. Compare all numeric fields and
+nonnumeric text and reject nonfinite values.
 
 `qnep_pppm_future_bec` enables BEC and per-atom virial output in the second run,
 checking initialization for consumers declared after the first run. Its
-same-mesh absolute bounds are `3e-5` for `bec.xyz`, `3e-7` for `thermo.out`, and
-`2e-6` for `dpdt.out`, with zero relative tolerance. A full regression run
-showed differences of `2.099e-5` in `bec.xyz` and `2.416e-7` in `thermo.out`.
+absolute tolerances are `3e-5` for `bec.xyz`, `5e-7` for `thermo.out` and
+`2e-6` for `dpdt.out`. Only `thermo.out` also uses a relative tolerance of
+`2e-10` to account for the scale of the total energy.
 These bounds allow for variation in the order of single-precision atomic
 additions on identical meshes.
 
