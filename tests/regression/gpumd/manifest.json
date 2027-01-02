@@ -3754,8 +3754,8 @@
         "thermo.out": {
           "mode": "numeric",
           "rtol": 0,
-          "atol": 1e-07,
-          "reason": "Same-mesh qNEP/PPPM uses unordered float atomics; provisional absolute envelope to verify on the target GPU, not a tolerance for changing meshes."
+          "atol": 2e-07,
+          "reason": "PR #2102 reported a 1.1e-7 thermo difference on A100 and intermittent same-binary failures. Allow for float charge accumulation on the 24 x 16 x 16 mesh."
         },
         "state.xyz": {
           "mode": "numeric",

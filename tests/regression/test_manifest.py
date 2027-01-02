@@ -476,6 +476,10 @@ def test_numeric_exceptions_are_explicit_per_output():
         "qnep_force_accessors": {
             "qnep_force.xyz": (0.0, 2e-7),
         },
+        "pppm_round_exact": {
+            "thermo.out": (0, 2e-7),
+            "state.xyz": (0, 2e-5),
+        },
         "qnep_pppm_future_bec": {
             "bec.xyz": (0, 3e-5),
             "thermo.out": (2e-10, 5e-7),
@@ -496,7 +500,6 @@ def test_numeric_exceptions_are_explicit_per_output():
         "pppm_spacing_late",
         "pppm_spacing_fine",
         "pppm_spacing_coarse",
-        "pppm_round_exact",
         "pppm_round_above",
         "pppm_round_5_7",
         "pppm_grow_shrink",

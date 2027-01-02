@@ -33,16 +33,20 @@ static std::unique_ptr<Potential> create_dp(const std::vector<std::string>& toke
 }
 #endif
 
-#ifdef USE_JSE
-static std::unique_ptr<Potential> create_jse(const std::vector<std::string>& tokens, int n)
+static std::unique_ptr<Potential> create_jse(const std::vector<std::string>& tokens, int)
 {
+#ifdef USE_JSE
   if (tokens.size() < 3) {
     PRINT_INPUT_ERROR("The potential command should contain at least two parameters, the setting "
                       "file and the JSE potential class.\n");
   }
   return std::make_unique<JsePot>(tokens);
-}
+#else
+  (void)tokens;
+  PRINT_INPUT_ERROR(
+    "JSE support is disabled. Rebuild GPUMD with JSE enabled (-DPKG_JSE=ON in CMake).");
 #endif
+}
 
 Potential_Model external_potential(const std::string& name)
 {
@@ -51,9 +55,7 @@ Potential_Model external_potential(const std::string& name)
   if (name == "dp")
     return {name, false, Model::External, Model::Single, Model::Disabled, true, create_dp};
 #endif
-#ifdef USE_JSE
   if (name == "jse" || name == "nnap" || name == "nnap_zbl")
     return {name, false, Model::External, Model::Single, Model::Disabled, true, create_jse};
-#endif
   return {name, false, Model::Unknown};
 }
