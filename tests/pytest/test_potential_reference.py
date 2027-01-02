@@ -114,8 +114,8 @@ def test_nnap_neighbor_limits(tmp_path, gpumd_command):
     (tmp_path / 'jse.txt').write_text(f'jse 1 Cu\n')
     result = _run_neighbors(tmp_path, gpumd_command,
                             'replicate 8 8 8\npotential jse.txt jsex.nnap.GpumdNNAP Cu.json\n')
-    if 'illegal potential model.' in result.stderr:
-        pytest.skip('NNAP support is disabled')
+    if result.returncode == 1 and 'JSE support is disabled.' in result.stderr:
+        pytest.skip('JSE support is disabled')
     assert result.returncode == 0, result.stderr
     values = np.loadtxt(tmp_path / 'state.xyz', skiprows=2, usecols=range(4, 17))
     assert values.shape == (2048, 13) and np.isfinite(values).all()
