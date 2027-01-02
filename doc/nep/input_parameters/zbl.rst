@@ -60,3 +60,4 @@ Notes
 -----
 
 During training, each effective outer ZBL cutoff, including any pair-specific value, must be at most the corresponding :ref:`angular cutoff <kw_cutoff>`.
+``gnep`` applies the same limit to ``zbl.in``.

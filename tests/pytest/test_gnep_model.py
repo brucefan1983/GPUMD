@@ -164,6 +164,39 @@ def test_gnep_zbl_pairs(tmp_path, gnep, gpumd_command, mode):
     np.testing.assert_allclose(md_virial, virial.ravel(), atol=1e-6, rtol=5e-5)
 
 
+def _write_flexible_zbl(tmp_path, elements, cutoff, radii):
+    """One C-Si dimer, a minimal network and zbl.in with the given inner and outer cutoffs."""
+    for name in ('train.xyz', 'model.xyz'):
+        (tmp_path / name).write_text(
+            '2\nLattice="24 0 0 0 24 0 0 0 24" Properties=species:S:1:pos:R:3:forces:R:3 '
+            'energy=0\nC 10 10 10 0 0 0\nSi 12 10 10 0 0 0\n'
+        )
+    (tmp_path / 'gnep.in').write_text(
+        f'type {len(elements)} {" ".join(elements)}\ncutoff {cutoff}\nn_max 0 0\nbasis_size 0 0\n'
+        'l_max 2\nneuron 1\nzbl 2\nbatch 1\nepoch 1\nseed 42\n'
+    )
+    screening = [0.18175, 3.1998, 0.50986, 0.94229, 0.28022, 0.4029, 0.02817, 0.20162]
+    np.savetxt(tmp_path / 'zbl.in', [[*pair, *screening] for pair in radii])
+
+
+@pytest.mark.parametrize('mixed, error', [
+    ((1, 3.5), None),
+    ((1, 3.51), 'The outer ZBL cutoff for C-Si must not exceed the angular cutoff.'),
+    ((2, 2), 'The cutoffs for C-Si in zbl.in must satisfy 0 <= inner < outer.'),
+])
+def test_gnep_flexible_zbl_cutoffs(tmp_path, gnep, gpumd_command, mixed, error):
+    """ZBL uses the angular neighbors, so its pair cutoffs must end within the angular ones."""
+    _write_flexible_zbl(tmp_path, ['C', 'Si'], '5 3 5 4', [(1, 3), mixed, (1, 4)])
+    result = subprocess.run([gnep], cwd=tmp_path, capture_output=True, text=True)
+    log = result.stdout + result.stderr
+    if error:
+        assert result.returncode == 1 and error in result.stderr, log
+        assert not (tmp_path / 'nep.txt').exists()
+    else:
+        assert result.returncode == 0, log
+        _gpumd_predictions(tmp_path, gpumd_command)
+
+
 def test_gnep_neighbor_tiles(tmp_path, gnep):
     """Dimers span block boundaries, with an isolated atom before each odd-sized group."""
     sizes = np.array([1, 255, 256, 257, 513])
