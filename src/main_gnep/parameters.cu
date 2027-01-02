@@ -16,6 +16,7 @@
 /*----------------------------------------------------------------------------80
 Major contributors:
   Hongfu Huang: Initial implementation.
+  Erik Fransson: Checks of the flexible ZBL input.
 ------------------------------------------------------------------------------*/
 
 #include "device_guard.cuh"
@@ -169,11 +170,34 @@ void Parameters::read_zbl_in()
     flexible_zbl = false;
   } else {
     flexible_zbl = true;
-    for (int n = 0; n < (num_types * (num_types + 1) / 2) * 10; ++n) {
+    const size_t num_parameters = 10 * num_types * (num_types + 1) / 2;
+    if (num_parameters > zbl_para.size()) {
+      PRINT_INPUT_ERROR("Flexible ZBL supports at most 10 atom types.");
+    }
+    for (size_t n = 0; n < num_parameters; ++n) {
       int count = fscanf(fid_zbl, "%f", &zbl_para[n]);
       PRINT_SCANF_ERROR(count, 1, "Reading error for zbl.in.");
     }
     fclose(fid_zbl);
+    if (prediction) {
+      return;
+    }
+    for (int i = 0, index = 0; i < num_types; ++i) {
+      for (int j = i; j < num_types; ++j, index += 10) {
+        const float inner = zbl_para[index];
+        const float outer = zbl_para[index + 1];
+        if (!std::isfinite(inner) || !std::isfinite(outer) || inner < 0.0f || outer <= inner) {
+          PRINT_INPUT_ERROR(("The cutoffs for " + elements[i] + "-" + elements[j] +
+                             " in zbl.in must satisfy 0 <= inner < outer.")
+                              .c_str());
+        }
+        if (outer > (rc_angular[i] + rc_angular[j]) * 0.5f) {
+          PRINT_INPUT_ERROR(("The outer ZBL cutoff for " + elements[i] + "-" + elements[j] +
+                             " must not exceed the angular cutoff.")
+                              .c_str());
+        }
+      }
+    }
   }
 }
 

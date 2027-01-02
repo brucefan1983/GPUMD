@@ -107,9 +107,9 @@ protected:
   void report_inputs(const ParameterInput& input, const char* model_description = nullptr);
   virtual void report_model_inputs() const {}
   virtual void read_zbl_in();
+  void validate_zbl_cutoffs() const;
 
 private:
-  void validate_zbl_cutoffs() const;
   void initialize_q_scaler();
   void parse_nep_compile(const char** param, int num_param);
   void parse_version(const char** param, int num_param);

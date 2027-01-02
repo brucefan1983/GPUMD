@@ -170,6 +170,71 @@ def test_zbl_added_to_a_model_without_it_is_fatal(tmp_path, nep_command, train_o
     assert 'nep.in has ZBL enabled, nep.txt has it disabled' in result.stdout
 
 
+def _check_zbl_warning(output, pair):
+    """At most one warning, for the first pair whose ZBL reaches beyond the angular cutoff."""
+    warnings = re.findall(r'Warning: the outer ZBL cutoff for (\S+) exceeds the angular', output)
+    assert warnings == ([pair] if pair else []), output
+
+
+@pytest.mark.parametrize('angular, pair', [('4', None), ('3.5', 'Ba-Ba')])
+def test_prediction_warns_about_zbl_beyond_angular_cutoff(
+    tmp_path, nep_command, train_once, angular, pair
+):
+    """Training refuses such a model. Prediction must still run."""
+    train_once(tmp_path, nep_command, 'nep', zbl='4')
+    text = (tmp_path / 'nep.txt').read_text()
+    assert text.count('\ncutoff 6 4 ') == 1
+    (tmp_path / 'nep.txt').write_text(text.replace('\ncutoff 6 4 ', f'\ncutoff 6 {angular} '))
+
+    result = run_nep(
+        tmp_path, nep_command, keywords_for('nep', zbl='4', cutoff=f'6 {angular}', prediction='1')
+    )
+    assert result.returncode == 0, result.stdout + result.stderr
+    assert (tmp_path / 'energy_train.out').exists()
+    _check_zbl_warning(result.stdout, pair)
+
+
+@pytest.mark.parametrize('types, outer, pair', [
+    ('3 Ba Ti O', 3, None),
+    ('3 Ba Ti O', 4.01, 'Ba-Ti'),
+    ('4 Ba Ti O Pb', 3, None),
+])
+def test_prediction_with_flexible_zbl(tmp_path, nep_command, train_once, types, outer, pair):
+    """The pair cutoffs come from nep.txt, so its elements must be compared with nep.in first."""
+    train_once(tmp_path, nep_command, 'nep')
+    text = (tmp_path / 'nep.txt').read_text()
+    assert text.count('\nzbl 0.75 1.5\n') == 1
+    text = text.replace('\nzbl 0.75 1.5\n', '\nzbl 0 0\n') + '@ zbl_parameters 60\n'
+    for radius in (3, outer, 3, 3, 3, 3):
+        text += f'1\n{radius}\n' + '0.1\n1\n' * 4
+    (tmp_path / 'nep.txt').write_text(text)
+
+    result = run_nep(tmp_path, nep_command, keywords_for('nep', type=types, prediction='1'))
+    log = result.stdout + result.stderr
+    _check_zbl_warning(log, pair)
+    if types.startswith('3'):
+        assert result.returncode == 0, log
+        assert (tmp_path / 'energy_train.out').exists()
+    else:
+        assert result.returncode == 1 and 'type (number of types)' in result.stdout, log
+        assert 'zbl.in' not in log
+
+
+@pytest.mark.skipif(not NEP.is_file(), reason='NEP executable unavailable')
+def test_spin_prediction_warns_about_zbl_beyond_angular_cutoff(tmp_path):
+    config = CONFIG.replace('cutoff 6.0 5.0', 'cutoff 6.0 4.0') + 'zbl 4\n'
+    execute(tmp_path / 'train', config)
+    model = (tmp_path / 'train/nep.txt').read_text()
+    assert model.count('\ncutoff 6 4 ') == 1
+    for angular, pair in (('4', None), ('3.5', 'Fe-Fe')):
+        case = tmp_path / angular
+        output = execute(
+            case, config.replace('cutoff 6.0 4.0', f'cutoff 6.0 {angular}') + 'prediction 1\n',
+            model=model.replace('\ncutoff 6 4 ', f'\ncutoff 6 {angular} '))
+        assert (case / 'energy_train.out').exists()
+        _check_zbl_warning(output, pair)
+
+
 @pytest.mark.parametrize(
     'base_model, model, expected_text',
     [
