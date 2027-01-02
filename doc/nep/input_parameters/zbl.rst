@@ -36,6 +36,7 @@ Flexible ZBL
 For ``model nep`` with up to 10 elements, supply ``zbl.in`` alongside the ``zbl`` keyword.
 The file overrides the required cutoff argument.
 Prediction reads ZBL parameters from :ref:`nep.txt <nep_txt>`.
+``gnep`` reads ``zbl.in`` with the same limit of 10 elements.
 
 For :math:`n` elements, write :math:`n(n+1)/2` lines in pair order
 :math:`(1,1),(1,2),\ldots,(1,n),(2,2),\ldots,(n,n)` following :ref:`type <kw_type>`.

@@ -197,6 +197,19 @@ def test_gnep_flexible_zbl_cutoffs(tmp_path, gnep, gpumd_command, mixed, error):
         _gpumd_predictions(tmp_path, gpumd_command)
 
 
+@pytest.mark.parametrize('count', [10, 11])
+def test_gnep_flexible_zbl_type_limit(tmp_path, gnep, count):
+    elements = 'C Si Ge Sn Pb Cu Ag Au Ni Pd Pt'.split()[:count]
+    _write_flexible_zbl(tmp_path, elements, '5 3', [(1, 3)] * (count * (count + 1) // 2))
+    result = subprocess.run([gnep], cwd=tmp_path, capture_output=True, text=True)
+    log = result.stdout + result.stderr
+    if count > 10:
+        assert result.returncode == 1, log
+        assert 'Flexible ZBL supports at most 10 atom types.' in result.stderr, log
+    else:
+        assert result.returncode == 0 and (tmp_path / 'nep.txt').exists(), log
+
+
 def test_gnep_neighbor_tiles(tmp_path, gnep):
     """Dimers span block boundaries, with an isolated atom before each odd-sized group."""
     sizes = np.array([1, 255, 256, 257, 513])
