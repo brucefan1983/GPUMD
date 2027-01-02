@@ -120,6 +120,9 @@ void NEP_Parameters::finish_reading(const ParameterInput& input, const char* mod
   }
   set_regularization_defaults();
   check_existing_nep_model(*this);
+  if (prediction && is_zbl_set) {
+    validate_zbl_cutoffs();
+  }
   initialize_q_scaler();
   report_inputs(input, model_description);
   print_line_1();
@@ -220,6 +223,14 @@ void NEP_Parameters::validate_zbl_cutoffs() const
         outer = std::min(outer, sum * typewise_cutoff_zbl_factor);
       }
       if (outer > (rc_angular[i] + rc_angular[j]) * 0.5f) {
+        if (prediction) {
+          printf(
+            "Warning: the outer ZBL cutoff for %s-%s exceeds the angular cutoff, where the ZBL is "
+            "cut off.\n",
+            elements[i].c_str(),
+            elements[j].c_str());
+          return;
+        }
         PRINT_INPUT_ERROR(("The outer ZBL cutoff for " + elements[i] + "-" + elements[j] +
                            " must not exceed the angular cutoff.")
                             .c_str());

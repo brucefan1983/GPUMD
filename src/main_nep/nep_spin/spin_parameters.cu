@@ -56,6 +56,9 @@ Spin_Parameters::Spin_Parameters(const ParameterInput& input)
   model_name = "nep_spin";
   set_regularization_defaults();
   initialize_spin_checkpoint();
+  if (prediction && is_zbl_set) {
+    validate_zbl_cutoffs();
+  }
   report_inputs(input);
   printf(
     "Spin O%d/C%d: %d structural + %d magnetic descriptors, %d parameters.\n",
